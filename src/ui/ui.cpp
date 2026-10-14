@@ -1,0 +1,251 @@
+#include "ui/ui.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <initializer_list>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace ui {
+
+namespace {
+
+// Due grandezze per peso: il testo piccolo resta nitido, quello grande non sgrana.
+Font regular_small, regular_big, bold_small, bold_big;
+bool input_on = true;
+constexpr float kSmallBase = 36;
+constexpr float kBigBase = 112;
+
+Font load(const char* path, int size) {
+    if (!*path) return GetFontDefault();
+    std::vector<int> cps;
+    for (int c = 32; c <= 126; ++c) cps.push_back(c);
+    for (int c = 160; c <= 255; ++c) cps.push_back(c);
+    for (int c : {0x2019, 0x201C, 0x201D, 0x2026, 0x2013, 0x2014, 0x2022, 0x00D7, 0x2192}) cps.push_back(c);
+    Font f = FileExists(path) ? LoadFontEx(path, size, cps.data(), int(cps.size())) : GetFontDefault();
+    SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
+    return f;
+}
+
+const Font& pick(float size, bool bold) {
+    if (bold) return size > kSmallBase ? bold_big : bold_small;
+    return size > kSmallBase ? regular_big : regular_small;
+}
+
+float spacing(float size) { return size * 0.02f; }
+
+} // namespace
+
+static const char* first_existing(std::initializer_list<const char*> paths) {
+    for (const char* p : paths)
+        if (p && FileExists(p)) return p;
+    return "";
+}
+
+void init_fonts(const std::string& root) {
+    std::string reg_bundled = root + "/assets/fonts/FiraSans-Regular.ttf";
+    std::string bold_bundled = root + "/assets/fonts/FiraSans-Bold.ttf";
+    const char* reg = first_existing({reg_bundled.c_str(), "/System/Library/Fonts/Supplemental/Arial.ttf",
+                                      "C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    const char* bold = first_existing({bold_bundled.c_str(), "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+                                       "C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"});
+    regular_small = load(reg, int(kSmallBase));
+    regular_big = load(reg, int(kBigBase));
+    bold_small = load(bold, int(kSmallBase));
+    bold_big = load(bold, int(kBigBase));
+}
+
+void unload_fonts() {
+    for (Font* f : {&regular_small, &regular_big, &bold_small, &bold_big})
+        if (f->texture.id != GetFontDefault().texture.id) UnloadFont(*f);
+}
+
+void set_input_enabled(bool enabled) { input_on = enabled; }
+bool input_enabled() { return input_on; }
+
+Vector2 measure(const std::string& s, float size, bool bold) {
+    return MeasureTextEx(pick(size, bold), s.c_str(), size, spacing(size));
+}
+
+void text(const std::string& s, float x, float y, float size, Color c, bool bold) {
+    DrawTextEx(pick(size, bold), s.c_str(), {std::round(x), std::round(y)}, size, spacing(size), c);
+}
+
+void text_center(const std::string& s, float cx, float y, float size, Color c, bool bold) {
+    text(s, cx - measure(s, size, bold).x / 2, y, size, c, bold);
+}
+
+void text_right(const std::string& s, float rx, float y, float size, Color c, bool bold) {
+    text(s, rx - measure(s, size, bold).x, y, size, c, bold);
+}
+
+void panel(Rectangle r, Color c) {
+    DrawRectangleRounded(r, 0.08f, 8, c);
+    DrawRectangleRoundedLinesEx(r, 0.08f, 8, 2, col::line);
+}
+
+bool button(Rectangle r, const std::string& label, bool enabled, Color base, float size) {
+    bool hover = enabled && input_on && CheckCollisionPointRec(GetMousePosition(), r);
+    bool down = hover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    Color fill = enabled ? (hover ? ColorBrightness(base, 0.15f) : base) : col::panel_hi;
+    Rectangle shadow{r.x, r.y + 4, r.width, r.height};
+    if (enabled) DrawRectangleRounded(shadow, 0.25f, 8, ColorBrightness(base, -0.55f));
+    Rectangle face = down ? Rectangle{r.x, r.y + 3, r.width, r.height} : r;
+    DrawRectangleRounded(face, 0.25f, 8, fill);
+    // Testo scuro sui colori chiari (oro, verde), chiaro sugli altri.
+    float lum = (0.299f * fill.r + 0.587f * fill.g + 0.114f * fill.b) / 255.f;
+    Color tc = !enabled ? col::dim : (lum > 0.55f ? col::bg : col::text);
+    Vector2 m = measure(label, size, true);
+    text(label, face.x + (face.width - m.x) / 2, face.y + (face.height - m.y) / 2, size, tc, true);
+    if (hover) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+    return hover && IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+}
+
+void progress_bar(Rectangle r, float t, Color fill, Color back) {
+    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    DrawRectangleRounded(r, 0.5f, 8, back);
+    if (t > 0) DrawRectangleRounded({r.x, r.y, std::max(r.height, r.width * t), r.height}, 0.5f, 8, fill);
+}
+
+static void heart_shape(Vector2 c, float s, Color color) {
+    float r = s * 0.29f;
+    DrawCircleV({c.x - s * 0.24f, c.y - s * 0.12f}, r, color);
+    DrawCircleV({c.x + s * 0.24f, c.y - s * 0.12f}, r, color);
+    DrawTriangle({c.x - s * 0.51f, c.y - s * 0.04f}, {c.x, c.y + s * 0.52f}, {c.x + s * 0.51f, c.y - s * 0.04f}, color);
+}
+
+void heart(Vector2 center, float size, int fill) {
+    heart_shape(center, size, col::dark_red);
+    if (fill == 2) {
+        heart_shape(center, size, col::red);
+    } else if (fill == 1) {
+        BeginScissorMode(int(center.x - size), int(center.y - size), int(size), int(size * 2));
+        heart_shape(center, size, col::red);
+        EndScissorMode();
+    }
+}
+
+void hearts_row(float x, float y, float size, int halves, int max_halves) {
+    for (int i = 0; i < (max_halves + 1) / 2; ++i) {
+        int fill = halves >= 2 * (i + 1) ? 2 : (halves == 2 * i + 1 ? 1 : 0);
+        heart({x + size / 2 + i * size * 1.15f, y + size / 2}, size, fill);
+    }
+}
+
+bool text_field(Rectangle r, TextField& f, const std::string& placeholder, float size) {
+    bool hover = input_on && CheckCollisionPointRec(GetMousePosition(), r);
+    if (input_on && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) f.active = hover;
+    if (hover) SetMouseCursor(MOUSE_CURSOR_IBEAM);
+    bool changed = false;
+    if (f.active && input_on) {
+        for (int c = GetCharPressed(); c > 0; c = GetCharPressed()) {
+            int len = 0;
+            const char* utf8 = CodepointToUTF8(c, &len);
+            f.text.append(utf8, size_t(len));
+            changed = true;
+        }
+        if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !f.text.empty()) {
+            // Toglie un intero carattere UTF-8
+            size_t n = f.text.size() - 1;
+            while (n > 0 && (static_cast<unsigned char>(f.text[n]) & 0xC0) == 0x80) --n;
+            f.text.erase(n);
+            changed = true;
+        }
+        bool mod = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER) ||
+                   IsKeyDown(KEY_RIGHT_SUPER);
+        if (mod && IsKeyPressed(KEY_V)) {
+            if (const char* clip = GetClipboardText()) {
+                std::string t = clip;
+                while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
+                f.text += t;
+                changed = true;
+            }
+        }
+    }
+    DrawRectangleRounded(r, 0.2f, 8, col::panel_hi);
+    DrawRectangleRoundedLinesEx(r, 0.2f, 8, 2, f.active ? col::gold : col::line);
+    float pad = 12, ty = r.y + (r.height - size) / 2;
+    BeginScissorMode(int(r.x + 4), int(r.y), int(r.width - 8), int(r.height));
+    if (f.text.empty() && !f.active) {
+        text(placeholder, r.x + pad, ty, size, col::dim);
+    } else {
+        float w = measure(f.text, size).x;
+        float x = r.x + pad - std::max(0.f, w - (r.width - 2 * pad - 4)); // mostra la coda se è lungo
+        text(f.text, x, ty, size, col::text);
+        if (f.active && std::fmod(GetTime(), 1.0) < 0.55) DrawRectangle(int(x + w + 2), int(ty), 2, int(size), col::gold);
+    }
+    EndScissorMode();
+    return changed;
+}
+
+bool slider(Rectangle r, float& value) {
+    bool hover = input_on && CheckCollisionPointRec(GetMousePosition(), {r.x - 8, r.y - 10, r.width + 16, r.height + 20});
+    bool changed = false;
+    if (hover && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        float v = std::clamp((GetMousePosition().x - r.x) / r.width, 0.f, 1.f);
+        changed = v != value;
+        value = v;
+    }
+    progress_bar(r, value, col::gold);
+    DrawCircleV({r.x + r.width * value, r.y + r.height / 2}, r.height, col::text);
+    if (hover) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+    return changed;
+}
+
+bool toggle(Rectangle r, bool& value) {
+    bool hover = input_on && CheckCollisionPointRec(GetMousePosition(), r);
+    bool clicked = hover && IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+    if (clicked) value = !value;
+    DrawRectangleRounded(r, 1.f, 12, value ? col::green : col::panel_hi);
+    float rad = r.height / 2 - 3;
+    DrawCircleV({value ? r.x + r.width - rad - 3 : r.x + rad + 3, r.y + r.height / 2}, rad, col::text);
+    if (hover) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+    return clicked;
+}
+
+float text_wrapped(const std::string& s, float x, float y, float width, float size, Color c, int max_lines) {
+    float line_h = size * 1.3f;
+    int lines = 0;
+    std::string para;
+    std::stringstream in(s);
+    while (std::getline(in, para)) {
+        std::string line, word;
+        std::stringstream words(para);
+        auto flush = [&] {
+            if (max_lines && lines >= max_lines) return;
+            text(line, x, y + lines * line_h, size, c);
+            lines++;
+            line.clear();
+        };
+        while (words >> word) {
+            std::string candidate = line.empty() ? word : line + " " + word;
+            if (!line.empty() && measure(candidate, size).x > width) {
+                flush();
+                line = word;
+            } else {
+                line = candidate;
+            }
+        }
+        if (!line.empty() || para.empty()) flush();
+    }
+    return lines * line_h;
+}
+
+std::string fmt_time(double seconds) {
+    if (seconds < 0) seconds = 0;
+    long s = long(seconds);
+    char buf[32];
+    if (s >= 3600) std::snprintf(buf, sizeof buf, "%ld:%02ld:%02ld", s / 3600, (s / 60) % 60, s % 60);
+    else std::snprintf(buf, sizeof buf, "%ld:%02ld", s / 60, s % 60);
+    return buf;
+}
+
+std::string fmt_num(double v, int decimals) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.*f", decimals, v);
+    return buf;
+}
+
+} // namespace ui

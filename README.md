@@ -1,0 +1,92 @@
+# Studify
+
+Studio trasformato in un roguelike. Le regole complete sono in [DESIGN.md](DESIGN.md).
+
+## Installazione
+
+Clona o copia la cartella, poi:
+
+| Sistema | Installa | Gioca |
+|---|---|---|
+| macOS | `./install.sh` | `./play.sh` |
+| Linux (apt, dnf, pacman) | `./install.sh` | `./play.sh` |
+| Windows | doppio clic su `install.bat` | doppio clic su `play.bat` |
+
+L'installer aggiunge solo ciò che manca: compilatore C++, CMake, TeX Live, Claude Code. Poi compila il gioco
+(la prima volta scarica raylib e nlohmann/json, circa un minuto) e lancia i test. Si può rilanciare quando si vuole.
+Dopo l'installazione, lancia `claude` una volta in un terminale per fare il login.
+
+A mano, con compilatore e CMake già presenti:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release
+```
+
+`-DSTUDIFY_SYSTEM_DEPS=ON` usa raylib e nlohmann/json già installati invece di scaricarli.
+
+## Dati
+
+| Percorso | Contenuto |
+|---|---|
+| `worlds/<nome>/world.json` | Il world: esame, argomenti, mappa delle pagine |
+| `worlds/<nome>/progress.json` | Progresso e velocità personale (creato dall'app) |
+| `data/meta_shop.json` | Premi del meta shop e durata di partenza |
+| `save/profile.json` | Score, token, cronometro totale, durate reali dei premi |
+| `save/run.json` | La run in corso |
+| `save/log.jsonl` | Ogni evento con timestamp: il dataset per tarare l'inflazione |
+
+Tutti i tempi sono timestamp: chiudere l'app non ferma nulla. Una stanza aperta continua a scorrere,
+e al riavvio si applicano cuori persi e run scadute.
+
+## Scrivere un world a mano
+
+Finché il Demiurgo non lo genera dai PDF con Claude Code, un world si scrive così:
+
+```json
+{
+  "name": "Analisi 2",
+  "exam": { "date": "2027-01-20", "cfu": 9, "target_grade": 27, "type": "scritto" },
+  "topics": [
+    { "id": "t1", "title": "Integrali doppi" },
+    { "id": "t2", "title": "Integrali tripli", "requires": ["t1"] }
+  ],
+  "page_ranges": [
+    { "source": "dispense.pdf", "from": 1,  "to": 40, "topic": "t1", "difficulty": 3, "est_minutes": 5 },
+    { "source": "dispense.pdf", "from": 41, "to": 90, "topic": "t2", "difficulty": 4, "est_minutes": 7 }
+  ]
+}
+```
+
+`page_ranges` raggruppa pagine con le stesse caratteristiche; in alternativa `pages` le elenca una per una
+(`source`, `page`, `topic`, `difficulty` 1-5, `est_minutes`). Le stime iniziali contano poco: l'app le corregge
+con i tuoi tempi reali, partendo da 3 stanze di calibrazione con tempo generoso.
+
+## Tappa 1: semplificazioni
+
+Rispetto al design completo, in attesa delle tappe successive:
+
+- La mappa di ogni piano è un percorso lineare (stanze e break room), senza bivi.
+- L'ultima stanza di ogni piano è una stanza grande al posto del boss.
+- Solo stanze di teoria; niente coins, item, pickup, eventi.
+- Il megatoken cade raramente dalle stanze (1%, 3% da quelle grandi).
+- Il tasso di cambio del meta shop è fisso a 2 minuti di studio per minuto di svago (`exchange_rate` in `save/profile.json`).
+- Cleared room si attiva dopo il primo minuto.
+
+## Il Demiurgo da terminale
+
+```sh
+./build/studify_demiurge new <cartella_materiale> "Nome materia" [AAAA-MM-GG]
+./build/studify_demiurge run worlds/<nome>     # riprende un world interrotto
+```
+
+Se il limite di utilizzo di Claude finisce, il Demiurgo aspetta l'ora di reset e riprende da solo.
+Ogni chiamata ai sub-agenti è registrata in `worlds/<nome>/demiurge/calls/` (prompt, risposta, errori).
+
+## Debug
+
+- `STUDIFY_SAVE_DIR=<dir>` usa un'altra cartella di salvataggio.
+- `STUDIFY_SHOT=<file.png>` salva uno screenshot dopo 2 secondi ed esce.
+- `STUDIFY_DEMO=clear|death|shop` apre direttamente un overlay o lo shop.
+- `STUDIFY_ROOT=<dir>` indica la cartella del gioco se l'eseguibile è stato spostato.

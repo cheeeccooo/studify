@@ -1,0 +1,148 @@
+#pragma once
+// Stato condiviso dell'app e funzioni comuni alle schermate.
+#include <map>
+#include <memory>
+#include <random>
+#include <string>
+#include <vector>
+
+#include <raylib.h>
+
+#include "ai/demiurge.hpp"
+#include "core/run.hpp"
+#include "core/settings.hpp"
+#include "ui/audio.hpp"
+#include "ui/ui.hpp"
+
+namespace sapp {
+
+using namespace st;
+namespace col = ui::col;
+
+enum class Screen { Start, Worlds, WorldDetail, NewWorld, QuickPlay, Settings, Shop, Run };
+enum class Overlay { None, Clear, Death };
+
+struct Particle {
+    Vector2 p, v;
+    Color c;
+    float rot, vr, size;
+};
+
+// Riepilogo di un world per la lista, senza tenerlo tutto in memoria.
+struct WorldEntry {
+    std::string dir;
+    std::string name;
+    bool built = false;
+    std::string error;
+    int pages_total = 0;
+    int pages_done = 0;
+    int exercises = 0;
+    int capabilities = 0;
+    std::string exam_date;
+    bool quick = false;  // partita rapida (cartella quick/)
+    bool parked = false; // partita rapida salvata a un checkpoint
+};
+
+struct NewWorldForm {
+    ui::TextField name, material, exam_date, target_grade, cfu;
+    std::string error;
+    bool quick = false;
+};
+
+struct App {
+    std::string root;
+    std::string save_dir;
+    std::string profile_path, run_path, log_path, settings_path;
+
+    Settings settings;
+    Profile profile;
+    std::vector<RewardDef> shop;
+    std::string shop_error;
+    std::string claude_version; // vuota = Claude Code non trovato
+
+    std::vector<WorldEntry> worlds;
+    std::map<std::string, std::pair<long long, WorldEntry>> world_cache; // dir -> (mtime, riepilogo)
+    double worlds_refreshed = 0;
+
+    // World aperto (dettaglio o run)
+    World world;
+    WorldProgress progress;
+    bool has_world = false;
+    std::string world_error;
+    std::string detail_dir; // world mostrato nel dettaglio (anche se non ancora costruito)
+
+    std::unique_ptr<ai::Demiurge> demiurge;
+    NewWorldForm form;
+    ui::TextField claude_field;
+
+    Game game;
+    bool has_run = false;
+
+    Screen screen = Screen::Start;
+    Overlay overlay = Overlay::None;
+    double overlay_t0 = 0;
+    RoomResult last_clear;
+    double death_lost = 0;
+    std::vector<Particle> particles;
+    double hurt_until = 0;
+    double confirm_until = 0; // conferme a doppio clic (abbandono, eliminazione)
+    std::string toast;
+    double toast_until = 0;
+    bool enter_consumed = false;
+    double last_save = 0;
+    float scroll = 0;
+    bool quit = false;
+    std::string material_checked; // cartella del form già contata
+    int material_files = -1;
+
+    audio::Sounds snd{};
+    std::mt19937_64 rng{std::random_device{}()};
+};
+
+extern App* app;
+
+double now_s();
+void save_all();
+void save_settings_now();
+bool open_world(const std::string& dir); // carica world e progresso
+void refresh_worlds(bool force = false);
+void go(Screen s);
+void show_toast(const std::string& s, double seconds = 3.5);
+bool run_active();
+void start_new_run(int lap, bool quick = false);
+bool is_quick_dir(const std::string& dir);
+void close_run();
+std::string parked_run_path(const std::string& world_dir);
+void park_run();                             // partita rapida: salva al checkpoint ed esce
+bool resume_parked(const std::string& dir);  // riprende una partita rapida salvata
+void spawn_confetti(int n);
+void handle_events(const std::vector<Event>& events);
+void start_demiurge(const std::string& world_dir);
+ai::Status demiurge_status(const std::string& world_dir);
+
+// "il 14/10 alle 19:01" per un istante futuro (stringa vuota se è passato)
+std::string fmt_when(double t);
+
+bool btn(Rectangle r, const std::string& label, bool enabled = true, Color base = col::red, float size = 22);
+bool enter_pressed();
+bool back_pressed(); // Esc
+int days_until(const std::string& date);
+const Page& page_at(int idx);
+void draw_title(const std::string& title, const std::string& subtitle = "");
+
+// Schermate
+void draw_start(double now);
+void draw_worlds(double now);
+void draw_world_detail(double now);
+void draw_new_world(double now);
+void draw_quick_play(double now);
+void draw_settings(double now);
+void draw_shop(double now);
+void draw_run(double now);
+void draw_overlay(double now);
+void update_particles(float dt);
+void draw_hurt_flash(double now);
+void draw_toast(double now);
+std::string window_title(double now);
+
+} // namespace sapp

@@ -1,0 +1,97 @@
+#pragma once
+#include <array>
+#include <string>
+#include <vector>
+
+namespace st {
+
+struct Page {
+    std::string source;       // relativo alla cartella del world (library/...) o nome libero
+    int page = 0;             // indice fisico nel PDF
+    std::string topic;
+    int difficulty = 3;       // 1..5
+    double est_minutes = 5.0; // stima del Demiurgo (o scritta a mano)
+    std::vector<std::string> capabilities;
+    std::string summary;
+};
+
+struct Capability {
+    std::string id;
+    std::string topic;
+    std::string text;
+};
+
+// Esercizio o quesito d'esame indicizzato dal Demiurgo (usato dalle stanze di esercizi, tappa 6).
+struct Exercise {
+    std::string id;
+    std::string source;
+    int page = 0;
+    int end_page = 0;
+    std::string label;
+    std::string kind; // "esercizio" | "quesito_esame"
+    std::string statement;
+    std::vector<std::string> requires_;
+    std::vector<std::string> capabilities;
+    int difficulty = 3;
+    double est_minutes = 10;
+    std::string solution_source;
+    int solution_page = 0;
+};
+
+struct Topic {
+    std::string id;
+    std::string title;
+    std::vector<std::string> requires_;
+};
+
+struct Exam {
+    std::string date;
+    int cfu = 0;
+    int target_grade = 0;
+    std::string type;
+};
+
+struct World {
+    std::string name;
+    std::string dir;
+    Exam exam;
+    std::vector<Topic> topics;
+    std::vector<Capability> capabilities;
+    std::vector<Page> pages; // in ordine di lettura
+    std::vector<Exercise> exercises;
+    std::string report;      // riepilogo del Demiurgo
+    bool by_demiurge = false;
+
+    // Percorso assoluto di un file della libreria, o vuoto se non esiste.
+    std::string resolve(const std::string& source) const;
+
+    const Topic* topic(const std::string& id) const;
+};
+
+// Progresso del giocatore su un world. La teoria è lineare: next_page è il primo indice non completato.
+struct WorldProgress {
+    int next_page = 0;
+    int rooms_cleared = 0;
+    std::array<double, 5> speed{1, 1, 1, 1, 1}; // minuti reali / minuti stimati, per difficoltà
+};
+
+constexpr int kCalibrationRooms = 3;
+
+// Carica worlds/<dir>/world.json. Accetta sia "pages" sia "page_ranges" (comodo da scrivere a mano).
+World load_world(const std::string& dir);
+std::vector<std::string> list_worlds(const std::string& worlds_root);
+
+// Minuti stimati per le pagine [from, to), corretti con la velocità personale.
+double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to);
+// Aggiorna la velocità personale dopo una stanza: actual_minutes reali per le pagine [from, to).
+void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes);
+
+struct TopicProgress {
+    std::string title;
+    int done = 0;
+    int total = 0;
+};
+// Platinamento delle lezioni (solo pagine, per ora): totale e per argomento.
+std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p);
+
+} // namespace st

@@ -1,0 +1,51 @@
+#pragma once
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace st {
+
+constexpr double kTokenMinutes = 10.0;
+constexpr double kMegatokenMinutes = 30.0;
+
+// Premio del meta shop. "token" aggiunge un token; "session" apre una sessione di svago senza durata fissa.
+struct RewardDef {
+    std::string id;
+    std::string name;
+    std::string kind; // "token" | "session"
+    double default_minutes = 20;
+};
+
+struct LeisureSession {
+    std::string reward_id;
+    double start = 0;
+    double price = 0;
+};
+
+// Tutto ciò che sopravvive alle run.
+struct Profile {
+    double score = 0; // minuti di studio incassati, da spendere nel meta shop
+    int tokens = 0;
+    int megatokens = 0;
+    double total_study_seconds = 0; // cronometro totale: solo tempo dentro le stanze
+    int rooms_cleared = 0;
+    int runs_completed = 0;
+    int runs_lost = 0;
+    double exchange_rate = 2.0; // minuti di studio per minuto di svago (l'inflazione lo cambierà)
+    std::string selected_world;
+    std::map<std::string, std::vector<double>> leisure_history; // minuti reali per premio
+    std::optional<LeisureSession> active_session;
+};
+
+std::vector<RewardDef> load_meta_shop(const std::string& path);
+
+// Durata media degli ultimi utilizzi reali, o quella di default se non ce ne sono.
+double average_minutes(const Profile& p, const RewardDef& r);
+double price(const Profile& p, const RewardDef& r);
+
+bool buy(Profile& p, const RewardDef& r, double now);
+// Chiude la sessione di svago aperta e ne registra la durata. Ritorna i minuti.
+double end_session(Profile& p, double now);
+
+} // namespace st

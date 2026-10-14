@@ -1,0 +1,436 @@
+{
+ "inventory": {
+  "type": "object",
+  "properties": {
+   "files": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "libro",
+        "dispensa",
+        "slide",
+        "appunti",
+        "scheda_esercizi",
+        "eserciziario",
+        "esame",
+        "esame_con_soluzioni",
+        "soluzioni",
+        "formulario",
+        "programma",
+        "altro"
+       ]
+      },
+      "title": {
+       "type": "string"
+      },
+      "date": {
+       "type": "string"
+      },
+      "exam_type": {
+       "type": "string"
+      },
+      "pages": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "topics": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "notes": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "kind",
+      "title",
+      "date",
+      "exam_type",
+      "pages",
+      "topics",
+      "notes"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  "required": [
+   "files"
+  ],
+  "additionalProperties": false
+ },
+ "plan": {
+  "type": "object",
+  "properties": {
+   "files": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "role": {
+       "type": "string",
+       "enum": [
+        "teoria",
+        "esercizi",
+        "esame",
+        "soluzioni",
+        "formulario",
+        "programma",
+        "altro"
+       ]
+      },
+      "library_path": {
+       "type": "string"
+      },
+      "solutions_of": {
+       "type": "string"
+      },
+      "duplicate_of": {
+       "type": "string"
+      },
+      "exclude_reason": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "role",
+      "library_path",
+      "solutions_of",
+      "duplicate_of",
+      "exclude_reason"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "theory_order": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   },
+   "notes": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "files",
+   "theory_order",
+   "notes"
+  ],
+  "additionalProperties": false
+ },
+ "program": {
+  "type": "object",
+  "properties": {
+   "topics": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      },
+      "requires": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "id",
+      "title",
+      "requires"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "capabilities": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "topic": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "topic",
+      "text"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "tasks": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "pages",
+        "exercises"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "file": {
+          "type": "string"
+         },
+         "from": {
+          "type": "integer",
+          "minimum": 1
+         },
+         "to": {
+          "type": "integer",
+          "minimum": 1
+         }
+        },
+        "required": [
+         "file",
+         "from",
+         "to"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "focus": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "kind",
+      "items",
+      "focus"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  "required": [
+   "topics",
+   "capabilities",
+   "tasks"
+  ],
+  "additionalProperties": false
+ },
+ "pages": {
+  "type": "object",
+  "properties": {
+   "pages": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "file": {
+       "type": "string"
+      },
+      "page": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "contenuto",
+        "copertina",
+        "indice",
+        "bianca",
+        "bibliografia",
+        "altro"
+       ]
+      },
+      "topic": {
+       "type": "string"
+      },
+      "difficulty": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 5
+      },
+      "est_minutes": {
+       "type": "number",
+       "minimum": 0
+      },
+      "capabilities": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "summary": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "file",
+      "page",
+      "kind",
+      "topic",
+      "difficulty",
+      "est_minutes",
+      "capabilities",
+      "summary"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  "required": [
+   "pages"
+  ],
+  "additionalProperties": false
+ },
+ "exercises": {
+  "type": "object",
+  "properties": {
+   "items": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "file": {
+       "type": "string"
+      },
+      "page": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "end_page": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "label": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "esercizio",
+        "quesito_esame"
+       ]
+      },
+      "statement": {
+       "type": "string"
+      },
+      "topics": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "capabilities": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "difficulty": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 5
+      },
+      "est_minutes": {
+       "type": "number",
+       "minimum": 0
+      },
+      "solution_file": {
+       "type": "string"
+      },
+      "solution_page": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "file",
+      "page",
+      "end_page",
+      "label",
+      "kind",
+      "statement",
+      "topics",
+      "capabilities",
+      "difficulty",
+      "est_minutes",
+      "solution_file",
+      "solution_page"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  "required": [
+   "items"
+  ],
+  "additionalProperties": false
+ },
+ "verify": {
+  "type": "object",
+  "properties": {
+   "gaps": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "capability": {
+       "type": "string"
+      },
+      "problem": {
+       "type": "string"
+      },
+      "proposal": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "capability",
+      "problem",
+      "proposal"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "report": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "gaps",
+   "report"
+  ],
+  "additionalProperties": false
+ }
+}

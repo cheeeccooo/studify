@@ -1,0 +1,644 @@
+# Studify — Design
+
+App personale di aiuto allo studio che trasforma lo studio in un roguelike alla *The Binding of Isaac*: ogni sessione è una run casuale fatta di stanze, con cuori, oggetti, mappa a bivi e premi reali da riscattare fuori dalla run.
+
+- **Utente**: uno solo, con ADHD, giocatore di roguelike. L'app non verrà pubblicata.
+- **Linguaggio**: C++.
+- **Piattaforme**: macOS, Windows, Linux. Un installer per sistema installa tutto il necessario (§15.3).
+- **AI**: Claude Code, nel ruolo del Demiurgo (§14). Nessuna AI locale.
+- **Requisiti esterni**: per ora solo **TeX Live** e **Claude Code**. Altre distribuzioni TeX e altri agenti potranno essere aggiunti in futuro.
+- **Stato del documento**: regole approvate. I numeri segnati *da tarare* sono valori di partenza, elencati in [Valori da tarare](#17-valori-da-tarare).
+
+---
+
+## 1. Principi
+
+1. **L'AI lavora fuori dalla run.** Costruisce il world e prepara il materiale in anticipo; durante una stanza non si aspetta mai una risposta dell'AI.
+2. **La run è deterministica dato il seed.** Mappa, stanze, tempi nascosti e drop derivano da un seed mostrato a schermo.
+3. **Niente ansia da countdown.** Il tempo limite è nascosto; i premi reali non hanno durata fissa.
+4. **Nessuna regola premia la velocità pura.** Si viene puniti per la lentezza eccessiva, non premiati per aver corso.
+5. **L'azzardo non tocca mai lo score.** Si rischiano solo risorse interne alla run.
+6. **Contenuti nei dati, non nel codice.** Item, eventi, mendicanti e stanze speciali sono file dati: aggiungerne non richiede di ricompilare.
+
+---
+
+## 2. Valute e risorse
+
+| Risorsa | Dove si ottiene | Dove si usa | Persistenza |
+|---|---|---|---|
+| **Score** | Stanze nemico e boss (minuti di studio) | Meta shop, fuori dalla run | Incassato solo a run finita |
+| **Coins** | Stanze, eventi, azzardo | Shop interno, mendicanti, azzardo | Solo dentro la run |
+| **Token** | Stanze (1 normale, 2 grande, 3+ boss), meta shop | Break room, patti col diavolo | Persistente |
+| **Megatoken** | Forzieri, drop molto raro | Break da 30 minuti in qualsiasi momento | Persistente |
+| **Batterie** | Ricompense, shop interno | Ricaricano l'item attivo | Solo dentro la run |
+| **Cuori** | Inizio run, pickup, cure | Si perdono con ritardi ed errori | Solo dentro la run |
+| **Chiavi, bombe** | Pickup | Eventi tra le stanze | Solo dentro la run |
+
+**Valori fissi: 1 token = 10 minuti di break, 1 megatoken = 30 minuti.** Sono gli unici valori che l'inflazione non tocca.
+
+---
+
+## 3. World
+
+Un world è un corso/esame. Lo costruisce il Demiurgo (§14) una volta, a partire dal materiale fornito. Per poco materiale o un solo capitolo c'è la partita rapida (§4.7), che non crea un world.
+
+### 3.1 Materiale in ingresso
+
+- Materiale di studio (libri, dispense, slide)
+- Programma del corso
+- Eserciziari
+- Prove d'esame passate
+- Dati dell'esame: data, CFU, voto obiettivo, tipo di prova
+
+### 3.2 Cosa produce l'AI
+
+- **Mappa delle pagine**: per ogni pagina, argomento, difficoltà e minuti stimati.
+- **Grafo dei prerequisiti**: quali argomenti servono per affrontarne altri.
+- **Indice degli esercizi**: per ogni esercizio, fonte, argomenti richiesti, difficoltà, minuti stimati.
+- **Indice delle prove d'esame**: ogni prova scomposta in quesiti, ciascuno con gli argomenti richiesti.
+- **Eventi a tema** (facoltativo): scene per gli intermezzi, ambientate nella materia.
+
+Schema indicativo di `world.json`:
+
+```json
+{
+  "name": "Analisi 2",
+  "exam": { "date": "2027-01-20", "cfu": 9, "target_grade": 27, "type": "scritto+orale" },
+  "topics": [
+    { "id": "t3", "title": "Integrali doppi", "requires": ["t1", "t2"] }
+  ],
+  "pages": [
+    { "source": "dispense.pdf", "page": 41, "topic": "t3", "difficulty": 4, "est_minutes": 6.5 }
+  ],
+  "exercises": [
+    { "id": "e17", "source": "eserciziario.pdf", "page": 12, "requires": ["t3"], "difficulty": 3, "est_minutes": 12 }
+  ],
+  "exams": [
+    { "id": "x2", "source": "esame_2025_06.pdf",
+      "questions": [ { "id": "x2q1", "requires": ["t1", "t3"], "est_minutes": 20 } ] }
+  ]
+}
+```
+
+### 3.3 Obiettivi page-wise
+
+Gli obiettivi di teoria sono del tipo **"arriva a pagina X"**, non "fai N pagine". La teoria è lineare: una stanza di teoria riparte sempre dalla prima pagina non ancora completata.
+
+### 3.4 Rispetto dello scope
+
+- Un argomento è **sbloccato** quando tutte le sue pagine di teoria sono completate.
+- Un esercizio o un quesito d'esame può uscire solo se **tutti** i suoi argomenti richiesti sono sbloccati. Al capitolo 3 non compaiono esercizi del capitolo 8.
+- I boss sono prove d'esame **adattate allo scope**: contengono solo quesiti sugli argomenti sbloccati.
+
+### 3.5 Materiale generato
+
+Se il materiale fornito non basta per lo scope attuale, l'AI ne produce di nuovo o adatta quello esistente, mantenendo stile e filo logico delle fonti. Ordine di preferenza:
+
+1. Esercizio preso direttamente dalle fonti
+2. Ibrido (esercizio delle fonti adattato allo scope)
+3. Generato ex novo
+
+Regole:
+
+- Il materiale generato è **etichettato** come tale nel PDF.
+- Viene prodotto **a lotti tra una run e l'altra**, mai durante una stanza.
+- Ogni esercizio ha un tasto **"esercizio sbagliato"** che lo scarta dal pool e non penalizza.
+- Il materiale generato **non conta** per il platinamento.
+
+### 3.6 Stime che si correggono
+
+I minuti stimati per pagina sono un punto di partenza. L'app li corregge con i tempi reali, tramite un fattore di velocità personale per world e per livello di difficoltà. Le prime 3-4 stanze di ogni world sono di calibrazione, con tempo nascosto generoso.
+
+### 3.7 Platinamento
+
+Percentuale di completamento del solo materiale originale:
+
+- **Totale** del world
+- **Per categoria**: lezioni (pagine), esercizi, prove d'esame
+- **Per argomento**
+- **Per capacità**: gli obiettivi che il Demiurgo ricava dal materiale (§14.1)
+
+---
+
+## 4. Run
+
+Una run è una sessione di studio su un world. È casuale, come una partita di Isaac: non si sa in anticipo a che pagina si arriverà o quanti esercizi si faranno.
+
+### 4.1 Struttura
+
+- La run è fatta di **piani**. Ogni piano è una mappa a nodi che termina con un **boss**.
+- Il **numero di piani è casuale e ignoto** al giocatore.
+- Dopo l'ultimo boss la run è **finita** e lo score viene incassato.
+
+### 4.2 Seed
+
+Ogni run ha un seed, mostrato a schermo, da cui derivano mappa, tipi di stanza, fattori casuali dei tempi nascosti e drop. Il contenuto (quali pagine, quali esercizi) dipende anche dal progresso nel world, quindi lo stesso seed non riproduce le stesse pagine.
+
+### 4.3 Mappa
+
+Mappa procedurale a nodi con bivi, nello stile di *Slay the Spire* / *Mewgenics*: si vede il percorso, si sceglie dove andare.
+
+| Nodo | Visibile sulla mappa | Contenuto |
+|---|---|---|
+| **Nemico** | Sì, ma **non** dice se è teoria o esercizi | Stanza di studio (§5) |
+| **Boss** | Sì | Prova d'esame adattata (§5.4) |
+| **Break room** | Sì | Unico posto dove spendere token (§8) |
+| **Shop** | Sì | Item, pickup, batterie, token, score e contenitori in cambio di coins (§9.5) |
+| **Tesoro** | Sì | Scelta di un item |
+| **Evento** | Sì | Scena con scelte (§11) |
+| **Azzardo** | Sì | Giochi d'azzardo e mendicanti (§11) |
+| **Diavolo** | Sì | Patti (§10.4) |
+| **Angel room** | No: appare dopo il boss se non si sono presi danni | §10.3 |
+| **Secret room** | No: si apre da certi eventi | Ricompensa extra |
+
+**Vincolo del generatore**: su qualunque percorso deve esserci una break room raggiungibile ogni 3-4 nodi (*da tarare*).
+
+### 4.4 Fine run, victory lap, abbandono
+
+- **Run finita**: lo score della run viene incassato.
+- **Victory lap**: a run finita si può iniziare subito una nuova run **tenendo oggetti e coins**. I premi della run precedente sono già incassati. Ogni lap alza la difficoltà (obiettivi più grandi, margine di tempo più stretto), per bilanciare gli oggetti accumulati.
+- **Abbandono**: se si molla a metà **si perde tutto** lo score della run, compresa la parte bloccata (§7.3), e i token guadagnati in quella run e non ancora spesi.
+
+### 4.5 Uscita di emergenza
+
+- Pausa gratuita che congela tutti i timer, per un massimo di **5 minuti**.
+- Se non si torna entro 5 minuti, la run è persa.
+- **Tre uscite di emergenza di fila** senza una stanza completata in mezzo contano come cheating: la run è persa.
+- Chiusura dell'app o crash valgono come assenza: lo stato è salvato con timestamp a ogni evento.
+
+### 4.6 Tempo tra le stanze
+
+Tra una stanza e l'altra c'è un timer di **5 minuti** per decidere che percorso prendere. Oltre, i reward accumulati nella run iniziano a calare:
+
+| Tempo fuori dalle stanze | Reward accumulati |
+|---|---|
+| 0 – 5 min | 100% |
+| 5 – 10 min | Calano progressivamente |
+| 10 min | Ridotti a **un quarto** |
+| 15 min | **Run persa** |
+
+- Il timer parte quando si esce da una stanza di studio e si ferma all'**Enter room** successivo o all'inizio di un break.
+- La riduzione colpisce lo score non ancora incassato, compresa la parte bloccata, ed è permanente: tornare non la annulla.
+- La stessa curva vale per il **break sforato** (§8.3).
+
+### 4.7 Partita rapida
+
+Per quando il materiale è poco, o si vuole fare un solo capitolo di una materia senza creare un world apposta.
+
+- Si carica il materiale; il Demiurgo lo elabora come per un world, ma senza dati d'esame e senza world permanente.
+- È **un'unica grande run** che finisce quando tutto il materiale caricato è platinato. Il numero di piani non è casuale: si va avanti finché c'è materiale.
+- **Checkpoint a fine piano**: lo score del piano viene incassato, i token passano al profilo e si può salvare e uscire. Alla ripresa si parte dal piano successivo, con oggetti e cuori del checkpoint.
+- Dentro un piano valgono tutte le regole normali. Abbandonare a metà piano fa perdere solo lo score non ancora incassato di quel piano; si riparte dall'ultimo checkpoint.
+- Senza data d'esame l'inflazione usa parametri neutri.
+- Il boss finale è **l'Enigmista**, una prova costruita sullo scope caricato: il Demiurgo appare solo nei world.
+
+---
+
+## 5. Stanze di studio
+
+Ogni stanza inizia con **Enter room** e finisce con **Cleared room**. Al clear partono animazione e suono di traguardo.
+
+### 5.1 Teoria (a tempo)
+
+- Obiettivo: "arriva a pagina X".
+- Timer nascosto (§6).
+- Score: minuti reali trascorsi nella stanza.
+
+### 5.2 Esercizi a tempo
+
+- L'app genera e mostra un **PDF scaricabile** con gli esercizi (LaTeX).
+- Timer nascosto e perdita di cuori per i ritardi, come nella teoria.
+- A fine stanza si aprono le soluzioni e si segna **giusto/sbagliato** per ogni esercizio (autocorrezione).
+- Score: minuti reali. **Bonus** crescente con il numero di risposte giuste.
+
+### 5.3 Esercizi hardcore
+
+- **Nessun timer.**
+- Ogni errore costa cuori (mezzo cuore per errore).
+- Score: tempo trascorso ÷ numero di quesiti, incassato **per ogni quesito giusto**.
+- **Tetto**: oltre 1,5 × il tempo stimato per quegli esercizi, i minuti non contano più.
+- **Grande bonus** se si completa senza perdere cuori.
+
+### 5.4 Boss
+
+- Prova d'esame adattata allo scope attuale, in PDF.
+- Può essere **a tempo** (regole §5.2) o **hardcore** (regole §5.3).
+- Dà più token (3 o più) e ricompense maggiori.
+- Se non si prendono danni nella stanza del boss, appare l'**angel room**.
+
+### 5.5 Boss finale: il Demiurgo
+
+Il boss finale dell'intero world è **il Demiurgo di quella materia** (es. *il Demiurgo dell'Analisi Vettoriale*): l'AI orchestratrice che ha costruito il world (§14) si presenta in persona. Batterlo significa essere più bravi dell'AI in quella materia.
+
+- È **l'ultimo passo per il platino**: senza batterlo il world non arriva al 100%.
+- È la prova d'esame più difficile che il Demiurgo sa costruire, sull'intero programma, con quesiti originali, ibridi e generati.
+- Si sblocca quando tutto il resto del world è completato (condizione esatta in §17).
+- Vincerlo dà la ricompensa più grande del world e un titolo permanente nel profilo.
+
+Nella partita rapida il boss finale è **l'Enigmista** (§4.7).
+
+### 5.6 Taglia
+
+Le stanze nemico possono essere **normali** (1 token) o **grandi** (2 token, obiettivo circa doppio).
+
+---
+
+## 6. Cronometri e tempo nascosto
+
+### 6.1 Cronometri a schermo
+
+- **Cronometro totale**: tempo di studio complessivo. Non si resetta mai e conta solo il tempo passato dentro le stanze.
+- **Cronometro di stanza**: più piccolo, mostra il tempo trascorso nella stanza corrente e si azzera a ogni stanza.
+
+### 6.2 Tempo nascosto
+
+Il giocatore vede il tempo trascorso ma **non il limite**.
+
+```
+tempo_nascosto = somma dei minuti stimati dell'obiettivo
+               × fattore di velocità personale
+               × fattore casuale (0,85 – 1,30, dal seed)
+```
+
+- Obiettivo di bilanciamento: battere il tempo nel 70-75% delle stanze (*da tarare*).
+- Al **Cleared room** viene sempre mostrato qual era il tempo da battere.
+- Il limite si rivela di fatto al primo mezzo cuore perso.
+
+---
+
+## 7. Cuori e morte
+
+### 7.1 Cuori
+
+- Si parte con **3 cuori**, divisi in mezzi cuori.
+- Il numero massimo (gli *slot*) può aumentare con gli item o diminuire con i patti col diavolo.
+
+### 7.2 Come si perdono
+
+- **Stanze a tempo** (teoria, esercizi, boss): mezzo cuore ogni volta che trascorre un intervallo pari al tempo nascosto (a 1×, 2×, 3×…).
+- **Stanze hardcore**: per ogni risposta sbagliata.
+- **Eventi, azzardo, patti**: secondo la scelta fatta.
+
+Non esiste più la riduzione progressiva del reward: il ritardo costa solo cuori.
+
+### 7.3 Morte
+
+Quando i cuori arrivano a zero:
+
+1. Si perde **metà dello score non bloccato** accumulato nella run.
+2. L'altra metà viene **bloccata**: non potrà più essere dimezzata.
+3. I cuori tornano pieni; **oggetti e coins restano**.
+4. Si continua a reward pieno. Un'altra morte dimezza solo lo score guadagnato dopo la precedente.
+
+Esempio: 80 di score → morte → 40 persi, 40 bloccati. Poi +60 → morte → 30 persi, 30 bloccati. Totale bloccato: 70.
+
+La parte bloccata **non** è al sicuro dall'abbandono: mollando la run si perde anche quella.
+
+---
+
+## 8. Break
+
+### 8.1 Break room
+
+- I token si spendono **solo** nelle break room della mappa.
+- Nella break room il token **si spende, non si compra**.
+- Di norma se ne può spendere **uno solo** per break room.
+- I token guadagnati in una run sono spendibili subito nelle break room della stessa run.
+- 1 token = 10 minuti. Parte un timer; alla scadenza suona un allarme.
+- Il break **non dà punti** e non conta nel cronometro totale.
+
+Gli item possono cambiare queste regole (più token per stanza, break più lunghi, break pagabile in coins): vedi §10.
+
+### 8.2 Megatoken
+
+- Molto raro: si trova soprattutto nei forzieri (§9.4).
+- Vale **30 minuti** di break.
+- Si può usare **in qualsiasi momento**, anche dentro una stanza: congela il timer nascosto e apre un break.
+
+### 8.3 Break sforato
+
+Alla scadenza del break (token o megatoken) suona l'allarme. Da lì vale la stessa curva del tempo tra le stanze (§4.6), contata dall'allarme:
+
+| Tempo dopo l'allarme | Reward accumulati |
+|---|---|
+| 0 – 5 min | 100% |
+| 5 – 10 min | Calano progressivamente |
+| 10 min | Ridotti a **un quarto** |
+| 15 min | **Run persa** |
+
+---
+
+## 9. Score e ricompense
+
+### 9.1 Score
+
+| Stanza | Score |
+|---|---|
+| Teoria | Minuti reali |
+| Esercizi a tempo | Minuti reali + bonus per le risposte giuste |
+| Hardcore | (minuti ÷ quesiti) × quesiti giusti, con tetto a 1,5 × il tempo stimato; grande bonus se senza danni |
+| Boss | Come esercizi a tempo o hardcore, con ricompense maggiori |
+
+La lentezza non conviene: restare troppo in una stanza a tempo fa perdere cuori, e morire dimezza tutto lo score accumulato.
+
+### 9.2 Quando si incassa
+
+- Lo score si accumula durante la run e viene incassato **solo se la run viene finita**.
+- Iniziare un victory lap incassa la run precedente.
+
+### 9.3 Ricompense
+
+Ogni stanza nemico dà token secondo la taglia (§5.6). I bonus (risposte giuste, hardcore senza danni, boss, eventi, tesori) pescano da queste ricompense:
+
+| Ricompensa | Contenuto |
+|---|---|
+| Coins | Valuta della run |
+| Pickup | Cuori, chiavi, bombe |
+| Batterie | Ricaricano l'item attivo |
+| Token | 10 minuti di break ciascuno |
+| Score | Minuti extra, soggetti alle stesse regole dello score di stanza |
+| Contenitori | Vedi §9.4 |
+
+### 9.4 Contenitori
+
+Contengono più ricompense insieme. Più sono rari, più roba e di qualità migliore contengono.
+
+| Contenitore | Rarità | Contenuto |
+|---|---|---|
+| **Sacchetto** | Comune | Alcune ricompense dal pool base (coins, pickup, batterie) |
+| **Cassa** | Rara | Più ricompense, pool base più token, score e a volte un item |
+| **Forziere** | Leggendaria | Pool leggendario: megatoken, item rari, grandi quantità di risorse |
+
+I contenuti si estraggono dal seed della run. I pool sono definiti in file dati.
+
+### 9.5 Shop interno
+
+Nodo della mappa, si paga in coins. Vende **tutto ciò che compare in §9.3 e §9.4**: pickup, batterie, token, score, sacchetti, casse, forzieri, oltre agli item. Prezzi e disponibilità dipendono dalla rarità.
+
+---
+
+## 10. Item
+
+Gli item valgono per la run in corso e per gli eventuali victory lap. Le sinergie verranno progettate più avanti; quella che segue è la dotazione iniziale.
+
+### 10.1 Attivi
+
+Uno slot. Si ricaricano completando stanze e con le **batterie**.
+
+| Item | Effetto |
+|---|---|
+| Clessidra | Rivela il tempo nascosto della stanza corrente |
+| Dado | Rigenera il contenuto della stanza prima di entrare |
+| Orologio rotto | Congela il timer nascosto per 3 minuti |
+
+### 10.2 Passivi
+
+Si accumulano.
+
+| Item | Effetto |
+|---|---|
+| Mappa | Rivela se i nodi nemico sono teoria o esercizi |
+| Scudo | Assorbe il primo mezzo cuore perso in ogni piano |
+| Salvadanaio | 1 token extra ogni 4 stanze |
+| Tessera sconto | Shop interno a -15% |
+| Quadrifoglio | Più probabilità di trovare un megatoken |
+| Tessera del bar | Nella break room si può comprare un break con le coins |
+| Doppio espresso | Nella break room si possono spendere 2 token |
+| Amaca | Ogni token speso vale 15 minuti invece di 10 |
+
+### 10.3 Angel room
+
+Appare dopo il boss **se non si sono presi danni nella stanza del boss**. Per ora contiene un solo item:
+
+| Item | Effetto |
+|---|---|
+| Aureola | Cura un cuore dopo ogni stanza nemico sconfitta |
+
+### 10.4 Diavolo
+
+È un nodo della mappa. Offre item forti in cambio di:
+
+- **token**, e/o
+- **cuori**: come danno immediato, oppure come **slot** permanente per la run (come in Isaac).
+
+---
+
+## 11. Eventi, pickup e azzardo
+
+### 11.1 Eventi
+
+Intermezzi tra una stanza e l'altra, nello stile di *Mewgenics*: una scena descritta a testo e alcune scelte. Alcune scelte richiedono un pickup.
+
+Esempio: *un muro crepato*. Usare una **bomba** può aprire una secret room, non fare nulla, oppure causare un malus.
+
+### 11.2 Pickup
+
+- **Cuori**: curano.
+- **Chiavi**: aprono scelte negli eventi (porte, lucchetti).
+- **Bombe**: aprono scelte negli eventi (muri, secret room).
+
+### 11.3 Azzardo
+
+- **Mendicanti**: si donano coins o cuori per una probabilità di ottenere item o pickup.
+- **Stanze d'azzardo**: giochi a esito casuale (slot machine, gioco delle tre carte).
+- Si possono puntare **solo coins, pickup e cuori**. Mai lo score, mai i token.
+
+---
+
+## 12. Meta shop
+
+Si usa **fuori dalle run** e si paga in score.
+
+| Premio | Note |
+|---|---|
+| Token | 1 token = 10 minuti di break |
+| 1 run di Isaac | Durata libera |
+| 1 boss di Silksong | Durata libera |
+| Video YouTube | Fasce da 10, 20, 30 minuti e oltre |
+
+### 12.1 Sessioni senza durata fissa
+
+I premi **non hanno un timer**: non devono mettere ansia. Quando la sessione finisce si preme un tasto, e l'app salva il tempo effettivamente speso.
+
+### 12.2 Prezzo
+
+```
+prezzo = durata media reale di quel premio × tasso di cambio
+```
+
+- La **durata media** si calcola dalle sessioni registrate. Se le run di Isaac si allungano, il loro prezzo sale.
+- Il **tasso di cambio** (minuti di studio per minuto di svago) è l'inflazione (§13).
+
+---
+
+## 13. Inflazione
+
+L'inflazione adatta l'economia agli impegni reali. I valori cambiano **solo tra una run e l'altra**, mai durante, e sono sempre limitati a un intervallo ammesso.
+
+### 13.1 Cosa modifica
+
+- Tasso di cambio del meta shop
+- Dimensione degli obiettivi delle stanze
+- Probabilità dei tipi di stanza (teoria, esercizi, hardcore)
+- Quantità di coins e frequenza dei drop
+
+Non modifica mai: il valore del token (10 minuti) e la regola dello score (minuti di studio).
+
+### 13.2 Pressione
+
+Il fattore principale:
+
+```
+pressione = ritmo necessario ÷ ritmo reale
+ritmo necessario = materiale rimanente ÷ ore disponibili prima dell'esame
+```
+
+Sopra 1 si è in ritardo. Quando la pressione sale si alzano le ricompense, **non** si stringono i tempi nascosti: stringerli spingerebbe a leggere male.
+
+### 13.3 Fattori
+
+- **Esame**: giorni mancanti, mole rimanente, difficoltà, CFU, voto obiettivo, tipo di prova, esami sovrapposti, conoscenza pregressa.
+- **Stato del giorno**: energia e sonno (auto-valutazione a inizio run), ora del giorno, ore libere oggi.
+- **Comportamento**: giorni consecutivi di studio, run abbandonate, morti per run, minuti medi per run.
+- **Economia**: score accumulato e non speso, velocità di spesa.
+
+---
+
+## 14. Il Demiurgo
+
+Il Demiurgo è l'agente che orchestra un world (o una partita rapida). Per ora è sempre **Claude Code**, invocato dall'app in modalità non interattiva (`claude -p`), con uscite in JSON validate da uno schema. Ogni chiamata gira in background e mai durante una stanza.
+
+È un **orchestratore di sub-agenti**: ragiona con il modello forte nelle fasi di decisione (piano della libreria, programma, verifica) e distribuisce il lavoro di massa (classificare i file, indicizzare pagine ed esercizi) a sub-agenti veloci che girano in parallelo. È l'orchestratore stesso a dividere il lavoro in unità e a dare a ogni sub-agente istruzioni mirate; l'app controlla che ogni pagina e ogni file siano coperti e completa la distribuzione se manca qualcosa.
+
+I sub-agenti sono processi `claude -p` separati, gestiti dall'app: ogni unità di lavoro salva il suo risultato, viene riprovata se fallisce e riprende da dove era rimasta se l'app viene chiusa. Gli agenti possono solo leggere (Read, Glob, Grep), e solo la cartella del materiale. Modelli e parallelismo si scelgono nei Settings (default: Opus per l'orchestratore, Sonnet per l'indicizzazione, Haiku per la ricognizione, 6 sub-agenti in parallelo).
+
+**Limite di utilizzo.** Il Demiurgo usa l'account Claude dell'utente, che ha limiti di utilizzo. Quando una chiamata segnala il limite raggiunto (errore 429, "You've hit your session limit · resets 7pm"), non è un errore: il Demiurgo legge l'ora di reset dal messaggio, ferma tutti i sub-agenti e riprende da solo a reset avvenuto (se l'ora non si riconosce, riprova ogni 30 minuti). Le chiamate fallite per il limite non consumano tentativi. L'attesa è salvata su disco: se l'app viene chiusa, al riavvio il Demiurgo riprende l'attesa o il lavoro. L'interfaccia mostra "il Demiurgo riposa, riprende alle …". Il gioco non dipende mai dal limite: le run usano solo il world già costruito.
+
+### 14.1 Cosa fa alla creazione
+
+Lavora a passi. Ogni passo salva il suo risultato, così un'interruzione non costringe a ricominciare da capo.
+
+1. **Inventario**: legge ogni file, ne riconosce il tipo (libro, dispensa, scheda, esame, soluzioni, formulario), abbina testi e soluzioni, riconosce duplicati e versioni diverse dello stesso documento.
+2. **Obiettivi e capacità**: dal programma, dagli esami e dal libro ricava cosa lo studente deve saper fare (es. "calcolare il flusso di un campo attraverso una superficie con il teorema della divergenza"). Ogni pagina, esercizio e quesito viene collegato alle capacità che allena.
+3. **Libreria ordinata**: costruisce in `worlds/<nome>/library/` una copia del materiale ordinata per argomento e tipo, con nomi uniformi (es. `esami/2023-06-21_scritto.pdf` e `esami/2023-06-21_scritto_soluzioni.pdf`).
+4. **Indicizzazione**: mappa delle pagine, prerequisiti, indice di esercizi e prove (§3.2).
+5. **Aggiunte e modifiche**: dove il materiale non basta o è poco chiaro, scrive materiale nuovo in LaTeX. Ogni aggiunta è etichettata **AGGIUNTO**, ogni intervento su materiale esistente **MODIFICATO**, sempre con il riferimento alla fonte.
+6. **Verifica**: controlla che ogni capacità sia coperta da materiale e che ogni file sia stato classificato.
+
+### 14.2 Regole sul materiale
+
+- **Gli originali non si toccano mai.** La cartella da cui viene caricato il materiale resta com'è; il Demiurgo lavora su copie.
+- **Niente viene cancellato.** Ciò che il Demiurgo ritiene superfluo o ripetuto viene escluso dalla libreria con il motivo scritto, e si può recuperare.
+- Le modifiche sono sempre visibili: l'utente vede cosa è originale, cosa è aggiunto e cosa è modificato.
+
+### 14.3 Compiti durante la vita del world
+
+| Compito | Quando | Uscita |
+|---|---|---|
+| Costruzione del world | Una volta per corso | `world.json`, `library/` |
+| Lotto di esercizi e prove adattate | Tra una run e l'altra | File LaTeX + soluzioni + metadati |
+| Eventi a tema | Alla creazione del world | File dati degli eventi |
+| Parametri dell'inflazione | A inizio run | Pochi numeri, limitati a intervalli ammessi |
+| Boss finale | Quando si sblocca | La prova del Demiurgo (§5.5) |
+
+Se il Demiurgo non risponde, l'app usa gli ultimi parametri validi e il materiale già in cache: una run si può sempre iniziare.
+
+---
+
+## 15. Architettura tecnica
+
+- **C++20**, build con CMake, su macOS, Windows e Linux.
+- **raylib** per finestra, animazioni e audio.
+- **nlohmann/json** per stato, world e file dati.
+- Le dipendenze C++ vengono scaricate da CMake a versione fissa (raylib 6.0, nlohmann/json 3.12.0): nessun gestore di pacchetti necessario.
+- **Font** incluso nel progetto (Fira Sans, licenza OFL): stesso aspetto su ogni sistema.
+- **TeX Live** per i PDF (`latexmk` + `pdflatex`).
+- **Visualizzazione PDF**: nella prima versione si apre in Anteprima; in seguito rendering dentro l'app con MuPDF.
+- **Tempo**: timestamp di sistema, non conteggio dei frame.
+- **Stile**: interfaccia minimale all'inizio; pixel art in un secondo momento.
+
+### 15.1 Moduli
+
+| Modulo | Responsabilità |
+|---|---|
+| `core` | Regole di gioco pure, senza grafica: run, stanze, cuori, score, economia. Testabile da solo |
+| `gen` | Generazione procedurale da seed: mappa, stanze, drop |
+| `world` | Caricamento del world, prerequisiti, progresso, platinamento |
+| `ai` | Chiamate a Claude Code, cache, validazione delle risposte |
+| `ui` | Schermate raylib, animazioni, suoni |
+| `save` | Salvataggio a ogni evento, log delle sessioni |
+
+### 15.2 Cartelle
+
+```
+Studify/
+  DESIGN.md
+  src/{core,gen,world,ai,ui,save}/
+  data/            item, eventi, stanze speciali (file dati)
+  assets/          suoni, font, sprite
+  worlds/<nome>/
+    library/       copia ordinata del materiale, con aggiunte e modifiche etichettate
+    world.json
+    generated/     LaTeX e PDF generati
+    progress.json
+  save/
+    profile.json   score, token, megatoken, durate medie dei premi
+    log.jsonl      ogni evento, con timestamp
+```
+
+### 15.3 Installazione
+
+| Sistema | Installer | Avvio |
+|---|---|---|
+| macOS | `./install.sh` (Xcode CLT, Homebrew, CMake, MacTeX, Claude Code) | `./play.sh` |
+| Linux | `./install.sh` (apt, dnf o pacman: compilatore, CMake, librerie X11/OpenGL/ALSA, TeX Live, Claude Code) | `./play.sh` |
+| Windows | `install.bat` (winget: Git, CMake, Visual Studio Build Tools, Claude Code; TeX Live dall'installer ufficiale) | `play.bat` |
+
+Gli installer saltano ciò che è già presente, compilano il gioco e lanciano i test. Una CI su GitHub compila e testa sui tre sistemi a ogni push.
+
+Fino alla V1 beta compresa il gioco si avvia con gli script `play`. La release vera avrà un'app installabile per ogni sistema (`.app` su macOS, installer su Windows, pacchetto su Linux).
+
+### 15.4 Navigazione
+
+- **Start**: Riprendi run (se ce n'è una aperta), Worlds, Partita rapida, Meta shop, Settings, Esci. Accanto, il profilo: cronometro totale, valute, sessione di svago in corso. In basso, cosa sta facendo il Demiurgo.
+- **Worlds**: la lista dei world con il platinamento, e *Crea nuovo world* (nome della materia, cartella del materiale trascinata sulla finestra, data d'esame, voto obiettivo, CFU).
+- **Dettaglio di un world**: platinamento per argomento, il riepilogo del Demiurgo, *Inizia run*, *Apri libreria*. Se il world è in costruzione: le fasi del Demiurgo, i sub-agenti al lavoro, il log, *Ferma* e *Riprendi*.
+- **Partita rapida**: carica materiale per una run unica con checkpoint.
+- **Settings**: volume, schermo intero, comando di Claude Code con verifica, modelli e parallelismo del Demiurgo, tasso di cambio del meta shop.
+- Durante una run, *Menu* torna allo start senza fermare i tempi.
+
+---
+
+## 16. Roadmap
+
+La prima tappa deve essere già usabile per studiare. La **V1 beta** contiene tutte le tappe in una prima versione giocabile, ed è quella che verrà provata su Windows tramite una repo GitHub privata.
+
+1. ✅ **Usabile subito** (fatta, con le semplificazioni elencate nel README): stanze di teoria su un world con mappa delle pagine, cronometri, tempo nascosto, cuori e morte, score, fine run e abbandono, uscita di emergenza, timer tra le stanze, token e break con regola del break sforato, meta shop con sessioni cronometrate.
+2. ✅ **Portabilità**: macOS, Windows, Linux, installer per sistema, dipendenze scaricate da CMake, font incluso, CI.
+3. ✅ **Il Demiurgo**: orchestratore con sub-agenti paralleli, costruzione del world dai PDF, capacità, libreria ordinata, menu di start, worlds e settings. Primo world: Analisi Vettoriale.
+4. **Partita rapida** con checkpoint.
+5. **Mappa e run**: generazione da seed, bivi, break room, coins, shop interno, tesoro, item, batterie, pickup, sacchetti, casse e forzieri, victory lap.
+6. **Esercizi e boss**: PDF in LaTeX, autocorrezione, hardcore, angel room, materiale generato, il Demiurgo come boss finale.
+7. **Caos**: eventi, chiavi e bombe, secret room, mendicanti, azzardo, diavolo.
+8. **Inflazione**: tasso di cambio e parametri calcolati dall'AI, tarati sui dati raccolti.
+
+---
+
+## 17. Punti aperti e valori da tarare
+
+Proposte non ancora confermate:
+
+- **Sblocco del Demiurgo**: lezioni, esercizi e prove d'esame originali completati, e ogni capacità allenata almeno una volta.
+- **Formato del Demiurgo**: simulazione d'esame completa alla durata reale dell'esame, con autocorrezione; si vince superandola con almeno il voto obiettivo senza morire. Rigiocabile in versioni più difficili.
+- **Abbandono in partita rapida**: perde solo lo score del piano in corso e riparte dall'ultimo checkpoint (§4.7).
+
+Valori di partenza da regolare giocando:
+
+- Forma della curva di calo dei reward (per ora lineare)
+- Fattore casuale del tempo nascosto (0,85–1,30)
+- Percentuale di stanze battute (70-75%)
+- Tetto hardcore (1,5×)
+- Frequenza delle break room (ogni 3-4 nodi)
+- Nodi per piano
+- Contenuto e prezzi di sacchetti, casse e forzieri
+- Probabilità dei megatoken

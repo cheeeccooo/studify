@@ -1,0 +1,844 @@
+#include "ai/demiurge.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cctype>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <thread>
+
+#include "ai/agent.hpp"
+
+namespace fs = std::filesystem;
+using nlohmann::json;
+
+namespace st::ai {
+
+namespace {
+
+constexpr int kSurveyBatch = 8;     // file per sub-agente di ricognizione
+constexpr int kMaxPagesPerTask = 20;
+constexpr int kMaxExercisePages = 25;
+constexpr int kMaxExerciseFiles = 4;
+
+double now_s() {
+    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+std::optional<json> read_json(const fs::path& p) {
+    std::ifstream in(p);
+    if (!in) return std::nullopt;
+    try {
+        return json::parse(in);
+    } catch (const json::exception&) {
+        return std::nullopt;
+    }
+}
+
+void write_json(const fs::path& p, const json& j) {
+    fs::create_directories(p.parent_path());
+    fs::path tmp = p;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp);
+        out << j.dump(1);
+    }
+    fs::rename(tmp, p);
+}
+
+std::string read_text(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    if (!in) throw std::runtime_error("file mancante: " + p.string());
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+std::string fill(std::string text, const std::vector<std::pair<std::string, std::string>>& vars) {
+    for (const auto& [k, v] : vars) {
+        std::string key = "{{" + k + "}}";
+        for (size_t pos = text.find(key); pos != std::string::npos; pos = text.find(key, pos + v.size()))
+            text.replace(pos, key.size(), v);
+    }
+    return text;
+}
+
+std::string lower(std::string s) {
+    for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+bool is_material(const fs::path& p) {
+    std::string ext = lower(p.extension().string());
+    return ext == ".pdf" || ext == ".tex" || ext == ".md" || ext == ".txt";
+}
+
+// Il percorso viene dal modello: lo si accetta solo se resta dentro la libreria.
+std::string sanitize_rel(const std::string& in) {
+    std::string out;
+    for (char c : in) {
+        unsigned char u = static_cast<unsigned char>(c);
+        if (std::isalnum(u) || c == '-' || c == '_' || c == '.' || c == '/') out += char(std::tolower(u));
+        else if (c == ' ' || c == '\\') out += c == ' ' ? '_' : '/';
+    }
+    std::vector<std::string> parts;
+    std::stringstream ss(out);
+    std::string part;
+    while (std::getline(ss, part, '/'))
+        if (!part.empty() && part != "." && part != "..") parts.push_back(part);
+    std::string res;
+    for (const auto& p : parts) res += (res.empty() ? "" : "/") + p;
+    return res;
+}
+
+std::string str(const json& j, const char* key) { return j.contains(key) && j[key].is_string() ? j[key].get<std::string>() : ""; }
+int num(const json& j, const char* key) { return j.contains(key) && j[key].is_number() ? j[key].get<int>() : 0; }
+
+} // namespace
+
+// ------------------------------------------------------------------ world e metadati
+
+std::string slugify(const std::string& name) {
+    std::string out;
+    bool dash = false;
+    for (char c : name) {
+        unsigned char u = static_cast<unsigned char>(c);
+        if (std::isalnum(u) && u < 128) {
+            out += char(std::tolower(u));
+            dash = false;
+        } else if (u < 128 && !dash && !out.empty()) {
+            out += '-';
+            dash = true;
+        }
+    }
+    while (!out.empty() && out.back() == '-') out.pop_back();
+    return out.empty() ? "world" : out;
+}
+
+std::string create_world(const std::string& worlds_root, const WorldMeta& meta, std::string* error) {
+    if (meta.name.empty()) {
+        *error = "Manca il nome della materia";
+        return "";
+    }
+    if (meta.material_dir.empty() || !fs::is_directory(meta.material_dir)) {
+        *error = "La cartella del materiale non esiste";
+        return "";
+    }
+    fs::path dir = fs::path(worlds_root) / slugify(meta.name);
+    if (fs::exists(dir)) {
+        *error = "Esiste già un world con questo nome";
+        return "";
+    }
+    json j = {{"name", meta.name},         {"material_dir", meta.material_dir}, {"exam_date", meta.exam_date},
+              {"exam_type", meta.exam_type}, {"cfu", meta.cfu},                   {"target_grade", meta.target_grade},
+              {"created", now_s()}};
+    write_json(dir / "demiurge" / "meta.json", j);
+    return dir.string();
+}
+
+std::optional<WorldMeta> load_meta(const std::string& world_dir) {
+    auto j = read_json(fs::path(world_dir) / "demiurge" / "meta.json");
+    if (!j) return std::nullopt;
+    WorldMeta m;
+    m.name = j->value("name", "");
+    m.material_dir = j->value("material_dir", "");
+    m.exam_date = j->value("exam_date", "");
+    m.exam_type = j->value("exam_type", "");
+    m.cfu = j->value("cfu", 0);
+    m.target_grade = j->value("target_grade", 0);
+    m.created = j->value("created", 0.0);
+    return m;
+}
+
+bool world_built(const std::string& world_dir) { return fs::exists(fs::path(world_dir) / "world.json"); }
+
+namespace {
+constexpr double kLockFresh = 20; // secondi: un lock più vecchio è di un processo morto
+fs::path lock_path(const std::string& world_dir) { return fs::path(world_dir) / "demiurge" / "lock"; }
+} // namespace
+
+bool busy_elsewhere(const std::string& world_dir) {
+    std::ifstream in(lock_path(world_dir));
+    double t = 0;
+    return in >> t && now_s() - t < kLockFresh;
+}
+
+const char* phase_name(Phase p) {
+    switch (p) {
+    case Phase::Survey: return "Ricognizione del materiale";
+    case Phase::Plan: return "Piano della libreria";
+    case Phase::Program: return "Programma e capacità";
+    case Phase::Index: return "Indicizzazione";
+    case Phase::Verify: return "Verifica";
+    case Phase::Assemble: return "Assemblaggio del world";
+    case Phase::Done: return "Completato";
+    }
+    return "";
+}
+
+Status load_status(const std::string& world_dir) {
+    Status s;
+    auto j = read_json(fs::path(world_dir) / "demiurge" / "status.json");
+    if (!j) return s;
+    s.phase = Phase(j->value("phase", 0));
+    s.done = j->value("done", 0);
+    s.total = j->value("total", 0);
+    s.finished = j->value("finished", false);
+    s.failed = j->value("failed", false);
+    s.error = j->value("error", "");
+    s.cost_usd = j->value("cost_usd", 0.0);
+    s.waiting_until = j->value("waiting_until", 0.0);
+    s.log = j->value("log", std::vector<std::string>{});
+    return s;
+}
+
+// ------------------------------------------------------------------ orchestrazione
+
+Demiurge::Demiurge(std::string root, std::string world_dir, Settings settings)
+    : root_(std::move(root)), world_dir_(std::move(world_dir)), settings_(std::move(settings)) {
+    dir_ = (fs::path(world_dir_) / "demiurge").string();
+    st_ = load_status(world_dir_);
+    st_.running = false;
+}
+
+Demiurge::~Demiurge() { stop(); }
+
+void Demiurge::start() {
+    if (thread_.joinable()) {
+        if (status().running) return;
+        thread_.join();
+    }
+    if (heartbeat_.joinable()) heartbeat_.join();
+    if (busy_elsewhere(world_dir_)) {
+        std::lock_guard lk(mu_);
+        st_.failed = true;
+        st_.error = "Il Demiurgo sta già lavorando a questo world in un'altra finestra";
+        return;
+    }
+    cancel_ = false;
+    {
+        std::lock_guard lk(mu_);
+        st_.running = true;
+        st_.failed = false;
+        st_.error.clear();
+        // Un'attesa salvata da una sessione precedente vale ancora
+        if (st_.waiting_until > now_s()) limit_until_ = st_.waiting_until;
+        else st_.waiting_until = 0;
+    }
+    {
+        std::ofstream(lock_path(world_dir_)) << std::to_string(now_s());
+    }
+    thread_ = std::thread([this] { run(); });
+    heartbeat_ = std::thread([this] {
+        while (status().running) {
+            std::ofstream(lock_path(world_dir_)) << std::to_string(now_s());
+            for (int i = 0; i < 25 && status().running; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+        std::error_code ec;
+        fs::remove(lock_path(world_dir_), ec);
+    });
+}
+
+void Demiurge::stop() {
+    cancel_ = true;
+    if (thread_.joinable()) thread_.join();
+    if (heartbeat_.joinable()) heartbeat_.join();
+}
+
+Status Demiurge::status() const {
+    std::lock_guard lk(mu_);
+    return st_;
+}
+
+void Demiurge::set_phase(Phase p, int total) {
+    {
+        std::lock_guard lk(mu_);
+        st_.phase = p;
+        st_.done = 0;
+        st_.total = total;
+    }
+    log(std::string("Fase: ") + phase_name(p));
+}
+
+void Demiurge::progress() {
+    {
+        std::lock_guard lk(mu_);
+        st_.done++;
+    }
+    save_status();
+}
+
+void Demiurge::add_cost(double c) {
+    std::lock_guard lk(mu_);
+    st_.cost_usd += c;
+}
+
+void Demiurge::log(const std::string& line) {
+    {
+        std::lock_guard lk(mu_);
+        st_.log.push_back(line);
+        if (st_.log.size() > 12) st_.log.erase(st_.log.begin());
+    }
+    std::ofstream out(fs::path(dir_) / "log.txt", std::ios::app);
+    out << line << '\n';
+    save_status();
+}
+
+void Demiurge::fail(const std::string& error) {
+    {
+        std::lock_guard lk(mu_);
+        st_.failed = true;
+        st_.error = error;
+    }
+    log("ERRORE: " + error);
+}
+
+void Demiurge::save_status() {
+    json j;
+    {
+        std::lock_guard lk(mu_);
+        j = {{"phase", int(st_.phase)}, {"done", st_.done},       {"total", st_.total},       {"finished", st_.finished},
+             {"failed", st_.failed},    {"error", st_.error},     {"cost_usd", st_.cost_usd}, {"log", st_.log},
+             {"waiting_until", st_.waiting_until}};
+    }
+    static std::mutex file_mu;
+    std::lock_guard lk(file_mu);
+    write_json(fs::path(dir_) / "status.json", j);
+}
+
+void Demiurge::hit_limit(double reset_at) {
+    double prev = limit_until_.load();
+    while (reset_at > prev && !limit_until_.compare_exchange_weak(prev, reset_at)) {
+    }
+    if (reset_at <= prev) return; // un altro sub-agente l'ha già segnalato
+    {
+        std::lock_guard lk(mu_);
+        st_.waiting_until = reset_at;
+    }
+    std::time_t t = std::time_t(reset_at);
+    char when[32];
+    std::strftime(when, sizeof when, "%d/%m alle %H:%M", std::localtime(&t));
+    log(std::string("Limite di utilizzo di Claude raggiunto: il Demiurgo riposa e riprende il ") + when);
+}
+
+bool Demiurge::wait_for_limit() {
+    bool waited = false;
+    while (!cancelled() && now_s() < limit_until_.load()) {
+        waited = true;
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+    if (waited && !cancelled()) {
+        bool first = false;
+        {
+            std::lock_guard lk(mu_);
+            first = st_.waiting_until > 0;
+            st_.waiting_until = 0;
+        }
+        if (first) log("Il Demiurgo si risveglia: riprendo il lavoro");
+    }
+    return !cancelled();
+}
+
+bool Demiurge::call(const std::string& tag, const std::string& template_name, const std::string& schema_name,
+                    const std::vector<std::pair<std::string, std::string>>& vars, const std::string& model,
+                    const std::string& out_path) {
+    if (fs::exists(out_path)) return true; // fatto in una sessione precedente
+    AgentCall c;
+    c.tag = tag;
+    c.prompt = fill(read_text(fs::path(root_) / "data" / "demiurge" / (template_name + ".md")), vars);
+    c.schema = schemas_.at(schema_name);
+    c.model = model;
+    c.read_dirs = {meta_.material_dir};
+    c.work_dir = dir_;
+    std::string last;
+    // I fallimenti per limite di utilizzo non contano come tentativi: si aspetta il reset e si riprova.
+    for (int attempt = 0; attempt < 3 && wait_for_limit();) {
+        {
+            std::lock_guard lk(mu_);
+            st_.active++;
+        }
+        AgentResult r = run_agent(settings_.claude_command, c, &cancel_);
+        {
+            std::lock_guard lk(mu_);
+            st_.active--;
+        }
+        add_cost(r.cost_usd);
+        if (r.limited) {
+            hit_limit(r.reset_at);
+            continue;
+        }
+        ++attempt;
+        if (r.ok) {
+            write_json(out_path, r.output);
+            log(tag + " fatto in " + std::to_string(int(r.seconds)) + " s");
+            return true;
+        }
+        last = r.error;
+        if (!cancelled()) log(tag + ": tentativo " + std::to_string(attempt) + " fallito, " + r.error);
+        if (last.rfind("Claude Code non trovato", 0) == 0) break;
+    }
+    if (!cancelled()) fail(tag + ": " + last);
+    return false;
+}
+
+bool Demiurge::parallel(std::vector<std::function<bool()>> jobs) {
+    std::atomic<size_t> next{0};
+    std::atomic<bool> ok{true};
+    int n = std::max(1, std::min<int>(settings_.parallel_jobs, int(jobs.size())));
+    std::vector<std::thread> workers;
+    for (int i = 0; i < n; ++i)
+        workers.emplace_back([&] {
+            while (ok && !cancelled()) {
+                size_t k = next++;
+                if (k >= jobs.size()) break;
+                if (!jobs[k]()) ok = false;
+                else progress();
+            }
+        });
+    for (auto& w : workers) w.join();
+    return ok && !cancelled();
+}
+
+void Demiurge::run() {
+    bool ok = false;
+    try {
+        auto m = load_meta(world_dir_);
+        if (!m) throw std::runtime_error("meta.json mancante");
+        meta_ = *m;
+        auto schemas = read_json(fs::path(root_) / "data" / "demiurge" / "schemas.json");
+        if (!schemas) throw std::runtime_error("data/demiurge/schemas.json mancante");
+        schemas_ = *schemas;
+        log("Il Demiurgo di " + meta_.name + " si è risvegliato");
+        ok = survey() && plan() && program() && index() && verify() && assemble();
+    } catch (const std::exception& e) {
+        fail(e.what());
+    }
+    {
+        std::lock_guard lk(mu_);
+        st_.running = false;
+        st_.active = 0;
+        if (ok) {
+            st_.finished = true;
+            st_.phase = Phase::Done;
+        }
+    }
+    if (ok) log("World pronto");
+    else if (cancelled()) log("Demiurgo fermato: riprenderà da qui");
+    save_status();
+}
+
+// ------------------------------------------------------------------ fasi
+
+bool Demiurge::survey() {
+    fs::path files_path = fs::path(dir_) / "files.json";
+    if (auto saved = read_json(files_path)) {
+        for (const auto& f : *saved) files_.emplace_back(f.at("id"), f.at("path"));
+    } else {
+        std::vector<std::string> paths;
+        for (const auto& e : fs::recursive_directory_iterator(meta_.material_dir, fs::directory_options::skip_permission_denied)) {
+            if (!e.is_regular_file() || !is_material(e.path())) continue;
+            fs::path rel = fs::relative(e.path(), meta_.material_dir);
+            bool hidden = false;
+            for (const auto& part : rel)
+                if (!part.empty() && part.string()[0] == '.') hidden = true;
+            if (!hidden) paths.push_back(e.path().string());
+        }
+        std::sort(paths.begin(), paths.end());
+        json arr = json::array();
+        char id[16];
+        for (size_t i = 0; i < paths.size(); ++i) {
+            std::snprintf(id, sizeof id, "f%03zu", i + 1);
+            files_.emplace_back(id, paths[i]);
+            arr.push_back({{"id", id}, {"path", paths[i]}});
+        }
+        write_json(files_path, arr);
+    }
+    if (files_.empty()) {
+        fail("Nessun file utilizzabile nella cartella (PDF, .tex, .md, .txt)");
+        return false;
+    }
+
+    int batches = int((files_.size() + kSurveyBatch - 1) / kSurveyBatch);
+    set_phase(Phase::Survey, batches);
+    std::vector<std::function<bool()>> jobs;
+    for (int b = 0; b < batches; ++b) {
+        jobs.push_back([this, b] {
+            std::string list;
+            for (size_t i = size_t(b) * kSurveyBatch; i < std::min(files_.size(), size_t(b + 1) * kSurveyBatch); ++i)
+                list += "- `" + files_[i].first + "`: `" + files_[i].second + "`\n";
+            char tag[32];
+            std::snprintf(tag, sizeof tag, "ricognizione_%02d", b + 1);
+            return call(tag, "inventory", "inventory", {{"SUBJECT", meta_.name}, {"FILES", list}}, settings_.model_fast,
+                        (fs::path(dir_) / "survey" / (std::string(tag) + ".json")).string());
+        });
+    }
+    if (!parallel(jobs)) return false;
+
+    // Unione: ogni file deve comparire, anche se un sub-agente l'ha saltato.
+    std::map<std::string, json> by_id;
+    for (const auto& e : fs::directory_iterator(fs::path(dir_) / "survey"))
+        if (auto j = read_json(e.path()))
+            for (const auto& f : j->value("files", json::array())) by_id[str(f, "id")] = f;
+    json inventory = json::array();
+    for (const auto& [id, path] : files_) {
+        json f = by_id.count(id) ? by_id[id]
+                                 : json{{"id", id}, {"kind", "altro"}, {"title", fs::path(path).filename().string()},
+                                        {"date", ""}, {"exam_type", ""}, {"pages", 0}, {"topics", json::array()},
+                                        {"notes", "non classificato dalla ricognizione"}};
+        f["path"] = path;
+        inventory.push_back(f);
+    }
+    write_json(fs::path(dir_) / "inventory.json", inventory);
+    log("Ricognizione: " + std::to_string(inventory.size()) + " file");
+    return true;
+}
+
+bool Demiurge::plan() {
+    set_phase(Phase::Plan, 1);
+    fs::path out = fs::path(dir_) / "plan.json";
+    auto inventory = read_json(fs::path(dir_) / "inventory.json");
+    if (!call("piano", "plan", "plan", {{"SUBJECT", meta_.name}, {"INVENTORY", inventory->dump(1)}}, settings_.model_think,
+              out.string()))
+        return false;
+    progress();
+    return true;
+}
+
+bool Demiurge::program() {
+    set_phase(Phase::Program, 1);
+    json inventory = *read_json(fs::path(dir_) / "inventory.json");
+    json plan = *read_json(fs::path(dir_) / "plan.json");
+    std::map<std::string, json> inv;
+    for (const auto& f : inventory) inv[str(f, "id")] = f;
+
+    // Libreria inclusa, con ciò che serve all'orchestratore per distribuire il lavoro.
+    json lib = {{"theory_order", plan.value("theory_order", json::array())}, {"files", json::array()}};
+    for (const auto& p : plan.value("files", json::array())) {
+        if (!str(p, "exclude_reason").empty() || !str(p, "duplicate_of").empty()) continue;
+        const json& f = inv[str(p, "id")];
+        lib["files"].push_back({{"id", str(p, "id")}, {"role", str(p, "role")}, {"title", str(f, "title")},
+                                {"kind", str(f, "kind")}, {"pages", num(f, "pages")}, {"path", str(f, "path")},
+                                {"solutions_of", str(p, "solutions_of")}, {"notes", str(f, "notes")}});
+    }
+    fs::path out = fs::path(dir_) / "program.json";
+    if (!call("programma", "program", "program", {{"SUBJECT", meta_.name}, {"PLAN", lib.dump(1)}}, settings_.model_think,
+              out.string()))
+        return false;
+    progress();
+
+    // Verifica della distribuzione: ogni pagina di teoria e ogni file di esercizi deve essere coperto.
+    fs::path tasks_path = fs::path(dir_) / "tasks.json";
+    if (fs::exists(tasks_path)) return true;
+    json prog = *read_json(out);
+    std::map<std::string, std::string> role;
+    std::map<std::string, std::string> solutions_of;
+    for (const auto& f : lib["files"]) {
+        role[str(f, "id")] = str(f, "role");
+        if (!str(f, "solutions_of").empty()) solutions_of[str(f, "id")] = str(f, "solutions_of");
+    }
+    std::vector<std::string> theory;
+    for (const auto& j : lib["theory_order"]) {
+        std::string id = j.is_string() ? j.get<std::string>() : "";
+        if (role.count(id) && std::find(theory.begin(), theory.end(), id) == theory.end()) theory.push_back(id);
+    }
+    for (const auto& [id, r] : role)
+        if (r == "teoria" && std::find(theory.begin(), theory.end(), id) == theory.end()) theory.push_back(id);
+
+    auto pages_of = [&](const std::string& id) { return num(inv[id], "pages"); };
+    std::map<std::string, std::vector<bool>> covered;
+    std::set<std::string> ex_covered;
+    json tasks = json::array();
+    for (const auto& t : prog.value("tasks", json::array())) {
+        json items = json::array();
+        for (const auto& it : t.value("items", json::array())) {
+            std::string id = str(it, "file");
+            if (!role.count(id)) continue;
+            int pages = pages_of(id), from = std::max(1, num(it, "from")), to = num(it, "to");
+            if (pages > 0) to = std::min(to, pages);
+            if (to < from) continue;
+            items.push_back({{"file", id}, {"from", from}, {"to", to}});
+            if (str(t, "kind") == "pages") {
+                auto& c = covered[id];
+                if (int(c.size()) < to + 1) c.resize(size_t(to + 1), false);
+                for (int p = from; p <= to; ++p) c[size_t(p)] = true;
+            } else {
+                ex_covered.insert(id);
+            }
+        }
+        if (!items.empty()) tasks.push_back({{"kind", str(t, "kind")}, {"items", items}, {"focus", str(t, "focus")}});
+    }
+    int added = 0;
+    for (const auto& id : theory) {
+        int pages = pages_of(id);
+        if (pages <= 0) pages = 40; // sconosciute: il sub-agente si ferma alla fine del file
+        auto& c = covered[id];
+        c.resize(size_t(std::max<int>(int(c.size()), pages + 1)), false);
+        for (int p = 1; p <= pages;) {
+            if (c[size_t(p)]) {
+                ++p;
+                continue;
+            }
+            int from = p;
+            while (p <= pages && !c[size_t(p)] && p - from < kMaxPagesPerTask) ++p;
+            tasks.push_back({{"kind", "pages"}, {"items", json::array({{{"file", id}, {"from", from}, {"to", p - 1}}})},
+                             {"focus", "Pagine non assegnate dall'orchestratore."}});
+            added++;
+        }
+    }
+    json group = json::array();
+    int group_pages = 0;
+    auto flush = [&] {
+        if (group.empty()) return;
+        tasks.push_back({{"kind", "exercises"}, {"items", group}, {"focus", "File non assegnati dall'orchestratore."}});
+        group = json::array();
+        group_pages = 0;
+        added++;
+    };
+    for (const auto& [id, r] : role) {
+        if ((r != "esercizi" && r != "esame") || ex_covered.count(id)) continue;
+        int pages = std::max(1, pages_of(id));
+        if (group.size() >= kMaxExerciseFiles || group_pages + pages > kMaxExercisePages) flush();
+        group.push_back({{"file", id}, {"from", 1}, {"to", pages}});
+        group_pages += pages;
+        for (const auto& [sid, of] : solutions_of)
+            if (of == id && !ex_covered.count(sid)) {
+                group.push_back({{"file", sid}, {"from", 1}, {"to", std::max(1, pages_of(sid))}});
+                group_pages += pages_of(sid);
+            }
+    }
+    flush();
+    char id[16];
+    for (size_t i = 0; i < tasks.size(); ++i) {
+        std::snprintf(id, sizeof id, "k%03zu", i + 1);
+        tasks[i]["id"] = id;
+    }
+    write_json(tasks_path, tasks);
+    log("Programma: " + std::to_string(prog.value("topics", json::array()).size()) + " argomenti, " +
+        std::to_string(prog.value("capabilities", json::array()).size()) + " capacità, " +
+        std::to_string(tasks.size()) + " lavori per i sub-agenti" +
+        (added ? " (" + std::to_string(added) + " aggiunti per coprire tutto)" : ""));
+    return true;
+}
+
+bool Demiurge::index() {
+    json tasks = *read_json(fs::path(dir_) / "tasks.json");
+    json prog = *read_json(fs::path(dir_) / "program.json");
+    json inventory = *read_json(fs::path(dir_) / "inventory.json");
+    std::map<std::string, std::string> path_of;
+    for (const auto& f : inventory) path_of[str(f, "id")] = str(f, "path");
+
+    std::string topics, caps;
+    for (const auto& t : prog.value("topics", json::array())) topics += "- `" + str(t, "id") + "`: " + str(t, "title") + "\n";
+    for (const auto& c : prog.value("capabilities", json::array()))
+        caps += "- `" + str(c, "id") + "` (" + str(c, "topic") + "): " + str(c, "text") + "\n";
+
+    set_phase(Phase::Index, int(tasks.size()));
+    std::vector<std::function<bool()>> jobs;
+    for (const auto& t : tasks) {
+        jobs.push_back([this, t, topics, caps, path_of]() mutable {
+            std::string items;
+            for (const auto& it : t["items"])
+                items += "- file `" + str(it, "file") + "` (`" + path_of[str(it, "file")] + "`): pagine " +
+                         std::to_string(num(it, "from")) + "-" + std::to_string(num(it, "to")) + "\n";
+            bool pages = str(t, "kind") == "pages";
+            std::string tag = (pages ? "pagine_" : "esercizi_") + str(t, "id");
+            return call(tag, pages ? "pages" : "exercises", pages ? "pages" : "exercises",
+                        {{"SUBJECT", meta_.name}, {"ITEMS", items}, {"FOCUS", str(t, "focus")}, {"TOPICS", topics},
+                         {"CAPABILITIES", caps}},
+                        settings_.model_bulk, (fs::path(dir_) / "index" / (str(t, "id") + ".json")).string());
+        });
+    }
+    return parallel(jobs);
+}
+
+bool Demiurge::verify() {
+    set_phase(Phase::Verify, 1);
+    json prog = *read_json(fs::path(dir_) / "program.json");
+    std::map<std::string, std::pair<int, int>> cov; // capacità -> (pagine, esercizi)
+    std::map<std::string, int> topic_pages;
+    int pages = 0, exercises = 0, unknown_topics = 0;
+    std::set<std::string> topic_ids;
+    for (const auto& t : prog.value("topics", json::array())) topic_ids.insert(str(t, "id"));
+    for (const auto& c : prog.value("capabilities", json::array())) cov[str(c, "id")];
+    for (const auto& e : fs::directory_iterator(fs::path(dir_) / "index")) {
+        auto j = read_json(e.path());
+        if (!j) continue;
+        for (const auto& p : j->value("pages", json::array())) {
+            if (str(p, "kind") != "contenuto") continue;
+            pages++;
+            topic_pages[str(p, "topic")]++;
+            if (!topic_ids.count(str(p, "topic"))) unknown_topics++;
+            for (const auto& c : p.value("capabilities", json::array())) cov[c.get<std::string>()].first++;
+        }
+        for (const auto& x : j->value("items", json::array())) {
+            exercises++;
+            for (const auto& c : x.value("capabilities", json::array())) cov[c.get<std::string>()].second++;
+        }
+    }
+    json summary = {{"pagine_di_teoria", pages}, {"esercizi_e_quesiti", exercises},
+                    {"pagine_con_argomento_sconosciuto", unknown_topics}, {"capacita", json::array()},
+                    {"pagine_per_argomento", topic_pages}};
+    for (const auto& c : prog.value("capabilities", json::array())) {
+        auto [p, x] = cov[str(c, "id")];
+        summary["capacita"].push_back({{"id", str(c, "id")}, {"testo", str(c, "text")}, {"pagine", p}, {"esercizi", x}});
+    }
+    if (!call("verifica", "verify", "verify", {{"SUBJECT", meta_.name}, {"SUMMARY", summary.dump(1)}},
+              settings_.model_think, (fs::path(dir_) / "verify.json").string()))
+        return false;
+    progress();
+    return true;
+}
+
+bool Demiurge::assemble() {
+    set_phase(Phase::Assemble, 1);
+    json inventory = *read_json(fs::path(dir_) / "inventory.json");
+    json plan = *read_json(fs::path(dir_) / "plan.json");
+    json prog = *read_json(fs::path(dir_) / "program.json");
+    json verify = read_json(fs::path(dir_) / "verify.json").value_or(json::object());
+    std::map<std::string, json> inv;
+    for (const auto& f : inventory) inv[str(f, "id")] = f;
+
+    // Libreria: copia ordinata, gli originali restano dove sono.
+    fs::path lib_root = fs::path(world_dir_) / "library";
+    std::map<std::string, std::string> lib_path; // id -> "library/..."
+    std::set<std::string> used;
+    json library = json::array();
+    int copied = 0, excluded = 0;
+    for (const auto& p : plan.value("files", json::array())) {
+        std::string id = str(p, "id");
+        if (!inv.count(id)) continue;
+        fs::path original = str(inv[id], "path");
+        std::string reason = str(p, "exclude_reason");
+        if (reason.empty() && !str(p, "duplicate_of").empty()) reason = "duplicato di " + str(p, "duplicate_of");
+        json entry = {{"id", id},
+                      {"original", fs::relative(original, meta_.material_dir).generic_string()},
+                      {"title", str(inv[id], "title")},
+                      {"kind", str(inv[id], "kind")},
+                      {"role", str(p, "role")}};
+        if (!reason.empty()) {
+            entry["excluded"] = true;
+            entry["reason"] = reason;
+            library.push_back(entry);
+            excluded++;
+            continue;
+        }
+        std::string rel = sanitize_rel(str(p, "library_path"));
+        std::string ext = lower(original.extension().string());
+        if (rel.empty()) rel = "altro/" + sanitize_rel(original.filename().string());
+        if (lower(fs::path(rel).extension().string()) != ext) rel += ext;
+        std::string unique = rel;
+        for (int n = 2; used.count(unique); ++n)
+            unique = (fs::path(rel).parent_path() / (fs::path(rel).stem().string() + "_" + std::to_string(n) + ext)).generic_string();
+        used.insert(unique);
+        fs::path dest = lib_root / unique;
+        fs::create_directories(dest.parent_path());
+        fs::copy_file(original, dest, fs::copy_options::overwrite_existing);
+        copied++;
+        lib_path[id] = "library/" + unique;
+        entry["path"] = lib_path[id];
+        library.push_back(entry);
+    }
+
+    std::set<std::string> topic_ids;
+    for (const auto& t : prog.value("topics", json::array())) topic_ids.insert(str(t, "id"));
+    std::map<std::string, int> order;
+    int k = 0;
+    for (const auto& id : plan.value("theory_order", json::array()))
+        if (id.is_string()) order.emplace(id.get<std::string>(), k++);
+
+    // Pagine di teoria, nell'ordine di studio
+    std::vector<json> pages;
+    std::vector<json> exercises;
+    std::set<std::pair<std::string, int>> seen;
+    for (const auto& e : fs::directory_iterator(fs::path(dir_) / "index")) {
+        auto j = read_json(e.path());
+        if (!j) continue;
+        for (const auto& p : j->value("pages", json::array())) {
+            std::string file = str(p, "file");
+            if (!lib_path.count(file) || str(p, "kind") != "contenuto" || p.value("est_minutes", 0.0) <= 0) continue;
+            if (!seen.insert({file, num(p, "page")}).second) continue;
+            pages.push_back({{"file", file},
+                             {"source", lib_path[file]},
+                             {"page", num(p, "page")},
+                             {"topic", topic_ids.count(str(p, "topic")) ? str(p, "topic") : ""},
+                             {"difficulty", std::clamp(num(p, "difficulty"), 1, 5)},
+                             {"est_minutes", std::clamp(p.value("est_minutes", 5.0), 0.5, 30.0)},
+                             {"capabilities", p.value("capabilities", json::array())},
+                             {"summary", str(p, "summary")}});
+        }
+        for (const auto& x : j->value("items", json::array())) {
+            std::string file = str(x, "file");
+            if (!lib_path.count(file)) continue;
+            json ex = {{"source", lib_path[file]},
+                       {"page", num(x, "page")},
+                       {"end_page", std::max(num(x, "page"), num(x, "end_page"))},
+                       {"label", str(x, "label")},
+                       {"kind", str(x, "kind")},
+                       {"statement", str(x, "statement")},
+                       {"requires", x.value("topics", json::array())},
+                       {"capabilities", x.value("capabilities", json::array())},
+                       {"difficulty", std::clamp(num(x, "difficulty"), 1, 5)},
+                       {"est_minutes", std::clamp(x.value("est_minutes", 10.0), 1.0, 120.0)}};
+            std::string sol = str(x, "solution_file");
+            if (lib_path.count(sol) && num(x, "solution_page") > 0)
+                ex["solution"] = {{"source", lib_path[sol]}, {"page", num(x, "solution_page")}};
+            exercises.push_back(ex);
+        }
+    }
+    auto rank = [&](const json& p) {
+        auto it = order.find(str(p, "file"));
+        return it == order.end() ? 1 << 20 : it->second;
+    };
+    std::sort(pages.begin(), pages.end(), [&](const json& a, const json& b) {
+        return std::make_pair(rank(a), num(a, "page")) < std::make_pair(rank(b), num(b, "page"));
+    });
+    std::sort(exercises.begin(), exercises.end(), [](const json& a, const json& b) {
+        return std::make_pair(str(a, "source"), num(a, "page")) < std::make_pair(str(b, "source"), num(b, "page"));
+    });
+    char id[16];
+    for (size_t i = 0; i < exercises.size(); ++i) {
+        std::snprintf(id, sizeof id, "e%04zu", i + 1);
+        exercises[i]["id"] = id;
+    }
+    for (auto& p : pages) p.erase("file");
+
+    json world = {{"name", meta_.name},
+                  {"built_by", "demiurge"},
+                  {"built_at", now_s()},
+                  {"exam", {{"date", meta_.exam_date}, {"cfu", meta_.cfu}, {"target_grade", meta_.target_grade}, {"type", meta_.exam_type}}},
+                  {"topics", prog.value("topics", json::array())},
+                  {"capabilities", prog.value("capabilities", json::array())},
+                  {"pages", pages},
+                  {"exercises", exercises},
+                  {"library", library},
+                  {"gaps", verify.value("gaps", json::array())},
+                  {"report", verify.value("report", std::string())},
+                  {"notes", plan.value("notes", std::string())}};
+
+    // Riepilogo leggibile
+    std::ofstream md(fs::path(world_dir_) / "README.md");
+    md << "# " << meta_.name << "\n\nWorld costruito dal Demiurgo.\n\n" << verify.value("report", std::string()) << "\n\n";
+    md << "## Libreria\n\n| File | Originale | Ruolo |\n|---|---|---|\n";
+    for (const auto& e : library)
+        if (!e.value("excluded", false)) md << "| `" << str(e, "path") << "` | " << str(e, "original") << " | " << str(e, "role") << " |\n";
+    md << "\n## Esclusi\n\n";
+    for (const auto& e : library)
+        if (e.value("excluded", false)) md << "- " << str(e, "original") << ": " << str(e, "reason") << "\n";
+    md << "\n## Capacità\n\n";
+    for (const auto& c : prog.value("capabilities", json::array())) md << "- `" << str(c, "id") << "` " << str(c, "text") << "\n";
+    md << "\n## Lacune\n\n";
+    for (const auto& g : verify.value("gaps", json::array()))
+        md << "- `" << str(g, "capability") << "`: " << str(g, "problem") << " Proposta: " << str(g, "proposal") << "\n";
+
+    write_json(fs::path(world_dir_) / "world.json", world); // per ultimo: segna il world come pronto
+    log("Libreria: " + std::to_string(copied) + " file copiati, " + std::to_string(excluded) + " esclusi; " +
+        std::to_string(pages.size()) + " pagine di teoria, " + std::to_string(exercises.size()) + " esercizi e quesiti");
+    progress();
+    return true;
+}
+
+} // namespace st::ai

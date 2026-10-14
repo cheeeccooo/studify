@@ -1,0 +1,593 @@
+// Schermate fuori dalla run: menu di start, worlds, creazione di un world, partita rapida, settings, meta shop.
+#include <algorithm>
+#include <filesystem>
+
+#include "ai/agent.hpp"
+#include "ai/process.hpp"
+#include "save/save.hpp"
+#include "ui/app_state.hpp"
+
+namespace fs = std::filesystem;
+
+namespace sapp {
+
+void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, float W, float H);
+
+namespace {
+
+std::string world_name(const std::string& dir) {
+    for (const auto& w : app->worlds)
+        if (w.dir == dir) return w.name;
+    return fs::path(dir).filename().string();
+}
+
+void draw_back(float W) {
+    if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) go(Screen::Start);
+}
+
+// Pannello del profilo: cronometro totale, valute, sessione di svago aperta.
+void draw_profile_panel(Rectangle r, double now) {
+    ui::panel(r);
+    float x = r.x + 24, y = r.y + 20;
+    ui::text("Cronometro totale", x, y, 20, col::dim);
+    ui::text(ui::fmt_time(app->profile.total_study_seconds), x, y + 26, 52, col::text, true);
+    y += 100;
+    auto stat = [&](const std::string& k, const std::string& v, Color c) {
+        ui::text(k, x, y, 22, col::dim);
+        ui::text_right(v, r.x + r.width - 24, y, 24, c, true);
+        y += 36;
+    };
+    stat("Score", ui::fmt_num(app->profile.score), col::gold);
+    stat("Token", std::to_string(app->profile.tokens), col::blue);
+    stat("Megatoken", std::to_string(app->profile.megatokens), col::purple);
+    stat("Run completate", std::to_string(app->profile.runs_completed), col::green);
+    stat("Run perse", std::to_string(app->profile.runs_lost), col::red);
+
+    const auto& session = app->profile.active_session;
+    if (!session) return;
+    Rectangle s{r.x, r.y + r.height + 16, r.width, 120};
+    ui::panel(s, col::panel_hi);
+    std::string name = session->reward_id;
+    for (const auto& rw : app->shop)
+        if (rw.id == session->reward_id) name = rw.name;
+    ui::text("In corso: " + name, s.x + 20, s.y + 14, 22, col::text, true);
+    ui::text(ui::fmt_time(now - session->start), s.x + 20, s.y + 46, 40, col::blue, true);
+    if (btn({s.x + s.width - 160, s.y + 62, 140, 44}, "TERMINA", true, col::blue)) {
+        std::string id = session->reward_id;
+        double mins = end_session(app->profile, now);
+        append_log(app->log_path, now, "leisure_ended", {{"reward", id}, {"minutes", mins}});
+        show_toast("Registrati " + ui::fmt_num(mins, 1) + " minuti");
+        save_all();
+    }
+}
+
+int count_material(const std::string& dir) {
+    std::error_code ec;
+    if (dir.empty() || !fs::is_directory(dir, ec)) return -1;
+    int n = 0;
+    for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
+         it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        if (ec) break;
+        std::string ext = it->path().extension().string();
+        for (auto& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (it->is_regular_file(ec) && (ext == ".pdf" || ext == ".tex" || ext == ".md" || ext == ".txt")) n++;
+    }
+    return n;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------- start
+
+void draw_start(double now) {
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    ui::text("STUDIFY", 60, 50, 92, col::gold, true);
+    ui::text("studio roguelike", 66, 150, 22, col::dim);
+
+    float x = 60, y = 220, w = 380, h = 62, gap = 76;
+    if (run_active()) {
+        std::string label = "RIPRENDI RUN";
+        if (btn({x, y, w, h}, label, true, col::red, 28) || enter_pressed()) go(Screen::Run);
+        y += gap;
+    }
+    if (btn({x, y, w, h}, "WORLDS", true, run_active() ? col::panel_hi : col::red, 28) || (!run_active() && enter_pressed()))
+        go(Screen::Worlds);
+    y += gap;
+    if (btn({x, y, w, h}, "PARTITA RAPIDA", true, col::orange, 26)) go(Screen::QuickPlay);
+    y += gap;
+    if (btn({x, y, w, h}, "META SHOP", true, col::gold, 26)) go(Screen::Shop);
+    y += gap;
+    if (btn({x, y, w, h}, "SETTINGS", true, col::panel_hi, 26)) go(Screen::Settings);
+    y += gap;
+    if (btn({x, y, w, h}, "ESCI", true, col::panel_hi, 26)) app->quit = true;
+
+    float px = std::max(500.f, W - 480);
+    draw_profile_panel({px, 220, W - px - 40, 310}, now);
+
+    // Stato del Demiurgo e di Claude Code
+    float by = H - 60;
+    if (app->demiurge && app->demiurge->status().running) {
+        ai::Status s = app->demiurge->status();
+        std::string line = "Il Demiurgo sta costruendo " + world_name(app->demiurge->world_dir()) + ":  " +
+                           ai::phase_name(s.phase) + " (" + std::to_string(s.done) + "/" + std::to_string(s.total) + ")";
+        if (s.waiting_until > 0)
+            line = "Il Demiurgo di " + world_name(app->demiurge->world_dir()) +
+                   " riposa: limite di Claude raggiunto, riprende " + fmt_when(s.waiting_until);
+        Rectangle r{60, by - 8, ui::measure(line, 20).x + 24, 40};
+        DrawRectangleRounded(r, 0.4f, 8, col::panel_hi);
+        ui::text(line, r.x + 12, r.y + 10, 20, col::purple);
+        if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), r)) {
+            SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+            if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+                app->detail_dir = app->demiurge->world_dir();
+                go(Screen::WorldDetail);
+            }
+        }
+    } else if (app->claude_version.empty()) {
+        ui::text("Claude Code non trovato: serve per creare i world. Controlla in Settings.", 60, by, 20, col::orange);
+    }
+}
+
+// ---------------------------------------------------------------- worlds
+
+void draw_worlds(double now) {
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    refresh_worlds();
+    draw_title("WORLDS", "Un world per ogni esame. Il boss finale è il Demiurgo della materia.");
+    draw_back(W);
+    if (btn({W - 520, 36, 300, 50}, "+ CREA NUOVO WORLD", true, col::green, 20)) go(Screen::NewWorld);
+
+    std::vector<const WorldEntry*> list;
+    for (const auto& w : app->worlds)
+        if (!w.quick) list.push_back(&w);
+    if (list.empty()) {
+        ui::text_center("Nessun world, per ora.", W / 2, H / 2 - 60, 30, col::text, true);
+        ui::text_center("Creane uno: dai al Demiurgo la cartella con il materiale del corso.", W / 2, H / 2 - 14, 20, col::dim);
+        return;
+    }
+
+    draw_world_cards(list, 140, W, H);
+    (void)now;
+}
+
+void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, float W, float H) {
+    float card_h = 112, gap = 16;
+    float content = float(list.size()) * (card_h + gap);
+    app->scroll = std::clamp(app->scroll - GetMouseWheelMove() * 40, 0.f, std::max(0.f, content - (H - top - 30)));
+    BeginScissorMode(0, int(top), int(W), int(H - top));
+    float y = top - app->scroll;
+    for (const WorldEntry* wp : list) {
+        const WorldEntry& w = *wp;
+        Rectangle r{40, y, W - 80, card_h};
+        bool hover = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), r) && GetMousePosition().y > top;
+        ui::panel(r, hover ? col::panel_hi : col::panel);
+        ui::text(w.name, r.x + 24, r.y + 16, 30, col::text, true);
+        if (w.built) {
+            float pct = w.pages_total ? float(w.pages_done) / float(w.pages_total) : 0;
+            std::string info = std::to_string(w.pages_total) + " pagine di teoria  ·  " + std::to_string(w.exercises) +
+                               " esercizi e quesiti  ·  " + std::to_string(w.capabilities) + " capacità";
+            int days = w.quick ? -1 : days_until(w.exam_date);
+            if (days >= 0) info += "  ·  esame tra " + std::to_string(days) + " giorni";
+            ui::text(info, r.x + 24, r.y + 56, 18, col::dim);
+            ui::progress_bar({r.x + 24, r.y + 86, r.width - 160, 12}, pct, col::gold);
+            ui::text_right(ui::fmt_num(pct * 100, 1) + "%", r.x + r.width - 24, r.y + 78, 24, col::gold, true);
+            if (w.parked) ui::text_right("salvata a un checkpoint", r.x + r.width - 24, r.y + 20, 18, col::green);
+        } else {
+            ai::Status s = demiurge_status(w.dir);
+            std::string info;
+            Color c = col::purple;
+            if (s.running && s.waiting_until > 0)
+                info = "Limite di Claude raggiunto: il Demiurgo riprende " + fmt_when(s.waiting_until), c = col::orange;
+            else if (s.running) info = "Il Demiurgo è al lavoro:  " + std::string(ai::phase_name(s.phase)) + " (" +
+                                  std::to_string(s.done) + "/" + std::to_string(s.total) + ")";
+            else if (s.failed) info = "Il Demiurgo si è fermato per un errore", c = col::red;
+            else info = "In costruzione, in pausa", c = col::orange;
+            ui::text(info, r.x + 24, r.y + 60, 20, c);
+        }
+        if (!w.error.empty()) ui::text(w.error, r.x + 24, r.y + 86, 16, col::red);
+        if (hover) {
+            SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+            if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+                PlaySound(app->snd.click);
+                app->detail_dir = w.dir;
+                go(Screen::WorldDetail);
+            }
+        }
+        y += card_h + gap;
+    }
+    EndScissorMode();
+}
+
+// ---------------------------------------------------------------- dettaglio di un world
+
+static void draw_demiurge_panel(const std::string& dir, float W, float H) {
+    ai::Status s = demiurge_status(dir);
+    Rectangle r{40, 140, W - 80, H - 260};
+    ui::panel(r);
+    float x = r.x + 28, y = r.y + 22;
+    ui::text("Il Demiurgo sta plasmando il world", x, y, 28, col::purple, true);
+    y += 50;
+    const ai::Phase phases[] = {ai::Phase::Survey, ai::Phase::Plan, ai::Phase::Program,
+                                ai::Phase::Index,  ai::Phase::Verify, ai::Phase::Assemble};
+    for (ai::Phase p : phases) {
+        bool done = int(p) < int(s.phase) || s.finished;
+        bool current = p == s.phase && !s.finished;
+        Color c = done ? col::green : (current ? (s.failed ? col::red : col::gold) : col::dim);
+        DrawCircleV({x + 8, y + 11}, 7, c);
+        ui::text(ai::phase_name(p), x + 28, y, 22, c, current);
+        if (current && s.total > 0) {
+            float bx = x + 380;
+            ui::progress_bar({bx, y + 6, 260, 12}, float(s.done) / float(s.total), col::gold);
+            ui::text(std::to_string(s.done) + "/" + std::to_string(s.total), bx + 274, y, 20, col::text);
+        }
+        y += 36;
+    }
+    y += 8;
+    std::string info = "Sub-agenti al lavoro: " + std::to_string(s.active) + "   ·   costo indicativo (prezzi API): $" +
+                       ui::fmt_num(s.cost_usd, 2);
+    ui::text(info, x, y, 18, col::dim);
+    y += 34;
+    if (s.waiting_until > 0) {
+        std::string when = fmt_when(s.waiting_until);
+        ui::text("Limite di utilizzo di Claude raggiunto: il Demiurgo riposa" + (when.empty() ? "" : " e riprende " + when) + ".",
+                 x, y, 20, col::orange, true);
+        y += 28;
+        ui::text("Il lavoro fatto è salvato. Puoi chiudere l'app: riprenderà da qui al prossimo avvio.", x, y, 17, col::dim);
+        y += 32;
+    }
+    if (s.failed) {
+        y += ui::text_wrapped("Errore: " + s.error, x, y, r.width - 56, 18, col::red, 3) + 8;
+    }
+    float log_y = y;
+    for (auto it = s.log.rbegin(); it != s.log.rend() && log_y < r.y + r.height - 30; ++it) {
+        ui::text(*it, x, log_y, 16, col::dim);
+        log_y += 22;
+    }
+
+    float by = H - 100;
+    if (s.running) {
+        bool mine = app->demiurge && app->demiurge->world_dir() == dir;
+        if (mine && btn({40, by, 260, 60}, "FERMA", true, col::orange, 24)) app->demiurge->stop();
+        ui::text("Puoi usare l'app mentre lavora. Se la chiudi, riprende al prossimo avvio.", 320, by + 20, 18, col::dim);
+    } else {
+        if (btn({40, by, 340, 60}, s.failed ? "RIPROVA" : "RIPRENDI IL DEMIURGO", !app->claude_version.empty(), col::purple, 22))
+            start_demiurge(dir);
+        if (app->claude_version.empty()) ui::text("Claude Code non trovato (Settings)", 400, by + 20, 18, col::orange);
+    }
+}
+
+void draw_world_detail(double now) {
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    const std::string& dir = app->detail_dir;
+    bool quick = is_quick_dir(dir);
+    if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
+        go(quick ? Screen::QuickPlay : Screen::Worlds);
+        return;
+    }
+    if (!ai::world_built(dir)) {
+        auto meta = ai::load_meta(dir);
+        draw_title(meta ? meta->name : fs::path(dir).filename().string(), "World in costruzione");
+        draw_demiurge_panel(dir, W, H);
+        return;
+    }
+    if (!open_world(dir)) {
+        draw_title(fs::path(dir).filename().string(), "World non leggibile");
+        ui::text(app->world_error, 44, 150, 20, col::red);
+        return;
+    }
+    const World& w = app->world;
+    std::string sub = quick ? "Partita rapida" : "";
+    if (!quick && !w.exam.date.empty()) {
+        int days = days_until(w.exam.date);
+        sub = "Esame: " + w.exam.date + (days >= 0 ? "  (tra " + std::to_string(days) + " giorni)" : "");
+    }
+    draw_title(w.name, sub);
+
+    // Platinamento
+    Rectangle left{40, 140, W * 0.5f - 52, H - 260};
+    ui::panel(left);
+    float x = left.x + 24, y = left.y + 20;
+    int total = int(w.pages.size()), done = std::min(total, app->progress.next_page);
+    float pct = total ? float(done) / float(total) : 0;
+    ui::text("Platinamento lezioni", x, y + 4, 22, col::text, true);
+    ui::text_right(ui::fmt_num(pct * 100, 1) + "%", left.x + left.width - 24, y + 2, 26, col::gold, true);
+    y += 40;
+    ui::progress_bar({x, y, left.width - 48, 14}, pct, col::gold);
+    y += 24;
+    if (total) {
+        const Page& next = page_at(done);
+        BeginScissorMode(int(x), int(y), int(left.width - 48), 24);
+        ui::text("pagine " + std::to_string(done) + " / " + std::to_string(total) + "   ·   prossima: p. " +
+                     std::to_string(next.page) + " di " + fs::path(next.source).stem().string(),
+                 x, y, 17, col::dim);
+        EndScissorMode();
+    }
+    y += 36;
+    for (const auto& tp : topic_progress(w, app->progress)) {
+        if (y > left.y + left.height - 34) break;
+        float t = tp.total ? float(tp.done) / float(tp.total) : 0;
+        float bw = 140;
+        float bx = left.x + left.width - 24 - bw;
+        BeginScissorMode(int(x), int(y), int(bx - x - 56), 30);
+        ui::text(tp.title, x, y, 18, t >= 1 ? col::green : col::text);
+        EndScissorMode();
+        ui::progress_bar({bx, y + 5, bw, 10}, t, t >= 1 ? col::green : col::orange);
+        ui::text_right(std::to_string(int(t * 100)) + "%", bx - 10, y, 17, col::dim);
+        y += 28;
+    }
+
+    // Il Demiurgo
+    Rectangle right{W * 0.5f + 12, 140, W * 0.5f - 52, H - 260};
+    ui::panel(right);
+    x = right.x + 24;
+    y = right.y + 20;
+    ui::text(w.by_demiurge ? "Il Demiurgo di " + w.name : "World scritto a mano", x, y, 24, col::purple, true);
+    y += 40;
+    std::string stats = std::to_string(w.pages.size()) + " pagine  ·  " + std::to_string(w.exercises.size()) +
+                        " esercizi e quesiti  ·  " + std::to_string(w.capabilities.size()) + " capacità";
+    ui::text(stats, x, y, 18, col::dim);
+    y += 34;
+    if (!w.report.empty()) {
+        int max_lines = int((right.y + right.height - y - 20) / (17 * 1.3f));
+        ui::text_wrapped(w.report, x, y, right.width - 48, 17, col::text, std::max(1, max_lines));
+    }
+
+    // Azioni
+    float by = H - 100;
+    bool this_run = run_active() && app->game.run.world_dir == dir;
+    bool other_run = run_active() && !this_run;
+    bool session = bool(app->profile.active_session);
+    bool pages_left = app->progress.next_page < total;
+    bool parked = fs::exists(parked_run_path(dir));
+    if (this_run) {
+        if (btn({40, by, 300, 64}, "RIPRENDI RUN", true, col::red, 26) || enter_pressed()) go(Screen::Run);
+    } else if (quick) {
+        bool ok = !other_run && !session && (parked || pages_left);
+        if (btn({40, by, 300, 64}, parked ? "RIPRENDI" : "GIOCA", ok, col::orange, 28) || (ok && enter_pressed())) {
+            if (parked) resume_parked(dir);
+            else start_new_run(0, true);
+        }
+        std::string why = other_run ? "C'è già una run in corso"
+                        : session  ? "Termina prima la sessione di svago"
+                        : !pages_left && !parked ? "Platinata: l'Enigmista è stato sconfitto"
+                                                 : "";
+        if (!why.empty()) ui::text(why, 360, by + 22, 18, col::dim);
+    } else {
+        bool ok = !other_run && !session && pages_left;
+        if (btn({40, by, 300, 64}, "INIZIA RUN", ok, col::red, 28) || (ok && enter_pressed())) start_new_run(0);
+        std::string why = other_run ? "C'è già una run in corso su un altro world"
+                        : session  ? "Termina prima la sessione di svago"
+                        : !pages_left ? "Teoria platinata: il Demiurgo ti aspetta (in arrivo)"
+                                      : "";
+        if (!why.empty()) ui::text(why, 360, by + 22, 18, col::dim);
+    }
+    fs::path lib = fs::path(dir) / "library";
+    if (fs::exists(lib) && btn({W - 300, by, 260, 64}, "APRI LIBRERIA", true, col::blue, 22))
+        proc::open_with_system(lib.string());
+    (void)now;
+}
+
+// ---------------------------------------------------------------- nuovo world
+
+void draw_new_world(double now) {
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    NewWorldForm& f = app->form;
+    if (f.quick) draw_title("NUOVA PARTITA RAPIDA", "Il Demiurgo preparerà il materiale per una run unica, con checkpoint.");
+    else draw_title("NUOVO WORLD", "Il Demiurgo leggerà il materiale del corso e costruirà il world.");
+    if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
+        go(f.quick ? Screen::QuickPlay : Screen::Worlds);
+        return;
+    }
+
+    // Trascinare una cartella (o un file al suo interno) sulla finestra la imposta come materiale.
+    if (IsFileDropped()) {
+        FilePathList dropped = LoadDroppedFiles();
+        if (dropped.count > 0) {
+            fs::path p = dropped.paths[0];
+            f.material.text = fs::is_directory(p) ? p.string() : p.parent_path().string();
+            if (f.name.text.empty()) f.name.text = fs::path(f.material.text).filename().string();
+        }
+        UnloadDroppedFiles(dropped);
+    }
+
+    float x = 40, lw = 300, fx = x + lw, fw = std::min(700.f, W - fx - 60), y = 150, row = 76;
+    auto label = [&](const std::string& l, const std::string& hint) {
+        ui::text(l, x, y + 6, 22, col::text, true);
+        if (!hint.empty()) ui::text(hint, x, y + 34, 15, col::dim);
+    };
+    label("Materia", "es. Analisi Vettoriale");
+    ui::text_field({fx, y, fw, 50}, f.name, "Nome della materia");
+    y += row;
+    label("Cartella del materiale", "trascinala qui o incolla il percorso");
+    ui::text_field({fx, y, fw, 50}, f.material, "Trascina qui la cartella con libri, dispense, esami...");
+    if (f.material.text != app->material_checked) {
+        app->material_checked = f.material.text;
+        app->material_files = count_material(f.material.text);
+    }
+    if (!f.material.text.empty()) {
+        std::string info = app->material_files < 0 ? "Cartella non trovata"
+                                                   : std::to_string(app->material_files) + " file utilizzabili (PDF, .tex, .md, .txt)";
+        ui::text(info, fx + 4, y + 54, 16, app->material_files > 0 ? col::green : col::orange);
+    }
+    y += row + 14;
+    if (!f.quick) {
+        label("Data dell'esame", "facoltativa, AAAA-MM-GG");
+        ui::text_field({fx, y, 220, 50}, f.exam_date, "2027-01-20");
+        y += row;
+        label("Voto obiettivo", "facoltativo");
+        ui::text_field({fx, y, 120, 50}, f.target_grade, "27");
+        ui::text("CFU", fx + 160, y + 12, 22, col::text, true);
+        ui::text_field({fx + 220, y, 120, 50}, f.cfu, "9");
+        y += row + 10;
+    }
+
+    ui::text_wrapped("Il Demiurgo usa Claude Code con il tuo account: per un corso intero (circa 100 PDF) servono "
+                     "20-40 minuti e una parte del tuo piano. Gli originali non vengono toccati: la libreria ordinata "
+                     "è una copia dentro il world.",
+                     x, y, W - 80, 17, col::dim);
+
+    bool ok = !f.name.text.empty() && app->material_files > 0 && !app->claude_version.empty();
+    float by = H - 100;
+    if (btn({40, by, 380, 64}, "EVOCA IL DEMIURGO", ok, col::purple, 26)) {
+        ai::WorldMeta meta;
+        meta.name = f.name.text;
+        meta.material_dir = fs::absolute(f.material.text).string();
+        meta.exam_date = f.exam_date.text;
+        meta.target_grade = std::atoi(f.target_grade.text.c_str());
+        meta.cfu = std::atoi(f.cfu.text.c_str());
+        std::string dir = ai::create_world(app->root + (f.quick ? "/quick" : "/worlds"), meta, &f.error);
+        if (!dir.empty()) {
+            start_demiurge(dir);
+            app->form = NewWorldForm{};
+            refresh_worlds(true);
+            app->detail_dir = dir;
+            go(Screen::WorldDetail);
+            return;
+        }
+    }
+    if (app->claude_version.empty()) ui::text("Claude Code non trovato: controlla in Settings", 440, by + 22, 18, col::orange);
+    else if (!f.error.empty()) ui::text(f.error, 440, by + 22, 18, col::red);
+    (void)now;
+}
+
+// ---------------------------------------------------------------- partita rapida
+
+void draw_quick_play(double now) {
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    refresh_worlds();
+    draw_title("PARTITA RAPIDA", "Poco materiale o un capitolo solo: una run unica, con checkpoint a fine piano.");
+    draw_back(W);
+    if (btn({W - 560, 36, 340, 50}, "+ NUOVA PARTITA RAPIDA", true, col::orange, 20)) {
+        app->form = NewWorldForm{};
+        app->form.quick = true;
+        go(Screen::NewWorld);
+    }
+    std::vector<const WorldEntry*> list;
+    for (const auto& w : app->worlds)
+        if (w.quick) list.push_back(&w);
+    if (list.empty()) {
+        Rectangle r{40, 140, W - 80, 220};
+        ui::panel(r);
+        float y = r.y + 24;
+        y += ui::text_wrapped("Carichi il materiale e il Demiurgo lo prepara come per un world, ma senza esame e senza "
+                              "world permanente. È un'unica grande run che finisce quando tutto è platinato.",
+                              r.x + 28, y, r.width - 56, 20, col::text) + 16;
+        ui::text_wrapped("A fine piano c'è un checkpoint: lo score viene incassato e puoi salvare e uscire. "
+                         "Se perdi, perdi solo il piano in corso. Il boss finale è l'Enigmista.",
+                         r.x + 28, y, r.width - 56, 20, col::text);
+        return;
+    }
+    draw_world_cards(list, 140, W, H);
+    (void)now;
+}
+
+// ---------------------------------------------------------------- settings
+
+void draw_settings(double now) {
+    float W = float(GetScreenWidth());
+    Settings& s = app->settings;
+    draw_title("SETTINGS");
+    draw_back(W);
+
+    float x = 40, cx = 460, y = 140, row = 64;
+    auto label = [&](const std::string& l, const std::string& hint = "") {
+        ui::text(l, x, y + 4, 22, col::text, true);
+        if (!hint.empty()) ui::text(hint, x, y + 32, 15, col::dim);
+    };
+    auto cycle = [&](std::string& value, std::initializer_list<const char*> options) {
+        if (btn({cx, y, 200, 44}, value, true, col::panel_hi, 20)) {
+            std::vector<std::string> opts(options.begin(), options.end());
+            auto it = std::find(opts.begin(), opts.end(), value);
+            value = (it == opts.end() || it + 1 == opts.end()) ? opts.front() : *(it + 1);
+            save_settings_now();
+        }
+    };
+
+    label("Volume");
+    if (ui::slider({cx, y + 14, 300, 10}, s.volume)) {
+        SetMasterVolume(s.volume);
+        save_settings_now();
+    }
+    y += row;
+    label("Schermo intero");
+    if (ui::toggle({cx, y + 4, 64, 34}, s.fullscreen)) {
+        ToggleBorderlessWindowed();
+        save_settings_now();
+    }
+    y += row;
+
+    label("Claude Code", "comando o percorso completo");
+    if (ui::text_field({cx, y, 300, 44}, app->claude_field, "claude", 18)) {
+        s.claude_command = app->claude_field.text.empty() ? "claude" : app->claude_field.text;
+        save_settings_now();
+    }
+    if (btn({cx + 316, y, 140, 44}, "VERIFICA", true, col::blue, 18)) app->claude_version = ai::claude_version(s.claude_command);
+    ui::text(app->claude_version.empty() ? "non trovato" : app->claude_version, cx + 472, y + 12, 18,
+             app->claude_version.empty() ? col::orange : col::green);
+    y += row + 10;
+
+    ui::text("Il Demiurgo", x, y, 26, col::purple, true);
+    y += 44;
+    label("Orchestratore", "ragiona: libreria, programma, verifica");
+    cycle(s.model_think, {"opus", "sonnet"});
+    y += row;
+    label("Sub-agenti", "indicizzano pagine ed esercizi");
+    cycle(s.model_bulk, {"sonnet", "haiku", "opus"});
+    y += row;
+    label("Ricognizione", "classificano i file");
+    cycle(s.model_fast, {"haiku", "sonnet"});
+    y += row;
+    label("Sub-agenti in parallelo");
+    if (btn({cx, y, 44, 44}, "-", s.parallel_jobs > 1, col::panel_hi)) s.parallel_jobs--, save_settings_now();
+    ui::text_center(std::to_string(s.parallel_jobs), cx + 80, y + 8, 26, col::text, true);
+    if (btn({cx + 116, y, 44, 44}, "+", s.parallel_jobs < 16, col::panel_hi)) s.parallel_jobs++, save_settings_now();
+    y += row + 10;
+
+    ui::text("Economia", x, y, 26, col::gold, true);
+    y += 44;
+    label("Tasso di cambio", "minuti di studio per un minuto di svago");
+    double& rate = app->profile.exchange_rate;
+    if (btn({cx, y, 44, 44}, "-", rate > 0.5, col::panel_hi)) rate = std::max(0.5, rate - 0.25), save_all();
+    ui::text_center(ui::fmt_num(rate, 2), cx + 80, y + 8, 26, col::text, true);
+    if (btn({cx + 116, y, 44, 44}, "+", rate < 10, col::panel_hi)) rate = std::min(10.0, rate + 0.25), save_all();
+    (void)now;
+}
+
+// ---------------------------------------------------------------- meta shop
+
+void draw_shop(double now) {
+    float W = float(GetScreenWidth());
+    draw_title("META SHOP");
+    ui::text("Score disponibile: " + ui::fmt_num(app->profile.score), 44, 92, 24, col::text, true);
+    ui::text("1 minuto di svago = " + ui::fmt_num(app->profile.exchange_rate, 2) +
+                 " minuti di studio. Il prezzo segue la durata media reale.",
+             44, 124, 18, col::dim);
+    draw_back(W);
+    if (!app->shop_error.empty()) ui::text(app->shop_error, 44, 170, 20, col::red);
+
+    float y = 170;
+    for (const auto& r : app->shop) {
+        Rectangle row{40, y, W - 80, 64};
+        ui::panel(row);
+        double p = price(app->profile, r);
+        ui::text(r.name, row.x + 20, row.y + 10, 24, col::text, true);
+        std::string info = r.kind == "token" ? "10 minuti di break, da spendere nelle break room"
+                                             : "durata media " + ui::fmt_num(average_minutes(app->profile, r), 0) + " min";
+        ui::text(info, row.x + 20, row.y + 38, 16, col::dim);
+        ui::text_right(ui::fmt_num(p), row.x + row.width - 190, row.y + 16, 30, col::gold, true);
+        bool ok = app->profile.score >= p && (r.kind == "token" || !app->profile.active_session);
+        if (btn({row.x + row.width - 160, row.y + 10, 140, 44}, "COMPRA", ok, col::green)) {
+            buy(app->profile, r, now);
+            PlaySound(app->snd.coin);
+            append_log(app->log_path, now, "bought", {{"reward", r.id}, {"price", p}});
+            if (r.kind == "session") {
+                show_toast("Buon divertimento! Premi TERMINA quando hai finito.");
+                go(Screen::Start);
+            }
+            save_all();
+        }
+        y += 76;
+    }
+}
+
+} // namespace sapp

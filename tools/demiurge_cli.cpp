@@ -1,0 +1,68 @@
+// Il Demiurgo da terminale, senza interfaccia: utile per costruire o riprendere un world e per il debug.
+//
+//   studify_demiurge new <cartella_materiale> "<Nome materia>" [AAAA-MM-GG]
+//   studify_demiurge run <cartella_world>
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <ctime>
+#include <filesystem>
+#include <string>
+#include <thread>
+
+#include "ai/demiurge.hpp"
+
+namespace fs = std::filesystem;
+using namespace st;
+
+static int run(const std::string& world_dir) {
+    Settings settings;
+    ai::Demiurge d(STUDIFY_ROOT, world_dir, settings);
+    d.start();
+    size_t printed = 0;
+    while (true) {
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+        ai::Status s = d.status();
+        // Le righe di log nuove (il buffer tiene le ultime 12)
+        static std::vector<std::string> last;
+        for (const auto& line : s.log)
+            if (std::find(last.begin(), last.end(), line) == last.end()) std::printf("  %s\n", line.c_str());
+        last = s.log;
+        char line[160];
+        if (s.waiting_until > 0) {
+            std::time_t t = std::time_t(s.waiting_until);
+            char when[32];
+            std::strftime(when, sizeof when, "%d/%m %H:%M", std::localtime(&t));
+            std::snprintf(line, sizeof line, "[limite di Claude] in attesa fino a %s", when);
+        } else {
+            std::snprintf(line, sizeof line, "[%s] %d/%d, sub-agenti attivi %d, costo indicativo $%.2f",
+                          ai::phase_name(s.phase), s.done, s.total, s.active, s.cost_usd);
+        }
+        static std::string previous;
+        if (previous != line) std::printf("%s\n", line), previous = line;
+        std::fflush(stdout);
+        if (!s.running) return s.finished ? 0 : 1;
+        (void)printed;
+    }
+}
+
+int main(int argc, char** argv) {
+    if (argc >= 4 && std::string(argv[1]) == "new") {
+        ai::WorldMeta meta;
+        meta.material_dir = fs::absolute(argv[2]).string();
+        meta.name = argv[3];
+        if (argc >= 5) meta.exam_date = argv[4];
+        std::string error;
+        std::string dir = ai::create_world(std::string(STUDIFY_ROOT) + "/worlds", meta, &error);
+        if (dir.empty()) {
+            std::fprintf(stderr, "%s\n", error.c_str());
+            return 1;
+        }
+        std::printf("World creato in %s\n", dir.c_str());
+        return run(dir);
+    }
+    if (argc >= 3 && std::string(argv[1]) == "run") return run(fs::absolute(argv[2]).string());
+    std::fprintf(stderr, "uso:\n  %s new <cartella_materiale> \"<Nome materia>\" [AAAA-MM-GG]\n  %s run <cartella_world>\n",
+                 argv[0], argv[0]);
+    return 2;
+}

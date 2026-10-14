@@ -1,0 +1,151 @@
+#include "world/world.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <stdexcept>
+
+#include <nlohmann/json.hpp>
+
+namespace fs = std::filesystem;
+using nlohmann::json;
+
+namespace st {
+
+const Topic* World::topic(const std::string& id) const {
+    for (const auto& t : topics)
+        if (t.id == id) return &t;
+    return nullptr;
+}
+
+std::string World::resolve(const std::string& source) const {
+    if (source.empty()) return "";
+    fs::path p = fs::path(dir) / source;
+    return fs::exists(p) ? p.string() : "";
+}
+
+World load_world(const std::string& dir) {
+    std::ifstream in(fs::path(dir) / "world.json");
+    if (!in) throw std::runtime_error("world.json non trovato in " + dir);
+    json j = json::parse(in);
+
+    World w;
+    w.dir = dir;
+    w.name = j.value("name", fs::path(dir).filename().string());
+    if (j.contains("exam")) {
+        const auto& e = j["exam"];
+        w.exam.date = e.value("date", "");
+        w.exam.cfu = e.value("cfu", 0);
+        w.exam.target_grade = e.value("target_grade", 0);
+        w.exam.type = e.value("type", "");
+    }
+    for (const auto& t : j.value("topics", json::array())) {
+        Topic topic;
+        topic.id = t.at("id").get<std::string>();
+        topic.title = t.value("title", topic.id);
+        topic.requires_ = t.value("requires", std::vector<std::string>{});
+        w.topics.push_back(topic);
+    }
+    for (const auto& p : j.value("pages", json::array())) {
+        Page page;
+        page.source = p.value("source", "");
+        page.page = p.at("page").get<int>();
+        page.topic = p.value("topic", "");
+        page.difficulty = std::clamp(p.value("difficulty", 3), 1, 5);
+        page.est_minutes = p.value("est_minutes", 5.0);
+        page.capabilities = p.value("capabilities", std::vector<std::string>{});
+        page.summary = p.value("summary", "");
+        w.pages.push_back(page);
+    }
+    for (const auto& c : j.value("capabilities", json::array()))
+        w.capabilities.push_back({c.value("id", ""), c.value("topic", ""), c.value("text", "")});
+    for (const auto& x : j.value("exercises", json::array())) {
+        Exercise e;
+        e.id = x.value("id", "");
+        e.source = x.value("source", "");
+        e.page = x.value("page", 0);
+        e.end_page = x.value("end_page", e.page);
+        e.label = x.value("label", "");
+        e.kind = x.value("kind", "esercizio");
+        e.statement = x.value("statement", "");
+        e.requires_ = x.value("requires", std::vector<std::string>{});
+        e.capabilities = x.value("capabilities", std::vector<std::string>{});
+        e.difficulty = std::clamp(x.value("difficulty", 3), 1, 5);
+        e.est_minutes = x.value("est_minutes", 10.0);
+        if (x.contains("solution")) {
+            e.solution_source = x["solution"].value("source", "");
+            e.solution_page = x["solution"].value("page", 0);
+        }
+        w.exercises.push_back(e);
+    }
+    w.report = j.value("report", "");
+    w.by_demiurge = j.value("built_by", "") == "demiurge";
+    // Intervalli di pagine con le stesse caratteristiche: { "source", "from", "to", "topic", "difficulty", "est_minutes" }
+    for (const auto& r : j.value("page_ranges", json::array())) {
+        int from = r.at("from").get<int>(), to = r.at("to").get<int>();
+        for (int n = from; n <= to; ++n) {
+            Page page;
+            page.source = r.value("source", "");
+            page.page = n;
+            page.topic = r.value("topic", "");
+            page.difficulty = std::clamp(r.value("difficulty", 3), 1, 5);
+            page.est_minutes = r.value("est_minutes", 5.0);
+            w.pages.push_back(page);
+        }
+    }
+    if (w.pages.empty() && w.exercises.empty()) throw std::runtime_error("il world " + w.name + " è vuoto");
+    return w;
+}
+
+std::vector<std::string> list_worlds(const std::string& worlds_root) {
+    std::vector<std::string> out;
+    if (!fs::exists(worlds_root)) return out;
+    for (const auto& e : fs::directory_iterator(worlds_root))
+        if (e.is_directory() && fs::exists(e.path() / "world.json")) out.push_back(e.path().string());
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to) {
+    double sum = 0;
+    for (int i = from; i < to && i < int(w.pages.size()); ++i)
+        sum += w.pages[i].est_minutes * p.speed[w.pages[i].difficulty - 1];
+    return sum;
+}
+
+void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes) {
+    double expected = adjusted_minutes(w, p, from, to);
+    if (expected <= 0 || actual_minutes <= 0) return;
+    double ratio = std::clamp(actual_minutes / expected, 0.25, 4.0);
+
+    // Ogni difficoltà si sposta in proporzione al peso che aveva nella stanza.
+    std::array<double, 5> share{};
+    for (int i = from; i < to && i < int(w.pages.size()); ++i)
+        share[w.pages[i].difficulty - 1] += w.pages[i].est_minutes * p.speed[w.pages[i].difficulty - 1];
+    double alpha = p.rooms_cleared < kCalibrationRooms ? 0.6 : 0.3;
+    for (int d = 0; d < 5; ++d) {
+        double weight = share[d] / expected;
+        p.speed[d] = std::clamp(p.speed[d] * (1 + alpha * weight * (ratio - 1)), 0.3, 4.0);
+    }
+}
+
+std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p) {
+    std::vector<TopicProgress> out;
+    std::map<std::string, size_t> index;
+    for (int i = 0; i < int(w.pages.size()); ++i) {
+        const auto& page = w.pages[i];
+        auto it = index.find(page.topic);
+        if (it == index.end()) {
+            const Topic* t = w.topic(page.topic);
+            out.push_back({t ? t->title : (page.topic.empty() ? "Senza argomento" : page.topic), 0, 0});
+            it = index.emplace(page.topic, out.size() - 1).first;
+        }
+        auto& tp = out[it->second];
+        tp.total++;
+        if (i < p.next_page) tp.done++;
+    }
+    return out;
+}
+
+} // namespace st

@@ -1,0 +1,8 @@
+build/
+save/
+worlds/*
+!worlds/.gitkeep
+.DS_Store
+.cache/
+compile_commands.json
+docs/

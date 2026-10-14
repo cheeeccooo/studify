@@ -1,0 +1,440 @@
+// Studify: finestra, stato dell'app e collegamento tra regole (core), Demiurgo e salvataggi.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <future>
+
+#include "ai/agent.hpp"
+#include "save/save.hpp"
+#include "ui/app_state.hpp"
+
+namespace fs = std::filesystem;
+
+namespace sapp {
+
+App* app = nullptr;
+
+double now_s() {
+    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+// Cartella del gioco (data/, worlds/, assets/): variabile STUDIFY_ROOT, poi la cartella dei sorgenti
+// usata in compilazione, poi le cartelle sopra l'eseguibile (se il progetto è stato spostato).
+static std::string find_root() {
+    auto ok = [](const fs::path& p) { return fs::exists(p / "data" / "meta_shop.json"); };
+    if (const char* env = std::getenv("STUDIFY_ROOT"); env && ok(env)) return env;
+    if (ok(STUDIFY_ROOT)) return STUDIFY_ROOT;
+    for (fs::path p = GetApplicationDirectory(); !p.empty(); p = p.parent_path()) {
+        if (ok(p)) return p.string();
+        if (p == p.parent_path()) break;
+    }
+    return STUDIFY_ROOT;
+}
+
+// ---------------------------------------------------------------- stato e salvataggi
+
+void save_all() {
+    save_profile(app->profile_path, app->profile);
+    if (app->has_world) save_progress(app->world.dir, app->progress);
+    if (app->has_run) save_run(app->run_path, app->game.run);
+    app->last_save = now_s();
+}
+
+void save_settings_now() { save_settings(app->settings_path, app->settings); }
+
+bool open_world(const std::string& dir) {
+    if (app->has_world && app->world.dir == dir) return true;
+    try {
+        app->world = load_world(dir);
+        app->progress = load_progress(dir);
+        app->has_world = true;
+        app->world_error.clear();
+        app->profile.selected_world = dir;
+    } catch (const std::exception& e) {
+        app->has_world = false;
+        app->world_error = e.what();
+    }
+    app->game.world = &app->world;
+    app->game.progress = &app->progress;
+    return app->has_world;
+}
+
+void refresh_worlds(bool force) {
+    double now = now_s();
+    if (!force && now - app->worlds_refreshed < 2) return;
+    app->worlds_refreshed = now;
+    app->worlds.clear();
+    std::vector<std::pair<fs::path, bool>> dirs;
+    for (bool quick : {false, true}) {
+        fs::path root = fs::path(app->root) / (quick ? "quick" : "worlds");
+        if (!fs::exists(root)) continue;
+        std::vector<fs::path> found;
+        for (const auto& e : fs::directory_iterator(root))
+            if (e.is_directory()) found.push_back(e.path());
+        std::sort(found.begin(), found.end());
+        for (const auto& d : found) dirs.emplace_back(d, quick);
+    }
+    for (const auto& [d, quick] : dirs) {
+        std::string dir = d.string();
+        WorldEntry w;
+        w.dir = dir;
+        fs::path wj = d / "world.json";
+        if (fs::exists(wj)) {
+            long long mtime = fs::last_write_time(wj).time_since_epoch().count();
+            auto it = app->world_cache.find(dir);
+            if (it != app->world_cache.end() && it->second.first == mtime) {
+                w = it->second.second;
+            } else {
+                try {
+                    World world = load_world(dir);
+                    w.name = world.name;
+                    w.built = true;
+                    w.pages_total = int(world.pages.size());
+                    w.exercises = int(world.exercises.size());
+                    w.capabilities = int(world.capabilities.size());
+                    w.exam_date = world.exam.date;
+                } catch (const std::exception& e) {
+                    w.name = d.filename().string();
+                    w.error = e.what();
+                }
+                app->world_cache[dir] = {mtime, w};
+            }
+            w.pages_done = std::min(w.pages_total, load_progress(dir).next_page);
+        } else if (auto meta = ai::load_meta(dir)) {
+            w.name = meta->name;
+            w.exam_date = meta->exam_date;
+        } else {
+            continue; // cartella estranea
+        }
+        w.dir = dir;
+        w.quick = quick;
+        w.parked = fs::exists(parked_run_path(dir));
+        app->worlds.push_back(w);
+    }
+}
+
+void go(Screen s) {
+    app->screen = s;
+    app->scroll = 0;
+    app->confirm_until = 0;
+    if (s == Screen::Worlds) refresh_worlds(true);
+}
+
+void show_toast(const std::string& s, double seconds) {
+    app->toast = s;
+    app->toast_until = now_s() + seconds;
+}
+
+bool run_active() {
+    return app->has_run && app->game.run.phase != Phase::Completed && app->game.run.phase != Phase::Lost;
+}
+
+bool is_quick_dir(const std::string& dir) { return fs::path(dir).parent_path().filename() == "quick"; }
+
+void start_new_run(int lap, bool quick) {
+    uint64_t seed = app->rng() % 1000000000ull; // corto, da poter leggere e annotare
+    start_run(app->game, seed, lap, now_s(), quick);
+    app->has_run = true;
+    go(Screen::Run);
+    save_all();
+}
+
+void close_run() {
+    delete_run(app->run_path);
+    app->has_run = false;
+    app->detail_dir = app->world.dir;
+    go(Screen::WorldDetail);
+    save_all();
+}
+
+std::string parked_run_path(const std::string& world_dir) { return (fs::path(world_dir) / "run.json").string(); }
+
+void park_run() {
+    save_all();
+    save_run(parked_run_path(app->game.run.world_dir), app->game.run);
+    delete_run(app->run_path);
+    app->has_run = false;
+    refresh_worlds(true);
+    go(Screen::QuickPlay);
+}
+
+bool resume_parked(const std::string& dir) {
+    if (run_active()) return false;
+    auto saved = load_run(parked_run_path(dir));
+    if (!saved || !open_world(dir)) return false;
+    app->game.run = *saved;
+    app->has_run = true;
+    delete_run(parked_run_path(dir));
+    save_all();
+    go(Screen::Run);
+    return true;
+}
+
+void spawn_confetti(int n) {
+    std::uniform_real_distribution<float> u(0, 1);
+    Color palette[] = {col::gold, col::red, col::green, col::blue, col::purple, col::text};
+    float w = float(GetScreenWidth());
+    for (int i = 0; i < n; ++i) {
+        Particle p;
+        p.p = {u(app->rng) * w, -20 - u(app->rng) * 200};
+        p.v = {(u(app->rng) - 0.5f) * 160, 120 + u(app->rng) * 260};
+        p.c = palette[app->rng() % 6];
+        p.rot = u(app->rng) * 360;
+        p.vr = (u(app->rng) - 0.5f) * 600;
+        p.size = 6 + u(app->rng) * 8;
+        app->particles.push_back(p);
+    }
+}
+
+void handle_events(const std::vector<Event>& events) {
+    for (const auto& e : events) {
+        switch (e.type) {
+        case EventType::HalfHeartLost:
+            PlaySound(app->snd.hurt);
+            app->hurt_until = now_s() + 0.7;
+            break;
+        case EventType::TimeRevealed:
+            show_toast("Tempo da battere superato: era " + ui::fmt_time(e.value));
+            break;
+        case EventType::Death:
+            PlaySound(app->snd.death);
+            app->overlay = Overlay::Death;
+            app->overlay_t0 = now_s();
+            app->death_lost = e.value;
+            break;
+        case EventType::BreakAlarm:
+            break; // l'allarme suona in loop finché il break è sforato
+        case EventType::RunLost:
+            PlaySound(app->snd.death);
+            break;
+        case EventType::FloorLost:
+            PlaySound(app->snd.death);
+            show_toast("Piano perso: lo score di questo piano non c'è più");
+            break;
+        }
+    }
+    if (!events.empty()) save_all();
+}
+
+void start_demiurge(const std::string& world_dir) {
+    if (app->demiurge && app->demiurge->status().running) {
+        if (app->demiurge->world_dir() == world_dir) return;
+        show_toast("Il Demiurgo sta già costruendo un altro world: aspetta che finisca");
+        return;
+    }
+    app->demiurge = std::make_unique<ai::Demiurge>(app->root, world_dir, app->settings);
+    app->demiurge->start();
+}
+
+ai::Status demiurge_status(const std::string& world_dir) {
+    if (app->demiurge && app->demiurge->world_dir() == world_dir) return app->demiurge->status();
+    ai::Status s = ai::load_status(world_dir);
+    s.running = ai::busy_elsewhere(world_dir);
+    return s;
+}
+
+// ---------------------------------------------------------------- widget comuni
+
+bool btn(Rectangle r, const std::string& label, bool enabled, Color base, float size) {
+    if (!ui::button(r, label, enabled, base, size)) return false;
+    PlaySound(app->snd.click);
+    return true;
+}
+
+bool enter_pressed() {
+    if (app->enter_consumed || !ui::input_enabled()) return false;
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+        app->enter_consumed = true;
+        return true;
+    }
+    return false;
+}
+
+std::string fmt_when(double t) {
+    if (t <= now_s()) return "";
+    std::time_t tt = std::time_t(t);
+    std::tm tm = *std::localtime(&tt);
+    std::time_t nn = std::time(nullptr);
+    std::tm today = *std::localtime(&nn);
+    char buf[48];
+    if (tm.tm_yday == today.tm_yday && tm.tm_year == today.tm_year) std::strftime(buf, sizeof buf, "alle %H:%M", &tm);
+    else std::strftime(buf, sizeof buf, "il %d/%m alle %H:%M", &tm);
+    return buf;
+}
+
+bool back_pressed() { return ui::input_enabled() && IsKeyPressed(KEY_ESCAPE); }
+
+int days_until(const std::string& date) {
+    int y, m, d;
+    if (std::sscanf(date.c_str(), "%d-%d-%d", &y, &m, &d) != 3) return -1;
+    std::tm tm{};
+    tm.tm_year = y - 1900;
+    tm.tm_mon = m - 1;
+    tm.tm_mday = d;
+    tm.tm_hour = 12;
+    double diff = std::difftime(std::mktime(&tm), std::time(nullptr));
+    return int(std::ceil(diff / 86400.0));
+}
+
+const Page& page_at(int idx) {
+    static const Page empty{};
+    if (app->world.pages.empty()) return empty;
+    idx = std::clamp(idx, 0, int(app->world.pages.size()) - 1);
+    return app->world.pages[size_t(idx)];
+}
+
+void draw_title(const std::string& title, const std::string& subtitle) {
+    ui::text(title, 40, 28, 54, col::gold, true);
+    if (!subtitle.empty()) ui::text(subtitle, 44, 90, 20, col::dim);
+}
+
+} // namespace sapp
+
+using namespace sapp;
+
+int main() {
+    App state;
+    app = &state;
+    app->root = find_root();
+    // STUDIFY_SAVE_DIR permette di provare l'app senza toccare i salvataggi veri.
+    app->save_dir = std::getenv("STUDIFY_SAVE_DIR") ? std::getenv("STUDIFY_SAVE_DIR") : app->root + "/save";
+    app->profile_path = app->save_dir + "/profile.json";
+    app->run_path = app->save_dir + "/run.json";
+    app->log_path = app->save_dir + "/log.jsonl";
+    app->settings_path = app->save_dir + "/settings.json";
+    double now = now_s();
+
+    app->settings = load_settings(app->settings_path);
+    app->claude_field.text = app->settings.claude_command;
+    app->profile = load_profile(app->profile_path);
+    try {
+        app->shop = load_meta_shop(app->root + "/data/meta_shop.json");
+    } catch (const std::exception& e) {
+        app->shop_error = e.what();
+    }
+    app->game.profile = &app->profile;
+    app->game.log = [](const std::string& type, const nlohmann::json& data) { append_log(app->log_path, now_s(), type, data); };
+    auto claude_check = std::async(std::launch::async, [cmd = app->settings.claude_command] { return ai::claude_version(cmd); });
+
+    // Una run lasciata aperta continua: si torna al menu con "Riprendi run".
+    if (auto saved = load_run(app->run_path)) {
+        if (open_world(saved->world_dir)) {
+            app->game.run = *saved;
+            app->has_run = true;
+        }
+    }
+    refresh_worlds(true);
+
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI);
+    SetTraceLogLevel(LOG_WARNING);
+    InitWindow(1180, 760, "Studify");
+    SetWindowMinSize(1000, 700);
+    SetExitKey(KEY_NULL);
+    SetTargetFPS(30);
+    InitAudioDevice();
+    SetMasterVolume(app->settings.volume);
+    if (app->settings.fullscreen) ToggleBorderlessWindowed();
+    ui::init_fonts(app->root);
+    app->snd = audio::load();
+
+    // Ciò che è successo mentre l'app era chiusa (cuori persi, run scadute) si applica subito.
+    if (app->has_run) handle_events(update(app->game, now));
+
+    // Un world rimasto a metà riprende da solo (se non è fallito o già in mano a un altro processo).
+    for (const auto& w : app->worlds) {
+        if (w.built || std::getenv("STUDIFY_SHOT")) continue;
+        ai::Status s = ai::load_status(w.dir);
+        if (!s.failed && !ai::busy_elsewhere(w.dir)) {
+            start_demiurge(w.dir);
+            break;
+        }
+    }
+
+    // STUDIFY_SHOT=file.png: salva uno screenshot dopo 2 secondi ed esce (per controllare le schermate).
+    const char* shot = std::getenv("STUDIFY_SHOT");
+    double shot_at = now + 2;
+    if (const char* demo = std::getenv("STUDIFY_DEMO")) {
+        std::string d = demo;
+        app->overlay_t0 = now - 3;
+        if (d == "clear") {
+            app->overlay = Overlay::Clear;
+            app->last_clear = {1234, 1380, true, 20.6, 2, true, 0, 6, false};
+            spawn_confetti(180);
+        } else if (d == "death") {
+            app->overlay = Overlay::Death;
+            app->death_lost = 41.5;
+        } else if (d == "run" && app->has_run) {
+            app->screen = Screen::Run;
+        } else if (d.rfind("detail:", 0) == 0) {
+            app->detail_dir = app->root + "/worlds/" + d.substr(7);
+            app->screen = Screen::WorldDetail;
+        } else {
+            static const std::map<std::string, Screen> screens = {
+                {"worlds", Screen::Worlds}, {"new", Screen::NewWorld}, {"quick", Screen::QuickPlay},
+                {"settings", Screen::Settings}, {"shop", Screen::Shop}};
+            if (screens.count(d)) app->screen = screens.at(d);
+        }
+    }
+
+    std::string last_title;
+    while (!WindowShouldClose()) {
+        now = now_s();
+        float dt = GetFrameTime();
+        app->enter_consumed = false;
+        SetMouseCursor(MOUSE_CURSOR_DEFAULT);
+        if (claude_check.valid() && claude_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            app->claude_version = claude_check.get();
+
+        if (run_active()) handle_events(update(app->game, now));
+        if (now - app->last_save > 15) save_all();
+
+        bool alarm = app->has_run && app->game.run.phase == Phase::Break && break_remaining(app->game.run, now) <= 0;
+        if (alarm && !IsSoundPlaying(app->snd.alarm)) PlaySound(app->snd.alarm);
+        if (!alarm && IsSoundPlaying(app->snd.alarm)) StopSound(app->snd.alarm);
+
+        std::string title = window_title(now);
+        if (title != last_title) SetWindowTitle(title.c_str()), last_title = title;
+
+        BeginDrawing();
+        ClearBackground(col::bg);
+        ui::set_input_enabled(app->overlay == Overlay::None);
+        // L'overlay consuma Invio prima delle schermate sotto.
+        if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
+        switch (app->screen) {
+        case Screen::Start: draw_start(now); break;
+        case Screen::Worlds: draw_worlds(now); break;
+        case Screen::WorldDetail: draw_world_detail(now); break;
+        case Screen::NewWorld: draw_new_world(now); break;
+        case Screen::QuickPlay: draw_quick_play(now); break;
+        case Screen::Settings: draw_settings(now); break;
+        case Screen::Shop: draw_shop(now); break;
+        case Screen::Run: draw_run(now); break;
+        }
+        draw_hurt_flash(now);
+        ui::set_input_enabled(true);
+        app->enter_consumed = false;
+        draw_overlay(now);
+        update_particles(dt);
+        draw_toast(now);
+        EndDrawing();
+        if (shot && now > shot_at) {
+            TakeScreenshot(shot);
+            break;
+        }
+        if (app->screen == Screen::Start && IsKeyPressed(KEY_Q) && (IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_LEFT_CONTROL)))
+            break;
+        if (app->quit) break;
+    }
+
+    save_all();
+    if (app->demiurge) app->demiurge->stop(); // riprenderà al prossimo avvio
+    audio::unload(app->snd);
+    ui::unload_fonts();
+    CloseAudioDevice();
+    CloseWindow();
+    return 0;
+}

@@ -1,0 +1,9 @@
+[
+  { "id": "token",       "name": "Token (10 min di break)", "kind": "token" },
+  { "id": "isaac",       "name": "1 run di Isaac",          "kind": "session", "default_minutes": 40 },
+  { "id": "silksong",    "name": "1 boss di Silksong",      "kind": "session", "default_minutes": 25 },
+  { "id": "youtube_10",  "name": "Video YouTube da 10 min", "kind": "session", "default_minutes": 10 },
+  { "id": "youtube_20",  "name": "Video YouTube da 20 min", "kind": "session", "default_minutes": 20 },
+  { "id": "youtube_30",  "name": "Video YouTube da 30 min", "kind": "session", "default_minutes": 30 },
+  { "id": "youtube_60",  "name": "Video YouTube da 1 ora",  "kind": "session", "default_minutes": 60 }
+]

@@ -1,0 +1,60 @@
+#pragma once
+#include <string>
+
+#include <raylib.h>
+
+// Widget immediate-mode minimali sopra raylib.
+namespace ui {
+
+namespace col {
+inline constexpr Color bg{24, 18, 20, 255};
+inline constexpr Color panel{40, 31, 33, 255};
+inline constexpr Color panel_hi{56, 44, 46, 255};
+inline constexpr Color line{78, 62, 62, 255};
+inline constexpr Color text{238, 228, 212, 255};
+inline constexpr Color dim{150, 136, 126, 255};
+inline constexpr Color red{208, 52, 52, 255};
+inline constexpr Color dark_red{110, 30, 32, 255};
+inline constexpr Color gold{244, 192, 64, 255};
+inline constexpr Color green{96, 196, 112, 255};
+inline constexpr Color orange{236, 140, 50, 255};
+inline constexpr Color blue{84, 150, 220, 255};
+inline constexpr Color purple{168, 104, 220, 255};
+} // namespace col
+
+// Usa il font incluso in assets/fonts; se manca, un font di sistema.
+void init_fonts(const std::string& root);
+void unload_fonts();
+
+// Disattiva i click (per esempio sotto un overlay).
+void set_input_enabled(bool enabled);
+bool input_enabled();
+
+Vector2 measure(const std::string& s, float size, bool bold = false);
+void text(const std::string& s, float x, float y, float size, Color c, bool bold = false);
+void text_center(const std::string& s, float cx, float y, float size, Color c, bool bold = false);
+void text_right(const std::string& s, float rx, float y, float size, Color c, bool bold = false);
+
+void panel(Rectangle r, Color c = col::panel);
+bool button(Rectangle r, const std::string& label, bool enabled = true, Color base = col::red, float size = 22);
+void progress_bar(Rectangle r, float t, Color fill, Color back = col::panel_hi);
+
+// fill: 0 vuoto, 1 mezzo, 2 pieno
+void heart(Vector2 center, float size, int fill);
+void hearts_row(float x, float y, float size, int halves, int max_halves);
+
+// Campo di testo: clic per attivarlo, digitazione, Backspace, incolla con Ctrl/Cmd+V.
+struct TextField {
+    std::string text;
+    bool active = false;
+};
+bool text_field(Rectangle r, TextField& f, const std::string& placeholder, float size = 20);
+bool slider(Rectangle r, float& value); // 0..1, true se cambiato
+bool toggle(Rectangle r, bool& value);
+// Testo a capo dentro una larghezza; ritorna l'altezza usata. max_lines 0 = senza limite.
+float text_wrapped(const std::string& s, float x, float y, float width, float size, Color c, int max_lines = 0);
+
+std::string fmt_time(double seconds); // m:ss o h:mm:ss
+std::string fmt_num(double v, int decimals = 0);
+
+} // namespace ui

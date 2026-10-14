@@ -1,0 +1,93 @@
+cmake_minimum_required(VERSION 3.21)
+project(Studify CXX C)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
+# Dipendenze: di default vengono scaricate e compilate a versione fissa, uguale su ogni sistema.
+# Con -DSTUDIFY_SYSTEM_DEPS=ON si usano quelle già installate (Homebrew, vcpkg, ...).
+option(STUDIFY_SYSTEM_DEPS "Usa raylib e nlohmann_json installati nel sistema" OFF)
+
+if(STUDIFY_SYSTEM_DEPS)
+    find_package(nlohmann_json 3.11 REQUIRED)
+    find_package(raylib 5.5 REQUIRED)
+else()
+    include(FetchContent)
+    set(FETCHCONTENT_QUIET ON)
+
+    FetchContent_Declare(json
+        URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+
+    set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
+    set(CUSTOMIZE_BUILD OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE) # su Linux basta X11 (anche sotto Wayland via XWayland)
+    FetchContent_Declare(raylib
+        URL https://github.com/raysan5/raylib/archive/refs/tags/6.0.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+
+    FetchContent_MakeAvailable(json raylib)
+endif()
+
+function(studify_warnings target)
+    if(MSVC)
+        # /utf-8: i sorgenti contengono testo italiano con accenti
+        target_compile_options(${target} PRIVATE /W4 /utf-8 /permissive-)
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra)
+    endif()
+endfunction()
+
+# Regole di gioco, world e salvataggi: nessuna dipendenza grafica, testabili da soli.
+add_library(studify_core STATIC
+    src/core/run.cpp
+    src/core/profile.cpp
+    src/world/world.cpp
+    src/save/save.cpp
+    src/ai/process.cpp
+    src/ai/agent.cpp
+    src/ai/demiurge.cpp
+)
+target_include_directories(studify_core PUBLIC src)
+find_package(Threads REQUIRED)
+target_link_libraries(studify_core PUBLIC nlohmann_json::nlohmann_json Threads::Threads)
+studify_warnings(studify_core)
+
+add_executable(studify
+    src/ui/app.cpp
+    src/ui/screens_menu.cpp
+    src/ui/screens_run.cpp
+    src/ui/ui.cpp
+    src/ui/audio.cpp
+)
+target_link_libraries(studify PRIVATE studify_core raylib)
+target_compile_definitions(studify PRIVATE STUDIFY_ROOT="${CMAKE_SOURCE_DIR}")
+studify_warnings(studify)
+if(APPLE AND STUDIFY_SYSTEM_DEPS)
+    target_link_libraries(studify PRIVATE "-framework Cocoa" "-framework IOKit" "-framework OpenGL")
+endif()
+if(WIN32)
+    # Niente finestra di console dietro al gioco
+    set_target_properties(studify PROPERTIES WIN32_EXECUTABLE ON)
+    if(MSVC)
+        target_link_options(studify PRIVATE /ENTRY:mainCRTStartup)
+    endif()
+endif()
+
+# Il Demiurgo da terminale
+add_executable(studify_demiurge tools/demiurge_cli.cpp)
+target_link_libraries(studify_demiurge PRIVATE studify_core)
+target_compile_definitions(studify_demiurge PRIVATE STUDIFY_ROOT="${CMAKE_SOURCE_DIR}")
+studify_warnings(studify_demiurge)
+
+enable_testing()
+add_executable(test_core tests/test_core.cpp tests/test_ai.cpp)
+target_link_libraries(test_core PRIVATE studify_core)
+studify_warnings(test_core)
+add_test(NAME core COMMAND test_core)

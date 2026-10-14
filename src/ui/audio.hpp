@@ -1,0 +1,20 @@
+#pragma once
+#include <raylib.h>
+
+// Effetti sonori sintetizzati al volo: nessun file audio da distribuire.
+namespace audio {
+
+struct Sounds {
+    Sound fanfare;  // stanza superata
+    Sound alarm;    // break finito
+    Sound hurt;     // mezzo cuore perso
+    Sound death;
+    Sound click;
+    Sound coin;     // drop, acquisti
+    Sound complete; // run completata
+};
+
+Sounds load();
+void unload(Sounds& s);
+
+} // namespace audio

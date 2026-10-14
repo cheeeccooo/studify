@@ -1,0 +1,115 @@
+#pragma once
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "core/settings.hpp"
+
+// Il Demiurgo (DESIGN.md §14): l'orchestratore che costruisce un world dal materiale di un corso.
+// Ragiona con il modello forte nelle fasi di decisione e distribuisce il lavoro di massa a
+// sub-agenti veloci, in parallelo. Ogni unità di lavoro salva il suo risultato in
+// worlds/<id>/demiurge/, quindi il lavoro riprende da dove si era fermato.
+namespace st::ai {
+
+struct WorldMeta {
+    std::string name;
+    std::string material_dir; // cartella originale: non viene mai modificata
+    std::string exam_date;    // AAAA-MM-GG o vuota
+    std::string exam_type;
+    int cfu = 0;
+    int target_grade = 0;
+    double created = 0;
+};
+
+std::string slugify(const std::string& name);
+// Crea worlds/<slug>/demiurge/meta.json. Ritorna la cartella del world, o "" con *error.
+std::string create_world(const std::string& worlds_root, const WorldMeta& meta, std::string* error);
+std::optional<WorldMeta> load_meta(const std::string& world_dir);
+bool world_built(const std::string& world_dir); // world.json presente
+// Un altro processo (un'altra finestra, il comando da terminale) sta già costruendo questo world.
+bool busy_elsewhere(const std::string& world_dir);
+
+enum class Phase { Survey, Plan, Program, Index, Verify, Assemble, Done };
+const char* phase_name(Phase p);
+
+struct Status {
+    bool running = false;
+    bool finished = false;
+    bool failed = false;
+    Phase phase = Phase::Survey;
+    int done = 0;  // unità completate nella fase corrente
+    int total = 0;
+    int active = 0; // sub-agenti al lavoro in questo momento
+    double cost_usd = 0; // costo indicativo (equivalente API) di tutte le chiamate
+    double waiting_until = 0; // >0: limite di utilizzo raggiunto, in pausa fino a quest'istante
+    std::string error;
+    std::vector<std::string> log; // ultime righe
+};
+
+// Stato salvato su disco, leggibile anche senza un Demiurgo in esecuzione.
+Status load_status(const std::string& world_dir);
+
+class Demiurge {
+public:
+    Demiurge(std::string root, std::string world_dir, Settings settings);
+    ~Demiurge();
+    Demiurge(const Demiurge&) = delete;
+    Demiurge& operator=(const Demiurge&) = delete;
+
+    void start();
+    void stop(); // interrompe i sub-agenti e aspetta
+    Status status() const;
+    const std::string& world_dir() const { return world_dir_; }
+
+private:
+    void run();
+    bool survey();
+    bool plan();
+    bool program();
+    bool index();
+    bool verify();
+    bool assemble();
+
+    // Chiama un agente con fino a 3 tentativi; salva l'uscita in out_path. false se fallisce.
+    bool call(const std::string& tag, const std::string& template_name, const std::string& schema_name,
+              const std::vector<std::pair<std::string, std::string>>& vars, const std::string& model,
+              const std::string& out_path);
+    // Esegue i lavori in parallelo (al massimo settings_.parallel_jobs). false se qualcuno fallisce.
+    bool parallel(std::vector<std::function<bool()>> jobs);
+
+    void set_phase(Phase p, int total);
+    void progress();
+    void add_cost(double c);
+    void log(const std::string& line);
+    void fail(const std::string& error);
+    // Limite di utilizzo: tutti i sub-agenti si fermano fino al reset. false se fermato nel frattempo.
+    void hit_limit(double reset_at);
+    bool wait_for_limit();
+    void save_status();
+    bool cancelled() const { return cancel_; }
+
+    std::string root_;
+    std::string world_dir_;
+    std::string dir_; // world_dir/demiurge
+    Settings settings_;
+    WorldMeta meta_;
+    nlohmann::json schemas_;
+
+    // file id -> percorso assoluto nella cartella originale
+    std::vector<std::pair<std::string, std::string>> files_;
+
+    mutable std::mutex mu_;
+    Status st_;
+    std::atomic<bool> cancel_{false};
+    std::atomic<double> limit_until_{0};
+    std::thread thread_;
+    std::thread heartbeat_; // aggiorna demiurge/lock finché il Demiurgo lavora
+};
+
+} // namespace st::ai
