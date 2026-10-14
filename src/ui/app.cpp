@@ -339,6 +339,7 @@ int main() {
     SetMasterVolume(app->settings.volume);
     if (app->settings.fullscreen) ToggleBorderlessWindowed();
     ui::init_fonts(app->root);
+    ui::pdf_init();
     app->snd = audio::load();
 
     // Ciò che è successo mentre l'app era chiusa (cuori persi, run scadute) si applica subito.
@@ -373,6 +374,11 @@ int main() {
             app->detail_dir = app->root + "/worlds/" + d.substr(7);
             app->screen = Screen::WorldDetail;
         } else {
+            if (d.rfind("library:", 0) == 0) {
+                open_world(app->root + "/worlds/" + d.substr(8));
+                app->detail_dir = app->world.dir;
+                app->screen = Screen::Library;
+            }
             static const std::map<std::string, Screen> screens = {
                 {"worlds", Screen::Worlds}, {"new", Screen::NewWorld}, {"quick", Screen::QuickPlay},
                 {"settings", Screen::Settings}, {"shop", Screen::Shop}};
@@ -413,6 +419,7 @@ int main() {
         case Screen::Settings: draw_settings(now); break;
         case Screen::Shop: draw_shop(now); break;
         case Screen::Run: draw_run(now); break;
+        case Screen::Library: draw_library(now); break;
         }
         draw_hurt_flash(now);
         ui::set_input_enabled(true);
@@ -432,6 +439,7 @@ int main() {
 
     save_all();
     if (app->demiurge) app->demiurge->stop(); // riprenderà al prossimo avvio
+    ui::pdf_shutdown();
     audio::unload(app->snd);
     ui::unload_fonts();
     CloseAudioDevice();

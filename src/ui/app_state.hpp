@@ -12,6 +12,7 @@
 #include "core/run.hpp"
 #include "core/settings.hpp"
 #include "ui/audio.hpp"
+#include "ui/pdf_view.hpp"
 #include "ui/ui.hpp"
 
 namespace sapp {
@@ -19,7 +20,7 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, NewWorld, QuickPlay, Settings, Shop, Run };
+enum class Screen { Start, Worlds, WorldDetail, NewWorld, QuickPlay, Settings, Shop, Run, Library };
 enum class Overlay { None, Clear, Death };
 
 struct Particle {
@@ -77,6 +78,13 @@ struct App {
 
     Game game;
     bool has_run = false;
+
+    ui::PdfView room_view;     // il PDF della stanza in corso
+    std::string room_view_key; // stanza a cui si riferisce
+    int room_segment = 0;      // file mostrato, se la stanza ne attraversa più d'uno
+    ui::PdfView lib_view;      // libreria del world
+    int lib_selected = -1;
+    float lib_scroll = 0;
 
     Screen screen = Screen::Start;
     Overlay overlay = Overlay::None;
@@ -138,6 +146,7 @@ void draw_new_world(double now);
 void draw_quick_play(double now);
 void draw_settings(double now);
 void draw_shop(double now);
+void draw_library(double now);
 void draw_run(double now);
 void draw_overlay(double now);
 void update_particles(float dt);

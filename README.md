@@ -13,7 +13,7 @@ Clona o copia la cartella, poi:
 | Windows | doppio clic su `install.bat` | doppio clic su `play.bat` |
 
 L'installer aggiunge solo ciò che manca: compilatore C++, CMake, TeX Live, Claude Code. Poi compila il gioco
-(la prima volta scarica raylib e nlohmann/json, circa un minuto) e lancia i test. Si può rilanciare quando si vuole.
+(la prima volta scarica raylib, nlohmann/json e PDFium, circa un minuto) e lancia i test. Si può rilanciare quando si vuole.
 Dopo l'installazione, lancia `claude` una volta in un terminale per fare il login.
 
 A mano, con compilatore e CMake già presenti:
@@ -24,7 +24,8 @@ cmake --build build --config Release
 ctest --test-dir build -C Release
 ```
 
-`-DSTUDIFY_SYSTEM_DEPS=ON` usa raylib e nlohmann/json già installati invece di scaricarli.
+`-DSTUDIFY_SYSTEM_DEPS=ON` usa raylib e nlohmann/json già installati invece di scaricarli. PDFium arriva sempre
+precompilato (versione fissata in `CMakeLists.txt`) e la sua libreria viene copiata accanto all'eseguibile.
 
 ## Dati
 
@@ -63,7 +64,7 @@ Finché il Demiurgo non lo genera dai PDF con Claude Code, un world si scrive co
 (`source`, `page`, `topic`, `difficulty` 1-5, `est_minutes`). Le stime iniziali contano poco: l'app le corregge
 con i tuoi tempi reali, partendo da 3 stanze di calibrazione con tempo generoso.
 
-## Tappa 1: semplificazioni
+## Semplificazioni attuali
 
 Rispetto al design completo, in attesa delle tappe successive:
 
@@ -71,7 +72,7 @@ Rispetto al design completo, in attesa delle tappe successive:
 - L'ultima stanza di ogni piano è una stanza grande al posto del boss.
 - Solo stanze di teoria; niente coins, item, pickup, eventi.
 - Il megatoken cade raramente dalle stanze (1%, 3% da quelle grandi).
-- Il tasso di cambio del meta shop è fisso a 2 minuti di studio per minuto di svago (`exchange_rate` in `save/profile.json`).
+- Il tasso di cambio del meta shop non è ancora calcolato dall'inflazione: si regola a mano nei Settings.
 - Cleared room si attiva dopo il primo minuto.
 
 ## Il Demiurgo da terminale
@@ -88,5 +89,5 @@ Ogni chiamata ai sub-agenti è registrata in `worlds/<nome>/demiurge/calls/` (pr
 
 - `STUDIFY_SAVE_DIR=<dir>` usa un'altra cartella di salvataggio.
 - `STUDIFY_SHOT=<file.png>` salva uno screenshot dopo 2 secondi ed esce.
-- `STUDIFY_DEMO=clear|death|shop` apre direttamente un overlay o lo shop.
+- `STUDIFY_DEMO=clear|death|shop|worlds|settings|run|detail:<world>|library:<world>` apre direttamente una schermata.
 - `STUDIFY_ROOT=<dir>` indica la cartella del gioco se l'eseguibile è stato spostato.

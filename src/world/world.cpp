@@ -79,6 +79,10 @@ World load_world(const std::string& dir) {
         }
         w.exercises.push_back(e);
     }
+    for (const auto& l : j.value("library", json::array())) {
+        if (l.value("excluded", false) || !l.contains("path")) continue;
+        w.library.push_back({l.value("path", ""), l.value("title", ""), l.value("role", "altro"), l.value("original", "")});
+    }
     w.report = j.value("report", "");
     w.by_demiurge = j.value("built_by", "") == "demiurge";
     // Intervalli di pagine con le stesse caratteristiche: { "source", "from", "to", "topic", "difficulty", "est_minutes" }

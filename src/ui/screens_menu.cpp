@@ -361,9 +361,106 @@ void draw_world_detail(double now) {
                                       : "";
         if (!why.empty()) ui::text(why, 360, by + 22, 18, col::dim);
     }
-    fs::path lib = fs::path(dir) / "library";
-    if (fs::exists(lib) && btn({W - 300, by, 260, 64}, "APRI LIBRERIA", true, col::blue, 22))
-        proc::open_with_system(lib.string());
+    if (!w.library.empty() && btn({W - 300, by, 260, 64}, "LIBRERIA", true, col::blue, 24)) {
+        if (app->lib_selected >= int(w.library.size())) app->lib_selected = -1;
+        go(Screen::Library);
+    }
+    (void)now;
+}
+
+// ---------------------------------------------------------------- libreria del world
+
+static const char* role_title(const std::string& role) {
+    if (role == "teoria") return "Teoria";
+    if (role == "esercizi") return "Esercizi";
+    if (role == "esame") return "Prove d'esame";
+    if (role == "soluzioni") return "Soluzioni";
+    if (role == "formulario") return "Formulari";
+    if (role == "programma") return "Programma";
+    return "Altro";
+}
+
+void draw_library(double now) {
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    if (!app->has_world) {
+        go(Screen::Worlds);
+        return;
+    }
+    const World& w = app->world;
+    ui::text("Libreria · " + w.name, 24, 18, 30, col::gold, true);
+    if (btn({W - 184, 14, 160, 44}, "INDIETRO", true, col::panel_hi, 18) || back_pressed()) {
+        ui::pdf_close(app->lib_view);
+        app->detail_dir = w.dir;
+        go(Screen::WorldDetail);
+        return;
+    }
+
+    // Elenco per ruolo, nell'ordine dello studio
+    static const char* order[] = {"teoria", "formulario", "programma", "esercizi", "esame", "soluzioni", "altro"};
+    std::vector<int> items; // -1 - k = intestazione del ruolo k
+    for (int k = 0; k < 7; ++k) {
+        bool any = false;
+        for (int i = 0; i < int(w.library.size()); ++i) {
+            const std::string& role = w.library[size_t(i)].role;
+            bool match = role == order[k] || (k == 6 && std::find(std::begin(order), std::end(order) - 1, role) == std::end(order) - 1);
+            if (!match) continue;
+            if (!any) items.push_back(-1 - k), any = true;
+            items.push_back(i);
+        }
+    }
+    if (app->lib_selected < 0)
+        for (int it : items)
+            if (it >= 0) {
+                app->lib_selected = it;
+                break;
+            }
+
+    Rectangle list{16, 70, 360, H - 86};
+    ui::panel(list);
+    float row = 30, content = float(items.size()) * row + 16;
+    bool hover_list = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), list);
+    if (hover_list) app->lib_scroll -= GetMouseWheelMove() * 40;
+    app->lib_scroll = std::clamp(app->lib_scroll, 0.f, std::max(0.f, content - list.height));
+    BeginScissorMode(int(list.x), int(list.y + 4), int(list.width), int(list.height - 8));
+    float y = list.y + 8 - app->lib_scroll;
+    for (int it : items) {
+        if (y > list.y + list.height) break;
+        if (it < 0) {
+            ui::text(role_title(order[-1 - it]), list.x + 14, y + 6, 18, col::gold, true);
+        } else if (y + row > list.y) {
+            const LibraryFile& f = w.library[size_t(it)];
+            Rectangle r{list.x + 6, y, list.width - 12, row - 2};
+            bool hover = hover_list && CheckCollisionPointRec(GetMousePosition(), r);
+            if (it == app->lib_selected) DrawRectangleRounded(r, 0.3f, 6, col::panel_hi);
+            else if (hover) DrawRectangleRounded(r, 0.3f, 6, Fade(col::panel_hi, 0.5f));
+            ui::text(fs::path(f.path).stem().string(), r.x + 14, r.y + 5, 16, it == app->lib_selected ? col::text : col::dim);
+            if (hover) {
+                SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+                if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) app->lib_selected = it;
+            }
+        }
+        y += row;
+    }
+    EndScissorMode();
+
+    Rectangle area{list.x + list.width + 12, 70, W - list.width - 44, H - 86};
+    if (app->lib_selected < 0) return;
+    const LibraryFile& f = w.library[size_t(app->lib_selected)];
+    std::string path = w.resolve(f.path);
+    BeginScissorMode(int(area.x), 40, int(W - 380 - area.x), 26);
+    ui::text(f.title, area.x, 46, 16, col::dim);
+    EndScissorMode();
+    if (!path.empty() && btn({W - 360, 14, 160, 44}, "APRI FUORI", true, col::blue, 18)) proc::open_with_system(path);
+    if (path.empty()) {
+        ui::text_center("File non trovato nella libreria", area.x + area.width / 2, area.y + 60, 20, col::red);
+        return;
+    }
+    if (fs::path(path).extension() != ".pdf") {
+        ui::text_center("Non è un PDF: aprilo con APRI FUORI", area.x + area.width / 2, area.y + 60, 20, col::dim);
+        return;
+    }
+    if (app->lib_view.path != path) ui::pdf_open(app->lib_view, path, 0);
+    ui::pdf_draw(app->lib_view, area);
     (void)now;
 }
 

@@ -2,9 +2,12 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <vector>
 
 #include "ai/process.hpp"
 #include "ui/app_state.hpp"
+
+namespace fs = std::filesystem;
 
 namespace sapp {
 
@@ -65,18 +68,22 @@ void draw_hud(double now) {
     ui::text_right(meta, W - 40, 78, 15, col::dim);
 }
 
-void draw_secondary_actions(double now, float y, bool allow_megatoken) {
+// Uscita di emergenza e megatoken: due tasti affiancati, o uno sotto l'altro larghi w se x >= 0.
+void draw_secondary_actions(double now, float y, bool allow_megatoken, float x = -1, float w = 0) {
     Run& r = app->game.run;
     float W = float(GetScreenWidth());
+    bool stacked = x >= 0;
+    Rectangle a = stacked ? Rectangle{x, y, w, 44} : Rectangle{W / 2 - 330, y, 320, 48};
+    Rectangle b = stacked ? Rectangle{x, y + 54, w, 44} : Rectangle{W / 2 + 10, y, 320, 48};
     std::string em = "USCITA DI EMERGENZA (" + std::to_string(r.emergency_streak) + "/3)";
-    if (btn({W / 2 - 330, y, 320, 48}, em, true, col::orange, 19)) {
+    if (btn(a, em, true, col::orange, stacked ? 17 : 19)) {
         emergency(app->game, now);
         if (r.phase == Phase::Lost) PlaySound(app->snd.death);
         save_all();
     }
     int mt = available_megatokens(app->game);
-    if (btn({W / 2 + 10, y, 320, 48}, "MEGATOKEN: BREAK 30 MIN (" + std::to_string(mt) + ")", allow_megatoken && mt > 0,
-            col::purple, 19)) {
+    if (btn(b, "MEGATOKEN: BREAK 30 MIN (" + std::to_string(mt) + ")", allow_megatoken && mt > 0, col::purple,
+            stacked ? 17 : 19)) {
         use_megatoken(app->game, now);
         save_all();
     }
@@ -120,7 +127,103 @@ void draw_intermezzo(double now, float top) {
     draw_secondary_actions(now, y + 180, true);
 }
 
+struct Segment {
+    std::string source;
+    int first = 0, last = 0; // pagine fisiche del PDF (1 = prima)
+};
+
+// Le pagine della stanza raggruppate per file (di solito uno solo).
+std::vector<Segment> room_segments(const Room& room) {
+    std::vector<Segment> out;
+    for (int i = room.from_page; i < room.to_page && i < int(app->world.pages.size()); ++i) {
+        const Page& p = app->world.pages[size_t(i)];
+        if (out.empty() || out.back().source != p.source) out.push_back({p.source, p.page, p.page});
+        else out.back().first = std::min(out.back().first, p.page), out.back().last = std::max(out.back().last, p.page);
+    }
+    return out;
+}
+
+bool room_has_reader(const Room& room) {
+    auto segs = room_segments(room);
+    if (segs.empty()) return false;
+    std::string pdf = app->world.resolve(segs[0].source);
+    return !pdf.empty() && fs::path(pdf).extension() == ".pdf";
+}
+
+void clear_current_room(double now) {
+    app->last_clear = clear_room(app->game, now);
+    app->overlay = Overlay::Clear;
+    app->overlay_t0 = now;
+    PlaySound(app->snd.fanfare);
+    if (app->last_clear.megatoken) PlaySound(app->snd.coin);
+    spawn_confetti(app->last_clear.beaten ? 180 : 70);
+    save_all();
+}
+
+// Stanza con il PDF nell'app: colonna a sinistra, documento a destra.
+bool draw_room_reader(double now) {
+    Run& r = app->game.run;
+    const Room& room = r.room;
+    if (!room_has_reader(room)) return false;
+    auto segs = room_segments(room);
+    app->room_segment = std::clamp(app->room_segment, 0, int(segs.size()) - 1);
+    const Segment& seg = segs[size_t(app->room_segment)];
+    std::string pdf = app->world.resolve(seg.source);
+
+    std::string key = std::to_string(r.seed) + ":" + std::to_string(room.from_page) + ":" + std::to_string(app->room_segment);
+    if (app->room_view_key != key) {
+        app->room_view_key = key;
+        ui::pdf_open(app->room_view, pdf, seg.first - 1, seg.first - 1, seg.last - 1);
+    }
+
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float sw = 340, x = 24, top = 116, w = sw - 24;
+    ui::pdf_draw(app->room_view, {sw + 16, top, W - sw - 32, H - top - 16});
+
+    std::string kind = room.size == RoomSize::Big ? "STANZA GRANDE" : "STANZA";
+    if (room.calibration) kind += " · calibrazione";
+    ui::text(kind, x, top + 4, 18, col::dim, true);
+    const Page& last = page_at(room.to_page - 1);
+    ui::text("Arriva a pagina " + std::to_string(last.page), x, top + 28, 34, col::gold, true);
+    const Page& first = page_at(room.from_page);
+    ui::text("da p. " + std::to_string(first.page) + "  ·  " + std::to_string(room.to_page - room.from_page) + " pagine", x,
+             top + 70, 18, col::dim);
+    float y = top + 98;
+    if (const Topic* tp = app->world.topic(last.topic)) y += ui::text_wrapped(tp->title, x, y, w, 17, col::text, 2);
+    if (segs.size() > 1) {
+        y += 6;
+        for (size_t i = 0; i < segs.size(); ++i) {
+            std::string name = "file " + std::to_string(i + 1) + ": p. " + std::to_string(segs[i].first) + "-" +
+                               std::to_string(segs[i].last);
+            if (btn({x, y, w, 34}, name, int(i) != app->room_segment, col::panel_hi, 15)) app->room_segment = int(i);
+            y += 40;
+        }
+    }
+
+    double el = room_elapsed(r, now);
+    bool revealed = time_revealed(r);
+    y += 12;
+    ui::text(ui::fmt_time(el), x, y, 72, revealed ? col::red : col::text, true);
+    y += 86;
+    if (revealed) {
+        double next = room.hidden_seconds * (room.halves_lost + 1) - el;
+        ui::text("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), x, y, 18, col::red, true);
+        ui::text("prossimo mezzo cuore tra " + ui::fmt_time(next), x, y + 24, 17, col::red);
+    } else {
+        ui::text("Tempo da battere: ???", x, y, 18, col::dim);
+    }
+    y += 60;
+
+    bool ok = can_clear(app->game, now);
+    std::string label = ok ? "CLEARED ROOM" : "CLEARED (tra " + ui::fmt_time(kMinRoomSeconds - el) + ")";
+    if (btn({x, y, w, 72}, label, ok, col::green, 26) || (ok && enter_pressed())) clear_current_room(now);
+    y += 90;
+    draw_secondary_actions(now, y, true, x, w);
+    return true;
+}
+
 void draw_room(double now, float top) {
+    if (draw_room_reader(now)) return;
     Run& r = app->game.run;
     const Room& room = r.room;
     float W = float(GetScreenWidth()), cx = W / 2;
@@ -134,7 +237,7 @@ void draw_room(double now, float top) {
                       " pagine  ·  " + std::filesystem::path(first.source).filename().string();
     ui::text_center(sub, cx, top + 88, 20, col::dim);
     std::string pdf = app->world.resolve(first.source);
-    if (!pdf.empty() && btn({W - 210, top + 26, 180, 46}, "APRI PDF", true, col::blue, 20)) proc::open_with_system(pdf);
+    if (!pdf.empty() && btn({W - 210, top + 26, 180, 46}, "APRI FILE", true, col::blue, 20)) proc::open_with_system(pdf);
     if (const Topic* tp = app->world.topic(last.topic)) ui::text_center(tp->title, cx, top + 114, 20, col::text);
 
     double el = room_elapsed(r, now);
@@ -151,15 +254,7 @@ void draw_room(double now, float top) {
 
     bool ok = can_clear(app->game, now);
     std::string label = ok ? "CLEARED ROOM" : "CLEARED ROOM (tra " + ui::fmt_time(kMinRoomSeconds - el) + ")";
-    if (btn({cx - 200, top + 306, 400, 84}, label, ok, col::green, 30) || (ok && enter_pressed())) {
-        app->last_clear = clear_room(app->game, now);
-        app->overlay = Overlay::Clear;
-        app->overlay_t0 = now;
-        PlaySound(app->snd.fanfare);
-        if (app->last_clear.megatoken) PlaySound(app->snd.coin);
-        spawn_confetti(app->last_clear.beaten ? 180 : 70);
-        save_all();
-    }
+    if (btn({cx - 200, top + 306, 400, 84}, label, ok, col::green, 30) || (ok && enter_pressed())) clear_current_room(now);
     draw_secondary_actions(now, top + 410, true);
 }
 
@@ -261,7 +356,8 @@ void draw_run(double now) {
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     draw_hud(now);
     Run& r = app->game.run;
-    if (r.phase != Phase::Completed && r.phase != Phase::Lost) draw_node_strip(140);
+    bool reader = r.phase == Phase::Room && room_has_reader(r.room);
+    if (r.phase != Phase::Completed && r.phase != Phase::Lost && !reader) draw_node_strip(140);
     float top = 190;
     switch (r.phase) {
     case Phase::Intermezzo: draw_intermezzo(now, top); break;
@@ -288,7 +384,8 @@ void draw_run(double now) {
         }
     }
     // Il menu non mette in pausa: i tempi della run continuano a scorrere.
-    if (btn({W - 184, H - 64, 160, 44}, "Menu", true, col::panel_hi, 18)) go(Screen::Start);
+    Rectangle menu = reader ? Rectangle{24, H - 116, 160, 44} : Rectangle{W - 184, H - 64, 160, 44};
+    if (btn(menu, "Menu", true, col::panel_hi, 18)) go(Screen::Start);
 }
 
 // ---------------------------------------------------------------- overlay

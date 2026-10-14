@@ -553,7 +553,7 @@ Se il Demiurgo non risponde, l'app usa gli ultimi parametri validi e il material
 - Le dipendenze C++ vengono scaricate da CMake a versione fissa (raylib 6.0, nlohmann/json 3.12.0): nessun gestore di pacchetti necessario.
 - **Font** incluso nel progetto (Fira Sans, licenza OFL): stesso aspetto su ogni sistema.
 - **TeX Live** per i PDF (`latexmk` + `pdflatex`).
-- **Visualizzazione PDF**: nella prima versione si apre in Anteprima; in seguito rendering dentro l'app con MuPDF.
+- **Visualizzazione PDF dentro l'app** con PDFium (il motore PDF di Chrome, licenza BSD), in binari precompilati scaricati da CMake per i sei sistemi supportati (macOS, Windows, Linux, x64 e ARM). Il rendering gira su un thread dedicato; le pagine sono nitide anche su schermi ad alta densità.
 - **Tempo**: timestamp di sistema, non conteggio dei frame.
 - **Stile**: interfaccia minimale all'inizio; pixel art in un secondo momento.
 
@@ -606,6 +606,8 @@ Fino alla V1 beta compresa il gioco si avvia con gli script `play`. La release v
 - **Partita rapida**: carica materiale per una run unica con checkpoint.
 - **Settings**: volume, schermo intero, comando di Claude Code con verifica, modelli e parallelismo del Demiurgo, tasso di cambio del meta shop.
 - Durante una run, *Menu* torna allo start senza fermare i tempi.
+- **Stanza di teoria**: a sinistra obiettivo, timer, *Cleared room*, emergenza e megatoken; a destra il PDF aperto alla prima pagina della stanza, con le pagine dell'obiettivo evidenziate e il *traguardo* sull'ultima. Scorrimento con rotella e tastiera (Pag su/giù, frecce, spazio), zoom con Ctrl/Cmd e rotella.
+- **Libreria**: dal dettaglio del world, tutti i file della libreria ordinata per ruolo, ognuno leggibile nell'app (*Apri fuori* lo apre con il lettore di sistema).
 
 ---
 

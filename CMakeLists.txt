@@ -34,6 +34,36 @@ else()
     FetchContent_MakeAvailable(json raylib)
 endif()
 
+# PDFium (il motore PDF di Chrome, licenza BSD): binari precompilati a versione fissa, per mostrare i PDF nell'app.
+set(STUDIFY_PDFIUM_VERSION "8066")
+if(APPLE)
+    if(CMAKE_OSX_ARCHITECTURES MATCHES "x86_64" OR (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "x86_64"))
+        set(_pdfium_platform mac-x64)
+    else()
+        set(_pdfium_platform mac-arm64)
+    endif()
+elseif(WIN32)
+    if(CMAKE_GENERATOR_PLATFORM MATCHES "ARM64" OR CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64")
+        set(_pdfium_platform win-arm64)
+    else()
+        set(_pdfium_platform win-x64)
+    endif()
+else()
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+        set(_pdfium_platform linux-arm64)
+    else()
+        set(_pdfium_platform linux-x64)
+    endif()
+endif()
+include(FetchContent)
+FetchContent_Declare(pdfium
+    URL https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F${STUDIFY_PDFIUM_VERSION}/pdfium-${_pdfium_platform}.tgz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR no-cmake-here) # solo download: il pacchetto porta il suo PDFiumConfig.cmake
+FetchContent_MakeAvailable(pdfium)
+set(PDFium_DIR ${pdfium_SOURCE_DIR})
+find_package(PDFium REQUIRED)
+
 function(studify_warnings target)
     if(MSVC)
         # /utf-8: i sorgenti contengono testo italiano con accenti
@@ -65,8 +95,23 @@ add_executable(studify
     src/ui/screens_run.cpp
     src/ui/ui.cpp
     src/ui/audio.cpp
+    src/ui/pdf_view.cpp
+    src/pdf/pdf.cpp
 )
-target_link_libraries(studify PRIVATE studify_core raylib)
+target_link_libraries(studify PRIVATE studify_core raylib pdfium)
+# La libreria di PDFium sta accanto all'eseguibile
+if(WIN32)
+    add_custom_command(TARGET studify POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PDFium_LIBRARY} $<TARGET_FILE_DIR:studify>)
+elseif(APPLE)
+    add_custom_command(TARGET studify POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PDFium_LIBRARY} $<TARGET_FILE_DIR:studify>
+        COMMAND install_name_tool -change ./libpdfium.dylib @executable_path/libpdfium.dylib $<TARGET_FILE:studify>)
+else()
+    set_target_properties(studify PROPERTIES BUILD_RPATH "$ORIGIN")
+    add_custom_command(TARGET studify POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PDFium_LIBRARY} $<TARGET_FILE_DIR:studify>)
+endif()
 target_compile_definitions(studify PRIVATE STUDIFY_ROOT="${CMAKE_SOURCE_DIR}")
 studify_warnings(studify)
 if(APPLE AND STUDIFY_SYSTEM_DEPS)

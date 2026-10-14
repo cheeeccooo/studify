@@ -38,6 +38,14 @@ struct Exercise {
     int solution_page = 0;
 };
 
+// File della libreria ordinata dal Demiurgo
+struct LibraryFile {
+    std::string path; // relativo al world (library/...)
+    std::string title;
+    std::string role; // teoria, esercizi, esame, soluzioni, formulario, programma, altro
+    std::string original;
+};
+
 struct Topic {
     std::string id;
     std::string title;
@@ -59,6 +67,7 @@ struct World {
     std::vector<Capability> capabilities;
     std::vector<Page> pages; // in ordine di lettura
     std::vector<Exercise> exercises;
+    std::vector<LibraryFile> library;
     std::string report;      // riepilogo del Demiurgo
     bool by_demiurge = false;
 
