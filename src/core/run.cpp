@@ -14,6 +14,8 @@ namespace {
 constexpr uint64_t kSaltFloors = 1;
 constexpr uint64_t kSaltRoom = 1000;
 constexpr uint64_t kSaltDrop = 500000;
+constexpr uint64_t kSaltShop = 700000;
+constexpr uint64_t kSaltLoot = 900000;
 
 void apply_multiplier(Run& r, double m, double& applied) {
     if (m >= applied) return;
@@ -56,7 +58,8 @@ void lose(Game& g, const std::string& reason, double now, std::vector<Event>* ev
         r.score_unlocked = r.score_locked = 0;
         r.tokens_earned = r.megatokens_earned = 0;
         r.hearts = r.max_hearts;
-        r.node = 0;
+        r.node = -1;
+        r.node_done = true;
         r.phase = Phase::Checkpoint;
         r.between.reset();
         r.end_reason = reason;
@@ -94,12 +97,32 @@ void die(Game& g, std::vector<Event>& events) {
     events.push_back({EventType::Death, lost});
 }
 
-// Avanza al prossimo nodo; ritorna false se la run è finita.
+// Toglie mezzo cuore, a meno che lo Scudo non lo assorba. Gestisce la morte.
+void lose_half(Game& g, std::vector<Event>& events) {
+    Run& r = g.run;
+    if (r.has("scudo") && r.shield_floor != r.floor) {
+        r.shield_floor = r.floor;
+        events.push_back({EventType::ShieldUsed});
+        g.log("shield_used", {{"floor", r.floor}});
+        return;
+    }
+    r.hearts--;
+    events.push_back({EventType::HalfHeartLost});
+    g.log("half_heart_lost", {{"hearts", r.hearts}});
+    if (r.hearts <= 0) die(g, events);
+}
+
+// Risolve il nodo corrente; dopo il boss si passa al piano successivo. Ritorna false se la run è finita.
 bool advance(Run& r) {
-    r.node++;
-    while (r.floor < int(r.floors.size()) && r.node >= int(r.floors[r.floor].size())) {
+    r.node_done = true;
+    const Node* n = r.floor < int(r.floors.size()) && r.node >= 0 && r.node < int(r.floors[r.floor].size())
+                        ? &r.floors[r.floor][r.node]
+                        : nullptr;
+    if (n && n->type == NodeType::Boss) {
         r.floor++;
-        r.node = 0;
+        r.node = -1;
+        r.shop.clear();
+        r.treasure.clear();
     }
     if (r.quick && r.floor >= int(r.floors.size())) {
         // La partita rapida non finisce con i piani ma con il materiale: se ne generano altri.
@@ -124,10 +147,33 @@ void finish_room(Game& g, double now, RoomResult& res) {
     res.from_page = room.from_page;
     res.to_page = room.to_page;
 
+    if (r.has("quadrifoglio")) res.megatoken = res.megatoken || drop.chance(room.boss ? 0.06 : 0.02);
+
+    // Coins: un po' per ogni stanza, di più per i minuti, le risposte giuste e il boss
+    double coins = 2 + res.actual_seconds / 60.0 / 5.0 + drop.irange(0, 2) + res.correct * 2 + (room.boss ? 10 : 0);
+    if (r.has("calamita")) coins *= 1.5;
+    res.coins = int(std::lround(coins));
+    r.coins += res.coins;
+
+    // Drop: pickup e contenitori
+    bool lucky = r.has("quadrifoglio");
+    double luck = lucky ? 1.5 : 1.0;
+    auto drop_one = [&](Goods kind, int amount) { gain(g, {kind, "", amount}, &res.loot); };
+    if (drop.chance(0.35)) {
+        double x = drop.uniform();
+        drop_one(x < 0.3 ? Goods::Heart : x < 0.55 ? Goods::Key : x < 0.8 ? Goods::Bomb : Goods::Battery, 1);
+    }
+    if (drop.chance((room.boss ? 0.5 : 0.10) * luck)) drop_one(Goods::Sack, 1);
+    if (drop.chance((room.boss ? 0.35 : 0.04) * luck)) drop_one(Goods::Chest, 1);
+    if (drop.chance((room.boss ? 0.04 : 0.004) * luck)) drop_one(Goods::Vault, 1);
+
     r.score_unlocked += res.score_gain;
     r.tokens_earned += res.tokens;
     if (res.megatoken) r.megatokens_earned++;
     r.rooms_cleared++;
+    if (r.has("salvadanaio") && r.rooms_cleared % 4 == 0) r.tokens_earned++, res.tokens++;
+    if (r.has("aureola") && r.hearts < r.max_hearts) r.hearts++;
+    if (!r.active.empty()) r.charge = std::min(active_max_charge(r), r.charge + 1);
     r.emergency_streak = 0;
     r.in_room = false;
     g.profile->total_study_seconds += res.actual_seconds;
@@ -137,7 +183,8 @@ void finish_room(Game& g, double now, RoomResult& res) {
                            {"to_page", room.to_page}, {"exercises", room.exercises}, {"correct", res.correct},
                            {"actual_seconds", res.actual_seconds}, {"hidden_seconds", room.hidden_seconds},
                            {"est_minutes", room.est_minutes}, {"beaten", res.beaten}, {"halves_lost", room.halves_lost},
-                           {"score", res.score_gain}, {"tokens", res.tokens}, {"megatoken", res.megatoken}});
+                           {"score", res.score_gain}, {"tokens", res.tokens}, {"megatoken", res.megatoken},
+                           {"coins", res.coins}, {"loot", res.loot.size()}});
 
     int floor_before = r.floor;
     if (!advance(r) || world_exhausted(*g.world, *g.progress)) {
@@ -183,36 +230,102 @@ void start_break(Run& r, BreakKind kind, double seconds, Phase back, double now)
 
 } // namespace
 
-const Node* Run::next_node() const {
-    if (floor >= int(floors.size()) || node >= int(floors[floor].size())) return nullptr;
+bool Run::has(const std::string& item) const {
+    return active == item || std::find(items.begin(), items.end(), item) != items.end();
+}
+
+const Node* Run::current_node() const {
+    if (node_done || floor >= int(floors.size()) || node < 0 || node >= int(floors[floor].size())) return nullptr;
     return &floors[floor][node];
 }
+
+std::vector<int> Run::choices() const {
+    std::vector<int> out;
+    if (!node_done || floor >= int(floors.size())) return out;
+    const auto& fl = floors[floor];
+    if (node < 0) {
+        for (int i = 0; i < int(fl.size()); ++i)
+            if (fl[i].layer == 0) out.push_back(i);
+    } else {
+        out = fl[node].next;
+    }
+    return out;
+}
+
+namespace {
+
+// Un piano: strati da sinistra a destra. Ogni terzo strato è fatto di sole break room, così su qualunque
+// percorso c'è una pausa almeno ogni 3 stanze (§4.3); l'ultimo strato è il boss.
+std::vector<Node> generate_floor(Rng& rng) {
+    int layers = rng.irange(6, 8);
+    std::vector<Node> nodes;
+    int shops = 0;
+    std::vector<std::vector<int>> by_layer(static_cast<size_t>(layers));
+    for (int L = 0; L < layers; ++L) {
+        if (L == layers - 1) {
+            by_layer[size_t(L)].push_back(int(nodes.size()));
+            nodes.push_back({NodeType::Boss, RoomSize::Big, L, 1.5f, {}, float(rng.uniform())});
+            continue;
+        }
+        int count = L == 0 ? rng.irange(2, 3) : rng.irange(2, 4);
+        std::vector<int> lanes = {0, 1, 2, 3};
+        for (int i = 3; i > 0; --i) std::swap(lanes[size_t(i)], lanes[size_t(rng.irange(0, i))]);
+        lanes.resize(size_t(count));
+        std::sort(lanes.begin(), lanes.end());
+        bool shop_here = false;
+        for (int lane : lanes) {
+            Node n;
+            n.layer = L;
+            n.lane = float(lane);
+            n.roll = float(rng.uniform());
+            if (L % 3 == 2) {
+                n.type = NodeType::Break;
+            } else if (L > 0) {
+                double x = rng.uniform();
+                if (x < 0.08 && !shop_here && shops < 2) n.type = NodeType::Shop, shop_here = true, shops++;
+                else if (x < 0.22) n.type = NodeType::Treasure;
+                else n.size = rng.chance(0.15) ? RoomSize::Big : RoomSize::Normal;
+            }
+            by_layer[size_t(L)].push_back(int(nodes.size()));
+            nodes.push_back(n);
+        }
+    }
+    // Collegamenti: ogni nodo va ai più vicini dello strato dopo; nessun nodo resta irraggiungibile
+    for (int L = 0; L + 1 < layers; ++L) {
+        const auto& cur = by_layer[size_t(L)];
+        const auto& nxt = by_layer[size_t(L + 1)];
+        std::vector<bool> reached(nxt.size(), false);
+        for (int a : cur) {
+            std::vector<std::pair<float, size_t>> d;
+            for (size_t k = 0; k < nxt.size(); ++k) d.emplace_back(std::fabs(nodes[size_t(a)].lane - nodes[size_t(nxt[k])].lane), k);
+            std::sort(d.begin(), d.end());
+            size_t links = std::min<size_t>(d.size(), d.size() > 1 && rng.chance(0.55) ? 2 : 1);
+            for (size_t i = 0; i < links; ++i) {
+                nodes[size_t(a)].next.push_back(nxt[d[i].second]);
+                reached[d[i].second] = true;
+            }
+        }
+        for (size_t k = 0; k < nxt.size(); ++k) {
+            if (reached[k]) continue;
+            int best = cur[0];
+            for (int a : cur)
+                if (std::fabs(nodes[size_t(a)].lane - nodes[size_t(nxt[k])].lane) <
+                    std::fabs(nodes[size_t(best)].lane - nodes[size_t(nxt[k])].lane))
+                    best = a;
+            nodes[size_t(best)].next.push_back(nxt[k]);
+        }
+        for (int a : cur) std::sort(nodes[size_t(a)].next.begin(), nodes[size_t(a)].next.end());
+    }
+    return nodes;
+}
+
+} // namespace
 
 std::vector<std::vector<Node>> generate_floors(uint64_t seed) {
     Rng rng(seed, kSaltFloors);
     std::vector<std::vector<Node>> floors;
     int n_floors = rng.irange(2, 4);
-    int since_break = 0;
-    int gap = rng.irange(2, 3); // una break room ogni 2-3 stanze, cioè ogni 3-4 nodi
-    for (int f = 0; f < n_floors; ++f) {
-        std::vector<Node> fl;
-        int enemies = rng.irange(3, 5);
-        for (int e = 0; e < enemies; ++e) {
-            if (since_break >= gap) {
-                fl.push_back({NodeType::Break, RoomSize::Normal});
-                since_break = 0;
-                gap = rng.irange(2, 3);
-            }
-            if (e == enemies - 1) {
-                fl.push_back({NodeType::Boss, RoomSize::Big}); // il piano finisce con il boss
-            } else {
-                bool big = rng.chance(0.15);
-                fl.push_back({NodeType::Enemy, big ? RoomSize::Big : RoomSize::Normal});
-            }
-            since_break++;
-        }
-        floors.push_back(fl);
-    }
+    for (int f = 0; f < n_floors; ++f) floors.push_back(generate_floor(rng));
     return floors;
 }
 
@@ -222,8 +335,19 @@ double penalty_multiplier(double t, double grace) {
     return 1.0 - 0.75 * (t - grace) / (kQuarterAt - grace);
 }
 
-void start_run(Game& g, uint64_t seed, int lap, double now, bool quick) {
+void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Run* carry) {
     Run r;
+    if (carry) {
+        // Victory lap: si tengono oggetti, coins e pickup (§4.4)
+        r.coins = carry->coins;
+        r.keys = carry->keys;
+        r.bombs = carry->bombs;
+        r.items = carry->items;
+        r.active = carry->active;
+        r.charge = carry->charge;
+        r.max_hearts = carry->max_hearts;
+        r.hearts = carry->max_hearts;
+    }
     r.seed = seed;
     r.lap = lap;
     r.quick = quick;
@@ -256,11 +380,8 @@ std::vector<Event> update(Game& g, double now) {
         int intervals = int(std::floor(elapsed / r.room.hidden_seconds));
         while (r.room.halves_lost < intervals) {
             r.room.halves_lost++;
-            r.hearts--;
             if (r.room.halves_lost == 1) events.push_back({EventType::TimeRevealed, r.room.hidden_seconds});
-            events.push_back({EventType::HalfHeartLost});
-            g.log("half_heart_lost", {{"hearts", r.hearts}, {"room_seconds", elapsed}});
-            if (r.hearts <= 0) die(g, events);
+            lose_half(g, events);
         }
         break;
     }
@@ -342,49 +463,34 @@ std::vector<int> pick_exercises(const World& w, const WorldProgress& p, const st
     return out;
 }
 
-bool can_enter_room(const Game& g) {
-    const Run& r = g.run;
-    const Node* n = r.next_node();
-    return r.phase == Phase::Intermezzo && n && (n->type == NodeType::Enemy || n->type == NodeType::Boss) &&
-           (theory_left(g) || !available_exercises(*g.world, *g.progress).empty());
+namespace {
+
+// Tipo della stanza di un nodo, dato il materiale disponibile adesso. boss = false se il boss non ha niente
+// da proporre (allora diventa una stanza grande di teoria).
+RoomKind decide_kind(const Game& g, const Node& n, bool& boss) {
+    bool any = !available_exercises(*g.world, *g.progress).empty();
+    bool theory = theory_left(g);
+    double roll = n.roll;
+    boss = n.type == NodeType::Boss;
+    if (boss) {
+        if (any) return roll < 0.3 ? RoomKind::Hardcore : RoomKind::Exercises;
+        boss = false;
+        return RoomKind::Theory;
+    }
+    if (!any || (theory && !has_open_exercises(g, "") && roll < 0.85)) return theory ? RoomKind::Theory : RoomKind::Exercises;
+    if (!theory) return roll < 0.25 ? RoomKind::Hardcore : RoomKind::Exercises;
+    return roll < 0.55 ? RoomKind::Theory : roll < 0.85 ? RoomKind::Exercises : RoomKind::Hardcore;
 }
 
-bool enter_room(Game& g, double now) {
-    if (!can_enter_room(g)) return false;
+// Contenuto della stanza (obiettivo di teoria o esercizi), tempo nascosto compreso.
+void build_room(Game& g, Room& room, Rng& rng) {
     Run& r = g.run;
-    checkpoint_between(r, now);
-    r.between.stop(now);
-
-    Rng rng(r.seed, kSaltRoom + uint64_t(r.rooms_generated++));
-    const Node* n = r.next_node();
     double lap_scale = 1.0 + 0.15 * r.lap;
     double random_factor = rng.range(0.85, 1.30) * std::max(0.8, 1.0 - 0.05 * r.lap);
-
-    Room room;
-    room.size = n->size;
-    room.boss = n->type == NodeType::Boss;
-
-    // Tipo della stanza: si scopre entrando
     std::vector<int> exams = available_exercises(*g.world, *g.progress, "quesito_esame");
     std::vector<int> exercises = available_exercises(*g.world, *g.progress, "esercizio");
     std::vector<int> any = available_exercises(*g.world, *g.progress);
-    bool theory = theory_left(g);
-    double roll = rng.uniform();
-    if (room.boss) {
-        if (any.empty()) {
-            room.boss = false; // niente da mettere nel boss: stanza grande di teoria
-            room.size = RoomSize::Big;
-            room.kind = RoomKind::Theory;
-        } else {
-            room.kind = roll < 0.3 ? RoomKind::Hardcore : RoomKind::Exercises;
-        }
-    } else if (any.empty() || (theory && !has_open_exercises(g, "") && roll < 0.85)) {
-        room.kind = theory ? RoomKind::Theory : RoomKind::Exercises;
-    } else if (!theory) {
-        room.kind = roll < 0.25 ? RoomKind::Hardcore : RoomKind::Exercises;
-    } else {
-        room.kind = roll < 0.55 ? RoomKind::Theory : roll < 0.85 ? RoomKind::Exercises : RoomKind::Hardcore;
-    }
+    room.exercises.clear();
 
     double est = 0;
     bool calibration = false;
@@ -414,6 +520,37 @@ bool enter_room(Game& g, double now) {
     room.calibration = calibration;
     // L'hardcore non ha tempo: si paga sbagliando
     room.hidden_seconds = room.kind == RoomKind::Hardcore ? 0 : est * 60.0 * (calibration ? 1.4 : random_factor);
+}
+
+} // namespace
+
+RoomKind predict_kind(const Game& g, const Node& n) {
+    bool boss = false;
+    return decide_kind(g, n, boss);
+}
+
+bool can_enter_room(const Game& g) {
+    const Run& r = g.run;
+    const Node* n = r.current_node();
+    return r.phase == Phase::Intermezzo && n && (n->type == NodeType::Enemy || n->type == NodeType::Boss) &&
+           (theory_left(g) || !available_exercises(*g.world, *g.progress).empty());
+}
+
+bool enter_room(Game& g, double now) {
+    if (!can_enter_room(g)) return false;
+    Run& r = g.run;
+    checkpoint_between(r, now);
+    r.between.stop(now);
+
+    Rng rng(r.seed, kSaltRoom + uint64_t(r.rooms_generated++));
+    const Node* n = r.current_node();
+    Room room;
+    room.size = n->size;
+    room.kind = decide_kind(g, *n, room.boss);
+    if (n->type == NodeType::Boss && !room.boss) room.size = RoomSize::Big;
+    build_room(g, room, rng);
+    double est = room.est_minutes;
+    bool calibration = room.calibration;
     room.clock.start(now);
     r.room = room;
     r.in_room = true;
@@ -480,10 +617,8 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
         // Ogni errore costa mezzo cuore, prima di incassare la stanza
         std::vector<Event> local;
         for (int i = 0; i < res.questions - res.correct; ++i) {
-            r.hearts--;
             room.halves_lost++;
-            local.push_back({EventType::HalfHeartLost});
-            if (r.hearts <= 0) die(g, local);
+            lose_half(g, local);
         }
         if (events) events->insert(events->end(), local.begin(), local.end());
         double capped = std::min(minutes, room.est_minutes * 1.5); // oltre 1,5 volte la stima i minuti non contano
@@ -517,25 +652,177 @@ static bool run_over(const Run& r) { return r.phase == Phase::Completed || r.pha
 int available_tokens(const Game& g) { return (run_over(g.run) ? 0 : g.run.tokens_earned) + g.profile->tokens; }
 int available_megatokens(const Game& g) { return (run_over(g.run) ? 0 : g.run.megatokens_earned) + g.profile->megatokens; }
 
-bool take_break(Game& g, double now) {
+bool choose_node(Game& g, int index, double now) {
     Run& r = g.run;
-    const Node* n = r.next_node();
-    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Break || available_tokens(g) <= 0) return false;
+    if (r.phase != Phase::Intermezzo) return false;
+    auto ch = r.choices();
+    if (std::find(ch.begin(), ch.end(), index) == ch.end()) return false;
+    const Node& n = r.floors[size_t(r.floor)][size_t(index)];
+    bool room = n.type == NodeType::Enemy || n.type == NodeType::Boss;
+    if (room && !(theory_left(g) || !available_exercises(*g.world, *g.progress).empty())) return false;
+    r.node = index;
+    r.node_done = false;
+    r.shop.clear();
+    r.treasure.clear();
+    uint64_t salt = uint64_t(r.floor) * 100 + uint64_t(index);
+    if (n.type == NodeType::Shop) r.shop = shop_stock(mix64(r.seed ^ (kSaltShop + salt)), r.items, !r.active.empty(), r.has("sconto"));
+    if (n.type == NodeType::Treasure) {
+        std::vector<std::string> owned = r.items;
+        if (!r.active.empty()) owned.push_back(r.active);
+        r.treasure = treasure_choice(mix64(r.seed ^ (kSaltShop + salt)), owned);
+    }
+    g.log("node_chosen", {{"floor", r.floor}, {"node", index}, {"type", int(n.type)}});
+    if (room) return enter_room(g, now);
+    return true;
+}
+
+void leave_node(Game& g) {
+    Run& r = g.run;
+    const Node* n = r.current_node();
+    if (r.phase != Phase::Intermezzo || !n || n->type == NodeType::Enemy || n->type == NodeType::Boss) return;
+    r.shop.clear();
+    r.treasure.clear();
+    advance(r);
+}
+
+int max_break_tokens(const Run& r) { return r.has("espresso") ? 2 : 1; }
+double token_minutes(const Run& r) { return r.has("amaca") ? 15.0 : kTokenMinutes; }
+
+bool take_break(Game& g, double now, int tokens) {
+    Run& r = g.run;
+    const Node* n = r.current_node();
+    tokens = std::clamp(tokens, 1, max_break_tokens(r));
+    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Break || available_tokens(g) < tokens) return false;
     pause_current(r, now);
     // Prima i token di questa run: sono quelli che si perderebbero abbandonando.
-    if (r.tokens_earned > 0) r.tokens_earned--;
-    else g.profile->tokens--;
+    for (int i = 0; i < tokens; ++i) {
+        if (r.tokens_earned > 0) r.tokens_earned--;
+        else g.profile->tokens--;
+    }
+    advance(r);
+    start_break(r, BreakKind::Token, token_minutes(r) * 60 * tokens, Phase::Intermezzo, now);
+    g.log("break_started", {{"kind", "token"}, {"tokens", tokens}});
+    return true;
+}
+
+bool buy_break(Game& g, double now) {
+    Run& r = g.run;
+    const Node* n = r.current_node();
+    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Break || !r.has("bar") || r.coins < kBarBreakPrice) return false;
+    pause_current(r, now);
+    r.coins -= kBarBreakPrice;
     advance(r);
     start_break(r, BreakKind::Token, kTokenMinutes * 60, Phase::Intermezzo, now);
-    g.log("break_started", {{"kind", "token"}});
+    g.log("break_started", {{"kind", "coins"}});
     return true;
 }
 
 bool skip_break_room(Game& g, double) {
+    const Node* n = g.run.current_node();
+    if (g.run.phase != Phase::Intermezzo || !n || n->type != NodeType::Break) return false;
+    advance(g.run);
+    return true;
+}
+
+int active_max_charge(const Run& r) {
+    const ItemDef* d = item_def(r.active);
+    return d ? std::max(1, d->charge) : 0;
+}
+
+void gain(Game& g, const Offer& o, std::vector<Offer>* loot) {
     Run& r = g.run;
-    const Node* n = r.next_node();
-    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Break) return false;
+    auto note = [&](const Offer& x) {
+        if (loot) loot->push_back(x);
+    };
+    switch (o.kind) {
+    case Goods::Item: {
+        const ItemDef* d = item_def(o.item);
+        if (!d || r.has(o.item)) break;
+        if (d->active) {
+            r.active = o.item; // un solo slot: il nuovo sostituisce il vecchio
+            r.charge = d->charge;
+        } else {
+            r.items.push_back(o.item);
+            if (o.item == "pane") r.max_hearts += 2, r.hearts += 2;
+        }
+        note(o);
+        break;
+    }
+    case Goods::Heart: r.hearts = std::min(r.max_hearts, r.hearts + 2 * o.amount), note(o); break;
+    case Goods::Key: r.keys += o.amount, note(o); break;
+    case Goods::Bomb: r.bombs += o.amount, note(o); break;
+    case Goods::Battery: r.charge = active_max_charge(r), note(o); break;
+    case Goods::Token: r.tokens_earned += o.amount, note(o); break;
+    case Goods::Score: r.score_unlocked += o.amount, note(o); break;
+    case Goods::Coins: r.coins += o.amount, note(o); break;
+    case Goods::Megatoken: r.megatokens_earned += o.amount, note(o); break;
+    case Goods::Sack:
+    case Goods::Chest:
+    case Goods::Vault: {
+        note(o);
+        std::vector<std::string> owned = r.items;
+        if (!r.active.empty()) owned.push_back(r.active);
+        uint64_t seed = mix64(r.seed ^ (kSaltLoot + uint64_t(r.rooms_generated) * 31 + uint64_t(r.coins) + (loot ? loot->size() : 0)));
+        for (const Offer& x : open_container(o.kind, seed, r.has("quadrifoglio"), owned)) gain(g, x, loot);
+        break;
+    }
+    }
+    g.log("gain", {{"kind", int(o.kind)}, {"item", o.item}, {"amount", o.amount}});
+}
+
+int buy(Game& g, int offer, std::vector<Offer>* loot) {
+    Run& r = g.run;
+    const Node* n = r.current_node();
+    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Shop || offer < 0 || offer >= int(r.shop.size())) return 2;
+    Offer& o = r.shop[size_t(offer)];
+    if (o.sold) return 2;
+    if (r.coins < o.price) return 1;
+    r.coins -= o.price;
+    o.sold = true;
+    Offer bought = o;
+    gain(g, bought, loot);
+    return 0;
+}
+
+bool take_treasure(Game& g, int choice) {
+    Run& r = g.run;
+    const Node* n = r.current_node();
+    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Treasure || choice < 0 || choice >= int(r.treasure.size()))
+        return false;
+    gain(g, {Goods::Item, r.treasure[size_t(choice)], 1}, nullptr);
+    r.treasure.clear();
     advance(r);
+    return true;
+}
+
+bool can_use_active(const Game& g, double now) {
+    const Run& r = g.run;
+    if (r.active.empty() || r.charge < active_max_charge(r) || r.phase != Phase::Room) return false;
+    const Room& room = r.room;
+    if (r.active == "clessidra") return room.hidden_seconds > 0 && !time_revealed(r);
+    if (r.active == "dado") return room.clock.elapsed(now) < 180;
+    if (r.active == "orologio") return room.hidden_seconds > 0;
+    return false;
+}
+
+bool use_active(Game& g, double now) {
+    if (!can_use_active(g, now)) return false;
+    Run& r = g.run;
+    Room& room = r.room;
+    if (r.active == "clessidra") {
+        room.revealed = true;
+    } else if (r.active == "orologio") {
+        room.hidden_seconds += 180;
+    } else if (r.active == "dado") {
+        // Stessa stanza, contenuto nuovo; il tempo riparte
+        Rng rng(r.seed, kSaltRoom + 50000 + uint64_t(r.rooms_generated++));
+        build_room(g, room, rng);
+        room.clock.reset();
+        room.clock.start(now);
+        room.halves_lost = 0;
+    }
+    r.charge = 0;
+    g.log("active_used", {{"item", r.active}});
     return true;
 }
 
@@ -594,6 +881,6 @@ double room_elapsed(const Run& r, double now) { return r.room.clock.elapsed(now)
 double between_elapsed(const Run& r, double now) { return r.between.elapsed(now); }
 double break_remaining(const Run& r, double now) { return std::max(0.0, r.break_start + r.break_seconds - now); }
 double overrun_elapsed(const Run& r, double now) { return std::max(0.0, now - (r.break_start + r.break_seconds)); }
-bool time_revealed(const Run& r) { return r.room.halves_lost > 0; }
+bool time_revealed(const Run& r) { return r.room.halves_lost > 0 || r.room.revealed; }
 
 } // namespace st

@@ -13,31 +13,6 @@ namespace sapp {
 
 // ---------------------------------------------------------------- run
 
-void draw_node_strip(float y) {
-    const Run& r = app->game.run;
-    if (r.floor >= int(r.floors.size())) return;
-    const auto& nodes = r.floors[r.floor];
-    float W = float(GetScreenWidth());
-    float gap = std::min(90.f, (W - 200) / std::max<size_t>(1, nodes.size()));
-    float x0 = W / 2 - gap * (nodes.size() - 1) / 2;
-    ui::text("Piano " + std::to_string(r.floor + 1), 40, y - 12, 22, col::dim, true);
-    for (size_t i = 0; i + 1 < nodes.size(); ++i)
-        DrawLineEx({x0 + i * gap, y}, {x0 + (i + 1) * gap, y}, 4, col::line);
-    float pulse = 0.5f + 0.5f * std::sin(float(GetTime()) * 5);
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        const Node& n = nodes[i];
-        bool done = int(i) < r.node, current = int(i) == r.node;
-        float rad = n.type == NodeType::Boss ? 25 : n.type == NodeType::Enemy && n.size == RoomSize::Big ? 22 : 17;
-        Color c = n.type == NodeType::Break ? col::blue : n.type == NodeType::Boss ? col::purple : col::red;
-        if (done) c = ColorBrightness(c, -0.6f);
-        Vector2 p{x0 + i * gap, y};
-        if (current) DrawCircleV(p, rad + 6 + pulse * 3, Fade(col::gold, 0.5f));
-        DrawCircleV(p, rad, c);
-        std::string icon = n.type == NodeType::Break ? "Z" : n.type == NodeType::Boss ? "B" : (n.size == RoomSize::Big ? "!!" : "?");
-        ui::text_center(icon, p.x, p.y - 11, 22, done ? col::dim : col::text, true);
-    }
-}
-
 void draw_hud(double now) {
     const Run& r = app->game.run;
     float W = float(GetScreenWidth());
@@ -46,7 +21,7 @@ void draw_hud(double now) {
     ui::hearts_row(36 + shake, 28, 34, r.hearts, r.max_hearts);
     if (r.deaths) ui::text("Morti: " + std::to_string(r.deaths), 38, 70, 18, col::dim);
 
-    float x = 230;
+    float x = std::max(230.f, 36 + float((r.max_hearts + 1) / 2) * 39 + 24);
     ui::text("SCORE RUN", x, 22, 16, col::dim, true);
     ui::text(ui::fmt_num(r.score(), 1), x, 40, 34, col::gold, true);
     if (r.score_locked > 0) ui::text("bloccati " + ui::fmt_num(r.score_locked, 1), x, 78, 15, col::dim);
@@ -58,6 +33,13 @@ void draw_hud(double now) {
     x += 140;
     ui::text("MEGATOKEN", x, 22, 16, col::dim, true);
     ui::text(std::to_string(available_megatokens(app->game)), x, 40, 34, col::purple, true);
+    x += 140;
+    ui::text("COINS", x, 22, 16, col::dim, true);
+    ui::text(std::to_string(r.coins), x, 40, 34, col::gold, true);
+    if (r.keys || r.bombs) ui::text("chiavi " + std::to_string(r.keys) + "  ·  bombe " + std::to_string(r.bombs), x, 78, 15, col::dim);
+    x += 150;
+    // L'attivo si usa dentro le stanze: lì il tasto sta qui in alto
+    if (!r.active.empty() && (r.phase == Phase::Room) && x + 180 < W - 200) draw_active_button({x, 26, 180, 60}, now);
 
     double total = app->profile.total_study_seconds + (r.in_room ? room_elapsed(r, now) : 0);
     ui::text_right("TOTALE", W - 40, 22, 16, col::dim, true);
@@ -69,7 +51,7 @@ void draw_hud(double now) {
 }
 
 // Uscita di emergenza e megatoken: due tasti affiancati, o uno sotto l'altro larghi w se x >= 0.
-void draw_secondary_actions(double now, float y, bool allow_megatoken, float x = -1, float w = 0) {
+void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, float w) {
     Run& r = app->game.run;
     float W = float(GetScreenWidth());
     bool stacked = x >= 0;
@@ -89,46 +71,6 @@ void draw_secondary_actions(double now, float y, bool allow_megatoken, float x =
     }
 }
 
-void draw_intermezzo(double now, float top) {
-    Run& r = app->game.run;
-    float W = float(GetScreenWidth()), cx = W / 2;
-    double t = between_elapsed(r, now);
-    double m = penalty_multiplier(t, kChooseGrace);
-    Color c = t < kChooseGrace ? col::green : (t < kQuarterAt ? col::orange : col::red);
-    ui::text_center("SCEGLI LA PROSSIMA TAPPA", cx, top, 26, col::dim, true);
-    ui::text_center(ui::fmt_time(t), cx, top + 36, 84, c, true);
-    std::string info;
-    if (t < kChooseGrace) info = "Reward pieni ancora per " + ui::fmt_time(kChooseGrace - t);
-    else if (t < kQuarterAt) info = "Reward al " + std::to_string(int(m * 100)) + "%  ·  un quarto tra " + ui::fmt_time(kQuarterAt - t);
-    else info = "Reward a un quarto  ·  run persa tra " + ui::fmt_time(kLostAt - t);
-    ui::text_center(info, cx, top + 130, 22, c);
-
-    const Node* n = r.next_node();
-    float y = top + 190;
-    if (n && (n->type == NodeType::Enemy || n->type == NodeType::Boss)) {
-        std::string what = n->type == NodeType::Boss ? "BOSS DEL PIANO  ·  prova d'esame  ·  3 token"
-                         : n->size == RoomSize::Big ? "STANZA GRANDE  ·  teoria o esercizi?  ·  2 token"
-                                                    : "STANZA NEMICO  ·  teoria o esercizi?  ·  1 token";
-        Color wc = n->type == NodeType::Boss ? col::purple : n->size == RoomSize::Big ? col::orange : col::text;
-        ui::text_center(what, cx, y, 26, wc, true);
-        if (btn({cx - 170, y + 50, 340, 80}, "ENTER ROOM", can_enter_room(app->game), col::red, 34) || enter_pressed()) {
-            if (enter_room(app->game, now)) save_all();
-        }
-    } else if (n && n->type == NodeType::Break) {
-        ui::text_center("BREAK ROOM", cx, y, 30, col::blue, true);
-        int tk = available_tokens(app->game);
-        if (btn({cx - 330, y + 50, 320, 80}, "SPENDI 1 TOKEN · 10 MIN", tk > 0, col::blue, 24) || (tk > 0 && enter_pressed())) {
-            take_break(app->game, now);
-            save_all();
-        }
-        if (btn({cx + 10, y + 50, 320, 80}, "PROSEGUI", true, col::panel_hi, 26)) {
-            skip_break_room(app->game, now);
-            save_all();
-        }
-        if (tk == 0) ui::text_center("Nessun token disponibile", cx, y + 142, 18, col::dim);
-    }
-    draw_secondary_actions(now, y + 180, true);
-}
 
 struct Segment {
     std::string source;
@@ -512,11 +454,12 @@ void draw_run_end(float top) {
                         cx, top + 146, 22, col::dim);
         bool more = app->progress.next_page < int(app->world.pages.size());
         if (btn({cx - 330, top + 210, 320, 80}, "VICTORY LAP", more, col::gold, 30) || (more && enter_pressed())) {
-            start_new_run(r.lap + 1);
+            Run old = r;
+            start_new_run(r.lap + 1, false, &old);
             return;
         }
         if (btn({cx + 10, top + 210, 320, 80}, "TORNA AL MENU", true, col::panel_hi, 26)) close_run();
-        ui::text_center("Il victory lap riparte subito, più difficile, e tiene gli oggetti.", cx, top + 312, 18, col::dim);
+        ui::text_center("Il victory lap riparte subito, più difficile, e tiene oggetti e coins.", cx, top + 312, 18, col::dim);
     } else {
         ui::text_center("RUN PERSA", cx, top + 10, 64, col::red, true);
         ui::text_center(r.end_reason, cx, top + 100, 26, col::text, true);
@@ -557,11 +500,10 @@ void draw_run(double now) {
     draw_hud(now);
     Run& r = app->game.run;
     bool reader = (r.phase == Phase::Room && (r.room.kind != RoomKind::Theory || room_has_reader(r.room))) ||
-                  r.phase == Phase::Correction;
-    if (r.phase != Phase::Completed && r.phase != Phase::Lost && !reader) draw_node_strip(140);
+                  r.phase == Phase::Correction || r.phase == Phase::Intermezzo;
     float top = 190;
     switch (r.phase) {
-    case Phase::Intermezzo: draw_intermezzo(now, top); break;
+    case Phase::Intermezzo: draw_map_screen(now); break;
     case Phase::Room: draw_room(now, top); break;
     case Phase::Break: draw_break(now, top); break;
     case Phase::Emergency: draw_emergency(now, top); break;
@@ -627,8 +569,9 @@ void draw_overlay(double now) {
     DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, std::min(0.75f, t * 3)));
     const RoomResult& lc = app->last_clear;
     float extra = app->overlay == Overlay::Clear
-                      ? 38.f * float(lc.megatoken + lc.checkpoint + (lc.questions > 0) + (lc.bonus > 0) +
-                                     (lc.kind == RoomKind::Hardcore ? -1 : 0))
+                      ? 38.f * float(lc.megatoken + lc.checkpoint + (lc.questions > 0) + (lc.bonus > 0) + (lc.coins > 0) +
+                                     (lc.kind == RoomKind::Hardcore ? -1 : 0)) +
+                            (lc.loot.empty() ? 0.f : 30.f * float(std::min<size_t>(3, 1 + lc.loot.size() / 4)) + 8)
                       : 0.f;
     Rectangle box{cx - 330, H / 2 - 210 - extra / 2, 660, 420 + extra};
 
@@ -658,8 +601,13 @@ void draw_overlay(double now) {
         if (res.bonus > 0) line(res.flawless ? "Bonus senza errori" : "Bonus", "+" + ui::fmt_num(res.bonus * count, 1), col::gold);
         line("Score", "+" + ui::fmt_num(res.score_gain * count, 1), col::gold);
         line("Token", "+" + std::to_string(res.tokens), col::blue);
+        if (res.coins) line("Coins", "+" + std::to_string(res.coins), col::gold);
         if (res.megatoken) line("MEGATOKEN!", "+1", col::purple);
         if (res.checkpoint) line("CHECKPOINT: incassati", ui::fmt_num(res.cashed, 1), col::green);
+        if (!res.loot.empty()) {
+            y += 4;
+            ui::text_wrapped("Trovato: " + loot_text(res.loot), box.x + 70, y, box.width - 140, 19, col::green, 3);
+        }
         if (t > 0.8f)
             ui::text_center(res.run_completed ? "Clicca per vedere il riepilogo della run" : "Clicca o premi Invio per continuare",
                             cx, box.y + box.height - 36, 18, col::dim);

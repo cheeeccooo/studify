@@ -88,6 +88,7 @@ struct WorldProgress {
     std::map<std::string, bool> exercises;
     double ex_speed = 1.0; // come speed, per gli esercizi
     int ex_rooms = 0;      // stanze di esercizi completate (le prime sono di calibrazione)
+    bool demiurge_defeated = false; // platino
 };
 
 constexpr int kCalibrationRooms = 3;
@@ -118,11 +119,17 @@ std::vector<int> available_exercises(const World& w, const WorldProgress& p, con
 // Non resta niente da fare: teoria finita ed esercizi disponibili tutti giusti.
 bool world_exhausted(const World& w, const WorldProgress& p);
 
+// Progresso verso i due traguardi del world (DESIGN.md §3.7):
+// platino = Demiurgo sconfitto; Dead God = ogni singola cosa completata.
 struct Platinum {
     int pages_done = 0, pages_total = 0;
     int exercises_done = 0, exercises_total = 0; // giusti / totali (originali)
     int exams_done = 0, exams_total = 0;         // quesiti d'esame giusti / totali
-    double total() const;                        // 0..1, media pesata sul numero di elementi
+    int caps_trained = 0, caps_total = 0;        // capacità allenate almeno una volta
+    bool demiurge_unlocked = false;              // lezioni finite e ogni capacità allenata
+    bool platinum = false;                       // Demiurgo sconfitto
+    bool dead_god = false;                       // platino e tutto il materiale originale giusto
+    double total() const;                        // 0..1, completamento verso il Dead God
 };
 Platinum platinum(const World& w, const WorldProgress& p);
 

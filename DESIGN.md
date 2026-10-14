@@ -109,14 +109,21 @@ Regole:
 
 I minuti stimati per pagina sono un punto di partenza. L'app li corregge con i tempi reali, tramite un fattore di velocità personale per world e per livello di difficoltà. Le prime 3-4 stanze di ogni world sono di calibrazione, con tempo nascosto generoso.
 
-### 3.7 Platinamento
+### 3.7 Completamento, platino e Dead God
 
-Percentuale di completamento del solo materiale originale:
+Un world ha due traguardi distinti, come in Isaac:
+
+- **Platino**: aver sconfitto **il Demiurgo** (§5.5). È il traguardo della progressione principale.
+- **Dead God**: aver completato **ogni singola cosa**: tutte le lezioni, tutti gli esercizi e tutti i quesiti d'esame originali risolti giusti, e il Demiurgo sconfitto. In futuro conteranno anche le altre collezioni (item scoperti, secret room).
+
+Il **completamento** è la percentuale verso il Dead God, sul solo materiale originale (il Demiurgo vale un elemento):
 
 - **Totale** del world
 - **Per categoria**: lezioni (pagine), esercizi, prove d'esame
 - **Per argomento**
-- **Per capacità**: gli obiettivi che il Demiurgo ricava dal materiale (§14.1)
+- **Per capacità**: gli obiettivi che il Demiurgo ricava dal materiale (§14.1). Una capacità è allenata quando si risolve giusto un esercizio che la allena; se nessun esercizio la allena, basta averne studiato la teoria.
+
+Il Demiurgo si sblocca prima del Dead God: bastano **tutte le lezioni e ogni capacità allenata almeno una volta**.
 
 ---
 
@@ -151,7 +158,9 @@ Mappa procedurale a nodi con bivi, nello stile di *Slay the Spire* / *Mewgenics*
 | **Angel room** | No: appare dopo il boss se non si sono presi danni | §10.3 |
 | **Secret room** | No: si apre da certi eventi | Ricompensa extra |
 
-**Vincolo del generatore**: su qualunque percorso deve esserci una break room raggiungibile ogni 3-4 nodi (*da tarare*).
+Ogni piano è fatto di 6-8 strati, da sinistra a destra, con 2-4 nodi per strato; ogni nodo porta a 1-2 nodi dello strato successivo. L'ultimo strato è il boss. Il tipo di una stanza nemico (teoria, esercizi, hardcore) è estratto alla generazione e si scopre entrando, a meno di avere la Mappa.
+
+**Vincolo del generatore**: ogni terzo strato è fatto di sole break room, così su qualunque percorso c'è una pausa almeno ogni 3 nodi. Al massimo 2 shop per piano.
 
 ### 4.4 Fine run, victory lap, abbandono
 
@@ -406,6 +415,10 @@ Si accumulano.
 | Tessera del bar | Nella break room si può comprare un break con le coins |
 | Doppio espresso | Nella break room si possono spendere 2 token |
 | Amaca | Ogni token speso vale 15 minuti invece di 10 |
+| Calamita | +50% coins dalle stanze |
+| Pagnotta | Un cuore in più, e lo riempie |
+
+Le definizioni degli item (nome, descrizione, prezzo, rarità, pool) stanno in `data/items.json`; aggiungerne uno nuovo richiede di scriverne l'effetto nel codice.
 
 ### 10.3 Angel room
 
@@ -620,7 +633,7 @@ La prima tappa deve essere già usabile per studiare. La **V1 beta** contiene tu
 2. ✅ **Portabilità**: macOS, Windows, Linux, installer per sistema, dipendenze scaricate da CMake, font incluso, CI.
 3. ✅ **Il Demiurgo**: orchestratore con sub-agenti paralleli, costruzione del world dai PDF, capacità, libreria ordinata, menu di start, worlds e settings. Primo world: Analisi Vettoriale.
 4. ✅ **Partita rapida** con checkpoint.
-5. **Mappa e run**: generazione da seed, bivi, break room, coins, shop interno, tesoro, item, batterie, pickup, sacchetti, casse e forzieri, victory lap.
+5. ✅ **Mappa e run**: generazione da seed, bivi, break room, coins, shop interno, tesoro, item, batterie, pickup, sacchetti, casse e forzieri, victory lap.
 6. **Esercizi e boss**: ✅ stanze di esercizi e hardcore, autocorrezione, boss di fine piano con i quesiti d'esame, PDF composti degli esercizi e delle soluzioni. Da fare: materiale generato in LaTeX, angel room, il Demiurgo e l'Enigmista come boss finali.
 7. **Caos**: eventi, chiavi e bombe, secret room, mendicanti, azzardo, diavolo.
 8. **Inflazione**: tasso di cambio e parametri calcolati dall'AI, tarati sui dati raccolti.
@@ -631,7 +644,8 @@ La prima tappa deve essere già usabile per studiare. La **V1 beta** contiene tu
 
 Proposte non ancora confermate:
 
-- **Sblocco del Demiurgo**: lezioni, esercizi e prove d'esame originali completati, e ogni capacità allenata almeno una volta.
+- **Sblocco del Demiurgo**: tutte le lezioni e ogni capacità allenata almeno una volta (§3.7).
+- **Coins**: 2 per stanza, più 1 ogni 5 minuti, 2 per risposta giusta, 10 per il boss.
 - **Formato del Demiurgo**: simulazione d'esame completa alla durata reale dell'esame, con autocorrezione; si vince superandola con almeno il voto obiettivo senza morire. Rigiocabile in versioni più difficili.
 - **Abbandono in partita rapida**: perde solo lo score del piano in corso e riparte dall'ultimo checkpoint (§4.7).
 

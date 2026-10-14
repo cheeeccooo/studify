@@ -106,7 +106,10 @@ void refresh_worlds(bool force) {
             WorldProgress prog = load_progress(dir);
             w.pages_done = std::min(w.pages_total, prog.next_page);
             try {
-                w.platinum = platinum(load_world(dir), prog).total();
+                Platinum pl = platinum(load_world(dir), prog);
+                w.platinum = pl.total();
+                w.plat = pl.platinum;
+                w.dead_god = pl.dead_god;
             } catch (const std::exception&) {
             }
         } else if (auto meta = ai::load_meta(dir)) {
@@ -140,9 +143,9 @@ bool run_active() {
 
 bool is_quick_dir(const std::string& dir) { return fs::path(dir).parent_path().filename() == "quick"; }
 
-void start_new_run(int lap, bool quick) {
+void start_new_run(int lap, bool quick, const Run* carry) {
     uint64_t seed = app->rng() % 1000000000ull; // corto, da poter leggere e annotare
-    start_run(app->game, seed, lap, now_s(), quick);
+    start_run(app->game, seed, lap, now_s(), quick, carry);
     app->has_run = true;
     go(Screen::Run);
     save_all();
@@ -215,6 +218,10 @@ void handle_events(const std::vector<Event>& events) {
             break; // l'allarme suona in loop finché il break è sforato
         case EventType::RunLost:
             PlaySound(app->snd.death);
+            break;
+        case EventType::ShieldUsed:
+            PlaySound(app->snd.coin);
+            show_toast("Lo Scudo ha assorbito il colpo");
             break;
         case EventType::FloorLost:
             PlaySound(app->snd.death);
@@ -316,6 +323,7 @@ int main() {
     app->settings = load_settings(app->settings_path);
     app->claude_field.text = app->settings.claude_command;
     app->profile = load_profile(app->profile_path);
+    load_item_defs(app->root + "/data/items.json");
     try {
         app->shop = load_meta_shop(app->root + "/data/meta_shop.json");
     } catch (const std::exception& e) {
@@ -379,6 +387,34 @@ int main() {
         } else if (d == "death") {
             app->overlay = Overlay::Death;
             app->death_lost = 41.5;
+        } else if (d.rfind("map", 0) == 0 && d.find(':') != std::string::npos) {
+            // map:<world>, shop:<world>, treasure:<world>, break:<world> (anche "mapshop" ecc.): run di prova
+            std::string kind = d.substr(0, d.find(':'));
+            open_world(app->root + "/worlds/" + d.substr(d.find(':') + 1));
+            start_new_run(0);
+            Run& r = app->game.run;
+            r.coins = 47;
+            r.keys = 1;
+            r.bombs = 2;
+            gain(app->game, {Goods::Item, "mappa", 1}, nullptr);
+            gain(app->game, {Goods::Item, "calamita", 1}, nullptr);
+            gain(app->game, {Goods::Item, "bar", 1}, nullptr);
+            gain(app->game, {Goods::Item, "clessidra", 1}, nullptr);
+            NodeType want = kind == "mapshop" ? NodeType::Shop : kind == "maptreasure" ? NodeType::Treasure
+                          : kind == "mapbreak" ? NodeType::Break : NodeType::Enemy;
+            if (want != NodeType::Enemy) {
+                const auto& fl = r.floors[0];
+                for (int i = 0; i < int(fl.size()); ++i) {
+                    if (fl[size_t(i)].type != want) continue;
+                    for (int p2 = 0; p2 < int(fl.size()); ++p2)
+                        if (std::find(fl[size_t(p2)].next.begin(), fl[size_t(p2)].next.end(), i) != fl[size_t(p2)].next.end())
+                            r.node = p2;
+                    r.node_done = true;
+                    choose_node(app->game, i, now);
+                    break;
+                }
+            }
+            app->screen = Screen::Run;
         } else if (d == "run" && app->has_run) {
             app->screen = Screen::Run;
         } else if (d.rfind("detail:", 0) == 0) {

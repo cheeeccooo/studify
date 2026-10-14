@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/items.hpp"
 #include "core/profile.hpp"
 #include "world/world.hpp"
 
@@ -24,16 +25,21 @@ constexpr double kMinRoomSeconds = 60;       // Cleared room disattivato prima d
 constexpr int kStartHalves = 6;              // 3 cuori
 
 // I valori sono salvati su disco: aggiungere solo in fondo.
-enum class NodeType { Enemy, Break, Boss };
+enum class NodeType { Enemy, Break, Boss, Shop, Treasure };
 enum class RoomSize { Normal, Big };
 enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoint, Correction };
 // Il tipo si scopre entrando: i nodi nemico non lo dicono (§4.3)
 enum class RoomKind { Theory, Exercises, Hardcore };
 enum class BreakKind { Token, Megatoken };
 
+// Un nodo della mappa del piano: strati da sinistra a destra, bivi verso lo strato successivo (§4.3).
 struct Node {
     NodeType type = NodeType::Enemy;
     RoomSize size = RoomSize::Normal;
+    int layer = 0;
+    float lane = 0;        // posizione verticale nello strato (0..3)
+    std::vector<int> next; // nodi raggiungibili nello strato successivo
+    float roll = 0;        // estratto alla generazione: decide il tipo della stanza (teoria/esercizi/hardcore)
 };
 
 // Cronometro che si può mettere in pausa.
@@ -58,6 +64,7 @@ struct Room {
     bool calibration = false;
     PausableTimer clock; // tempo effettivo nella stanza (fermo durante emergenza e megatoken)
     int halves_lost = 0;
+    bool revealed = false; // Clessidra: tempo da battere visibile
 };
 
 struct Run {
@@ -71,8 +78,18 @@ struct Run {
 
     std::vector<std::vector<Node>> floors; // il numero di piani non viene mostrato
     int floor = 0;
-    int node = 0; // prossimo nodo da affrontare nel piano corrente
+    int node = -1;         // nodo dove si trova il giocatore nel piano corrente (-1: all'ingresso)
+    bool node_done = true; // il nodo corrente è stato risolto: si sceglie dove andare
     int rooms_generated = 0;
+
+    // Inventario (§9-§10): resta nei victory lap
+    int coins = 0, keys = 0, bombs = 0;
+    std::vector<std::string> items; // passivi
+    std::string active;             // attivo (uno slot)
+    int charge = 0;
+    int shield_floor = -1;          // Scudo già usato in questo piano
+    std::vector<Offer> shop;        // merce dello shop in cui ci si trova
+    std::vector<std::string> treasure; // item tra cui scegliere nel tesoro in cui ci si trova
 
     Phase phase = Phase::Intermezzo;
     int hearts = kStartHalves; // in mezzi cuori
@@ -104,12 +121,16 @@ struct Run {
     std::string end_reason;
 
     double score() const { return score_unlocked + score_locked; }
-    const Node* next_node() const;
+    bool has(const std::string& item) const;
+    // Il nodo dove ci si trova, se non ancora risolto (stanza in corso, break room, shop, tesoro)
+    const Node* current_node() const;
+    // Nodi tra cui scegliere (indici nel piano corrente)
+    std::vector<int> choices() const;
     int nodes_in_floor() const { return floor < int(floors.size()) ? int(floors[floor].size()) : 0; }
 };
 
 // Cosa è successo dentro update(), per suoni e animazioni.
-enum class EventType { HalfHeartLost, Death, TimeRevealed, BreakAlarm, RunLost, FloorLost };
+enum class EventType { HalfHeartLost, Death, TimeRevealed, BreakAlarm, RunLost, FloorLost, ShieldUsed };
 struct Event {
     EventType type;
     double value = 0;
@@ -132,6 +153,8 @@ struct RoomResult {
     bool run_completed = false;
     bool checkpoint = false; // partita rapida: piano finito, score incassato
     double cashed = 0;
+    int coins = 0;
+    std::vector<Offer> loot; // pickup e contenuto dei contenitori trovati
 };
 
 using Logger = std::function<void(const std::string& type, const nlohmann::json& data)>;
@@ -150,12 +173,20 @@ std::vector<std::vector<Node>> generate_floors(uint64_t seed);
 // Moltiplicatore dei reward dopo `t` secondi oltre le soglie (§4.6, §8.3).
 double penalty_multiplier(double t, double grace);
 
-void start_run(Game& g, uint64_t seed, int lap, double now, bool quick = false);
+// carry: run precedente da cui un victory lap eredita item, coins e pickup
+void start_run(Game& g, uint64_t seed, int lap, double now, bool quick = false, const Run* carry = nullptr);
 void resume_checkpoint(Game& g, double now); // partita rapida: riparte dal checkpoint
 std::vector<Event> update(Game& g, double now);
 
+// Sceglie un nodo raggiungibile. Una stanza nemico o un boss si aprono subito; shop, tesoro e break room
+// restano aperti finché non si esce (leave_node), con il timer tra le stanze che corre.
+bool choose_node(Game& g, int index, double now);
+void leave_node(Game& g);
+// Il tipo che avrà la stanza di un nodo se ci si entra adesso (per la Mappa)
+RoomKind predict_kind(const Game& g, const Node& n);
+
 bool can_enter_room(const Game& g);
-bool enter_room(Game& g, double now);
+bool enter_room(Game& g, double now); // apre la stanza del nodo corrente
 bool can_clear(const Game& g, double now);
 // Teoria: chiude la stanza e assegna i premi. Esercizi: ferma il tempo e passa all'autocorrezione
 // (Phase::Correction, needs_correction = true).
@@ -170,8 +201,23 @@ std::vector<int> pick_exercises(const World& w, const WorldProgress& p, const st
 
 int available_tokens(const Game& g);
 int available_megatokens(const Game& g);
-bool take_break(Game& g, double now);       // break room: spende un token
+bool take_break(Game& g, double now, int tokens = 1); // break room: spende 1 token (2 con il Doppio espresso)
+bool buy_break(Game& g, double now);                  // break room con la Tessera del bar
+constexpr int kBarBreakPrice = 15;
+int max_break_tokens(const Run& r);
+double token_minutes(const Run& r);
 bool skip_break_room(Game& g, double now);
+
+// Shop e tesoro
+int buy(Game& g, int offer, std::vector<Offer>* loot = nullptr); // 0 ok, 1 coins insufficienti, 2 non disponibile
+bool take_treasure(Game& g, int choice);
+// Applica un guadagno (apre i contenitori). I contenuti ottenuti finiscono in loot.
+void gain(Game& g, const Offer& o, std::vector<Offer>* loot);
+
+// Item attivo
+bool can_use_active(const Game& g, double now);
+bool use_active(Game& g, double now);
+int active_max_charge(const Run& r);
 bool use_megatoken(Game& g, double now);    // ovunque, anche in stanza
 void end_break(Game& g, double now);
 

@@ -1,0 +1,178 @@
+#include "core/items.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+
+#include <nlohmann/json.hpp>
+
+#include "core/rng.hpp"
+
+namespace st {
+
+namespace {
+
+std::vector<ItemDef> defs;
+
+bool owned_has(const std::vector<std::string>& owned, const std::string& id) {
+    return std::find(owned.begin(), owned.end(), id) != owned.end();
+}
+
+// Item a caso da un pool, pesati per rarità, senza quelli già posseduti o già scelti.
+std::string random_item(Rng& rng, bool shop, int max_rarity, const std::vector<std::string>& exclude) {
+    std::vector<std::pair<const ItemDef*, double>> pool;
+    double total = 0;
+    for (const auto& d : defs) {
+        if ((shop ? !d.in_shop : !d.in_treasure) || d.rarity > max_rarity || owned_has(exclude, d.id)) continue;
+        double w = d.rarity == 1 ? 3 : d.rarity == 2 ? 1.5 : 0.5;
+        pool.emplace_back(&d, w);
+        total += w;
+    }
+    if (pool.empty()) return "";
+    double x = rng.uniform() * total;
+    for (const auto& [d, w] : pool) {
+        if (x < w) return d->id;
+        x -= w;
+    }
+    return pool.back().first->id;
+}
+
+Offer pickup(Rng& rng) {
+    double x = rng.uniform();
+    if (x < 0.30) return {Goods::Coins, "", rng.irange(3, 8)};
+    if (x < 0.50) return {Goods::Heart, "", 1};
+    if (x < 0.65) return {Goods::Key, "", 1};
+    if (x < 0.80) return {Goods::Bomb, "", 1};
+    return {Goods::Battery, "", 1};
+}
+
+} // namespace
+
+bool load_item_defs(const std::string& path) {
+    defs.clear();
+    std::ifstream in(path);
+    if (!in) return false;
+    try {
+        for (const auto& j : nlohmann::json::parse(in)) {
+            ItemDef d;
+            d.id = j.at("id").get<std::string>();
+            d.name = j.value("name", d.id);
+            d.desc = j.value("desc", "");
+            d.active = j.value("active", false);
+            d.charge = j.value("charge", 0);
+            d.price = j.value("price", 20);
+            d.rarity = j.value("rarity", 1);
+            d.in_shop = j.value("shop", true);
+            d.in_treasure = j.value("treasure", true);
+            defs.push_back(d);
+        }
+    } catch (const nlohmann::json::exception&) {
+        defs.clear();
+        return false;
+    }
+    return true;
+}
+
+const std::vector<ItemDef>& item_defs() { return defs; }
+
+const ItemDef* item_def(const std::string& id) {
+    for (const auto& d : defs)
+        if (d.id == id) return &d;
+    return nullptr;
+}
+
+std::string goods_name(const Offer& o) {
+    auto n = [&](const char* one, const char* many) {
+        return o.amount == 1 ? std::string(one) : std::to_string(o.amount) + " " + many;
+    };
+    switch (o.kind) {
+    case Goods::Item: {
+        const ItemDef* d = item_def(o.item);
+        return d ? d->name : o.item;
+    }
+    case Goods::Heart: return n("Cuore", "cuori");
+    case Goods::Key: return n("Chiave", "chiavi");
+    case Goods::Bomb: return n("Bomba", "bombe");
+    case Goods::Battery: return n("Batteria", "batterie");
+    case Goods::Token: return n("Token", "token");
+    case Goods::Score: return std::to_string(o.amount) + " score";
+    case Goods::Sack: return "Sacchetto";
+    case Goods::Chest: return "Cassa";
+    case Goods::Vault: return "Forziere";
+    case Goods::Coins: return std::to_string(o.amount) + " coins";
+    case Goods::Megatoken: return n("MEGATOKEN", "MEGATOKEN");
+    }
+    return "";
+}
+
+std::vector<Offer> open_container(Goods kind, uint64_t seed, bool lucky, const std::vector<std::string>& owned) {
+    Rng rng(seed, 77);
+    std::vector<Offer> out;
+    std::vector<std::string> taken = owned;
+    auto add_item = [&](int max_rarity) {
+        std::string id = random_item(rng, false, max_rarity, taken);
+        if (id.empty()) out.push_back({Goods::Coins, "", rng.irange(10, 20)});
+        else out.push_back({Goods::Item, id, 1}), taken.push_back(id);
+    };
+    switch (kind) {
+    case Goods::Sack: { // comune: un po' di pool base
+        int n = rng.irange(2, 3);
+        for (int i = 0; i < n; ++i) out.push_back(pickup(rng));
+        break;
+    }
+    case Goods::Chest: { // rara: più roba, token, score, a volte un item
+        int n = rng.irange(3, 4);
+        for (int i = 0; i < n; ++i) out.push_back(pickup(rng));
+        if (rng.chance(0.6)) out.push_back({Goods::Token, "", 1});
+        if (rng.chance(0.5)) out.push_back({Goods::Score, "", rng.irange(5, 10)});
+        if (rng.chance(lucky ? 0.45 : 0.3)) add_item(2);
+        break;
+    }
+    case Goods::Vault: // leggendario: megatoken, item rari, tanta roba
+        out.push_back({Goods::Megatoken, "", 1});
+        add_item(3);
+        out.push_back({Goods::Coins, "", rng.irange(15, 30)});
+        out.push_back({Goods::Token, "", rng.irange(1, 2)});
+        if (rng.chance(0.5)) out.push_back({Goods::Score, "", rng.irange(10, 20)});
+        break;
+    default: break;
+    }
+    return out;
+}
+
+std::vector<Offer> shop_stock(uint64_t seed, const std::vector<std::string>& owned, bool has_active, bool discount) {
+    Rng rng(seed, 91);
+    std::vector<Offer> out;
+    std::vector<std::string> taken = owned;
+    for (int i = 0; i < 2; ++i) {
+        std::string id = random_item(rng, true, 2, taken);
+        if (id.empty()) continue;
+        taken.push_back(id);
+        out.push_back({Goods::Item, id, 1, item_def(id)->price});
+    }
+    out.push_back({Goods::Heart, "", 1, 6});
+    out.push_back(rng.chance(0.5) ? Offer{Goods::Key, "", 1, 5} : Offer{Goods::Bomb, "", 1, 5});
+    if (has_active) out.push_back({Goods::Battery, "", 1, 9});
+    out.push_back({Goods::Token, "", 1, 18});
+    out.push_back({Goods::Score, "", 10, 20});
+    out.push_back({Goods::Sack, "", 1, 9});
+    if (rng.chance(0.45)) out.push_back({Goods::Chest, "", 1, 24});
+    if (rng.chance(0.06)) out.push_back({Goods::Vault, "", 1, 70});
+    if (discount)
+        for (auto& o : out) o.price = std::max(1, int(std::lround(o.price * 0.85)));
+    return out;
+}
+
+std::vector<std::string> treasure_choice(uint64_t seed, const std::vector<std::string>& owned) {
+    Rng rng(seed, 53);
+    std::vector<std::string> out, taken = owned;
+    for (int i = 0; i < 3; ++i) {
+        std::string id = random_item(rng, false, 3, taken);
+        if (id.empty()) break;
+        out.push_back(id);
+        taken.push_back(id);
+    }
+    return out;
+}
+
+} // namespace st

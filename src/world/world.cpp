@@ -181,9 +181,10 @@ bool world_exhausted(const World& w, const WorldProgress& p) {
 }
 
 double Platinum::total() const {
-    int done = pages_done + exercises_done + exams_done;
-    int all = pages_total + exercises_total + exams_total;
-    return all ? double(done) / all : 0;
+    // Il Demiurgo vale come un elemento: senza di lui non si arriva al 100%
+    int done = pages_done + exercises_done + exams_done + (platinum ? 1 : 0);
+    int all = pages_total + exercises_total + exams_total + 1;
+    return double(done) / all;
 }
 
 Platinum platinum(const World& w, const WorldProgress& p) {
@@ -196,6 +197,24 @@ Platinum platinum(const World& w, const WorldProgress& p) {
         if (e.kind == "quesito_esame") pl.exams_total++, pl.exams_done += ok;
         else pl.exercises_total++, pl.exercises_done += ok;
     }
+    // Una capacità è allenata quando un esercizio che la allena è stato risolto; se nessun esercizio la
+    // allena basta averne studiato la teoria.
+    for (const auto& c : w.capabilities) {
+        bool has_exercises = false, trained = false;
+        for (const auto& e : w.exercises) {
+            if (std::find(e.capabilities.begin(), e.capabilities.end(), c.id) == e.capabilities.end()) continue;
+            has_exercises = true;
+            auto it = p.exercises.find(e.id);
+            if (it != p.exercises.end() && it->second) trained = true;
+        }
+        if (!has_exercises) trained = pl.pages_done == pl.pages_total;
+        pl.caps_total++;
+        pl.caps_trained += trained;
+    }
+    pl.demiurge_unlocked = pl.pages_done == pl.pages_total && pl.caps_trained == pl.caps_total;
+    pl.platinum = p.demiurge_defeated;
+    pl.dead_god = pl.platinum && pl.exercises_done == pl.exercises_total && pl.exams_done == pl.exams_total &&
+                  pl.pages_done == pl.pages_total;
     return pl;
 }
 

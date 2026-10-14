@@ -78,6 +78,7 @@ endfunction()
 add_library(studify_core STATIC
     src/core/run.cpp
     src/core/profile.cpp
+    src/core/items.cpp
     src/world/world.cpp
     src/save/save.cpp
     src/ai/process.cpp
@@ -93,6 +94,7 @@ add_executable(studify
     src/ui/app.cpp
     src/ui/screens_menu.cpp
     src/ui/screens_run.cpp
+    src/ui/screens_map.cpp
     src/ui/ui.cpp
     src/ui/audio.cpp
     src/ui/pdf_view.cpp
@@ -134,5 +136,6 @@ studify_warnings(studify_demiurge)
 enable_testing()
 add_executable(test_core tests/test_core.cpp tests/test_ai.cpp)
 target_link_libraries(test_core PRIVATE studify_core)
+target_compile_definitions(test_core PRIVATE STUDIFY_ROOT="${CMAKE_SOURCE_DIR}")
 studify_warnings(test_core)
 add_test(NAME core COMMAND test_core)

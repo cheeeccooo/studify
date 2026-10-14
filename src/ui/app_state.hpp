@@ -37,7 +37,8 @@ struct WorldEntry {
     std::string error;
     int pages_total = 0;
     int pages_done = 0;
-    double platinum = 0; // 0..1
+    double platinum = 0; // completamento 0..1
+    bool plat = false, dead_god = false;
     int exercises = 0;
     int capabilities = 0;
     std::string exam_date;
@@ -124,7 +125,7 @@ void refresh_worlds(bool force = false);
 void go(Screen s);
 void show_toast(const std::string& s, double seconds = 3.5);
 bool run_active();
-void start_new_run(int lap, bool quick = false);
+void start_new_run(int lap, bool quick = false, const Run* carry = nullptr);
 bool is_quick_dir(const std::string& dir);
 void close_run();
 std::string parked_run_path(const std::string& world_dir);
@@ -155,6 +156,11 @@ void draw_settings(double now);
 void draw_shop(double now);
 void draw_library(double now);
 void draw_run(double now);
+// Run: mappa e nodi (screens_map.cpp), parti condivise (screens_run.cpp)
+void draw_map_screen(double now);
+void draw_active_button(Rectangle r, double now);
+void draw_secondary_actions(double now, float y, bool allow_megatoken, float x = -1, float w = 0);
+std::string loot_text(const std::vector<Offer>& loot);
 void draw_overlay(double now);
 void update_particles(float dt);
 void draw_hurt_flash(double now);

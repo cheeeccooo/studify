@@ -34,13 +34,32 @@ struct Fixture {
         g.profile = &profile;
     }
     std::vector<Event> tick(double dt) { t += dt; return update(g, t); }
-    // Porta la run all'Intermezzo con il prossimo nodo nemico (salta le break room).
-    void skip_breaks() {
-        while (g.run.next_node() && g.run.next_node()->type == NodeType::Break) skip_break_room(g, t);
+    // Sceglie nodi sulla mappa (stanze prima di tutto) finché non entra in una stanza.
+    bool enter() {
+        for (int guard = 0; guard < 50 && g.run.phase == Phase::Intermezzo; ++guard) {
+            auto ch = g.run.choices();
+            if (ch.empty()) return false;
+            int pick = ch[0];
+            for (int i : ch) {
+                NodeType ty = g.run.floors[size_t(g.run.floor)][size_t(i)].type;
+                if (ty == NodeType::Enemy || ty == NodeType::Boss) pick = i;
+            }
+            if (!choose_node(g, pick, t)) return false;
+            if (g.run.phase == Phase::Intermezzo) leave_node(g);
+        }
+        return g.run.phase == Phase::Room;
+    }
+    // Gioca stanze finché non può scegliere una break room, e ci entra.
+    bool to_break() {
+        for (int guard = 0; guard < 60; ++guard) {
+            for (int i : g.run.choices())
+                if (g.run.floors[size_t(g.run.floor)][size_t(i)].type == NodeType::Break) return choose_node(g, i, t);
+            play_room(5 * 60);
+        }
+        return false;
     }
     RoomResult play_room(double seconds) {
-        skip_breaks();
-        bool ok = enter_room(g, t);
+        bool ok = enter();
         CHECK(ok);
         tick(seconds);
         return clear_room(g, t);
@@ -64,15 +83,39 @@ static void test_seed_is_deterministic() {
     CHECK(a.size() >= 2 && a.size() <= 4);
 }
 
-static void test_break_room_every_few_nodes() {
-    for (uint64_t seed = 0; seed < 200; ++seed) {
-        int since = 0;
-        for (const auto& f : generate_floors(seed))
-            for (const auto& n : f) {
-                since = n.type == NodeType::Break ? 0 : since + 1;
-                CHECK(since <= 3);
-            }
+// Su qualunque percorso della mappa c'è una break room almeno ogni 3 nodi, e si arriva sempre al boss.
+static int worst_gap(const std::vector<Node>& f, int i, int since) {
+    since = f[size_t(i)].type == NodeType::Break ? 0 : since + 1;
+    if (f[size_t(i)].next.empty()) {
+        CHECK(f[size_t(i)].type == NodeType::Boss);
+        return since;
     }
+    int worst = since;
+    for (int n : f[size_t(i)].next) {
+        CHECK(f[size_t(n)].layer == f[size_t(i)].layer + 1);
+        worst = std::max(worst, worst_gap(f, n, since));
+    }
+    return worst;
+}
+
+static void test_break_room_every_few_nodes() {
+    for (uint64_t seed = 0; seed < 200; ++seed)
+        for (const auto& f : generate_floors(seed)) {
+            int bosses = 0;
+            for (const auto& n : f) bosses += n.type == NodeType::Boss;
+            CHECK(bosses == 1);
+            for (int i = 0; i < int(f.size()); ++i)
+                if (f[size_t(i)].layer == 0) {
+                    CHECK(f[size_t(i)].type == NodeType::Enemy);
+                    CHECK(worst_gap(f, i, 0) <= 3);
+                }
+            // Ogni nodo oltre il primo strato è raggiungibile
+            std::vector<bool> reached(f.size(), false);
+            for (const auto& n : f)
+                for (int k : n.next) reached[size_t(k)] = true;
+            for (size_t i = 0; i < f.size(); ++i)
+                if (f[i].layer > 0) CHECK(reached[i]);
+        }
 }
 
 static void test_penalty_curve() {
@@ -86,8 +129,7 @@ static void test_penalty_curve() {
 static void test_room_page_wise_and_score() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
-    f.skip_breaks();
-    CHECK(enter_room(f.g, f.t));
+    CHECK(f.enter());
     const Room& room = f.g.run.room;
     CHECK(room.from_page == 0);
     CHECK(room.to_page > room.from_page);
@@ -110,8 +152,7 @@ static void test_room_page_wise_and_score() {
 static void test_half_heart_per_hidden_interval() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
-    f.skip_breaks();
-    enter_room(f.g, f.t);
+    f.enter();
     double hidden = f.g.run.room.hidden_seconds;
     auto ev = f.tick(hidden - 1);
     CHECK(count(ev, EventType::HalfHeartLost) == 0);
@@ -132,8 +173,7 @@ static void test_death_halves_and_locks() {
     start_run(f.g, 7, 0, f.t);
     f.g.run.score_unlocked = 80;
     f.g.run.hearts = 1;
-    f.skip_breaks();
-    enter_room(f.g, f.t);
+    f.enter();
     auto ev = f.tick(f.g.run.room.hidden_seconds + 1);
     CHECK(count(ev, EventType::Death) == 1);
     CHECK(near(f.g.run.score_locked, 40));
@@ -169,7 +209,7 @@ static void test_between_rooms_penalty_and_loss() {
 static void test_break_overrun() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
-    while (f.g.run.next_node()->type != NodeType::Break) f.play_room(60 * 5);
+    CHECK(f.to_break());
     double before = f.g.run.score();
     int tokens = f.g.run.tokens_earned;
     CHECK(take_break(f.g, f.t));
@@ -189,9 +229,8 @@ static void test_break_overrun() {
 static void test_break_needs_token_and_only_in_break_room() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
-    f.skip_breaks();
-    CHECK(!take_break(f.g, f.t)); // non è una break room
-    while (f.g.run.next_node()->type != NodeType::Break) f.play_room(60 * 5);
+    CHECK(!take_break(f.g, f.t)); // non è in una break room
+    CHECK(f.to_break());
     f.g.run.tokens_earned = 0;
     CHECK(!take_break(f.g, f.t));
     f.profile.tokens = 1;
@@ -203,8 +242,7 @@ static void test_megatoken_freezes_room() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
     f.profile.megatokens = 1;
-    f.skip_breaks();
-    enter_room(f.g, f.t);
+    f.enter();
     f.tick(60);
     CHECK(use_megatoken(f.g, f.t));
     f.tick(30 * 60);
@@ -217,8 +255,7 @@ static void test_megatoken_freezes_room() {
 static void test_emergency_rules() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
-    f.skip_breaks();
-    enter_room(f.g, f.t);
+    f.enter();
     CHECK(emergency(f.g, f.t));
     f.tick(4 * 60);
     resume_from_emergency(f.g, f.t);
@@ -294,7 +331,7 @@ static void test_quick_run_checkpoints() {
     abandon(f.g, f.t);
     CHECK(f.g.run.phase == Phase::Checkpoint);
     CHECK(f.g.run.floor == floor);
-    CHECK(f.g.run.node == 0);
+    CHECK(f.g.run.node == -1);
     CHECK(near(f.g.run.score(), 0));
     CHECK(near(f.profile.score, cashed));
     CHECK(f.profile.runs_lost == 0);
@@ -373,8 +410,7 @@ static void test_pick_prefers_new_then_wrong() {
 static bool reach_kind(Fixture& f, RoomKind kind, bool boss) {
     for (int guard = 0; guard < 200; ++guard) {
         if (f.g.run.phase == Phase::Completed || f.g.run.phase == Phase::Lost) return false;
-        f.skip_breaks();
-        if (!enter_room(f.g, f.t)) return false;
+        if (!f.enter()) return false;
         if (f.g.run.room.kind == kind && f.g.run.room.boss == boss) return true;
         f.tick(5 * 60);
         RoomResult r = clear_room(f.g, f.t);
@@ -454,6 +490,158 @@ static void test_boss_uses_exam_questions() {
     CHECK(r.tokens >= 3);
 }
 
+static void test_map_choices_and_floor_change() {
+    Fixture f;
+    start_run(f.g, 21, 0, f.t);
+    auto ch = f.g.run.choices();
+    CHECK(ch.size() >= 2); // bivio già al primo strato
+    CHECK(!choose_node(f.g, 999, f.t));
+    // Un nodo dello strato 2 non è scegliibile all'inizio
+    for (int i = 0; i < int(f.g.run.floors[0].size()); ++i)
+        if (f.g.run.floors[0][size_t(i)].layer == 2) CHECK(!choose_node(f.g, i, f.t));
+    int floor0 = f.g.run.floor;
+    for (int guard = 0; guard < 30 && f.g.run.floor == floor0 && f.g.run.phase != Phase::Completed; ++guard) f.play_room(10 * 60);
+    CHECK(f.g.run.floor == floor0 + 1 || f.g.run.phase == Phase::Completed);
+    if (f.g.run.phase == Phase::Intermezzo) CHECK(f.g.run.node == -1);
+}
+
+static void test_coins_and_drops() {
+    Fixture f;
+    start_run(f.g, 4, 0, f.t);
+    RoomResult r = f.play_room(20 * 60);
+    CHECK(r.coins >= 2);
+    CHECK(f.g.run.coins == r.coins + 0 || f.g.run.coins >= r.coins); // i drop possono aggiungere coins
+}
+
+static void test_shop_and_treasure() {
+    Fixture f;
+    start_run(f.g, 4, 0, f.t);
+    Run& r = f.g.run;
+    // Si mette il giocatore davanti a uno shop costruito a mano
+    r.floors[0].push_back({NodeType::Shop, RoomSize::Normal, 0, 3, {}, 0});
+    r.floors[0].push_back({NodeType::Treasure, RoomSize::Normal, 0, 3, {}, 0});
+    int shop = int(r.floors[0].size()) - 2, treasure = shop + 1;
+    r.floors[0][size_t(shop)].next = {treasure};
+    r.floors[0][size_t(treasure)].next = r.floors[0][0].next;
+    r.node = -1;
+    r.floors[0][size_t(shop)].layer = 0;
+    CHECK(choose_node(f.g, shop, f.t));
+    CHECK(f.g.run.phase == Phase::Intermezzo);
+    CHECK(!r.shop.empty());
+    int item = -1;
+    for (int i = 0; i < int(r.shop.size()); ++i)
+        if (r.shop[size_t(i)].kind == Goods::Item) item = i;
+    CHECK(item >= 0);
+    r.coins = 0;
+    CHECK(buy(f.g, item, nullptr) == 1); // niente coins
+    r.coins = 200;
+    CHECK(buy(f.g, item, nullptr) == 0);
+    CHECK(buy(f.g, item, nullptr) == 2); // già venduto
+    std::string bought = r.shop[size_t(item)].item;
+    CHECK(r.has(bought));
+    leave_node(f.g);
+    CHECK(r.node_done);
+    // Tesoro: tre item nuovi, se ne prende uno
+    CHECK(choose_node(f.g, treasure, f.t));
+    CHECK(r.treasure.size() == 3);
+    for (const auto& id : r.treasure) CHECK(id != bought);
+    std::string pick = r.treasure[0];
+    CHECK(take_treasure(f.g, 0));
+    CHECK(r.has(pick));
+    CHECK(r.node_done);
+}
+
+static void test_containers_and_items() {
+    Fixture f;
+    start_run(f.g, 4, 0, f.t);
+    Run& r = f.g.run;
+    std::vector<Offer> loot;
+    gain(f.g, {Goods::Vault, "", 1}, &loot);
+    CHECK(loot.size() >= 4); // il forziere più il contenuto
+    CHECK(r.megatokens_earned >= 1);
+    // Pagnotta: un cuore in più
+    int max = r.max_hearts;
+    gain(f.g, {Goods::Item, "pane", 1}, nullptr);
+    CHECK(r.max_hearts == max + 2);
+    // Scudo: il primo mezzo cuore del piano non conta
+    gain(f.g, {Goods::Item, "scudo", 1}, nullptr);
+    f.enter();
+    int hearts = r.hearts;
+    auto ev = f.tick(r.room.hidden_seconds + 1);
+    CHECK(count(ev, EventType::ShieldUsed) == 1);
+    CHECK(r.hearts == hearts);
+    ev = f.tick(r.room.hidden_seconds);
+    CHECK(r.hearts == hearts - 1);
+    clear_room(f.g, f.t);
+}
+
+static void test_active_items() {
+    Fixture f;
+    start_run(f.g, 4, 0, f.t);
+    Run& r = f.g.run;
+    gain(f.g, {Goods::Item, "clessidra", 1}, nullptr);
+    CHECK(r.active == "clessidra");
+    CHECK(r.charge == active_max_charge(r));
+    f.enter();
+    CHECK(!time_revealed(r));
+    CHECK(use_active(f.g, f.t));
+    CHECK(time_revealed(r));
+    CHECK(r.charge == 0);
+    CHECK(!use_active(f.g, f.t));
+    f.tick(5 * 60);
+    clear_room(f.g, f.t);
+    CHECK(r.charge == 1); // una stanza ricarica una tacca
+    gain(f.g, {Goods::Battery, "", 1}, nullptr);
+    CHECK(r.charge == active_max_charge(r));
+    // Orologio: tre minuti in più
+    gain(f.g, {Goods::Item, "orologio", 1}, nullptr);
+    CHECK(r.active == "orologio");
+    f.enter();
+    double hidden = r.room.hidden_seconds;
+    CHECK(use_active(f.g, f.t));
+    CHECK(near(r.room.hidden_seconds, hidden + 180));
+}
+
+static void test_victory_lap_keeps_inventory() {
+    Fixture f;
+    start_run(f.g, 4, 0, f.t);
+    f.g.run.coins = 33;
+    gain(f.g, {Goods::Item, "calamita", 1}, nullptr);
+    gain(f.g, {Goods::Item, "dado", 1}, nullptr);
+    Run old = f.g.run;
+    start_run(f.g, 5, 1, f.t, false, &old);
+    CHECK(f.g.run.coins == 33);
+    CHECK(f.g.run.has("calamita"));
+    CHECK(f.g.run.active == "dado");
+    CHECK(f.g.run.lap == 1);
+}
+
+static void test_platinum_and_dead_god() {
+    Fixture f;
+    add_exercises(f.world);
+    f.world.capabilities = {{"c1", "t1", "uno"}, {"c2", "t2", "due"}};
+    f.world.exercises[0].capabilities = {"c1"};
+    f.world.exercises[20].capabilities = {"c2"};
+    Platinum pl = platinum(f.world, f.progress);
+    CHECK(!pl.demiurge_unlocked);
+    CHECK(pl.total() < 0.01);
+    f.progress.next_page = int(f.world.pages.size());
+    CHECK(!platinum(f.world, f.progress).demiurge_unlocked); // capacità non ancora allenate
+    f.progress.exercises["e0"] = true;
+    f.progress.exercises["e20"] = true;
+    pl = platinum(f.world, f.progress);
+    CHECK(pl.demiurge_unlocked);
+    CHECK(!pl.platinum && !pl.dead_god);
+    f.progress.demiurge_defeated = true;
+    pl = platinum(f.world, f.progress);
+    CHECK(pl.platinum);
+    CHECK(!pl.dead_god); // mancano esercizi e quesiti
+    for (const auto& e : f.world.exercises) f.progress.exercises[e.id] = true;
+    pl = platinum(f.world, f.progress);
+    CHECK(pl.dead_god);
+    CHECK(near(pl.total(), 1));
+}
+
 static void test_meta_shop() {
     Profile p;
     p.exchange_rate = 2.0;
@@ -474,6 +662,10 @@ static void test_meta_shop() {
 void test_ai(int& failures); // tests/test_ai.cpp
 
 int main() {
+    if (!load_item_defs(std::string(STUDIFY_ROOT) + "/data/items.json")) {
+        std::printf("data/items.json non trovato\n");
+        return EXIT_FAILURE;
+    }
     test_seed_is_deterministic();
     test_break_room_every_few_nodes();
     test_penalty_curve();
@@ -494,6 +686,13 @@ int main() {
     test_exercise_room_correction();
     test_hardcore_errors_cost_hearts();
     test_boss_uses_exam_questions();
+    test_map_choices_and_floor_change();
+    test_coins_and_drops();
+    test_shop_and_treasure();
+    test_containers_and_items();
+    test_active_items();
+    test_victory_lap_keeps_inventory();
+    test_platinum_and_dead_god();
     test_ai(failures);
     if (failures) {
         std::printf("%d check falliti\n", failures);

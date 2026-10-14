@@ -172,6 +172,8 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
             ui::progress_bar({r.x + 24, r.y + 86, r.width - 160, 12}, pct, col::gold);
             ui::text_right(ui::fmt_num(pct * 100, 1) + "%", r.x + r.width - 24, r.y + 78, 24, col::gold, true);
             if (w.parked) ui::text_right("salvata a un checkpoint", r.x + r.width - 24, r.y + 20, 18, col::green);
+            else if (w.dead_god) ui::text_right("DEAD GOD", r.x + r.width - 24, r.y + 18, 22, col::gold, true);
+            else if (w.plat) ui::text_right("PLATINO", r.x + r.width - 24, r.y + 18, 22, col::purple, true);
         } else {
             ai::Status s = demiurge_status(w.dir);
             std::string info;
@@ -290,7 +292,7 @@ void draw_world_detail(double now) {
     int total = int(w.pages.size()), done = std::min(total, app->progress.next_page);
     Platinum pl = platinum(w, app->progress);
     float pct = float(pl.total());
-    ui::text("Platinamento", x, y + 4, 22, col::text, true);
+    ui::text("Completamento", x, y + 4, 22, col::text, true);
     ui::text_right(ui::fmt_num(pct * 100, 1) + "%", left.x + left.width - 24, y + 2, 26, col::gold, true);
     y += 40;
     ui::progress_bar({x, y, left.width - 48, 14}, pct, col::gold);
@@ -307,7 +309,18 @@ void draw_world_detail(double now) {
     category("Lezioni", pl.pages_done, pl.pages_total);
     category("Esercizi", pl.exercises_done, pl.exercises_total);
     category("Prove d'esame", pl.exams_done, pl.exams_total);
-    y += 4;
+    category("Capacità", pl.caps_trained, pl.caps_total);
+    // I due traguardi
+    y += 6;
+    auto badge = [&](float bx, const std::string& name, bool got, const std::string& how, Color c) {
+        Rectangle b{bx, y, (left.width - 60) / 2, 46};
+        DrawRectangleRounded(b, 0.3f, 8, got ? c : col::panel_hi);
+        ui::text(name, b.x + 12, b.y + 5, 18, got ? col::bg : c, true);
+        ui::text(got ? "ottenuto" : how, b.x + 12, b.y + 26, 13, got ? col::bg : col::dim);
+    };
+    badge(x, "PLATINO", pl.platinum, pl.demiurge_unlocked ? "il Demiurgo ti aspetta" : "batti il Demiurgo", col::purple);
+    badge(x + (left.width - 60) / 2 + 12, "DEAD GOD", pl.dead_god, "completa ogni singola cosa", col::gold);
+    y += 58;
     if (total) {
         const Page& next = page_at(done);
         BeginScissorMode(int(x), int(y), int(left.width - 48), 24);
@@ -367,11 +380,12 @@ void draw_world_detail(double now) {
                                                  : "";
         if (!why.empty()) ui::text(why, 360, by + 22, 18, col::dim);
     } else {
-        bool ok = !other_run && !session && pages_left;
+        bool ok = !other_run && !session && !world_exhausted(w, app->progress);
         if (btn({40, by, 300, 64}, "INIZIA RUN", ok, col::red, 28) || (ok && enter_pressed())) start_new_run(0);
         std::string why = other_run ? "C'è già una run in corso su un altro world"
                         : session  ? "Termina prima la sessione di svago"
-                        : !pages_left ? "Teoria platinata: il Demiurgo ti aspetta (in arrivo)"
+                        : world_exhausted(w, app->progress) ? "Hai fatto tutto il materiale disponibile"
+                        : !pages_left ? "Teoria finita: ora le run sono di esercizi"
                                       : "";
         if (!why.empty()) ui::text(why, 360, by + 22, 18, col::dim);
     }

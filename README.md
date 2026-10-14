@@ -68,10 +68,9 @@ con i tuoi tempi reali, partendo da 3 stanze di calibrazione con tempo generoso.
 
 Rispetto al design completo, in attesa delle tappe successive:
 
-- La mappa di ogni piano è un percorso lineare (stanze e break room), senza bivi.
 - Il boss di fine piano usa i quesiti d'esame originali; il Demiurgo e l'Enigmista come boss finali, e gli esercizi
   generati in LaTeX, non ci sono ancora.
-- Niente coins, item, pickup, eventi.
+- Chiavi e bombe si raccolgono ma servono solo con gli eventi, che non ci sono ancora; niente mendicanti, azzardo, diavolo.
 - Il megatoken cade raramente dalle stanze (1%, 3% da quelle grandi).
 - Il tasso di cambio del meta shop non è ancora calcolato dall'inflazione: si regola a mano nei Settings.
 - Cleared room si attiva dopo il primo minuto.
