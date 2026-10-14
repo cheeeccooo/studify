@@ -79,6 +79,7 @@ add_library(studify_core STATIC
     src/core/run.cpp
     src/core/profile.cpp
     src/core/items.cpp
+    src/core/events.cpp
     src/world/world.cpp
     src/save/save.cpp
     src/ai/process.cpp

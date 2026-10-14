@@ -451,8 +451,13 @@ static void test_hardcore_errors_cost_hearts() {
     Fixture f;
     add_exercises(f.world);
     f.progress.next_page = int(f.world.pages.size());
-    start_run(f.g, 5, 0, f.t);
-    CHECK(reach_kind(f, RoomKind::Hardcore, false));
+    bool found = false;
+    for (uint64_t seed = 1; seed < 40 && !found; ++seed) {
+        f.progress.exercises.clear();
+        start_run(f.g, seed, 0, f.t);
+        found = reach_kind(f, RoomKind::Hardcore, false);
+    }
+    CHECK(found);
     CHECK(f.g.run.room.hidden_seconds == 0);
     int hearts = f.g.run.hearts;
     f.tick(4 * 3600); // nessun tempo: nessun cuore perso aspettando
@@ -642,6 +647,123 @@ static void test_platinum_and_dead_god() {
     CHECK(near(pl.total(), 1));
 }
 
+// Mette il giocatore su un nodo costruito a mano, scelto subito dall'ingresso del piano
+static int place_node(Fixture& f, NodeType type) {
+    Run& r = f.g.run;
+    Node n{type, RoomSize::Normal, 0, 3, r.floors[0][0].next, 0};
+    r.floors[0].push_back(n);
+    r.node = -1;
+    r.node_done = true;
+    int idx = int(r.floors[0].size()) - 1;
+    CHECK(choose_node(f.g, idx, f.t));
+    return idx;
+}
+
+static void test_events() {
+    Fixture f;
+    start_run(f.g, 8, 0, f.t);
+    Run& r = f.g.run;
+    place_node(f, NodeType::Event);
+    const EventDef* d = event_def(r.event);
+    CHECK(d != nullptr);
+    CHECK(r.event_result.empty());
+    // Una scelta con un costo non pagabile è rifiutata
+    int costly = -1, free_choice = -1;
+    for (int i = 0; i < int(d->choices.size()); ++i) {
+        const auto& c = d->choices[size_t(i)];
+        if (c.keys || c.bombs || c.coins) costly = i;
+        else free_choice = i;
+    }
+    r.keys = r.bombs = r.coins = 0;
+    if (costly >= 0) CHECK(!event_choose(f.g, costly, nullptr, nullptr));
+    CHECK(free_choice >= 0);
+    CHECK(event_choose(f.g, free_choice, nullptr, nullptr));
+    CHECK(!r.event_result.empty());
+    CHECK(!event_choose(f.g, free_choice, nullptr, nullptr)); // una sola scelta
+    leave_node(f.g);
+    CHECK(r.node_done);
+}
+
+static void test_secret_room_from_bomb() {
+    // Il muro crepato con una bomba apre una stanza segreta nel 55% dei casi: con abbastanza seed capita
+    bool found = false;
+    for (uint64_t seed = 1; seed < 80 && !found; ++seed) {
+        Fixture f;
+        start_run(f.g, seed, 0, f.t);
+        Run& r = f.g.run;
+        place_node(f, NodeType::Event);
+        r.event = "muro";
+        r.bombs = 1;
+        CHECK(event_choose(f.g, 0, nullptr, nullptr));
+        CHECK(r.bombs == 0 || r.secret); // la cassa della stanza segreta può contenere bombe
+        if (r.secret) {
+            found = true;
+            CHECK(!r.treasure.empty());
+            CHECK(take_treasure(f.g, 0));
+            CHECK(r.node_done);
+        }
+    }
+    CHECK(found);
+}
+
+static void test_gamble_and_devil() {
+    Fixture f;
+    start_run(f.g, 8, 0, f.t);
+    Run& r = f.g.run;
+    place_node(f, NodeType::Gamble);
+    r.coins = 0;
+    CHECK(gamble(f.g, 0, nullptr, nullptr).empty()); // niente coins, niente slot
+    r.coins = 50;
+    for (int i = 0; i < 5; ++i) CHECK(!gamble(f.g, 0, nullptr, nullptr).empty());
+    CHECK(r.coins <= 50 - 5 * kSlotPrice + 5 * 9);
+    int hearts = r.hearts;
+    CHECK(!gamble(f.g, 2, nullptr, nullptr).empty());
+    CHECK(r.hearts == hearts - 1);
+    leave_node(f.g);
+
+    Fixture d;
+    start_run(d.g, 9, 0, d.t);
+    Run& rd = d.g.run;
+    place_node(d, NodeType::Devil);
+    CHECK(!rd.devil.empty());
+    // Si forza un patto in slot: perde un cuore di capienza
+    rd.devil[0].tokens = rd.devil[0].hearts = 0;
+    rd.devil[0].slots = 2;
+    int max = rd.max_hearts;
+    CHECK(devil_take(d.g, 0, nullptr));
+    CHECK(rd.max_hearts == max - 2);
+    CHECK(rd.has(rd.devil[0].item));
+    CHECK(!devil_take(d.g, 0, nullptr));
+    // Patto in token senza token: rifiutato
+    if (rd.devil.size() > 1) {
+        rd.devil[1].tokens = 3;
+        rd.devil[1].hearts = rd.devil[1].slots = 0;
+        rd.tokens_earned = 0;
+        CHECK(!devil_take(d.g, 1, nullptr));
+    }
+}
+
+static void test_angel_room_after_flawless_boss() {
+    Fixture f;
+    add_exercises(f.world);
+    f.progress.next_page = int(f.world.pages.size());
+    start_run(f.g, 3, 0, f.t);
+    for (int guard = 0; guard < 40 && f.g.run.floor == 0; ++guard) {
+        if (!f.enter()) break;
+        bool boss = f.g.run.room.boss;
+        f.tick(boss ? 30 : 5 * 60); // il boss si chiude subito: nessun danno
+        RoomResult r = clear_room(f.g, f.t);
+        if (r.needs_correction) submit_correction(f.g, f.t, std::vector<bool>(f.g.run.room.exercises.size(), true));
+        if (boss) {
+            CHECK(f.g.run.angel);
+            CHECK(!choose_node(f.g, f.g.run.choices().empty() ? 0 : f.g.run.choices()[0], f.t)); // prima l'angelo
+            angel_take(f.g, nullptr);
+            CHECK(f.g.run.has("aureola"));
+            CHECK(!f.g.run.angel);
+        }
+    }
+}
+
 static void test_meta_shop() {
     Profile p;
     p.exchange_rate = 2.0;
@@ -662,7 +784,8 @@ static void test_meta_shop() {
 void test_ai(int& failures); // tests/test_ai.cpp
 
 int main() {
-    if (!load_item_defs(std::string(STUDIFY_ROOT) + "/data/items.json")) {
+    if (!load_item_defs(std::string(STUDIFY_ROOT) + "/data/items.json") ||
+        !load_event_defs(std::string(STUDIFY_ROOT) + "/data/events.json")) {
         std::printf("data/items.json non trovato\n");
         return EXIT_FAILURE;
     }
@@ -693,6 +816,10 @@ int main() {
     test_active_items();
     test_victory_lap_keeps_inventory();
     test_platinum_and_dead_god();
+    test_events();
+    test_secret_room_from_bomb();
+    test_gamble_and_devil();
+    test_angel_room_after_flawless_boss();
     test_ai(failures);
     if (failures) {
         std::printf("%d check falliti\n", failures);

@@ -70,7 +70,6 @@ Rispetto al design completo, in attesa delle tappe successive:
 
 - Il boss di fine piano usa i quesiti d'esame originali; il Demiurgo e l'Enigmista come boss finali, e gli esercizi
   generati in LaTeX, non ci sono ancora.
-- Chiavi e bombe si raccolgono ma servono solo con gli eventi, che non ci sono ancora; niente mendicanti, azzardo, diavolo.
 - Il megatoken cade raramente dalle stanze (1%, 3% da quelle grandi).
 - Il tasso di cambio del meta shop non è ancora calcolato dall'inflazione: si regola a mano nei Settings.
 - Cleared room si attiva dopo il primo minuto.

@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/events.hpp"
 #include "core/items.hpp"
 #include "core/profile.hpp"
 #include "world/world.hpp"
@@ -25,7 +26,7 @@ constexpr double kMinRoomSeconds = 60;       // Cleared room disattivato prima d
 constexpr int kStartHalves = 6;              // 3 cuori
 
 // I valori sono salvati su disco: aggiungere solo in fondo.
-enum class NodeType { Enemy, Break, Boss, Shop, Treasure };
+enum class NodeType { Enemy, Break, Boss, Shop, Treasure, Event, Gamble, Devil };
 enum class RoomSize { Normal, Big };
 enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoint, Correction };
 // Il tipo si scopre entrando: i nodi nemico non lo dicono (§4.3)
@@ -65,6 +66,16 @@ struct Room {
     PausableTimer clock; // tempo effettivo nella stanza (fermo durante emergenza e megatoken)
     int halves_lost = 0;
     bool revealed = false; // Clessidra: tempo da battere visibile
+    int damage = 0;        // mezzi cuori persi davvero (l'angel room richiede zero nel boss)
+};
+
+// Un patto col diavolo: un item in cambio di token, cuori (danno) o slot di cuore (§10.4)
+struct DevilDeal {
+    std::string item;
+    int tokens = 0;
+    int hearts = 0; // mezzi cuori di danno
+    int slots = 0;  // mezzi cuori di capienza persi per sempre nella run
+    bool taken = false;
 };
 
 struct Run {
@@ -89,7 +100,14 @@ struct Run {
     int charge = 0;
     int shield_floor = -1;          // Scudo già usato in questo piano
     std::vector<Offer> shop;        // merce dello shop in cui ci si trova
-    std::vector<std::string> treasure; // item tra cui scegliere nel tesoro in cui ci si trova
+    std::vector<std::string> treasure; // item tra cui scegliere nel tesoro (o nella stanza segreta)
+    std::string event;                 // evento del nodo corrente
+    std::string event_result;          // esito della scelta fatta (vuoto: non ancora scelto)
+    std::vector<std::string> seen_events;
+    bool secret = false;               // l'evento ha aperto una stanza segreta
+    std::vector<DevilDeal> devil;
+    bool angel = false;                // angel room in attesa, dopo un boss senza danni
+    int plays = 0;                     // giocate in sala giochi (per estrazioni sempre diverse)
 
     Phase phase = Phase::Intermezzo;
     int hearts = kStartHalves; // in mezzi cuori
@@ -211,6 +229,18 @@ bool skip_break_room(Game& g, double now);
 // Shop e tesoro
 int buy(Game& g, int offer, std::vector<Offer>* loot = nullptr); // 0 ok, 1 coins insufficienti, 2 non disponibile
 bool take_treasure(Game& g, int choice);
+
+// Eventi: false se la scelta non è disponibile (costo non pagabile). L'esito finisce in run.event_result.
+bool can_afford(const Run& r, const EventChoice& c);
+bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Event>* events);
+// Sala giochi: 0 slot machine, 1 mendicante, 2 mendicante del sangue. Ritorna l'esito ("" se non si può).
+constexpr int kSlotPrice = 5, kBeggarPrice = 5;
+std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Event>* events);
+// Diavolo
+bool devil_take(Game& g, int deal, std::vector<Event>* events);
+// Angel room
+void angel_take(Game& g, std::vector<Offer>* loot);
+void angel_leave(Game& g);
 // Applica un guadagno (apre i contenitori). I contenuti ottenuti finiscono in loot.
 void gain(Game& g, const Offer& o, std::vector<Offer>* loot);
 

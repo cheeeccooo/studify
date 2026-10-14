@@ -1,0 +1,148 @@
+[
+  {
+    "id": "muro",
+    "title": "Un muro crepato",
+    "text": "In fondo al corridoio della biblioteca un muro è pieno di crepe. Dall'altra parte si sente il fruscio di pagine che nessuno legge da anni.",
+    "choices": [
+      { "label": "Usa una bomba", "cost": { "bombs": 1 },
+        "outcomes": [
+          { "p": 0.55, "text": "Il muro crolla: dietro c'è una stanza segreta!", "secret": true },
+          { "p": 0.30, "text": "Tanta polvere e una moneta incastrata nel cemento.", "gain": [{ "kind": "coins", "amount": 4 }] },
+          { "p": 0.15, "text": "Un mattone ti rimbalza in testa.", "hearts": -1 }
+        ] },
+      { "label": "Prosegui", "outcomes": [{ "p": 1, "text": "Il muro resta lì. Forse un'altra volta." }] }
+    ]
+  },
+  {
+    "id": "armadietto",
+    "title": "L'armadietto chiuso",
+    "text": "Un armadietto del dipartimento, chiuso con un lucchetto. Sopra c'è scritto a pennarello: \"appunti dell'anno scorso\".",
+    "choices": [
+      { "label": "Apri con una chiave", "cost": { "keys": 1 },
+        "outcomes": [
+          { "p": 0.6, "text": "Appunti ordinatissimi e una cassa piena di roba.", "gain": [{ "kind": "chest" }] },
+          { "p": 0.4, "text": "Dentro c'è un sacchetto dimenticato.", "gain": [{ "kind": "sack" }, { "kind": "coins", "amount": 3 }] }
+        ] },
+      { "label": "Forza il lucchetto", "outcomes": [
+          { "p": 0.35, "text": "Cede! Dentro qualche moneta.", "gain": [{ "kind": "coins", "amount": 6 }] },
+          { "p": 0.65, "text": "Ti fai male a una mano e il lucchetto non si muove.", "hearts": -1 }
+        ] },
+      { "label": "Lascia stare", "outcomes": [{ "p": 1, "text": "Meglio non rischiare." }] }
+    ]
+  },
+  {
+    "id": "fotocopiatrice",
+    "title": "La fotocopiatrice impazzita",
+    "text": "Una fotocopiatrice sputa fogli a raffica. Ogni tanto ne esce uno con un esercizio svolto, ogni tanto uno che prende fuoco.",
+    "choices": [
+      { "label": "Infila 5 coins", "cost": { "coins": 5 },
+        "outcomes": [
+          { "p": 0.45, "text": "Esce un buono per una pausa: un token!", "gain": [{ "kind": "token", "amount": 1 }] },
+          { "p": 0.35, "text": "Escono monete. Più di quante ne hai messe.", "gain": [{ "kind": "coins", "amount": 9 }] },
+          { "p": 0.20, "text": "Un foglio rovente ti scotta.", "hearts": -1 }
+        ] },
+      { "label": "Prendi i fogli per terra", "outcomes": [
+          { "p": 0.5, "text": "Uno è una batteria di ricambio, chissà perché.", "gain": [{ "kind": "battery" }] },
+          { "p": 0.5, "text": "Solo copie storte del regolamento d'esame." }
+        ] },
+      { "label": "Prosegui", "outcomes": [{ "p": 1, "text": "Il rumore si allontana." }] }
+    ]
+  },
+  {
+    "id": "assistente",
+    "title": "L'assistente stanco",
+    "text": "Un assistente del corso ti ferma in corridoio: \"Hai cinque minuti? Ti spiego una cosa che all'esame chiedono sempre\".",
+    "choices": [
+      { "label": "Ascoltalo", "outcomes": [
+          { "p": 0.7, "text": "Spiega benissimo. Ti senti più forte.", "gain": [{ "kind": "score", "amount": 5 }] },
+          { "p": 0.3, "text": "Parla per mezz'ora di altro. Però ti regala un caffè.", "gain": [{ "kind": "coins", "amount": 3 }] }
+        ] },
+      { "label": "Scusa, vado di fretta", "outcomes": [{ "p": 1, "text": "Annuisce e se ne va." }] }
+    ]
+  },
+  {
+    "id": "fontana",
+    "title": "La fontana dei desideri",
+    "text": "Nel cortile c'è una fontana piena di monete. Una targhetta dice: \"Chi dona, studia\".",
+    "choices": [
+      { "label": "Lancia 3 coins", "cost": { "coins": 3 },
+        "outcomes": [
+          { "p": 0.25, "text": "L'acqua brilla: ti senti in pace. Mezzo cuore torna.", "gain": [{ "kind": "heart" }] },
+          { "p": 0.15, "text": "Dal fondo affiora un sacchetto.", "gain": [{ "kind": "sack" }] },
+          { "p": 0.60, "text": "Plin. Niente." }
+        ] },
+      { "label": "Ripesca qualche moneta", "outcomes": [
+          { "p": 0.6, "text": "Nessuno ti ha visto.", "gain": [{ "kind": "coins", "amount": 5 }] },
+          { "p": 0.4, "text": "Ti ha visto il custode. Ramanzina e mezzo cuore in meno di dignità.", "hearts": -1 }
+        ] },
+      { "label": "Prosegui", "outcomes": [{ "p": 1, "text": "La fontana gorgoglia." }] }
+    ]
+  },
+  {
+    "id": "pavimento",
+    "title": "Una botola nel pavimento",
+    "text": "Sotto un tappeto dell'aula studio c'è una botola chiusa a chiave. Qualcuno ci ha disegnato sopra una stella.",
+    "choices": [
+      { "label": "Apri con una chiave", "cost": { "keys": 1 },
+        "outcomes": [
+          { "p": 0.5, "text": "Scale che scendono in una stanza segreta!", "secret": true },
+          { "p": 0.5, "text": "Un ripostiglio con delle provviste.", "gain": [{ "kind": "heart" }, { "kind": "coins", "amount": 5 }] }
+        ] },
+      { "label": "Fai saltare la botola", "cost": { "bombs": 1 },
+        "outcomes": [
+          { "p": 0.4, "text": "La botola vola via: c'è una stanza segreta!", "secret": true },
+          { "p": 0.6, "text": "Crolla tutto. Recuperi solo qualche moneta.", "gain": [{ "kind": "coins", "amount": 4 }] }
+        ] },
+      { "label": "Rimetti il tappeto", "outcomes": [{ "p": 1, "text": "Non hai visto niente." }] }
+    ]
+  },
+  {
+    "id": "gatto",
+    "title": "Il gatto del dipartimento",
+    "text": "Un gatto nero dorme sulla tua sedia. Ha un collarino con una piccola chiave appesa.",
+    "choices": [
+      { "label": "Accarezzalo", "outcomes": [
+          { "p": 0.6, "text": "Fa le fusa e ti lascia la chiave.", "gain": [{ "kind": "key" }] },
+          { "p": 0.4, "text": "Ti graffia e scappa.", "hearts": -1 }
+        ] },
+      { "label": "Lascialo dormire", "outcomes": [{ "p": 1, "text": "Che invidia." }] }
+    ]
+  },
+  {
+    "id": "laboratorio",
+    "title": "Il laboratorio di chimica",
+    "text": "Una porta socchiusa, un'etichetta: \"materiale esplosivo, non toccare\". Sul bancone c'è una scatola.",
+    "choices": [
+      { "label": "Prendi la scatola", "outcomes": [
+          { "p": 0.6, "text": "Bombe. Tante.", "gain": [{ "kind": "bomb", "amount": 2 }] },
+          { "p": 0.4, "text": "Una era innescata.", "hearts": -2 }
+        ] },
+      { "label": "Chiudi la porta", "outcomes": [{ "p": 1, "text": "Saggio." }] }
+    ]
+  },
+  {
+    "id": "bacheca",
+    "title": "La bacheca degli annunci",
+    "text": "\"Vendo appunti di Analisi, prezzo onesto\". Il numero di telefono è strappato, ma il venditore è proprio lì.",
+    "choices": [
+      { "label": "Compra per 8 coins", "cost": { "coins": 8 },
+        "outcomes": [
+          { "p": 0.6, "text": "Sono davvero buoni.", "gain": [{ "kind": "score", "amount": 10 }] },
+          { "p": 0.4, "text": "Sono gli appunti di un altro corso. Ti restituisce metà.", "gain": [{ "kind": "coins", "amount": 4 }] }
+        ] },
+      { "label": "Prosegui", "outcomes": [{ "p": 1, "text": "Meglio i tuoi appunti." }] }
+    ]
+  },
+  {
+    "id": "temporale",
+    "title": "Il temporale",
+    "text": "Fuori diluvia e salta la corrente. Al buio si sentono passi e qualcosa che rotola sul pavimento.",
+    "choices": [
+      { "label": "Cerca a tentoni", "outcomes": [
+          { "p": 0.5, "text": "Trovi una cassa!", "gain": [{ "kind": "chest" }] },
+          { "p": 0.5, "text": "Sbatti contro uno spigolo.", "hearts": -1 }
+        ] },
+      { "label": "Aspetta che torni la luce", "outcomes": [{ "p": 1, "text": "Torna la luce. Il pavimento è vuoto." }] }
+    ]
+  }
+]

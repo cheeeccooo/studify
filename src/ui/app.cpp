@@ -324,6 +324,7 @@ int main() {
     app->claude_field.text = app->settings.claude_command;
     app->profile = load_profile(app->profile_path);
     load_item_defs(app->root + "/data/items.json");
+    load_event_defs(app->root + "/data/events.json");
     try {
         app->shop = load_meta_shop(app->root + "/data/meta_shop.json");
     } catch (const std::exception& e) {
@@ -401,7 +402,14 @@ int main() {
             gain(app->game, {Goods::Item, "bar", 1}, nullptr);
             gain(app->game, {Goods::Item, "clessidra", 1}, nullptr);
             NodeType want = kind == "mapshop" ? NodeType::Shop : kind == "maptreasure" ? NodeType::Treasure
-                          : kind == "mapbreak" ? NodeType::Break : NodeType::Enemy;
+                          : kind == "mapbreak" ? NodeType::Break : kind == "mapevent" ? NodeType::Event
+                          : kind == "mapgamble" ? NodeType::Gamble : kind == "mapdevil" ? NodeType::Devil : NodeType::Enemy;
+            if (kind == "mapangel") r.angel = true;
+            if (want != NodeType::Enemy) {
+                // Il nodo voluto viene messo al primo strato, se il piano non ne ha uno raggiungibile
+                Node n{want, RoomSize::Normal, 0, 3, r.floors[0][0].next, 0.5f};
+                r.floors[0].push_back(n);
+            }
             if (want != NodeType::Enemy) {
                 const auto& fl = r.floors[0];
                 for (int i = 0; i < int(fl.size()); ++i) {

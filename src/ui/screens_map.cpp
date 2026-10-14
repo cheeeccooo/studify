@@ -21,6 +21,9 @@ NodeLook look(const Node& n) {
     case NodeType::Break: return {col::blue, "Z", "Break room", "Qui si spendono i token: 10 minuti ciascuno"};
     case NodeType::Shop: return {col::gold, "$", "Shop", "Item, pickup e contenitori in cambio di coins"};
     case NodeType::Treasure: return {col::green, "*", "Tesoro", "Scegli un item tra tre"};
+    case NodeType::Event: return {Color{60, 170, 170, 255}, "E", "Evento", "Una scena e qualche scelta: chiavi e bombe tornano utili"};
+    case NodeType::Gamble: return {Color{200, 110, 60, 255}, "%", "Sala giochi", "Slot machine e mendicanti"};
+    case NodeType::Devil: return {Color{120, 20, 24, 255}, "D", "Diavolo", "Item potenti in cambio di token o cuori"};
     case NodeType::Enemy:
         break;
     }
@@ -156,6 +159,171 @@ void draw_break_panel(double now, Rectangle a) {
     if (tk == 0) ui::text_center("Nessun token disponibile", cx, y + 70, 17, col::dim);
 }
 
+// Pulsante di una scelta con il suo costo; ritorna true se cliccato
+std::string cost_text(const EventChoice& c) {
+    std::vector<std::string> parts;
+    if (c.keys) parts.push_back(std::to_string(c.keys) + (c.keys == 1 ? " chiave" : " chiavi"));
+    if (c.bombs) parts.push_back(std::to_string(c.bombs) + (c.bombs == 1 ? " bomba" : " bombe"));
+    if (c.coins) parts.push_back(std::to_string(c.coins) + " coins");
+    std::string s;
+    for (size_t i = 0; i < parts.size(); ++i) s += (i ? ", " : "") + parts[i];
+    return s;
+}
+
+void draw_treasure_panel(Rectangle a);
+void draw_offer_card(Rectangle c, const std::string& title, const std::string& desc, Color accent);
+
+void draw_event_panel(Rectangle a) {
+    Run& r = app->game.run;
+    if (r.secret) {
+        draw_treasure_panel(a);
+        return;
+    }
+    const EventDef* d = event_def(r.event);
+    ui::panel(a, col::panel);
+    float x = a.x + 30, w = a.width - 60, y = a.y + 24;
+    if (!d) {
+        ui::text("Un corridoio vuoto.", x, y, 26, col::text, true);
+        if (btn({x, a.y + a.height - 80, 260, 56}, "PROSEGUI", true, col::panel_hi, 20)) leave_node(app->game), save_all();
+        return;
+    }
+    ui::text(d->title, x, y, 34, Color{90, 200, 200, 255}, true);
+    y += 54;
+    y += ui::text_wrapped(d->text, x, y, w, 20, col::text, 5) + 20;
+    if (r.event_result.empty()) {
+        for (int i = 0; i < int(d->choices.size()); ++i) {
+            const EventChoice& c = d->choices[size_t(i)];
+            std::string cost = cost_text(c);
+            std::string label = c.label + (cost.empty() ? "" : "  (" + cost + ")");
+            bool ok = can_afford(r, c);
+            if (btn({x, y, std::min(w, 560.f), 52}, label, ok, cost.empty() ? col::panel_hi : col::blue, 19)) {
+                std::vector<Offer> loot;
+                std::vector<Event> events;
+                event_choose(app->game, i, &loot, &events);
+                handle_events(events);
+                app->node_loot = loot_text(loot);
+                PlaySound(loot.empty() ? app->snd.click : app->snd.coin);
+                save_all();
+                return;
+            }
+            y += 62;
+        }
+    } else {
+        y += ui::text_wrapped(r.event_result, x, y, w, 22, col::gold, 4) + 12;
+        if (!app->node_loot.empty()) y += ui::text_wrapped("Ottieni: " + app->node_loot, x, y, w, 18, col::green, 3) + 12;
+        if (btn({x, a.y + a.height - 80, 260, 56}, "PROSEGUI", true, col::green, 20) || enter_pressed()) {
+            app->node_loot.clear();
+            leave_node(app->game);
+            save_all();
+        }
+    }
+}
+
+void draw_gamble_panel(Rectangle a) {
+    Run& r = app->game.run;
+    ui::panel(a, col::panel);
+    ui::text("SALA GIOCHI", a.x + 24, a.y + 18, 36, Color{230, 130, 70, 255}, true);
+    ui::text("Hai " + std::to_string(r.coins) + " coins. Si gioca solo con coins e cuori, mai con lo score.", a.x + 24, a.y + 64, 17, col::dim);
+    struct Game { const char* name; const char* desc; std::string price; bool ok; };
+    Game games[] = {
+        {"Slot machine", "Tre simboli uguali e vinci coins, un sacchetto, una chiave o una bomba. Il jackpot è una cassa.",
+         std::to_string(kSlotPrice) + " coins", r.coins >= kSlotPrice},
+        {"Mendicante", "Dagli qualche moneta: ogni tanto ricambia con un item.", "dona " + std::to_string(kBeggarPrice) + " coins",
+         r.coins >= kBeggarPrice},
+        {"Mendicante del sangue", "Vuole mezzo cuore. In cambio coins, un sacchetto o una cassa.", "mezzo cuore", r.hearts > 1},
+    };
+    float gap = 16, cw = (a.width - 48 - gap * 2) / 3, ch = 210;
+    for (int i = 0; i < 3; ++i) {
+        Rectangle c{a.x + 24 + float(i) * (cw + gap), a.y + 100, cw, ch};
+        draw_offer_card(c, games[i].name, games[i].desc, i == 2 ? col::red : col::orange);
+        if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, games[i].price, games[i].ok, col::green, 18)) {
+            std::vector<Offer> loot;
+            std::vector<Event> events;
+            app->node_text = gamble(app->game, i, &loot, &events);
+            app->node_loot = loot_text(loot);
+            handle_events(events);
+            PlaySound(loot.empty() ? app->snd.click : app->snd.coin);
+            save_all();
+        }
+    }
+    float y = a.y + 100 + ch + 24;
+    if (!app->node_text.empty()) {
+        ui::text(app->node_text, a.x + 24, y, 22, col::gold, true);
+        if (!app->node_loot.empty()) ui::text("Ottieni: " + app->node_loot, a.x + 24, y + 34, 18, col::green);
+    }
+    if (btn({a.x + a.width - 244, a.y + 14, 220, 46}, "ESCI", true, col::panel_hi, 18) || back_pressed()) {
+        app->node_text.clear();
+        app->node_loot.clear();
+        leave_node(app->game);
+        save_all();
+    }
+}
+
+void draw_devil_panel(Rectangle a) {
+    Run& r = app->game.run;
+    Color red{170, 30, 34, 255};
+    DrawRectangleRounded(a, 0.08f, 8, Color{38, 10, 12, 255});
+    DrawRectangleRoundedLinesEx(a, 0.08f, 8, 2, red);
+    ui::text("IL DIAVOLO", a.x + 24, a.y + 18, 36, red, true);
+    ui::text("\"Tutto ha un prezzo, studente.\"", a.x + 250, a.y + 30, 19, col::text);
+    float gap = 16, cw = (a.width - 48 - gap * 2) / 3, ch = 240;
+    for (int i = 0; i < int(r.devil.size()); ++i) {
+        const DevilDeal& d = r.devil[size_t(i)];
+        const ItemDef* def = item_def(d.item);
+        if (!def) continue;
+        Rectangle c{a.x + 24 + float(i) * (cw + gap), a.y + 84, cw, ch};
+        draw_offer_card(c, def->name, std::string(def->active ? "Attivo\n" : "Passivo\n") + def->desc, red);
+        std::string price = d.tokens ? std::to_string(d.tokens) + " token"
+                          : d.hearts ? std::to_string(d.hearts / 2) + (d.hearts / 2 == 1 ? " cuore" : " cuori") + " di danno"
+                                     : "1 cuore per sempre";
+        bool ok = !d.taken && d.tokens <= available_tokens(app->game) && (!d.slots || r.max_hearts - d.slots >= 2) &&
+                  (!d.hearts || r.hearts > d.hearts);
+        if (d.taken) {
+            DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, 0.6f));
+            ui::text_center("PRESO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22, col::dim, true);
+            continue;
+        }
+        if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, price, ok, red, 17)) {
+            std::vector<Event> events;
+            if (devil_take(app->game, i, &events)) {
+                handle_events(events);
+                PlaySound(app->snd.death);
+                save_all();
+            }
+        }
+    }
+    if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, col::panel_hi, 18) || back_pressed()) {
+        leave_node(app->game);
+        save_all();
+    }
+}
+
+void draw_angel_panel(Rectangle a) {
+    Run& r = app->game.run;
+    Color light{250, 240, 200, 255};
+    DrawRectangleRounded(a, 0.08f, 8, Color{60, 56, 48, 255});
+    DrawRectangleRoundedLinesEx(a, 0.08f, 8, 2, light);
+    float cx = a.x + a.width / 2;
+    ui::text_center("ANGEL ROOM", cx, a.y + 30, 44, light, true);
+    ui::text_center("Hai battuto il boss senza prendere danni.", cx, a.y + 90, 20, col::text);
+    const ItemDef* d = item_def("aureola");
+    bool owned = r.has("aureola");
+    Rectangle c{cx - 200, a.y + 140, 400, 180};
+    draw_offer_card(c, owned ? "Cassa dell'angelo" : (d ? d->name : "Aureola"),
+                    owned ? "Hai già l'Aureola: l'angelo ti lascia una cassa." : (d ? d->desc : ""), light);
+    if (btn({cx - 200, c.y + c.height + 20, 190, 56}, "PRENDI", true, col::green, 20) || enter_pressed()) {
+        std::vector<Offer> loot;
+        angel_take(app->game, &loot);
+        if (!loot.empty()) show_toast("Ottieni: " + loot_text(loot), 5);
+        PlaySound(app->snd.fanfare);
+        save_all();
+    }
+    if (btn({cx + 10, c.y + c.height + 20, 190, 56}, "LASCIA", true, col::panel_hi, 20)) {
+        angel_leave(app->game);
+        save_all();
+    }
+}
+
 void draw_offer_card(Rectangle c, const std::string& title, const std::string& desc, Color accent) {
     ui::panel(c, col::panel_hi);
     DrawRectangleRounded({c.x, c.y, c.width, 6}, 1, 4, accent);
@@ -229,8 +397,9 @@ void draw_shop_panel(Rectangle a) {
 void draw_treasure_panel(Rectangle a) {
     Run& r = app->game.run;
     ui::panel(a, col::panel);
-    ui::text("TESORO", a.x + 24, a.y + 18, 36, col::green, true);
-    ui::text("Scegli un item: gli altri restano qui.", a.x + 190, a.y + 30, 19, col::text);
+    bool secret = r.secret;
+    ui::text(secret ? "STANZA SEGRETA" : "TESORO", a.x + 24, a.y + 18, 36, col::green, true);
+    ui::text("Scegli un item: gli altri restano qui.", a.x + (secret ? 330 : 190), a.y + 30, 19, col::text);
     float gap = 16, cw = (a.width - 48 - gap * 2) / 3, ch = 220;
     for (int i = 0; i < int(r.treasure.size()); ++i) {
         const ItemDef* d = item_def(r.treasure[size_t(i)]);
@@ -338,7 +507,11 @@ void draw_map_screen(double now) {
 
     Rectangle a = map_area();
     const Node* n = r.current_node();
-    if (n && n->type == NodeType::Break) draw_break_panel(now, a);
+    if (r.angel) draw_angel_panel(a);
+    else if (n && n->type == NodeType::Break) draw_break_panel(now, a);
+    else if (n && n->type == NodeType::Event) draw_event_panel(a);
+    else if (n && n->type == NodeType::Gamble) draw_gamble_panel(a);
+    else if (n && n->type == NodeType::Devil) draw_devil_panel(a);
     else if (n && n->type == NodeType::Shop) draw_shop_panel(a);
     else if (n && n->type == NodeType::Treasure) draw_treasure_panel(a);
     else draw_map(now);

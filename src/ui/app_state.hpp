@@ -90,6 +90,8 @@ struct App {
     std::vector<int> marks; // autocorrezione: -1 da valutare, 0 sbagliato, 1 giusto
     bool show_solutions = true;
     float ex_scroll = 0;
+    std::string node_text; // esito dell'ultima azione in un evento o in sala giochi
+    std::string node_loot;
     ui::PdfView lib_view;      // libreria del world
     int lib_selected = -1;
     float lib_scroll = 0;

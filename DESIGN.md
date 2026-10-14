@@ -435,6 +435,8 @@ Appare dopo il boss **se non si sono presi danni nella stanza del boss**. Per or
 - **token**, e/o
 - **cuori**: come danno immediato, oppure come **slot** permanente per la run (come in Isaac).
 
+Ogni nodo diavolo offre tre item; il prezzo cresce con la rarità. Il diavolo non uccide: un patto che lascerebbe a zero cuori non si può fare. Al massimo un diavolo per piano, mai nei primi strati.
+
 ---
 
 ## 11. Eventi, pickup e azzardo
@@ -445,6 +447,10 @@ Intermezzi tra una stanza e l'altra, nello stile di *Mewgenics*: una scena descr
 
 Esempio: *un muro crepato*. Usare una **bomba** può aprire una secret room, non fare nulla, oppure causare un malus.
 
+Gli eventi stanno in `data/events.json`: titolo, testo, scelte con un costo (chiavi, bombe, coins) ed esiti con probabilità, guadagni, danno ed eventuale stanza segreta. Aggiungere un evento non richiede di ricompilare. Nella stessa run non si ripete un evento finché non sono stati visti tutti.
+
+La **stanza segreta** offre la scelta tra tre item e lascia una cassa.
+
 ### 11.2 Pickup
 
 - **Cuori**: curano.
@@ -454,7 +460,7 @@ Esempio: *un muro crepato*. Usare una **bomba** può aprire una secret room, non
 ### 11.3 Azzardo
 
 - **Mendicanti**: si donano coins o cuori per una probabilità di ottenere item o pickup.
-- **Stanze d'azzardo**: giochi a esito casuale (slot machine, gioco delle tre carte).
+- **Sala giochi**: slot machine (5 coins), mendicante (dona 5 coins, ogni tanto ricambia con un item), mendicante del sangue (mezzo cuore in cambio di coins o contenitori). Si gioca quante volte si vuole, mentre il timer tra le stanze corre.
 - Si possono puntare **solo coins, pickup e cuori**. Mai lo score, mai i token.
 
 ---
@@ -635,7 +641,7 @@ La prima tappa deve essere già usabile per studiare. La **V1 beta** contiene tu
 4. ✅ **Partita rapida** con checkpoint.
 5. ✅ **Mappa e run**: generazione da seed, bivi, break room, coins, shop interno, tesoro, item, batterie, pickup, sacchetti, casse e forzieri, victory lap.
 6. **Esercizi e boss**: ✅ stanze di esercizi e hardcore, autocorrezione, boss di fine piano con i quesiti d'esame, PDF composti degli esercizi e delle soluzioni. Da fare: materiale generato in LaTeX, angel room, il Demiurgo e l'Enigmista come boss finali.
-7. **Caos**: eventi, chiavi e bombe, secret room, mendicanti, azzardo, diavolo.
+7. ✅ **Caos**: eventi, chiavi e bombe, secret room, mendicanti, azzardo, diavolo.
 8. **Inflazione**: tasso di cambio e parametri calcolati dall'AI, tarati sui dati raccolti.
 
 ---
