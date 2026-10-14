@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -82,6 +84,10 @@ struct WorldProgress {
     int next_page = 0;
     int rooms_cleared = 0;
     std::array<double, 5> speed{1, 1, 1, 1, 1}; // minuti reali / minuti stimati, per difficoltà
+    // Esercizi e quesiti: esito dell'ultimo tentativo (true = giusto)
+    std::map<std::string, bool> exercises;
+    double ex_speed = 1.0; // come speed, per gli esercizi
+    int ex_rooms = 0;      // stanze di esercizi completate (le prime sono di calibrazione)
 };
 
 constexpr int kCalibrationRooms = 3;
@@ -102,5 +108,22 @@ struct TopicProgress {
 };
 // Platinamento delle lezioni (solo pagine, per ora): totale e per argomento.
 std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p);
+
+// Un argomento è sbloccato quando le sue pagine di teoria sono tutte fatte e i suoi prerequisiti sono
+// sbloccati; un argomento senza pagine si sblocca con i suoi prerequisiti.
+std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p);
+// Esercizi (indici in w.exercises) i cui argomenti richiesti sono tutti sbloccati.
+// kind: "esercizio", "quesito_esame" o vuoto per entrambi.
+std::vector<int> available_exercises(const World& w, const WorldProgress& p, const std::string& kind = "");
+// Non resta niente da fare: teoria finita ed esercizi disponibili tutti giusti.
+bool world_exhausted(const World& w, const WorldProgress& p);
+
+struct Platinum {
+    int pages_done = 0, pages_total = 0;
+    int exercises_done = 0, exercises_total = 0; // giusti / totali (originali)
+    int exams_done = 0, exams_total = 0;         // quesiti d'esame giusti / totali
+    double total() const;                        // 0..1, media pesata sul numero di elementi
+};
+Platinum platinum(const World& w, const WorldProgress& p);
 
 } // namespace st

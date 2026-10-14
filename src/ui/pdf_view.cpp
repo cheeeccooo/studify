@@ -58,6 +58,10 @@ void pdf_init() {
     if (!renderer) renderer = std::make_unique<st::pdf::Renderer>();
 }
 
+st::pdf::Renderer* pdf_renderer() { return renderer.get(); }
+
+void pdf_goto(PdfView& v, int page) { v.jump_to = std::max(0, page); }
+
 void pdf_shutdown() {
     for (PdfView* v : views) free_textures(*v);
     views.clear();

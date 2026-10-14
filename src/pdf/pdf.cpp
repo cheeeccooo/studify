@@ -1,8 +1,13 @@
 #include "pdf/pdf.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <filesystem>
 #include <list>
 
+#include <fpdf_edit.h>
+#include <fpdf_ppo.h>
+#include <fpdf_save.h>
 #include <fpdfview.h>
 
 namespace st::pdf {
@@ -23,7 +28,48 @@ std::string error_text(unsigned long code) {
     }
 }
 
+struct FileWriter : FPDF_FILEWRITE {
+    std::FILE* f = nullptr;
+};
+
+int write_block(FPDF_FILEWRITE* self, const void* data, unsigned long size) {
+    auto* w = static_cast<FileWriter*>(self);
+    return std::fwrite(data, 1, size, w->f) == size ? 1 : 0;
+}
+
+std::filesystem::path utf8_path(const std::string& s) {
+    return std::filesystem::path(std::u8string(s.begin(), s.end()));
+}
+
+std::FILE* open_utf8(const std::string& path, const char* mode) {
+#ifdef _WIN32
+    std::wstring wp = utf8_path(path).wstring();
+    std::wstring wm(mode, mode + std::char_traits<char>::length(mode));
+    return _wfopen(wp.c_str(), wm.c_str());
+#else
+    return std::fopen(path.c_str(), mode);
+#endif
+}
+
 } // namespace
+
+void Renderer::compose(const std::string& out_path, const std::vector<Part>& parts) {
+    std::lock_guard lk(mu_);
+    if (composed_.count(out_path)) return;
+    composed_[out_path] = Composed{};
+    Job j;
+    j.path = out_path;
+    j.page = -2;
+    j.parts = parts;
+    queue_.push_front(j);
+    cv_.notify_one();
+}
+
+Composed Renderer::composed(const std::string& out_path) {
+    std::lock_guard lk(mu_);
+    auto it = composed_.find(out_path);
+    return it == composed_.end() ? Composed{} : it->second;
+}
 
 Renderer::Renderer() {
     thread_ = std::thread([this] { loop(); });
@@ -43,7 +89,9 @@ DocInfo Renderer::info(const std::string& path) {
     auto it = docs_.find(path);
     if (it != docs_.end()) return it->second;
     docs_[path] = DocInfo{};
-    queue_.push_front({path, -1, 0});
+    Job job;
+    job.path = path;
+    queue_.push_front(job);
     cv_.notify_one();
     return {};
 }
@@ -58,8 +106,16 @@ void Renderer::request(const std::string& path, int page, int width) {
             queue_.push_front(j);
             return;
         }
-    queue_.push_front({path, page, width});
-    while (queue_.size() > kMaxQueue) queue_.pop_back();
+    Job job;
+    job.path = path;
+    job.page = page;
+    job.width = width;
+    queue_.push_front(job);
+    // Si scartano le richieste di pagine più vecchie, mai informazioni o composizioni
+    for (auto it = queue_.end(); queue_.size() > kMaxQueue && it != queue_.begin();) {
+        --it;
+        if (it->page >= 0) it = queue_.erase(it);
+    }
     cv_.notify_one();
 }
 
@@ -109,6 +165,40 @@ void Renderer::loop() {
             job = queue_.front();
             queue_.pop_front();
         }
+        if (job.page == -2) {
+            Composed c;
+            FPDF_DOCUMENT dest = FPDF_CreateNewDocument();
+            int pages = 0;
+            for (const Part& part : job.parts) {
+                std::string err;
+                FPDF_DOCUMENT src = get_doc(part.path, &err);
+                c.starts.push_back(pages);
+                if (!src) continue;
+                int n = FPDF_GetPageCount(src);
+                int a = std::clamp(part.first, 1, n), b = std::clamp(part.last, a, n);
+                std::string range = std::to_string(a) + "-" + std::to_string(b);
+                if (FPDF_ImportPages(dest, src, range.c_str(), pages)) pages = FPDF_GetPageCount(dest);
+            }
+            std::string tmp = job.path + ".tmp";
+            FileWriter w{};
+            w.version = 1;
+            w.WriteBlock = write_block;
+            w.f = open_utf8(tmp, "wb");
+            if (w.f) {
+                c.ok = pages > 0 && FPDF_SaveAsCopy(dest, &w, FPDF_NO_INCREMENTAL);
+                std::fclose(w.f);
+                std::error_code ec;
+                if (c.ok) std::filesystem::rename(utf8_path(tmp), utf8_path(job.path), ec);
+                c.ok = c.ok && !ec;
+            }
+            if (!c.ok) c.error = pages == 0 ? "nessuna pagina trovata nei file" : "impossibile salvare il PDF";
+            FPDF_CloseDocument(dest);
+            c.done = true;
+            std::lock_guard lk(mu_);
+            composed_[job.path] = c;
+            continue;
+        }
+
         std::string err;
         FPDF_DOCUMENT doc = get_doc(job.path, &err);
 

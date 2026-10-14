@@ -206,10 +206,11 @@ Ogni stanza inizia con **Enter room** e finisce con **Cleared room**. Al clear p
 
 ### 5.2 Esercizi a tempo
 
-- L'app genera e mostra un **PDF scaricabile** con gli esercizi (LaTeX).
+- L'app compone e mostra un **PDF scaricabile** con gli esercizi della stanza, prendendo le pagine dai file della libreria (`worlds/<nome>/rooms/`). Gli esercizi generati in LaTeX si aggiungeranno qui.
+- Si scelgono solo esercizi sbloccati (tutti gli argomenti richiesti già studiati), prima quelli mai provati, poi quelli sbagliati.
 - Timer nascosto e perdita di cuori per i ritardi, come nella teoria.
-- A fine stanza si aprono le soluzioni e si segna **giusto/sbagliato** per ogni esercizio (autocorrezione).
-- Score: minuti reali. **Bonus** crescente con il numero di risposte giuste.
+- A fine stanza si aprono le soluzioni (un secondo PDF composto) e si segna **giusto/sbagliato** per ogni esercizio (autocorrezione). La correzione non ha tempo.
+- Score: minuti reali. **Bonus**: metà dei minuti, in proporzione alle risposte giuste.
 
 ### 5.3 Esercizi hardcore
 
@@ -618,9 +619,9 @@ La prima tappa deve essere già usabile per studiare. La **V1 beta** contiene tu
 1. ✅ **Usabile subito** (fatta, con le semplificazioni elencate nel README): stanze di teoria su un world con mappa delle pagine, cronometri, tempo nascosto, cuori e morte, score, fine run e abbandono, uscita di emergenza, timer tra le stanze, token e break con regola del break sforato, meta shop con sessioni cronometrate.
 2. ✅ **Portabilità**: macOS, Windows, Linux, installer per sistema, dipendenze scaricate da CMake, font incluso, CI.
 3. ✅ **Il Demiurgo**: orchestratore con sub-agenti paralleli, costruzione del world dai PDF, capacità, libreria ordinata, menu di start, worlds e settings. Primo world: Analisi Vettoriale.
-4. **Partita rapida** con checkpoint.
+4. ✅ **Partita rapida** con checkpoint.
 5. **Mappa e run**: generazione da seed, bivi, break room, coins, shop interno, tesoro, item, batterie, pickup, sacchetti, casse e forzieri, victory lap.
-6. **Esercizi e boss**: PDF in LaTeX, autocorrezione, hardcore, angel room, materiale generato, il Demiurgo come boss finale.
+6. **Esercizi e boss**: ✅ stanze di esercizi e hardcore, autocorrezione, boss di fine piano con i quesiti d'esame, PDF composti degli esercizi e delle soluzioni. Da fare: materiale generato in LaTeX, angel room, il Demiurgo e l'Enigmista come boss finali.
 7. **Caos**: eventi, chiavi e bombe, secret room, mendicanti, azzardo, diavolo.
 8. **Inflazione**: tasso di cambio e parametri calcolati dall'AI, tarati sui dati raccolti.
 

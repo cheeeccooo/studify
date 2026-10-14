@@ -163,7 +163,7 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
         ui::panel(r, hover ? col::panel_hi : col::panel);
         ui::text(w.name, r.x + 24, r.y + 16, 30, col::text, true);
         if (w.built) {
-            float pct = w.pages_total ? float(w.pages_done) / float(w.pages_total) : 0;
+            float pct = float(w.platinum);
             std::string info = std::to_string(w.pages_total) + " pagine di teoria  ·  " + std::to_string(w.exercises) +
                                " esercizi e quesiti  ·  " + std::to_string(w.capabilities) + " capacità";
             int days = w.quick ? -1 : days_until(w.exam_date);
@@ -288,12 +288,26 @@ void draw_world_detail(double now) {
     ui::panel(left);
     float x = left.x + 24, y = left.y + 20;
     int total = int(w.pages.size()), done = std::min(total, app->progress.next_page);
-    float pct = total ? float(done) / float(total) : 0;
-    ui::text("Platinamento lezioni", x, y + 4, 22, col::text, true);
+    Platinum pl = platinum(w, app->progress);
+    float pct = float(pl.total());
+    ui::text("Platinamento", x, y + 4, 22, col::text, true);
     ui::text_right(ui::fmt_num(pct * 100, 1) + "%", left.x + left.width - 24, y + 2, 26, col::gold, true);
     y += 40;
     ui::progress_bar({x, y, left.width - 48, 14}, pct, col::gold);
-    y += 24;
+    y += 26;
+    auto category = [&](const std::string& name, int d, int t) {
+        if (t == 0) return;
+        float f = float(d) / float(t);
+        ui::text(name, x, y, 17, col::text);
+        float bw = left.width - 48 - 260;
+        ui::progress_bar({x + 150, y + 5, bw, 9}, f, f >= 1 ? col::green : col::gold);
+        ui::text_right(std::to_string(d) + " / " + std::to_string(t), left.x + left.width - 24, y, 17, col::dim);
+        y += 26;
+    };
+    category("Lezioni", pl.pages_done, pl.pages_total);
+    category("Esercizi", pl.exercises_done, pl.exercises_total);
+    category("Prove d'esame", pl.exams_done, pl.exams_total);
+    y += 4;
     if (total) {
         const Page& next = page_at(done);
         BeginScissorMode(int(x), int(y), int(left.width - 48), 24);

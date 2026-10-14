@@ -19,6 +19,19 @@ struct DocInfo {
     std::vector<std::pair<float, float>> page_sizes; // in punti, per pagina (indice 0)
 };
 
+// Un intervallo di pagine (1 = prima, estremi inclusi; vengono limitati alla lunghezza del file)
+struct Part {
+    std::string path;
+    int first = 1, last = 1;
+};
+
+struct Composed {
+    bool done = false;
+    bool ok = false;
+    std::string error;
+    std::vector<int> starts; // pagina (indice 0) del nuovo PDF dove inizia ogni parte
+};
+
 struct Image {
     std::string path;
     int page = 0;  // indice 0
@@ -43,11 +56,16 @@ public:
     void drop_other_documents(const std::string& path);
     std::vector<Image> take_ready();
 
+    // Crea un nuovo PDF con le parti indicate, in ordine (es. gli esercizi di una stanza presi da più file).
+    void compose(const std::string& out_path, const std::vector<Part>& parts);
+    Composed composed(const std::string& out_path);
+
 private:
     struct Job {
         std::string path;
-        int page = -1; // -1: solo informazioni sul documento
+        int page = -1; // -1: solo informazioni sul documento; -2: composizione in path
         int width = 0;
+        std::vector<Part> parts;
     };
     void loop();
 
@@ -56,6 +74,7 @@ private:
     std::deque<Job> queue_;
     std::vector<Image> ready_;
     std::map<std::string, DocInfo> docs_;
+    std::map<std::string, Composed> composed_;
     bool quit_ = false;
     std::thread thread_;
 };

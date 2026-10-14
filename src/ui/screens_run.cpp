@@ -27,13 +27,13 @@ void draw_node_strip(float y) {
     for (size_t i = 0; i < nodes.size(); ++i) {
         const Node& n = nodes[i];
         bool done = int(i) < r.node, current = int(i) == r.node;
-        float rad = n.type == NodeType::Enemy && n.size == RoomSize::Big ? 22 : 17;
-        Color c = n.type == NodeType::Break ? col::blue : col::red;
+        float rad = n.type == NodeType::Boss ? 25 : n.type == NodeType::Enemy && n.size == RoomSize::Big ? 22 : 17;
+        Color c = n.type == NodeType::Break ? col::blue : n.type == NodeType::Boss ? col::purple : col::red;
         if (done) c = ColorBrightness(c, -0.6f);
         Vector2 p{x0 + i * gap, y};
         if (current) DrawCircleV(p, rad + 6 + pulse * 3, Fade(col::gold, 0.5f));
         DrawCircleV(p, rad, c);
-        std::string icon = n.type == NodeType::Break ? "Z" : (n.size == RoomSize::Big ? "!!" : "?");
+        std::string icon = n.type == NodeType::Break ? "Z" : n.type == NodeType::Boss ? "B" : (n.size == RoomSize::Big ? "!!" : "?");
         ui::text_center(icon, p.x, p.y - 11, 22, done ? col::dim : col::text, true);
     }
 }
@@ -105,9 +105,12 @@ void draw_intermezzo(double now, float top) {
 
     const Node* n = r.next_node();
     float y = top + 190;
-    if (n && n->type == NodeType::Enemy) {
-        ui::text_center(n->size == RoomSize::Big ? "STANZA GRANDE  ·  2 token" : "STANZA NEMICO  ·  1 token", cx, y, 26,
-                        n->size == RoomSize::Big ? col::orange : col::text, true);
+    if (n && (n->type == NodeType::Enemy || n->type == NodeType::Boss)) {
+        std::string what = n->type == NodeType::Boss ? "BOSS DEL PIANO  ·  prova d'esame  ·  3 token"
+                         : n->size == RoomSize::Big ? "STANZA GRANDE  ·  teoria o esercizi?  ·  2 token"
+                                                    : "STANZA NEMICO  ·  teoria o esercizi?  ·  1 token";
+        Color wc = n->type == NodeType::Boss ? col::purple : n->size == RoomSize::Big ? col::orange : col::text;
+        ui::text_center(what, cx, y, 26, wc, true);
         if (btn({cx - 170, y + 50, 340, 80}, "ENTER ROOM", can_enter_room(app->game), col::red, 34) || enter_pressed()) {
             if (enter_room(app->game, now)) save_all();
         }
@@ -222,7 +225,204 @@ bool draw_room_reader(double now) {
     return true;
 }
 
+const Exercise* exercise_by_id(const std::string& id) {
+    for (const auto& e : app->world.exercises)
+        if (e.id == id) return &e;
+    return nullptr;
+}
+
+// Compone (una volta per stanza) il PDF dei testi e quello delle soluzioni.
+void prepare_exercise_pdfs() {
+    Run& r = app->game.run;
+    std::string key = std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated);
+    if (app->ex_key == key) return;
+    app->ex_key = key;
+    fs::path dir = fs::path(app->world.dir) / "rooms";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    app->ex_pdf = (dir / (key + "_esercizi.pdf")).string();
+    app->sol_pdf = (dir / (key + "_soluzioni.pdf")).string();
+    std::vector<st::pdf::Part> ex, sol;
+    for (const auto& id : r.room.exercises) {
+        const Exercise* e = exercise_by_id(id);
+        if (!e) continue;
+        std::string src = app->world.resolve(e->source);
+        int span = std::max(0, e->end_page - e->page);
+        ex.push_back({src, e->page, e->page + span});
+        if (!e->solution_source.empty() && e->solution_page > 0)
+            sol.push_back({app->world.resolve(e->solution_source), e->solution_page, e->solution_page + span + 1});
+        else
+            sol.push_back({src, e->page, e->page + span}); // senza soluzione: si rivede il testo
+    }
+    app->marks.assign(r.room.exercises.size(), -1);
+    app->ex_scroll = 0;
+    app->show_solutions = true;
+    if (auto* pr = ui::pdf_renderer()) {
+        pr->compose(app->ex_pdf, ex);
+        pr->compose(app->sol_pdf, sol);
+    }
+}
+
+std::string room_title(const Room& room) {
+    if (room.boss) return room.kind == RoomKind::Hardcore ? "BOSS HARDCORE" : "BOSS DEL PIANO";
+    if (room.kind == RoomKind::Hardcore) return "STANZA HARDCORE";
+    if (room.kind == RoomKind::Exercises) return room.size == RoomSize::Big ? "ESERCIZI · STANZA GRANDE" : "STANZA DI ESERCIZI";
+    return room.size == RoomSize::Big ? "STANZA GRANDE" : "STANZA";
+}
+
+// Elenco degli esercizi nella colonna: clic per andare al testo (o alla soluzione)
+float draw_exercise_list(float x, float y, float w, float max_h, bool correction, const st::pdf::Composed& c) {
+    Run& r = app->game.run;
+    float row = correction ? 60 : 50, h = std::min(std::max(row, max_h), row * float(r.room.exercises.size()));
+    Rectangle area{x, y, w, h};
+    bool hover_area = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area);
+    if (hover_area) app->ex_scroll -= GetMouseWheelMove() * 30;
+    app->ex_scroll = std::clamp(app->ex_scroll, 0.f, std::max(0.f, row * float(r.room.exercises.size()) - h));
+    BeginScissorMode(int(x), int(y), int(w), int(h));
+    for (size_t i = 0; i < r.room.exercises.size(); ++i) {
+        float ry = y + float(i) * row - app->ex_scroll;
+        if (ry + row < y || ry > y + h) continue;
+        const Exercise* e = exercise_by_id(r.room.exercises[i]);
+        Rectangle rr{x, ry, w, row - 6};
+        bool hover = hover_area && CheckCollisionPointRec(GetMousePosition(), rr);
+        DrawRectangleRounded(rr, 0.15f, 6, hover ? col::panel_hi : col::panel);
+        float bw = correction ? 92 : 0;
+        std::string label = e ? (e->label.empty() ? "Esercizio" : e->label) : r.room.exercises[i];
+        // Ritaglio del testo dentro la riga e dentro l'elenco (raylib non annida i ritagli)
+        float cy0 = std::max(ry, y), cy1 = std::min(ry + row, y + h);
+        BeginScissorMode(int(x + 10), int(cy0), int(w - 20 - bw), int(std::max(0.f, cy1 - cy0)));
+        ui::text(std::to_string(i + 1) + ". " + label, x + 10, ry + 6, 17, col::text, true);
+        if (e) ui::text(fs::path(e->source).stem().string(), x + 10, ry + 28, 14, col::dim);
+        EndScissorMode();
+        BeginScissorMode(int(x), int(y), int(w), int(h));
+        if (correction) {
+            int& m = app->marks[i];
+            if (btn({x + w - 92, ry + 10, 40, 38}, "V", true, m == 1 ? col::green : col::panel_hi, 18)) m = 1;
+            if (btn({x + w - 46, ry + 10, 40, 38}, "X", true, m == 0 ? col::red : col::panel_hi, 18)) m = 0;
+            if (e && (e->solution_source.empty() || e->solution_page <= 0))
+                ui::text("senza soluzione", x + 10, ry + 44, 13, col::orange);
+        }
+        if (hover && IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && GetMousePosition().x < x + w - bw - 4 && c.done && i < c.starts.size())
+            ui::pdf_goto(app->room_view, c.starts[i]);
+    }
+    EndScissorMode();
+    return h;
+}
+
+void draw_exercise_view(Rectangle area, const std::string& pdf, const st::pdf::Composed& c) {
+    if (!c.done) {
+        DrawRectangleRec(area, Color{14, 11, 12, 255});
+        ui::text_center("Preparo il PDF della stanza...", area.x + area.width / 2, area.y + 60, 20, col::dim);
+        return;
+    }
+    if (!c.ok) {
+        DrawRectangleRec(area, Color{14, 11, 12, 255});
+        ui::text_center("PDF non disponibile: " + c.error, area.x + area.width / 2, area.y + 60, 20, col::red);
+        return;
+    }
+    if (app->room_view.path != pdf) ui::pdf_open(app->room_view, pdf, 0);
+    ui::pdf_draw(app->room_view, area);
+}
+
+void draw_exercise_room(double now) {
+    Run& r = app->game.run;
+    const Room& room = r.room;
+    prepare_exercise_pdfs();
+    auto* pr = ui::pdf_renderer();
+    st::pdf::Composed c = pr ? pr->composed(app->ex_pdf) : st::pdf::Composed{};
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float sw = 340, x = 24, top = 116, w = sw - 24;
+    draw_exercise_view({sw + 16, top, W - sw - 32, H - top - 16}, app->ex_pdf, c);
+
+    ui::text(room_title(room), x, top + 4, 18, room.boss ? col::purple : col::dim, true);
+    std::string head = std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi");
+    ui::text(head, x, top + 28, 32, room.boss ? col::purple : col::gold, true);
+    float y = top + 72;
+    y += draw_exercise_list(x, y, w, H - y - 420, false, c) + 10;
+
+    double el = room_elapsed(r, now);
+    if (room.kind == RoomKind::Hardcore) {
+        ui::text(ui::fmt_time(el), x, y, 60, col::text, true);
+        y += 70;
+        ui::text_wrapped("Nessun tempo da battere: ogni errore costa mezzo cuore.", x, y, w, 16, col::orange, 2);
+        y += 46;
+    } else {
+        bool revealed = time_revealed(r);
+        ui::text(ui::fmt_time(el), x, y, 60, revealed ? col::red : col::text, true);
+        y += 70;
+        if (revealed) {
+            ui::text("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), x, y, 17, col::red, true);
+            ui::text("prossimo mezzo cuore tra " + ui::fmt_time(room.hidden_seconds * (room.halves_lost + 1) - el), x, y + 22,
+                     16, col::red);
+        } else {
+            ui::text("Tempo da battere: ???", x, y, 17, col::dim);
+        }
+        y += 46;
+    }
+    bool ok = can_clear(app->game, now);
+    std::string label = ok ? "FINITO: CORREGGI" : "FINITO (tra " + ui::fmt_time(kMinRoomSeconds - el) + ")";
+    if (btn({x, y, w, 64}, label, ok, col::green, 22) || (ok && enter_pressed())) {
+        clear_room(app->game, now);
+        app->room_view.path.clear(); // passa alle soluzioni
+        PlaySound(app->snd.click);
+        save_all();
+    }
+    y += 78;
+    draw_secondary_actions(now, y, true, x, w);
+}
+
+void draw_correction(double now) {
+    Run& r = app->game.run;
+    const Room& room = r.room;
+    prepare_exercise_pdfs();
+    auto* pr = ui::pdf_renderer();
+    const std::string& pdf = app->show_solutions ? app->sol_pdf : app->ex_pdf;
+    st::pdf::Composed c = pr ? pr->composed(pdf) : st::pdf::Composed{};
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float sw = 360, x = 24, top = 116, w = sw - 24;
+    draw_exercise_view({sw + 16, top, W - sw - 32, H - top - 16}, pdf, c);
+
+    ui::text("AUTOCORREZIONE", x, top + 4, 18, col::dim, true);
+    ui::text("Com'è andata?", x, top + 28, 30, col::gold, true);
+    float y = top + 70;
+    if (btn({x, y, w / 2 - 4, 36}, "SOLUZIONI", true, app->show_solutions ? col::gold : col::panel_hi, 16))
+        app->show_solutions = true, app->room_view.path.clear();
+    if (btn({x + w / 2 + 4, y, w / 2 - 4, 36}, "TESTI", true, app->show_solutions ? col::panel_hi : col::gold, 16))
+        app->show_solutions = false, app->room_view.path.clear();
+    y += 48;
+    y += draw_exercise_list(x, y, w, H - y - 250, true, c) + 10;
+
+    int marked = int(std::count_if(app->marks.begin(), app->marks.end(), [](int m) { return m >= 0; }));
+    int wrong = int(std::count(app->marks.begin(), app->marks.end(), 0));
+    std::string info = std::to_string(marked) + " / " + std::to_string(app->marks.size()) + " valutati";
+    if (room.kind == RoomKind::Hardcore && wrong) info += "  ·  costo: " + std::to_string(wrong) + " mezzi cuori";
+    ui::text(info, x, y, 17, room.kind == RoomKind::Hardcore && wrong ? col::orange : col::dim);
+    y += 30;
+    ui::text_wrapped("Sii onesto: il gioco si fida di te.", x, y, w, 15, col::dim, 1);
+    y += 30;
+    bool all = marked == int(app->marks.size());
+    if (btn({x, y, w, 64}, "CONFERMA", all, col::green, 24) || (all && enter_pressed())) {
+        std::vector<bool> ok;
+        for (int m : app->marks) ok.push_back(m == 1);
+        std::vector<Event> events;
+        app->last_clear = submit_correction(app->game, now, ok, &events);
+        handle_events(events);
+        if (app->overlay != Overlay::Death) {
+            app->overlay = Overlay::Clear;
+            app->overlay_t0 = now;
+        }
+        PlaySound(app->snd.fanfare);
+        spawn_confetti(app->last_clear.correct * 40 + 40);
+        app->room_view.path.clear();
+        save_all();
+    }
+}
+
 void draw_room(double now, float top) {
+    if (app->game.run.room.kind != RoomKind::Theory) {
+        draw_exercise_room(now);
+        return;
+    }
     if (draw_room_reader(now)) return;
     Run& r = app->game.run;
     const Room& room = r.room;
@@ -356,7 +556,8 @@ void draw_run(double now) {
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     draw_hud(now);
     Run& r = app->game.run;
-    bool reader = r.phase == Phase::Room && room_has_reader(r.room);
+    bool reader = (r.phase == Phase::Room && (r.room.kind != RoomKind::Theory || room_has_reader(r.room))) ||
+                  r.phase == Phase::Correction;
     if (r.phase != Phase::Completed && r.phase != Phase::Lost && !reader) draw_node_strip(140);
     float top = 190;
     switch (r.phase) {
@@ -367,6 +568,7 @@ void draw_run(double now) {
     case Phase::Completed:
     case Phase::Lost: draw_run_end(top); break;
     case Phase::Checkpoint: draw_checkpoint(top); break;
+    case Phase::Correction: draw_correction(now); break;
     }
 
     if (run_active() && r.phase != Phase::Checkpoint) {
@@ -423,7 +625,11 @@ void draw_overlay(double now) {
     if (app->overlay == Overlay::None) return;
     float t = float(now - app->overlay_t0);
     DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, std::min(0.75f, t * 3)));
-    float extra = app->overlay == Overlay::Clear ? 38.f * (app->last_clear.megatoken + app->last_clear.checkpoint) : 0.f;
+    const RoomResult& lc = app->last_clear;
+    float extra = app->overlay == Overlay::Clear
+                      ? 38.f * float(lc.megatoken + lc.checkpoint + (lc.questions > 0) + (lc.bonus > 0) +
+                                     (lc.kind == RoomKind::Hardcore ? -1 : 0))
+                      : 0.f;
     Rectangle box{cx - 330, H / 2 - 210 - extra / 2, 660, 420 + extra};
 
     if (app->overlay == Overlay::Clear) {
@@ -432,7 +638,8 @@ void draw_overlay(double now) {
         draw_checkers({box.x + 20, box.y + 18, box.width - 40, 24}, 12);
         float s = std::min(1.f, t * 4);
         float pop = s < 1 ? s * 1.15f : 1.f + 0.03f * std::sin(t * 6);
-        ui::text_center("ROOM CLEARED!", cx, box.y + 58, 54 * pop, col::gold, true);
+        std::string title = res.boss ? "BOSS SCONFITTO!" : res.flawless ? "PERFETTO!" : "ROOM CLEARED!";
+        ui::text_center(title, cx, box.y + 58, 54 * pop, res.boss ? col::purple : col::gold, true);
         float y = box.y + 140;
         auto line = [&](const std::string& k, const std::string& v, Color c) {
             ui::text(k, box.x + 70, y, 24, col::dim);
@@ -440,9 +647,15 @@ void draw_overlay(double now) {
             y += 38;
         };
         line("Il tuo tempo", ui::fmt_time(res.actual_seconds), col::text);
-        line("Tempo da battere", ui::fmt_time(res.hidden_seconds), col::text);
-        line("Risultato", res.beaten ? "BATTUTO!" : "FUORI TEMPO", res.beaten ? col::green : col::orange);
+        if (res.kind != RoomKind::Hardcore) {
+            line("Tempo da battere", ui::fmt_time(res.hidden_seconds), col::text);
+            line("Risultato", res.beaten ? "BATTUTO!" : "FUORI TEMPO", res.beaten ? col::green : col::orange);
+        }
+        if (res.questions > 0)
+            line("Giusti", std::to_string(res.correct) + " / " + std::to_string(res.questions),
+                 res.correct == res.questions ? col::green : col::text);
         float count = std::min(1.f, std::max(0.f, (t - 0.4f) / 1.0f));
+        if (res.bonus > 0) line(res.flawless ? "Bonus senza errori" : "Bonus", "+" + ui::fmt_num(res.bonus * count, 1), col::gold);
         line("Score", "+" + ui::fmt_num(res.score_gain * count, 1), col::gold);
         line("Token", "+" + std::to_string(res.tokens), col::blue);
         if (res.megatoken) line("MEGATOKEN!", "+1", col::purple);
@@ -506,6 +719,7 @@ std::string window_title(double now) {
     }
     case Phase::Emergency: return "Studify · emergenza " + ui::fmt_time(kEmergencyMax - (now - r.emergency_start));
     case Phase::Checkpoint: return "Studify · checkpoint";
+    case Phase::Correction: return "Studify · autocorrezione";
     default: return "Studify";
     }
 }

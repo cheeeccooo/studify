@@ -29,6 +29,7 @@ struct PdfView {
 };
 
 void pdf_init();     // crea il thread di rendering (dopo InitWindow)
+st::pdf::Renderer* pdf_renderer();
 void pdf_shutdown(); // libera texture e thread (prima di CloseWindow)
 
 // Apre un documento alla pagina indicata (indice 0). Riaprire lo stesso documento sposta solo la vista.
@@ -36,5 +37,7 @@ void pdf_open(PdfView& v, const std::string& path, int page = 0, int hl_from = -
 void pdf_close(PdfView& v);
 // Disegna e gestisce l'input dentro l'area. Ritorna il numero di pagine (0 se non ancora caricato).
 int pdf_draw(PdfView& v, Rectangle area);
+// Porta la vista a una pagina (indice 0).
+void pdf_goto(PdfView& v, int page);
 
 } // namespace ui

@@ -23,10 +23,12 @@ constexpr int kEmergencyStreakLimit = 3;
 constexpr double kMinRoomSeconds = 60;       // Cleared room disattivato prima di questo
 constexpr int kStartHalves = 6;              // 3 cuori
 
-enum class NodeType { Enemy, Break };
-enum class RoomSize { Normal, Big };
 // I valori sono salvati su disco: aggiungere solo in fondo.
-enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoint };
+enum class NodeType { Enemy, Break, Boss };
+enum class RoomSize { Normal, Big };
+enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoint, Correction };
+// Il tipo si scopre entrando: i nodi nemico non lo dicono (§4.3)
+enum class RoomKind { Theory, Exercises, Hardcore };
 enum class BreakKind { Token, Megatoken };
 
 struct Node {
@@ -45,8 +47,11 @@ struct PausableTimer {
 };
 
 struct Room {
-    int from_page = 0;  // indici nel world, [from, to)
+    RoomKind kind = RoomKind::Theory;
+    bool boss = false;
+    int from_page = 0;  // teoria: indici nel world, [from, to)
     int to_page = 0;
+    std::vector<std::string> exercises; // esercizi e quesiti: id nel world, nell'ordine del PDF
     RoomSize size = RoomSize::Normal;
     double est_minutes = 0;
     double hidden_seconds = 0;
@@ -111,6 +116,12 @@ struct Event {
 };
 
 struct RoomResult {
+    RoomKind kind = RoomKind::Theory;
+    bool boss = false;
+    bool needs_correction = false; // esercizi: prima dei premi c'è l'autocorrezione
+    int questions = 0, correct = 0;
+    double bonus = 0;              // score in più per le risposte giuste o per l'hardcore senza errori
+    bool flawless = false;         // hardcore senza errori
     double actual_seconds = 0;
     double hidden_seconds = 0;
     bool beaten = false;
@@ -146,7 +157,16 @@ std::vector<Event> update(Game& g, double now);
 bool can_enter_room(const Game& g);
 bool enter_room(Game& g, double now);
 bool can_clear(const Game& g, double now);
+// Teoria: chiude la stanza e assegna i premi. Esercizi: ferma il tempo e passa all'autocorrezione
+// (Phase::Correction, needs_correction = true).
 RoomResult clear_room(Game& g, double now);
+// Esito dell'autocorrezione, un valore per esercizio nell'ordine di room.exercises.
+RoomResult submit_correction(Game& g, double now, const std::vector<bool>& correct, std::vector<Event>* events = nullptr);
+
+// Esercizi scelti per una stanza (indici in world.exercises): prima quelli mai provati, poi quelli
+// sbagliati, fino a coprire target_minutes. Esposta per i test.
+std::vector<int> pick_exercises(const World& w, const WorldProgress& p, const std::vector<int>& available,
+                                double target_minutes, uint64_t seed);
 
 int available_tokens(const Game& g);
 int available_megatokens(const Game& g);

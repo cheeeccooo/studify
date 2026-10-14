@@ -58,7 +58,7 @@ static void test_seed_is_deterministic() {
     CHECK(a.size() == b.size());
     for (size_t f = 0; f < a.size(); ++f) {
         CHECK(a[f].size() == b[f].size());
-        CHECK(a[f].back().type == NodeType::Enemy);
+        CHECK(a[f].back().type == NodeType::Boss);
         CHECK(a[f].back().size == RoomSize::Big);
     }
     CHECK(a.size() >= 2 && a.size() <= 4);
@@ -319,6 +319,141 @@ static void test_quick_run_goes_on_until_material_ends() {
     CHECK(f.progress.next_page == 40);
 }
 
+// World con teoria in due argomenti ed esercizi su entrambi
+static void add_exercises(World& w) {
+    w.topics = {{"t1", "Uno", {}}, {"t2", "Due", {"t1"}}};
+    for (size_t i = 0; i < w.pages.size(); ++i) w.pages[i].topic = i < w.pages.size() / 2 ? "t1" : "t2";
+    for (int i = 0; i < 30; ++i) {
+        Exercise e;
+        e.id = "e" + std::to_string(i);
+        e.source = "esercizi.pdf";
+        e.page = i + 1;
+        e.end_page = i + 1;
+        e.kind = i % 3 == 0 ? "quesito_esame" : "esercizio";
+        e.requires_ = {i < 15 ? "t1" : "t2"};
+        e.est_minutes = 8;
+        w.exercises.push_back(e);
+    }
+}
+
+static void test_unlocking() {
+    Fixture f;
+    add_exercises(f.world);
+    CHECK(available_exercises(f.world, f.progress).empty()); // nessuna teoria fatta
+    f.progress.next_page = int(f.world.pages.size()) / 2;    // finito t1
+    auto av = available_exercises(f.world, f.progress);
+    CHECK(av.size() == 15);
+    for (int i : av) CHECK(f.world.exercises[size_t(i)].requires_[0] == "t1");
+    f.progress.next_page = int(f.world.pages.size());
+    CHECK(available_exercises(f.world, f.progress).size() == 30);
+    CHECK(available_exercises(f.world, f.progress, "quesito_esame").size() == 10);
+}
+
+static void test_pick_prefers_new_then_wrong() {
+    Fixture f;
+    add_exercises(f.world);
+    f.progress.next_page = int(f.world.pages.size());
+    auto av = available_exercises(f.world, f.progress, "esercizio");
+    for (int i : av)
+        if (i < 25) f.progress.exercises[f.world.exercises[size_t(i)].id] = i % 2 == 0; // pari giusti, dispari sbagliati
+    auto pick = pick_exercises(f.world, f.progress, av, 20, 1);
+    CHECK(!pick.empty());
+    double minutes = 0;
+    for (int i : pick) {
+        minutes += f.world.exercises[size_t(i)].est_minutes;
+        CHECK(i >= 25); // ci sono abbastanza esercizi mai provati
+    }
+    CHECK(minutes >= 20 && minutes <= 27);
+    // Finiti i nuovi, vengono gli sbagliati, mai quelli giusti
+    for (int i : av) f.progress.exercises[f.world.exercises[size_t(i)].id] = i % 2 == 0;
+    for (int i : pick_exercises(f.world, f.progress, av, 20, 2)) CHECK(i % 2 == 1);
+}
+
+// Gioca stanze finché non ne capita una del tipo voluto
+static bool reach_kind(Fixture& f, RoomKind kind, bool boss) {
+    for (int guard = 0; guard < 200; ++guard) {
+        if (f.g.run.phase == Phase::Completed || f.g.run.phase == Phase::Lost) return false;
+        f.skip_breaks();
+        if (!enter_room(f.g, f.t)) return false;
+        if (f.g.run.room.kind == kind && f.g.run.room.boss == boss) return true;
+        f.tick(5 * 60);
+        RoomResult r = clear_room(f.g, f.t);
+        if (r.needs_correction) submit_correction(f.g, f.t, std::vector<bool>(f.g.run.room.exercises.size(), true));
+    }
+    return false;
+}
+
+static void test_exercise_room_correction() {
+    Fixture f;
+    add_exercises(f.world);
+    f.progress.next_page = int(f.world.pages.size()); // teoria finita: solo esercizi
+    f.progress.ex_rooms = kCalibrationRooms;
+    start_run(f.g, 11, 0, f.t);
+    CHECK(reach_kind(f, RoomKind::Exercises, false));
+    Room room = f.g.run.room;
+    CHECK(!room.exercises.empty());
+    CHECK(room.hidden_seconds > 0);
+    f.tick(10 * 60);
+    RoomResult r = clear_room(f.g, f.t);
+    CHECK(r.needs_correction);
+    CHECK(f.g.run.phase == Phase::Correction);
+    f.tick(3600); // la correzione non ha tempo
+    CHECK(update(f.g, f.t).empty());
+    double before = f.g.run.score();
+    std::vector<bool> ok(room.exercises.size(), false);
+    ok[0] = true;
+    r = submit_correction(f.g, f.t, ok);
+    CHECK(r.correct == 1);
+    CHECK(near(r.score_gain, 10 + 10 * 0.5 / double(ok.size())));
+    CHECK(near(f.g.run.score() - before, r.score_gain));
+    CHECK(f.progress.exercises.at(room.exercises[0]) == true);
+    if (room.exercises.size() > 1) CHECK(f.progress.exercises.at(room.exercises[1]) == false);
+    CHECK(f.g.run.phase == Phase::Intermezzo || f.g.run.phase == Phase::Completed);
+}
+
+static void test_hardcore_errors_cost_hearts() {
+    Fixture f;
+    add_exercises(f.world);
+    f.progress.next_page = int(f.world.pages.size());
+    start_run(f.g, 5, 0, f.t);
+    CHECK(reach_kind(f, RoomKind::Hardcore, false));
+    CHECK(f.g.run.room.hidden_seconds == 0);
+    int hearts = f.g.run.hearts;
+    f.tick(4 * 3600); // nessun tempo: nessun cuore perso aspettando
+    CHECK(f.g.run.hearts == hearts);
+    clear_room(f.g, f.t);
+    size_t n = f.g.run.room.exercises.size();
+    CHECK(n >= 2);
+    std::vector<bool> ok(n, true);
+    ok[0] = false;
+    std::vector<Event> events;
+    RoomResult r = submit_correction(f.g, f.t, ok, &events);
+    CHECK(f.g.run.hearts == hearts - 1 || f.g.run.deaths > 0);
+    CHECK(!r.flawless);
+    // Score: minuti con tetto a 1,5 volte la stima, divisi per i quesiti, per ogni giusto
+    CHECK(r.score_gain > 0);
+    CHECK(r.score_gain <= f.g.run.room.est_minutes * 1.5 + 1e-6);
+}
+
+static void test_boss_uses_exam_questions() {
+    Fixture f;
+    add_exercises(f.world);
+    f.progress.next_page = int(f.world.pages.size());
+    start_run(f.g, 3, 0, f.t);
+    bool found = false;
+    for (int tries = 0; tries < 2 && !found; ++tries)
+        found = reach_kind(f, RoomKind::Exercises, true) || reach_kind(f, RoomKind::Hardcore, true);
+    CHECK(found);
+    for (const auto& id : f.g.run.room.exercises)
+        for (const auto& e : f.world.exercises)
+            if (e.id == id) CHECK(e.kind == "quesito_esame");
+    f.tick(20 * 60);
+    clear_room(f.g, f.t);
+    RoomResult r = submit_correction(f.g, f.t, std::vector<bool>(f.g.run.room.exercises.size(), true));
+    CHECK(r.boss);
+    CHECK(r.tokens >= 3);
+}
+
 static void test_meta_shop() {
     Profile p;
     p.exchange_rate = 2.0;
@@ -354,6 +489,11 @@ int main() {
     test_meta_shop();
     test_quick_run_checkpoints();
     test_quick_run_goes_on_until_material_ends();
+    test_unlocking();
+    test_pick_prefers_new_then_wrong();
+    test_exercise_room_correction();
+    test_hardcore_errors_cost_hearts();
+    test_boss_uses_exam_questions();
     test_ai(failures);
     if (failures) {
         std::printf("%d check falliti\n", failures);

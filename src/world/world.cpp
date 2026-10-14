@@ -134,6 +134,71 @@ void update_speed(const World& w, WorldProgress& p, int from, int to, double act
     }
 }
 
+std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p) {
+    std::map<std::string, bool> pages_done; // argomento -> tutte le sue pagine fatte
+    for (int i = 0; i < int(w.pages.size()); ++i) {
+        auto [it, inserted] = pages_done.emplace(w.pages[size_t(i)].topic, true);
+        if (i >= p.next_page) it->second = false;
+    }
+    std::set<std::string> out;
+    // Punto fisso: i prerequisiti possono riferirsi ad argomenti che vengono dopo nell'elenco
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (const auto& t : w.topics) {
+            if (out.count(t.id)) continue;
+            auto pd = pages_done.find(t.id);
+            if (pd != pages_done.end() && !pd->second) continue;
+            bool ok = true;
+            for (const auto& r : t.requires_)
+                if (w.topic(r) && !out.count(r)) ok = false;
+            if (ok) out.insert(t.id), changed = true;
+        }
+    }
+    return out;
+}
+
+std::vector<int> available_exercises(const World& w, const WorldProgress& p, const std::string& kind) {
+    std::set<std::string> unlocked = unlocked_topics(w, p);
+    std::vector<int> out;
+    for (int i = 0; i < int(w.exercises.size()); ++i) {
+        const Exercise& e = w.exercises[size_t(i)];
+        if (!kind.empty() && e.kind != kind) continue;
+        bool ok = true;
+        for (const auto& t : e.requires_)
+            if (w.topic(t) && !unlocked.count(t)) ok = false; // argomenti sconosciuti non bloccano
+        if (ok) out.push_back(i);
+    }
+    return out;
+}
+
+bool world_exhausted(const World& w, const WorldProgress& p) {
+    if (p.next_page < int(w.pages.size())) return false;
+    for (int i : available_exercises(w, p)) {
+        auto it = p.exercises.find(w.exercises[size_t(i)].id);
+        if (it == p.exercises.end() || !it->second) return false;
+    }
+    return true;
+}
+
+double Platinum::total() const {
+    int done = pages_done + exercises_done + exams_done;
+    int all = pages_total + exercises_total + exams_total;
+    return all ? double(done) / all : 0;
+}
+
+Platinum platinum(const World& w, const WorldProgress& p) {
+    Platinum pl;
+    pl.pages_total = int(w.pages.size());
+    pl.pages_done = std::min(p.next_page, pl.pages_total);
+    for (const auto& e : w.exercises) {
+        auto it = p.exercises.find(e.id);
+        bool ok = it != p.exercises.end() && it->second;
+        if (e.kind == "quesito_esame") pl.exams_total++, pl.exams_done += ok;
+        else pl.exercises_total++, pl.exercises_done += ok;
+    }
+    return pl;
+}
+
 std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p) {
     std::vector<TopicProgress> out;
     std::map<std::string, size_t> index;

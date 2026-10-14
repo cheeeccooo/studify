@@ -37,6 +37,7 @@ struct WorldEntry {
     std::string error;
     int pages_total = 0;
     int pages_done = 0;
+    double platinum = 0; // 0..1
     int exercises = 0;
     int capabilities = 0;
     std::string exam_date;
@@ -82,6 +83,12 @@ struct App {
     ui::PdfView room_view;     // il PDF della stanza in corso
     std::string room_view_key; // stanza a cui si riferisce
     int room_segment = 0;      // file mostrato, se la stanza ne attraversa più d'uno
+    // Stanza di esercizi: PDF composti dei testi e delle soluzioni
+    std::string ex_key;
+    std::string ex_pdf, sol_pdf;
+    std::vector<int> marks; // autocorrezione: -1 da valutare, 0 sbagliato, 1 giusto
+    bool show_solutions = true;
+    float ex_scroll = 0;
     ui::PdfView lib_view;      // libreria del world
     int lib_selected = -1;
     float lib_scroll = 0;

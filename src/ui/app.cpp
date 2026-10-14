@@ -103,7 +103,12 @@ void refresh_worlds(bool force) {
                 }
                 app->world_cache[dir] = {mtime, w};
             }
-            w.pages_done = std::min(w.pages_total, load_progress(dir).next_page);
+            WorldProgress prog = load_progress(dir);
+            w.pages_done = std::min(w.pages_total, prog.next_page);
+            try {
+                w.platinum = platinum(load_world(dir), prog).total();
+            } catch (const std::exception&) {
+            }
         } else if (auto meta = ai::load_meta(dir)) {
             w.name = meta->name;
             w.exam_date = meta->exam_date;
@@ -363,7 +368,13 @@ int main() {
         app->overlay_t0 = now - 3;
         if (d == "clear") {
             app->overlay = Overlay::Clear;
-            app->last_clear = {1234, 1380, true, 20.6, 2, true, 0, 6, false};
+            app->last_clear = RoomResult{};
+            app->last_clear.actual_seconds = 1234;
+            app->last_clear.hidden_seconds = 1380;
+            app->last_clear.beaten = true;
+            app->last_clear.score_gain = 20.6;
+            app->last_clear.tokens = 2;
+            app->last_clear.megatoken = true;
             spawn_confetti(180);
         } else if (d == "death") {
             app->overlay = Overlay::Death;
