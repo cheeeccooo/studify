@@ -68,8 +68,7 @@ con i tuoi tempi reali, partendo da 3 stanze di calibrazione con tempo generoso.
 
 Rispetto al design completo, in attesa delle tappe successive:
 
-- Il boss di fine piano usa i quesiti d'esame originali. Il materiale AGGIUNTO per le lacune (esercizi generati in
-  LaTeX) non c'è ancora: in LaTeX per ora c'è solo la prova del boss finale.
+- Il boss di fine piano usa i quesiti d'esame originali; il materiale AGGIUNTO si genera a mano, non tra una run e l'altra.
 - Il megatoken cade raramente dalle stanze (1%, 3% da quelle grandi).
 - Cleared room si attiva dopo il primo minuto.
 
@@ -79,6 +78,7 @@ Rispetto al design completo, in attesa delle tappe successive:
 ./build/studify_demiurge new <cartella_materiale> "Nome materia" [AAAA-MM-GG]
 ./build/studify_demiurge run worlds/<nome>     # riprende un world interrotto
 ./build/studify_demiurge boss worlds/<nome>    # scrive e compila la prova del Demiurgo
+./build/studify_demiurge boss worlds/<nome> lacune   # esercizi AGGIUNTI per le lacune
 ```
 
 Se il limite di utilizzo di Claude finisce, il Demiurgo aspetta l'ora di reset e riprende da solo.

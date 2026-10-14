@@ -2,7 +2,7 @@
 //
 //   studify_demiurge new <cartella_materiale> "<Nome materia>" [AAAA-MM-GG]
 //   studify_demiurge run <cartella_world>
-//   studify_demiurge boss <cartella_world> [enigmista]   scrive e compila la prova del boss finale
+//   studify_demiurge boss <cartella_world> [enigmista|lacune]   prova del boss finale, o esercizi per le lacune
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -65,7 +65,9 @@ int main(int argc, char** argv) {
     }
     if (argc >= 3 && std::string(argv[1]) == "run") return run(fs::absolute(argv[2]).string());
     if (argc >= 3 && std::string(argv[1]) == "boss") {
-        ai::BossForge forge(STUDIFY_ROOT, fs::absolute(argv[2]).string(), Settings{}, argc >= 4);
+        ai::ForgeMode mode = argc >= 4 ? (std::string(argv[3]) == "lacune" ? ai::ForgeMode::Gaps : ai::ForgeMode::Enigmista)
+                                       : ai::ForgeMode::Demiurge;
+        ai::BossForge forge(STUDIFY_ROOT, fs::absolute(argv[2]).string(), Settings{}, mode);
         forge.start();
         std::string last;
         while (true) {
@@ -73,7 +75,7 @@ int main(int argc, char** argv) {
             ai::ForgeStatus s = forge.status();
             if (s.step != last) std::printf("%s\n", s.step.c_str()), last = s.step, std::fflush(stdout);
             if (!s.running) {
-                if (s.ready) std::printf("Prova pronta in %s/boss\n", argv[2]);
+                if (s.ready) std::printf("Fatto: %s\n", s.step.c_str());
                 else std::printf("ERRORE: %s\n", s.error.c_str());
                 return s.ready ? 0 : 1;
             }

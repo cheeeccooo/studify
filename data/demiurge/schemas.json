@@ -480,5 +480,63 @@
     "type": "string"
    }
   }
+ },
+ "gaps": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "exercises"
+  ],
+  "properties": {
+   "exercises": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "label",
+      "statement_tex",
+      "solution_tex",
+      "topics",
+      "capabilities",
+      "difficulty",
+      "est_minutes"
+     ],
+     "properties": {
+      "label": {
+       "type": "string"
+      },
+      "statement_tex": {
+       "type": "string"
+      },
+      "solution_tex": {
+       "type": "string"
+      },
+      "topics": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "capabilities": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "difficulty": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 5
+      },
+      "est_minutes": {
+       "type": "number",
+       "minimum": 1,
+       "maximum": 120
+      }
+     }
+    }
+   }
+  }
  }
 }

@@ -38,6 +38,8 @@ struct Exercise {
     double est_minutes = 10;
     std::string solution_source;
     int solution_page = 0;
+    int solution_end_page = 0; // 0: sconosciuta
+    bool generated = false; // AGGIUNTO dal Demiurgo: non conta per platino e Dead God
 };
 
 // File della libreria ordinata dal Demiurgo

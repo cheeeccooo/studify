@@ -200,7 +200,8 @@ void prepare_exercise_pdfs() {
         int span = std::max(0, e->end_page - e->page);
         ex.push_back({src, e->page, e->page + span});
         if (!e->solution_source.empty() && e->solution_page > 0)
-            sol.push_back({app->world.resolve(e->solution_source), e->solution_page, e->solution_page + span + 1});
+            sol.push_back({app->world.resolve(e->solution_source), e->solution_page,
+                           e->solution_end_page > 0 ? e->solution_end_page : e->solution_page + span + 1});
         else
             sol.push_back({src, e->page, e->page + span}); // senza soluzione: si rivede il testo
     }

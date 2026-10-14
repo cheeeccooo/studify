@@ -5,6 +5,8 @@
 #include <string>
 #include <thread>
 
+#include <nlohmann/json.hpp>
+
 #include "core/run.hpp"
 #include "core/settings.hpp"
 
@@ -28,9 +30,14 @@ void discard_final_boss(const std::string& world_dir);
 // Percorso di latexmk o pdflatex, cercando anche nelle cartelle standard di TeX Live.
 std::string find_tex(const std::string& name);
 
+// Cosa forgiare: la prova del Demiurgo, quella dell'Enigmista, o un lotto di esercizi AGGIUNTI
+// per le lacune del world (in <world>/generated/, aggiunti a world.json).
+enum class ForgeMode { Demiurge, Enigmista, Gaps };
+
 class BossForge {
 public:
-    BossForge(std::string root, std::string world_dir, Settings settings, bool enigmista);
+    BossForge(std::string root, std::string world_dir, Settings settings, ForgeMode mode);
+    ForgeMode mode() const { return mode_; }
     ~BossForge();
     BossForge(const BossForge&) = delete;
     BossForge& operator=(const BossForge&) = delete;
@@ -42,11 +49,16 @@ public:
 
 private:
     void run();
+    void run_gaps();
     void set_step(const std::string& s);
+    void fail(const std::string& e);
+    // Chiama Claude con attesa sul limite di utilizzo e fino a 3 tentativi per gli altri errori
+    std::optional<nlohmann::json> ask(struct AgentCall& c);
     bool compile(const std::string& name, std::string* log_tail);
 
     std::string root_, world_dir_, dir_;
     Settings settings_;
+    ForgeMode mode_;
     bool enigmista_;
     mutable std::mutex mu_;
     ForgeStatus st_;

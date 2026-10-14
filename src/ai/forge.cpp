@@ -1,9 +1,12 @@
 #include "ai/forge.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <set>
 #include <sstream>
 #include <vector>
 
@@ -109,9 +112,41 @@ void discard_final_boss(const std::string& world_dir) {
     fs::remove(fs::path(world_dir) / "boss" / "boss.json", ec);
 }
 
-BossForge::BossForge(std::string root, std::string world_dir, Settings settings, bool enigmista)
-    : root_(std::move(root)), world_dir_(std::move(world_dir)), settings_(std::move(settings)), enigmista_(enigmista) {
-    dir_ = (fs::path(world_dir_) / "boss").string();
+BossForge::BossForge(std::string root, std::string world_dir, Settings settings, ForgeMode mode)
+    : root_(std::move(root)), world_dir_(std::move(world_dir)), settings_(std::move(settings)), mode_(mode),
+      enigmista_(mode == ForgeMode::Enigmista) {
+    dir_ = (fs::path(world_dir_) / (mode == ForgeMode::Gaps ? "generated" : "boss")).string();
+}
+
+void BossForge::fail(const std::string& e) {
+    std::lock_guard lk(mu_);
+    st_.failed = true;
+    st_.running = false;
+    st_.error = e;
+}
+
+std::optional<json> BossForge::ask(AgentCall& c) {
+    for (int attempt = 0; attempt < 3 && !cancel_;) {
+        AgentResult r = run_agent(settings_.claude_command, c, &cancel_);
+        if (r.limited) {
+            {
+                std::lock_guard lk(mu_);
+                st_.waiting_until = r.reset_at;
+                st_.step = "Limite di Claude raggiunto: riprendo da solo";
+            }
+            while (!cancel_ && now_s() < r.reset_at) std::this_thread::sleep_for(std::chrono::seconds(1));
+            std::lock_guard lk(mu_);
+            st_.waiting_until = 0;
+            continue;
+        }
+        ++attempt;
+        if (r.ok) return r.output;
+        if (r.error.rfind("Claude Code non trovato", 0) == 0) {
+            fail(r.error);
+            return std::nullopt;
+        }
+    }
+    return std::nullopt;
 }
 
 BossForge::~BossForge() { stop(); }
@@ -169,12 +204,12 @@ bool BossForge::compile(const std::string& name, std::string* log_tail) {
 }
 
 void BossForge::run() {
-    auto fail = [&](const std::string& e) {
+    if (mode_ == ForgeMode::Gaps) {
+        run_gaps();
         std::lock_guard lk(mu_);
-        st_.failed = true;
         st_.running = false;
-        st_.error = e;
-    };
+        return;
+    }
     try {
         fs::create_directories(dir_);
         World w = load_world(world_dir_);
@@ -208,31 +243,6 @@ void BossForge::run() {
         call.read_dirs = {world_dir_};
         call.work_dir = dir_;
         call.timeout_seconds = 30 * 60;
-
-        // Chiamata con attesa sul limite di utilizzo e fino a 3 tentativi per gli altri errori
-        auto ask = [&](AgentCall& c) -> std::optional<json> {
-            for (int attempt = 0; attempt < 3 && !cancel_;) {
-                AgentResult r = run_agent(settings_.claude_command, c, &cancel_);
-                if (r.limited) {
-                    {
-                        std::lock_guard lk(mu_);
-                        st_.waiting_until = r.reset_at;
-                        st_.step = "Limite di Claude raggiunto: riprendo da solo";
-                    }
-                    while (!cancel_ && now_s() < r.reset_at) std::this_thread::sleep_for(std::chrono::seconds(1));
-                    std::lock_guard lk(mu_);
-                    st_.waiting_until = 0;
-                    continue;
-                }
-                ++attempt;
-                if (r.ok) return r.output;
-                if (r.error.rfind("Claude Code non trovato", 0) == 0) {
-                    fail(r.error);
-                    return std::nullopt;
-                }
-            }
-            return std::nullopt;
-        };
 
         set_step(enigmista_ ? "L'Enigmista scrive i suoi enigmi" : "Il Demiurgo scrive la sua prova");
         auto out = ask(call);
@@ -297,6 +307,184 @@ void BossForge::run() {
     }
     std::lock_guard lk(mu_);
     st_.running = false;
+}
+
+namespace {
+
+const char* kPreamble = "\\documentclass[11pt]{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n"
+                        "\\usepackage{amsmath,amssymb,amsthm,enumitem}\n\\usepackage[margin=2.2cm]{geometry}\n"
+                        "\\pagestyle{plain}\n\\begin{document}\n";
+
+// Pagine dove iniziano e finiscono le etichette ex:N / exend:N, lette dal file .aux
+std::vector<std::pair<int, int>> pages_from_aux(const std::string& aux, size_t n, const std::string& prefix) {
+    std::vector<std::pair<int, int>> out(n, {0, 0});
+    auto find_page = [&](const std::string& label) {
+        std::string key = "\\newlabel{" + label + "}{{";
+        size_t pos = aux.find(key);
+        if (pos == std::string::npos) return 0;
+        pos = aux.find("}{", pos + key.size());
+        if (pos == std::string::npos) return 0;
+        return std::atoi(aux.c_str() + pos + 2);
+    };
+    for (size_t i = 0; i < n; ++i) {
+        out[i].first = find_page(prefix + ":" + std::to_string(i + 1));
+        out[i].second = std::max(out[i].first, find_page(prefix + "end:" + std::to_string(i + 1)));
+    }
+    return out;
+}
+
+std::string assemble(const json& exercises, bool solutions, int batch) {
+    std::string tex = kPreamble;
+    tex += "\\begin{center}{\\Large Esercizi AGGIUNTI dal Demiurgo -- lotto " + std::to_string(batch) + "}\\\\[2pt]";
+    tex += solutions ? "Soluzioni" : "Testi";
+    tex += "\\end{center}\n";
+    int i = 0;
+    for (const auto& e : exercises) {
+        ++i;
+        std::string id = std::to_string(i);
+        if (i > 1) tex += "\\clearpage\n";
+        tex += "\\section*{AGGIUNTO " + id + ". " + e.value("label", std::string("Esercizio")) + "}\\label{" +
+               std::string(solutions ? "sol" : "ex") + ":" + id + "}\n";
+        tex += e.value(solutions ? "solution_tex" : "statement_tex", std::string()) + "\n";
+        tex += "\\label{" + std::string(solutions ? "solend" : "exend") + ":" + id + "}\n";
+    }
+    tex += "\\end{document}\n";
+    return tex;
+}
+
+} // namespace
+
+void BossForge::run_gaps() {
+    try {
+        fs::create_directories(dir_);
+        fs::path wpath = fs::path(world_dir_) / "world.json";
+        json wj = json::parse(read_text(wpath));
+        World w = load_world(world_dir_);
+        auto schemas = json::parse(read_text(fs::path(root_) / "data" / "demiurge" / "schemas.json"));
+
+        // Lacune: quelle segnalate dal Demiurgo, senza quelle già colmate da lotti precedenti
+        std::map<std::string, int> covered;
+        for (const auto& e : w.exercises)
+            if (e.generated)
+                for (const auto& c : e.capabilities) covered[c]++;
+        std::string gaps;
+        int n_gaps = 0;
+        for (const auto& g : wj.value("gaps", json::array())) {
+            std::string cap = g.value("capability", "");
+            if (covered[cap] >= 2 || n_gaps >= 6) continue;
+            std::string text = cap;
+            for (const auto& c : w.capabilities)
+                if (c.id == cap) text = c.text;
+            gaps += "- `" + cap + "` " + text + "\n  Problema: " + g.value("problem", "") + "\n  Proposta: " +
+                    g.value("proposal", "") + "\n";
+            n_gaps++;
+        }
+        if (n_gaps == 0) {
+            fail("Nessuna lacuna da colmare: il materiale copre già tutte le capacità");
+            return;
+        }
+        std::string topics, caps, library;
+        for (const auto& t : w.topics) topics += "- `" + t.id + "`: " + t.title + "\n";
+        for (const auto& c : w.capabilities) caps += "- `" + c.id + "`: " + c.text + "\n";
+        int shown = 0;
+        for (const auto& l : w.library)
+            if ((l.role == "esercizi" || l.role == "esame" || l.role == "teoria") && shown++ < 20)
+                library += "- `" + w.resolve(l.path) + "` (" + l.role + ": " + l.title + ")\n";
+
+        int batch = 1;
+        while (fs::exists(fs::path(dir_) / ("lotto_" + std::to_string(batch) + ".pdf"))) batch++;
+        std::string name = "lotto_" + std::to_string(batch), sname = name + "_soluzioni";
+
+        AgentCall call;
+        call.tag = name;
+        call.prompt = fill(read_text(fs::path(root_) / "data" / "demiurge" / "gaps.md"),
+                           {{"SUBJECT", w.name}, {"GAPS", gaps}, {"TOPICS", topics}, {"CAPABILITIES", caps},
+                            {"LIBRARY", library}, {"N", std::to_string(std::min(8, n_gaps * 2))}});
+        call.schema = schemas.at("gaps");
+        call.model = settings_.model_think;
+        call.read_dirs = {world_dir_};
+        call.work_dir = dir_;
+        call.timeout_seconds = 30 * 60;
+
+        set_step("Il Demiurgo scrive esercizi per le lacune");
+        auto out = ask(call);
+        if (!out) {
+            if (!cancel_ && !status().failed) fail("Claude non ha prodotto gli esercizi");
+            return;
+        }
+        json j = *out;
+        for (int fix = 0; fix <= 2 && !cancel_; ++fix) {
+            json ex = j.value("exercises", json::array());
+            write_text(fs::path(dir_) / (name + ".tex"), assemble(ex, false, batch));
+            write_text(fs::path(dir_) / (sname + ".tex"), assemble(ex, true, batch));
+            set_step("Compilo il PDF con LaTeX");
+            std::string log, broken;
+            if (!compile(name, &log)) broken = name;
+            else if (!compile(sname, &log)) broken = sname;
+            if (broken.empty()) {
+                auto ex_pages = pages_from_aux(read_text(fs::path(dir_) / (name + ".aux")), ex.size(), "ex");
+                auto sol_pages = pages_from_aux(read_text(fs::path(dir_) / (sname + ".aux")), ex.size(), "sol");
+                std::set<std::string> topic_ids, cap_ids;
+                for (const auto& t : w.topics) topic_ids.insert(t.id);
+                for (const auto& c : w.capabilities) cap_ids.insert(c.id);
+                int added = 0;
+                for (size_t i = 0; i < ex.size(); ++i) {
+                    if (ex_pages[i].first <= 0) continue;
+                    json req = json::array(), cps = json::array();
+                    for (const auto& t : ex[i].value("topics", json::array()))
+                        if (t.is_string() && topic_ids.count(t.get<std::string>())) req.push_back(t);
+                    for (const auto& c : ex[i].value("capabilities", json::array()))
+                        if (c.is_string() && cap_ids.count(c.get<std::string>())) cps.push_back(c);
+                    json e = {{"id", "g" + std::to_string(batch) + "_" + std::to_string(i + 1)},
+                              {"source", "generated/" + name + ".pdf"},
+                              {"page", ex_pages[i].first},
+                              {"end_page", ex_pages[i].second},
+                              {"label", "AGGIUNTO: " + ex[i].value("label", std::string("esercizio"))},
+                              {"kind", "esercizio"},
+                              {"statement", ex[i].value("label", std::string())},
+                              {"requires", req},
+                              {"capabilities", cps},
+                              {"difficulty", std::clamp(ex[i].value("difficulty", 3), 1, 5)},
+                              {"est_minutes", ex[i].value("est_minutes", 15.0)},
+                              {"generated", true}};
+                    if (sol_pages[i].first > 0)
+                        e["solution"] = {{"source", "generated/" + sname + ".pdf"}, {"page", sol_pages[i].first},
+                                         {"end_page", sol_pages[i].second}};
+                    wj["exercises"].push_back(e);
+                    added++;
+                }
+                std::error_code ec;
+                for (const std::string& n : {name, sname})
+                    for (const char* ext : {".aux", ".fls", ".fdb_latexmk", ".out.txt", ".out"}) fs::remove(fs::path(dir_) / (n + ext), ec);
+                fs::path tmp = wpath;
+                tmp += ".tmp";
+                write_text(tmp, wj.dump(1));
+                fs::rename(tmp, wpath);
+                std::lock_guard lk(mu_);
+                st_.ready = true;
+                st_.step = std::to_string(added) + " esercizi AGGIUNTI nel world";
+                return;
+            }
+            if (log.rfind("TeX Live non trovato", 0) == 0 || fix == 2) {
+                fail("Gli esercizi non compilano: " + last_lines(log, 6));
+                return;
+            }
+            set_step("Il LaTeX non compila: lo correggo");
+            AgentCall fixcall = call;
+            fixcall.tag = name + "_correzione_" + std::to_string(fix + 1);
+            fixcall.prompt = fill(read_text(fs::path(root_) / "data" / "demiurge" / "gaps_fix.md"),
+                                  {{"TEX", read_text(fs::path(dir_) / (broken + ".tex"))}, {"LOG", log}, {"PREVIOUS", j.dump(1)}});
+            fixcall.model = settings_.model_bulk;
+            auto fixed = ask(fixcall);
+            if (!fixed) {
+                if (!cancel_ && !status().failed) fail("Claude non è riuscito a correggere il LaTeX");
+                return;
+            }
+            j = *fixed;
+        }
+    } catch (const std::exception& e) {
+        fail(e.what());
+    }
 }
 
 } // namespace st::ai

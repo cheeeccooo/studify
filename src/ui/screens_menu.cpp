@@ -353,10 +353,40 @@ void draw_world_detail(double now) {
     ui::panel(right);
     x = right.x + 24;
     y = right.y + 20;
+    // Lacune: il Demiurgo scrive esercizi AGGIUNTI per le capacità scoperte
+    if (w.by_demiurge && !is_quick_dir(dir)) {
+        Rectangle gb{right.x + right.width - 196, right.y + 14, 180, 36};
+        bool forging = app->forge && app->forge->world_dir() == dir && app->forge->status().running;
+        bool gaps_mode = app->forge && app->forge->mode() == ai::ForgeMode::Gaps;
+        if (forging && gaps_mode) {
+            ai::ForgeStatus fs_ = app->forge->status();
+            btn(gb, "SCRIVE...", false, col::purple, 16);
+            ui::text_right(fs_.waiting_until > 0 ? "limite di Claude: riprende " + fmt_when(fs_.waiting_until) : fs_.step,
+                           right.x + right.width - 16, right.y + 54, 14, col::purple);
+        } else if (btn(gb, "COLMA LE LACUNE", !forging && !app->claude_version.empty(), col::purple, 16)) {
+            app->forge = std::make_unique<ai::BossForge>(app->root, dir, app->settings, ai::ForgeMode::Gaps);
+            app->forge->start();
+        }
+        if (app->forge && gaps_mode && app->forge->world_dir() == dir && !forging) {
+            ai::ForgeStatus fs_ = app->forge->status();
+            if (fs_.ready) {
+                // Esercizi nuovi nel world.json: si ricarica il world
+                app->world_cache.erase(dir);
+                app->has_world = false;
+                open_world(dir);
+                show_toast(fs_.step, 5);
+                app->forge.reset();
+            } else if (fs_.failed) {
+                ui::text_right(fs_.error, right.x + right.width - 16, right.y + 54, 14, col::red);
+            }
+        }
+    }
     ui::text(w.by_demiurge ? "Il Demiurgo di " + w.name : "World scritto a mano", x, y, 24, col::purple, true);
     y += 40;
-    std::string stats = std::to_string(w.pages.size()) + " pagine  ·  " + std::to_string(w.exercises.size()) +
-                        " esercizi e quesiti  ·  " + std::to_string(w.capabilities.size()) + " capacità";
+    int added = int(std::count_if(w.exercises.begin(), w.exercises.end(), [](const Exercise& e) { return e.generated; }));
+    std::string stats = std::to_string(w.pages.size()) + " pagine  ·  " + std::to_string(w.exercises.size() - size_t(added)) +
+                        " esercizi e quesiti" + (added ? " (+" + std::to_string(added) + " aggiunti)" : "") + "  ·  " +
+                        std::to_string(w.capabilities.size()) + " capacità";
     ui::text(stats, x, y, 18, col::dim);
     y += 34;
     if (!w.report.empty()) {
@@ -421,7 +451,8 @@ void draw_world_detail(double now) {
             bool claude = !app->claude_version.empty();
             if (btn(fb, "EVOCA " + who, claude, col::purple, 22)) {
                 if (!app->forge || !app->forge->status().running) {
-                    app->forge = std::make_unique<ai::BossForge>(app->root, dir, app->settings, quick_world);
+                    app->forge = std::make_unique<ai::BossForge>(app->root, dir, app->settings,
+                                                                 quick_world ? ai::ForgeMode::Enigmista : ai::ForgeMode::Demiurge);
                     app->forge->start();
                 }
             }

@@ -73,9 +73,11 @@ World load_world(const std::string& dir) {
         e.capabilities = x.value("capabilities", std::vector<std::string>{});
         e.difficulty = std::clamp(x.value("difficulty", 3), 1, 5);
         e.est_minutes = x.value("est_minutes", 10.0);
+        e.generated = x.value("generated", false);
         if (x.contains("solution")) {
             e.solution_source = x["solution"].value("source", "");
             e.solution_page = x["solution"].value("page", 0);
+            e.solution_end_page = x["solution"].value("end_page", 0);
         }
         w.exercises.push_back(e);
     }
@@ -192,6 +194,7 @@ Platinum platinum(const World& w, const WorldProgress& p) {
     pl.pages_total = int(w.pages.size());
     pl.pages_done = std::min(p.next_page, pl.pages_total);
     for (const auto& e : w.exercises) {
+        if (e.generated) continue;
         auto it = p.exercises.find(e.id);
         bool ok = it != p.exercises.end() && it->second;
         if (e.kind == "quesito_esame") pl.exams_total++, pl.exams_done += ok;

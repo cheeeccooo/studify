@@ -103,7 +103,8 @@ Regole:
 - Il materiale generato è **etichettato** come tale nel PDF.
 - Viene prodotto **a lotti tra una run e l'altra**, mai durante una stanza.
 - Ogni esercizio ha un tasto **"esercizio sbagliato"** che lo scarta dal pool e non penalizza.
-- Il materiale generato **non conta** per il platinamento.
+- Il materiale generato **non conta** per il platino né per il Dead God.
+- **Come si genera oggi**: dal dettaglio del world, *Colma le lacune*. Il Demiurgo riprende le lacune trovate in verifica (al massimo 6 per lotto, saltando quelle già colmate due volte), legge schede ed esami per lo stile e scrive fino a 8 esercizi con soluzioni. L'app impagina un esercizio per pagina, compila con TeX Live, ricava le pagine dal file `.aux` e aggiunge gli esercizi al world (`generated/lotto_N.pdf`), etichettati AGGIUNTO e collegati ad argomenti e capacità. Da lì entrano nelle stanze di esercizi come gli altri.
 
 ### 3.6 Stime che si correggono
 
@@ -652,7 +653,7 @@ La prima tappa deve essere già usabile per studiare. La **V1 beta** contiene tu
 3. ✅ **Il Demiurgo**: orchestratore con sub-agenti paralleli, costruzione del world dai PDF, capacità, libreria ordinata, menu di start, worlds e settings. Primo world: Analisi Vettoriale.
 4. ✅ **Partita rapida** con checkpoint.
 5. ✅ **Mappa e run**: generazione da seed, bivi, break room, coins, shop interno, tesoro, item, batterie, pickup, sacchetti, casse e forzieri, victory lap.
-6. **Esercizi e boss**: ✅ stanze di esercizi e hardcore, autocorrezione, boss di fine piano con i quesiti d'esame, PDF composti degli esercizi e delle soluzioni. ✅ Angel room, il Demiurgo e l'Enigmista come boss finali con prova generata in LaTeX. Da fare: lotti di esercizi generati per le lacune (AGGIUNTO).
+6. **Esercizi e boss**: ✅ stanze di esercizi e hardcore, autocorrezione, boss di fine piano con i quesiti d'esame, PDF composti degli esercizi e delle soluzioni. ✅ Angel room, il Demiurgo e l'Enigmista come boss finali con prova generata in LaTeX. ✅ Lotti di esercizi AGGIUNTI per le lacune, su richiesta.
 7. ✅ **Caos**: eventi, chiavi e bombe, secret room, mendicanti, azzardo, diavolo.
 8. ✅ **Inflazione** (formula deterministica; i parametri calcolati dall'AI restano da fare): tasso di cambio e parametri calcolati dall'AI, tarati sui dati raccolti.
 

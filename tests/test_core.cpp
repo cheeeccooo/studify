@@ -643,7 +643,13 @@ static void test_platinum_and_dead_god() {
     pl = platinum(f.world, f.progress);
     CHECK(pl.platinum);
     CHECK(!pl.dead_god); // mancano esercizi e quesiti
-    for (const auto& e : f.world.exercises) f.progress.exercises[e.id] = true;
+    // Un esercizio AGGIUNTO dal Demiurgo non conta per il Dead God
+    Exercise extra;
+    extra.id = "g1_1";
+    extra.generated = true;
+    f.world.exercises.push_back(extra);
+    for (const auto& e : f.world.exercises)
+        if (!e.generated) f.progress.exercises[e.id] = true;
     pl = platinum(f.world, f.progress);
     CHECK(pl.dead_god);
     CHECK(near(pl.total(), 1));
