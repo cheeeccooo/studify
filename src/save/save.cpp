@@ -1,0 +1,337 @@
+#include "save/save.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+
+namespace fs = std::filesystem;
+using nlohmann::json;
+
+namespace st {
+
+namespace {
+
+void write_atomic(const std::string& path, const json& j) {
+    fs::create_directories(fs::path(path).parent_path());
+    std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp);
+        out << j.dump(2);
+    }
+    fs::rename(tmp, path);
+}
+
+std::optional<json> read_json(const std::string& path) {
+    std::ifstream in(path);
+    if (!in) return std::nullopt;
+    try {
+        return json::parse(in);
+    } catch (const json::exception&) {
+        return std::nullopt;
+    }
+}
+
+json timer_to_json(const PausableTimer& t) { return {{"accumulated", t.accumulated}, {"since", t.since}}; }
+PausableTimer timer_from_json(const json& j) {
+    PausableTimer t;
+    t.accumulated = j.value("accumulated", 0.0);
+    t.since = j.value("since", -1.0);
+    return t;
+}
+
+} // namespace
+
+void save_profile(const std::string& path, const Profile& p) {
+    json j = {
+        {"score", p.score},
+        {"tokens", p.tokens},
+        {"megatokens", p.megatokens},
+        {"total_study_seconds", p.total_study_seconds},
+        {"rooms_cleared", p.rooms_cleared},
+        {"runs_completed", p.runs_completed},
+        {"runs_lost", p.runs_lost},
+        {"exchange_rate", p.exchange_rate},
+        {"selected_world", p.selected_world},
+        {"leisure_history", p.leisure_history},
+    };
+    if (p.active_session)
+        j["active_session"] = {{"reward_id", p.active_session->reward_id},
+                               {"start", p.active_session->start},
+                               {"price", p.active_session->price}};
+    write_atomic(path, j);
+}
+
+Profile load_profile(const std::string& path) {
+    Profile p;
+    auto j = read_json(path);
+    if (!j) return p;
+    p.score = j->value("score", 0.0);
+    p.tokens = j->value("tokens", 0);
+    p.megatokens = j->value("megatokens", 0);
+    p.total_study_seconds = j->value("total_study_seconds", 0.0);
+    p.rooms_cleared = j->value("rooms_cleared", 0);
+    p.runs_completed = j->value("runs_completed", 0);
+    p.runs_lost = j->value("runs_lost", 0);
+    p.exchange_rate = j->value("exchange_rate", 2.0);
+    p.selected_world = j->value("selected_world", "");
+    p.leisure_history = j->value("leisure_history", std::map<std::string, std::vector<double>>{});
+    if (j->contains("active_session")) {
+        const auto& s = (*j)["active_session"];
+        p.active_session = LeisureSession{s.value("reward_id", ""), s.value("start", 0.0), s.value("price", 0.0)};
+    }
+    return p;
+}
+
+void save_settings(const std::string& path, const Settings& s) {
+    write_atomic(path, {{"volume", s.volume},
+                        {"fullscreen", s.fullscreen},
+                        {"claude_command", s.claude_command},
+                        {"model_think", s.model_think},
+                        {"model_bulk", s.model_bulk},
+                        {"model_fast", s.model_fast},
+                        {"parallel_jobs", s.parallel_jobs},
+                        {"auto_rate", s.auto_rate}});
+}
+
+Settings load_settings(const std::string& path) {
+    Settings s;
+    auto j = read_json(path);
+    if (!j) return s;
+    s.volume = j->value("volume", s.volume);
+    s.fullscreen = j->value("fullscreen", s.fullscreen);
+    s.claude_command = j->value("claude_command", s.claude_command);
+    s.model_think = j->value("model_think", s.model_think);
+    s.model_bulk = j->value("model_bulk", s.model_bulk);
+    s.model_fast = j->value("model_fast", s.model_fast);
+    s.parallel_jobs = std::clamp(j->value("parallel_jobs", s.parallel_jobs), 1, 16);
+    s.auto_rate = j->value("auto_rate", s.auto_rate);
+    return s;
+}
+
+void save_progress(const std::string& world_dir, const WorldProgress& p) {
+    write_atomic((fs::path(world_dir) / "progress.json").string(),
+                 {{"next_page", p.next_page},
+                  {"rooms_cleared", p.rooms_cleared},
+                  {"speed", p.speed},
+                  {"exercises", p.exercises},
+                  {"ex_speed", p.ex_speed},
+                  {"ex_rooms", p.ex_rooms},
+                  {"demiurge_defeated", p.demiurge_defeated}});
+}
+
+WorldProgress load_progress(const std::string& world_dir) {
+    WorldProgress p;
+    auto j = read_json((fs::path(world_dir) / "progress.json").string());
+    if (!j) return p;
+    p.next_page = j->value("next_page", 0);
+    p.rooms_cleared = j->value("rooms_cleared", 0);
+    if (j->contains("speed")) p.speed = (*j)["speed"].get<std::array<double, 5>>();
+    p.exercises = j->value("exercises", std::map<std::string, bool>{});
+    p.ex_speed = j->value("ex_speed", 1.0);
+    p.ex_rooms = j->value("ex_rooms", 0);
+    p.demiurge_defeated = j->value("demiurge_defeated", false);
+    return p;
+}
+
+void save_run(const std::string& path, const Run& r) {
+    json floors = json::array();
+    for (const auto& f : r.floors) {
+        json fl = json::array();
+        for (const auto& n : f)
+            fl.push_back({{"type", int(n.type)}, {"size", int(n.size)}, {"layer", n.layer}, {"lane", n.lane},
+                          {"next", n.next}, {"roll", n.roll}});
+        floors.push_back(fl);
+    }
+    json shop = json::array();
+    for (const auto& o : r.shop)
+        shop.push_back({{"kind", int(o.kind)}, {"item", o.item}, {"amount", o.amount}, {"price", o.price}, {"sold", o.sold}});
+    json devil = json::array();
+    for (const auto& d : r.devil)
+        devil.push_back({{"item", d.item}, {"tokens", d.tokens}, {"hearts", d.hearts}, {"slots", d.slots}, {"taken", d.taken}});
+    json room = {
+        {"kind", int(r.room.kind)}, {"boss", r.room.boss}, {"exercises", r.room.exercises},
+        {"from_page", r.room.from_page}, {"to_page", r.room.to_page}, {"size", int(r.room.size)},
+        {"est_minutes", r.room.est_minutes}, {"hidden_seconds", r.room.hidden_seconds},
+        {"calibration", r.room.calibration}, {"clock", timer_to_json(r.room.clock)},
+        {"halves_lost", r.room.halves_lost}, {"revealed", r.room.revealed}, {"damage", r.room.damage},
+        {"points", r.room.points},
+    };
+    json j = {
+        {"seed", std::to_string(r.seed)}, // stringa: un uint64 non sta in un double JSON
+        {"lap", r.lap},
+        {"quick", r.quick},
+        {"checkpoints", r.checkpoints},
+        {"cashed", r.cashed},
+        {"world_dir", r.world_dir},
+        {"started_at", r.started_at},
+        {"floors", floors},
+        {"floor", r.floor},
+        {"node", r.node},
+        {"node_done", r.node_done},
+        {"coins", r.coins},
+        {"keys", r.keys},
+        {"bombs", r.bombs},
+        {"items", r.items},
+        {"active", r.active},
+        {"charge", r.charge},
+        {"shield_floor", r.shield_floor},
+        {"shop", shop},
+        {"treasure", r.treasure},
+        {"event", r.event},
+        {"event_result", r.event_result},
+        {"seen_events", r.seen_events},
+        {"secret", r.secret},
+        {"devil", devil},
+        {"angel", r.angel},
+        {"plays", r.plays},
+        {"final_boss", r.final_boss},
+        {"final_dir", r.final_dir},
+        {"final_target", r.final_target},
+        {"final_enigmista", r.final_enigmista},
+        {"rooms_generated", r.rooms_generated},
+        {"phase", int(r.phase)},
+        {"hearts", r.hearts},
+        {"max_hearts", r.max_hearts},
+        {"deaths", r.deaths},
+        {"score_unlocked", r.score_unlocked},
+        {"score_locked", r.score_locked},
+        {"tokens_earned", r.tokens_earned},
+        {"megatokens_earned", r.megatokens_earned},
+        {"rooms_cleared", r.rooms_cleared},
+        {"room", room},
+        {"in_room", r.in_room},
+        {"between", timer_to_json(r.between)},
+        {"between_applied", r.between_applied},
+        {"break_kind", int(r.break_kind)},
+        {"break_start", r.break_start},
+        {"break_seconds", r.break_seconds},
+        {"alarm_fired", r.alarm_fired},
+        {"overrun_applied", r.overrun_applied},
+        {"break_return", int(r.break_return)},
+        {"emergency_start", r.emergency_start},
+        {"emergency_return", int(r.emergency_return)},
+        {"emergency_streak", r.emergency_streak},
+        {"end_reason", r.end_reason},
+    };
+    write_atomic(path, j);
+}
+
+std::optional<Run> load_run(const std::string& path) {
+    auto jo = read_json(path);
+    if (!jo) return std::nullopt;
+    const json& j = *jo;
+    Run r;
+    r.seed = std::stoull(j.value("seed", std::string("0")));
+    r.lap = j.value("lap", 0);
+    r.quick = j.value("quick", false);
+    r.checkpoints = j.value("checkpoints", 0);
+    r.cashed = j.value("cashed", 0.0);
+    r.world_dir = j.value("world_dir", "");
+    r.started_at = j.value("started_at", 0.0);
+    for (const auto& f : j.at("floors")) {
+        std::vector<Node> fl;
+        for (const auto& n : f) {
+            Node node;
+            if (n.is_array()) { // formato della prima versione: piano lineare
+                node.type = NodeType(n[0].get<int>());
+                node.size = RoomSize(n[1].get<int>());
+                node.layer = int(fl.size());
+                node.lane = 1.5f;
+                node.next = {int(fl.size()) + 1};
+            } else {
+                node.type = NodeType(n.value("type", 0));
+                node.size = RoomSize(n.value("size", 0));
+                node.layer = n.value("layer", 0);
+                node.lane = n.value("lane", 0.f);
+                node.next = n.value("next", std::vector<int>{});
+                node.roll = n.value("roll", 0.f);
+            }
+            fl.push_back(node);
+        }
+        if (!fl.empty() && f.size() > 0 && f[0].is_array()) fl.back().next.clear();
+        r.floors.push_back(fl);
+    }
+    r.floor = j.value("floor", 0);
+    if (j.contains("node_done")) {
+        r.node = j.value("node", -1);
+        r.node_done = j.value("node_done", true);
+    } else { // prima versione: "node" era il prossimo nodo da affrontare
+        r.node = j.value("node", 0) - 1;
+        r.node_done = true;
+    }
+    r.coins = j.value("coins", 0);
+    r.keys = j.value("keys", 0);
+    r.bombs = j.value("bombs", 0);
+    r.items = j.value("items", std::vector<std::string>{});
+    r.active = j.value("active", "");
+    r.charge = j.value("charge", 0);
+    r.shield_floor = j.value("shield_floor", -1);
+    for (const auto& o : j.value("shop", json::array()))
+        r.shop.push_back({Goods(o.value("kind", 0)), o.value("item", ""), o.value("amount", 1), o.value("price", 0),
+                          o.value("sold", false)});
+    r.treasure = j.value("treasure", std::vector<std::string>{});
+    r.event = j.value("event", "");
+    r.event_result = j.value("event_result", "");
+    r.seen_events = j.value("seen_events", std::vector<std::string>{});
+    r.secret = j.value("secret", false);
+    for (const auto& d : j.value("devil", json::array()))
+        r.devil.push_back({d.value("item", ""), d.value("tokens", 0), d.value("hearts", 0), d.value("slots", 0), d.value("taken", false)});
+    r.angel = j.value("angel", false);
+    r.plays = j.value("plays", 0);
+    r.final_boss = j.value("final_boss", false);
+    r.final_dir = j.value("final_dir", "");
+    r.final_target = j.value("final_target", 18);
+    r.final_enigmista = j.value("final_enigmista", false);
+    r.rooms_generated = j.value("rooms_generated", 0);
+    r.phase = Phase(j.value("phase", 0));
+    r.hearts = j.value("hearts", kStartHalves);
+    r.max_hearts = j.value("max_hearts", kStartHalves);
+    r.deaths = j.value("deaths", 0);
+    r.score_unlocked = j.value("score_unlocked", 0.0);
+    r.score_locked = j.value("score_locked", 0.0);
+    r.tokens_earned = j.value("tokens_earned", 0);
+    r.megatokens_earned = j.value("megatokens_earned", 0);
+    r.rooms_cleared = j.value("rooms_cleared", 0);
+    const json& room = j.at("room");
+    r.room.kind = RoomKind(room.value("kind", 0));
+    r.room.boss = room.value("boss", false);
+    r.room.exercises = room.value("exercises", std::vector<std::string>{});
+    r.room.from_page = room.value("from_page", 0);
+    r.room.to_page = room.value("to_page", 0);
+    r.room.size = RoomSize(room.value("size", 0));
+    r.room.est_minutes = room.value("est_minutes", 0.0);
+    r.room.hidden_seconds = room.value("hidden_seconds", 0.0);
+    r.room.calibration = room.value("calibration", false);
+    r.room.clock = timer_from_json(room.at("clock"));
+    r.room.halves_lost = room.value("halves_lost", 0);
+    r.room.revealed = room.value("revealed", false);
+    r.room.damage = room.value("damage", 0);
+    r.room.points = room.value("points", std::vector<int>{});
+    r.in_room = j.value("in_room", false);
+    r.between = timer_from_json(j.at("between"));
+    r.between_applied = j.value("between_applied", 1.0);
+    r.break_kind = BreakKind(j.value("break_kind", 0));
+    r.break_start = j.value("break_start", 0.0);
+    r.break_seconds = j.value("break_seconds", 0.0);
+    r.alarm_fired = j.value("alarm_fired", false);
+    r.overrun_applied = j.value("overrun_applied", 1.0);
+    r.break_return = Phase(j.value("break_return", 0));
+    r.emergency_start = j.value("emergency_start", 0.0);
+    r.emergency_return = Phase(j.value("emergency_return", 0));
+    r.emergency_streak = j.value("emergency_streak", 0);
+    r.end_reason = j.value("end_reason", "");
+    return r;
+}
+
+void delete_run(const std::string& path) {
+    std::error_code ec;
+    fs::remove(path, ec);
+}
+
+void append_log(const std::string& path, double now, const std::string& type, const json& data) {
+    fs::create_directories(fs::path(path).parent_path());
+    std::ofstream out(path, std::ios::app);
+    out << json{{"t", now}, {"type", type}, {"data", data}}.dump() << '\n';
+}
+
+} // namespace st

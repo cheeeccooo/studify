@@ -1,8 +1,9 @@
-build/
-save/
-worlds/*
-!worlds/.gitkeep
+# Le regole valgono solo nella radice del progetto
+/build/
+/save/
+/worlds/*
+!/worlds/.gitkeep
+/docs/
+/compile_commands.json
 .DS_Store
 .cache/
-compile_commands.json
-docs/
