@@ -176,9 +176,17 @@ const Exercise* exercise_by_id(const std::string& id) {
 // Compone (una volta per stanza) il PDF dei testi e quello delle soluzioni.
 void prepare_exercise_pdfs() {
     Run& r = app->game.run;
-    std::string key = std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated);
+    std::string key = std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated) + (r.final_boss ? "_final" : "");
     if (app->ex_key == key) return;
     app->ex_key = key;
+    if (r.final_boss) { // la prova è già scritta e compilata
+        app->ex_pdf = (fs::path(r.final_dir) / "prova.pdf").string();
+        app->sol_pdf = (fs::path(r.final_dir) / "soluzioni.pdf").string();
+        app->marks.assign(r.room.exercises.size(), -1);
+        app->ex_scroll = 0;
+        app->show_solutions = true;
+        return;
+    }
     fs::path dir = fs::path(app->world.dir) / "rooms";
     std::error_code ec;
     fs::create_directories(dir, ec);
@@ -205,7 +213,21 @@ void prepare_exercise_pdfs() {
     }
 }
 
+// Stato del PDF di una stanza: quelli del boss finale sono già pronti su disco.
+st::pdf::Composed composed_of(const std::string& pdf) {
+    if (app->game.run.final_boss) {
+        st::pdf::Composed c;
+        c.done = true;
+        c.ok = fs::exists(pdf);
+        if (!c.ok) c.error = "file mancante";
+        return c;
+    }
+    auto* pr = ui::pdf_renderer();
+    return pr ? pr->composed(pdf) : st::pdf::Composed{};
+}
+
 std::string room_title(const Room& room) {
+    if (app->game.run.final_boss) return app->game.run.final_enigmista ? "L'ENIGMISTA" : "IL DEMIURGO";
     if (room.boss) return room.kind == RoomKind::Hardcore ? "BOSS HARDCORE" : "BOSS DEL PIANO";
     if (room.kind == RoomKind::Hardcore) return "STANZA HARDCORE";
     if (room.kind == RoomKind::Exercises) return room.size == RoomSize::Big ? "ESERCIZI · STANZA GRANDE" : "STANZA DI ESERCIZI";
@@ -235,6 +257,7 @@ float draw_exercise_list(float x, float y, float w, float max_h, bool correction
         BeginScissorMode(int(x + 10), int(cy0), int(w - 20 - bw), int(std::max(0.f, cy1 - cy0)));
         ui::text(std::to_string(i + 1) + ". " + label, x + 10, ry + 6, 17, col::text, true);
         if (e) ui::text(fs::path(e->source).stem().string(), x + 10, ry + 28, 14, col::dim);
+        else if (i < r.room.points.size()) ui::text(std::to_string(r.room.points[i]) + " punti", x + 10, ry + 28, 14, col::dim);
         EndScissorMode();
         BeginScissorMode(int(x), int(y), int(w), int(h));
         if (correction) {
@@ -271,13 +294,15 @@ void draw_exercise_room(double now) {
     const Room& room = r.room;
     prepare_exercise_pdfs();
     auto* pr = ui::pdf_renderer();
-    st::pdf::Composed c = pr ? pr->composed(app->ex_pdf) : st::pdf::Composed{};
+    st::pdf::Composed c = composed_of(app->ex_pdf);
+    (void)pr;
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
     draw_exercise_view({sw + 16, top, W - sw - 32, H - top - 16}, app->ex_pdf, c);
 
     ui::text(room_title(room), x, top + 4, 18, room.boss ? col::purple : col::dim, true);
     std::string head = std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi");
+    if (r.final_boss) head = "voto minimo " + std::to_string(r.final_target) + "/30";
     ui::text(head, x, top + 28, 32, room.boss ? col::purple : col::gold, true);
     float y = top + 72;
     y += draw_exercise_list(x, y, w, H - y - 420, false, c) + 10;
@@ -319,7 +344,8 @@ void draw_correction(double now) {
     prepare_exercise_pdfs();
     auto* pr = ui::pdf_renderer();
     const std::string& pdf = app->show_solutions ? app->sol_pdf : app->ex_pdf;
-    st::pdf::Composed c = pr ? pr->composed(pdf) : st::pdf::Composed{};
+    st::pdf::Composed c = composed_of(pdf);
+    (void)pr;
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     float sw = 360, x = 24, top = 116, w = sw - 24;
     draw_exercise_view({sw + 16, top, W - sw - 32, H - top - 16}, pdf, c);
@@ -452,7 +478,15 @@ void draw_run_end(float top) {
                             std::to_string(r.megatokens_earned) + "   ·   Stanze: " + std::to_string(r.rooms_cleared) +
                             "   ·   Morti: " + std::to_string(r.deaths),
                         cx, top + 146, 22, col::dim);
-        bool more = app->progress.next_page < int(app->world.pages.size());
+        if (r.final_boss) {
+            bool won = app->progress.demiurge_defeated;
+            std::string who = r.final_enigmista ? "L'Enigmista" : "Il Demiurgo";
+            ui::text_center(won ? who + " è caduto: PLATINO" : who + " ha vinto, per ora", cx, top + 190, 28,
+                            won ? col::purple : col::orange, true);
+            if (btn({cx - 160, top + 250, 320, 80}, "TORNA AL MENU", true, col::panel_hi, 26) || enter_pressed()) close_run();
+            return;
+        }
+        bool more = !world_exhausted(app->world, app->progress);
         if (btn({cx - 330, top + 210, 320, 80}, "VICTORY LAP", more, col::gold, 30) || (more && enter_pressed())) {
             Run old = r;
             start_new_run(r.lap + 1, false, &old);
@@ -582,6 +616,7 @@ void draw_overlay(double now) {
         float s = std::min(1.f, t * 4);
         float pop = s < 1 ? s * 1.15f : 1.f + 0.03f * std::sin(t * 6);
         std::string title = res.boss ? "BOSS SCONFITTO!" : res.flawless ? "PERFETTO!" : "ROOM CLEARED!";
+        if (app->game.run.final_boss) title = res.final_won ? "PLATINO!" : "NON ANCORA...";
         ui::text_center(title, cx, box.y + 58, 54 * pop, res.boss ? col::purple : col::gold, true);
         float y = box.y + 140;
         auto line = [&](const std::string& k, const std::string& v, Color c) {
@@ -594,7 +629,10 @@ void draw_overlay(double now) {
             line("Tempo da battere", ui::fmt_time(res.hidden_seconds), col::text);
             line("Risultato", res.beaten ? "BATTUTO!" : "FUORI TEMPO", res.beaten ? col::green : col::orange);
         }
-        if (res.questions > 0)
+        if (app->game.run.final_boss)
+            line("Voto", ui::fmt_num(res.grade, 0) + "/30  (serviva " + std::to_string(app->game.run.final_target) + ")",
+                 res.final_won ? col::green : col::orange);
+        else if (res.questions > 0)
             line("Giusti", std::to_string(res.correct) + " / " + std::to_string(res.questions),
                  res.correct == res.questions ? col::green : col::text);
         float count = std::min(1.f, std::max(0.f, (t - 0.4f) / 1.0f));

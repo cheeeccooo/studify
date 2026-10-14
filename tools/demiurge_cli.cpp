@@ -2,6 +2,7 @@
 //
 //   studify_demiurge new <cartella_materiale> "<Nome materia>" [AAAA-MM-GG]
 //   studify_demiurge run <cartella_world>
+//   studify_demiurge boss <cartella_world> [enigmista]   scrive e compila la prova del boss finale
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include <thread>
 
 #include "ai/demiurge.hpp"
+#include "ai/forge.hpp"
 
 namespace fs = std::filesystem;
 using namespace st;
@@ -62,6 +64,21 @@ int main(int argc, char** argv) {
         return run(dir);
     }
     if (argc >= 3 && std::string(argv[1]) == "run") return run(fs::absolute(argv[2]).string());
+    if (argc >= 3 && std::string(argv[1]) == "boss") {
+        ai::BossForge forge(STUDIFY_ROOT, fs::absolute(argv[2]).string(), Settings{}, argc >= 4);
+        forge.start();
+        std::string last;
+        while (true) {
+            std::this_thread::sleep_for(std::chrono::seconds(2));
+            ai::ForgeStatus s = forge.status();
+            if (s.step != last) std::printf("%s\n", s.step.c_str()), last = s.step, std::fflush(stdout);
+            if (!s.running) {
+                if (s.ready) std::printf("Prova pronta in %s/boss\n", argv[2]);
+                else std::printf("ERRORE: %s\n", s.error.c_str());
+                return s.ready ? 0 : 1;
+            }
+        }
+    }
     std::fprintf(stderr, "uso:\n  %s new <cartella_materiale> \"<Nome materia>\" [AAAA-MM-GG]\n  %s run <cartella_world>\n",
                  argv[0], argv[0]);
     return 2;

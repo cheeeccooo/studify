@@ -111,6 +111,11 @@ void lose_half(Game& g, std::vector<Event>& events) {
     if (r.in_room) r.room.damage++;
     events.push_back({EventType::HalfHeartLost});
     g.log("half_heart_lost", {{"hearts", r.hearts}});
+    if (r.hearts <= 0 && r.final_boss) {
+        // Contro il boss finale non si risorge: la sfida è persa (si può ritentare)
+        lose(g, r.final_enigmista ? "L'Enigmista ti ha sconfitto" : "Il Demiurgo ti ha sconfitto", 0, &events);
+        return;
+    }
     if (r.hearts <= 0) die(g, events);
 }
 
@@ -143,7 +148,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
     res.kind = room.kind;
     res.boss = room.boss;
     res.hidden_seconds = room.hidden_seconds;
-    res.tokens = room.boss ? 3 : (room.size == RoomSize::Big ? 2 : 1);
+    res.tokens = r.final_boss ? (res.final_won ? 5 : 1) : room.boss ? 3 : (room.size == RoomSize::Big ? 2 : 1);
     if (res.flawless) res.tokens++;
     Rng drop(r.seed, kSaltDrop + uint64_t(r.rooms_cleared));
     res.megatoken = drop.chance(room.boss ? 0.06 : room.size == RoomSize::Big ? 0.03 : 0.01);
@@ -365,6 +370,34 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Ru
     r.between.start(now);
     g.run = r;
     g.log("run_started", {{"seed", seed}, {"lap", lap}, {"world", g.world->name}, {"quick", quick}});
+}
+
+void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb) {
+    Run r;
+    r.seed = seed;
+    r.world_dir = g.world->dir;
+    r.started_at = now;
+    r.final_boss = true;
+    r.final_dir = fb.dir;
+    r.final_target = fb.target_grade;
+    r.final_enigmista = fb.enigmista;
+    r.floors = {{Node{NodeType::Boss, RoomSize::Big, 0, 1.5f, {}, 0}}};
+    r.node = 0;
+    r.node_done = false;
+    Room room;
+    room.kind = RoomKind::Exercises;
+    room.boss = true;
+    room.size = RoomSize::Big;
+    room.exercises = fb.labels;
+    room.points = fb.points;
+    room.est_minutes = fb.minutes;
+    room.hidden_seconds = fb.minutes * 60; // il tempo da battere è la durata della prova
+    room.clock.start(now);
+    r.room = room;
+    r.in_room = true;
+    r.phase = Phase::Room;
+    g.run = r;
+    g.log("final_boss_started", {{"title", fb.title}, {"minutes", fb.minutes}, {"enigmista", fb.enigmista}});
 }
 
 void resume_checkpoint(Game& g, double now) {
@@ -612,6 +645,30 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     res.hidden_seconds = room.hidden_seconds;
     res.beaten = room.kind == RoomKind::Hardcore || res.actual_seconds <= room.hidden_seconds;
     res.questions = int(room.exercises.size());
+    if (r.final_boss) {
+        // Il voto in trentesimi, pesato sui punti di ogni quesito
+        int got = 0, all = 0;
+        for (size_t i = 0; i < room.exercises.size(); ++i) {
+            int p = i < room.points.size() ? room.points[i] : 1;
+            bool ok = i < correct.size() && correct[i];
+            all += p;
+            got += ok ? p : 0;
+            res.correct += ok;
+        }
+        res.grade = all ? 30.0 * got / all : 0;
+        res.final_won = res.grade >= r.final_target - 1e-9;
+        double minutes = res.actual_seconds / 60.0;
+        res.score_gain = minutes;
+        if (res.final_won) {
+            res.bonus = minutes; // vincere raddoppia i minuti della prova
+            res.score_gain += res.bonus;
+            g.progress->demiurge_defeated = true;
+            gain(g, {Goods::Vault, "", 1}, &res.loot);
+        }
+        g.log("final_boss", {{"grade", res.grade}, {"won", res.final_won}, {"enigmista", r.final_enigmista}});
+        finish_room(g, now, res);
+        return res;
+    }
     for (size_t i = 0; i < room.exercises.size(); ++i) {
         bool ok = i < correct.size() && correct[i];
         res.correct += ok;

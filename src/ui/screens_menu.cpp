@@ -318,7 +318,12 @@ void draw_world_detail(double now) {
         ui::text(name, b.x + 12, b.y + 5, 18, got ? col::bg : c, true);
         ui::text(got ? "ottenuto" : how, b.x + 12, b.y + 26, 13, got ? col::bg : col::dim);
     };
-    badge(x, "PLATINO", pl.platinum, pl.demiurge_unlocked ? "il Demiurgo ti aspetta" : "batti il Demiurgo", col::purple);
+    bool quick_world = is_quick_dir(dir);
+    bool unlocked = quick_world ? world_exhausted(w, app->progress) : pl.demiurge_unlocked;
+    badge(x, "PLATINO", pl.platinum,
+          unlocked ? (quick_world ? "l'Enigmista ti aspetta" : "il Demiurgo ti aspetta")
+                   : (quick_world ? "finisci il materiale, poi l'Enigmista" : "lezioni 100% e ogni capacità, poi il Demiurgo"),
+          col::purple);
     badge(x + (left.width - 60) / 2 + 12, "DEAD GOD", pl.dead_god, "completa ogni singola cosa", col::gold);
     y += 58;
     if (total) {
@@ -378,7 +383,7 @@ void draw_world_detail(double now) {
                         : session  ? "Termina prima la sessione di svago"
                         : !pages_left && !parked ? "Platinata: l'Enigmista è stato sconfitto"
                                                  : "";
-        if (!why.empty()) ui::text(why, 360, by + 22, 18, col::dim);
+        if (!why.empty()) ui::text(why, 44, by - 26, 16, col::dim);
     } else {
         bool ok = !other_run && !session && !world_exhausted(w, app->progress);
         if (btn({40, by, 300, 64}, "INIZIA RUN", ok, col::red, 28) || (ok && enter_pressed())) start_new_run(0);
@@ -387,7 +392,46 @@ void draw_world_detail(double now) {
                         : world_exhausted(w, app->progress) ? "Hai fatto tutto il materiale disponibile"
                         : !pages_left ? "Teoria finita: ora le run sono di esercizi"
                                       : "";
-        if (!why.empty()) ui::text(why, 360, by + 22, 18, col::dim);
+        if (!why.empty()) ui::text(why, 44, by - 26, 16, col::dim);
+    }
+    // Il boss finale: si evoca (il Demiurgo scrive la prova) e poi si affronta
+    if (unlocked && !this_run) {
+        Rectangle fb{W / 2 - 170, by, 340, 64};
+        std::string who = quick_world ? "L'ENIGMISTA" : "IL DEMIURGO";
+        bool forging = app->forge && app->forge->world_dir() == dir && app->forge->status().running;
+        auto ready = ai::load_final_boss(dir);
+        if (forging) {
+            ai::ForgeStatus fs_ = app->forge->status();
+            btn(fb, "EVOCAZIONE...", false, col::purple, 22);
+            std::string step = fs_.waiting_until > 0 ? "limite di Claude: riprende " + fmt_when(fs_.waiting_until) : fs_.step;
+            ui::text_center(step, fb.x + fb.width / 2, by - 26, 16, col::purple);
+        } else if (ready) {
+            if (btn(fb, "AFFRONTA " + who, !other_run && !session, col::purple, 22)) {
+                FinalBoss boss = *ready;
+                boss.target_grade = w.exam.target_grade >= 18 ? w.exam.target_grade : 18;
+                start_final_boss(app->game, app->rng() % 1000000000ull, now, boss);
+                app->has_run = true;
+                go(Screen::Run);
+                save_all();
+                return;
+            }
+            ui::text_center(ready->title + "  ·  " + ui::fmt_num(ready->minutes, 0) + " min", fb.x + fb.width / 2, by - 26, 16,
+                            col::purple);
+        } else {
+            bool claude = !app->claude_version.empty();
+            if (btn(fb, "EVOCA " + who, claude, col::purple, 22)) {
+                if (!app->forge || !app->forge->status().running) {
+                    app->forge = std::make_unique<ai::BossForge>(app->root, dir, app->settings, quick_world);
+                    app->forge->start();
+                }
+            }
+            std::string hint = app->forge && app->forge->world_dir() == dir && app->forge->status().failed
+                                   ? "Errore: " + app->forge->status().error
+                                   : quick_world ? "L'Enigmista scriverà i suoi enigmi" : "Il Demiurgo scriverà la sua prova d'esame";
+            BeginScissorMode(int(fb.x - 200), int(by - 30), int(fb.width + 400), 24);
+            ui::text_center(hint, fb.x + fb.width / 2, by - 26, 16, col::purple);
+            EndScissorMode();
+        }
     }
     if (!w.library.empty() && btn({W - 300, by, 260, 64}, "LIBRERIA", true, col::blue, 24)) {
         if (app->lib_selected >= int(w.library.size())) app->lib_selected = -1;

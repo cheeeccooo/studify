@@ -432,5 +432,53 @@
    "report"
   ],
   "additionalProperties": false
+ },
+ "final_boss": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "title",
+   "minutes",
+   "questions",
+   "exam_tex",
+   "solutions_tex"
+  ],
+  "properties": {
+   "title": {
+    "type": "string"
+   },
+   "minutes": {
+    "type": "integer",
+    "minimum": 30,
+    "maximum": 300
+   },
+   "questions": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "label",
+      "points"
+     ],
+     "properties": {
+      "label": {
+       "type": "string"
+      },
+      "points": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 30
+      }
+     }
+    }
+   },
+   "exam_tex": {
+    "type": "string"
+   },
+   "solutions_tex": {
+    "type": "string"
+   }
+  }
  }
 }

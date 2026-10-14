@@ -423,6 +423,13 @@ int main() {
                 }
             }
             app->screen = Screen::Run;
+        } else if (d.rfind("final:", 0) == 0) {
+            open_world(app->root + "/worlds/" + d.substr(6));
+            if (auto fb = ai::load_final_boss(app->world.dir)) {
+                start_final_boss(app->game, 42, now - 1500, *fb);
+                app->has_run = true;
+                app->screen = Screen::Run;
+            }
         } else if (d == "run" && app->has_run) {
             app->screen = Screen::Run;
         } else if (d.rfind("detail:", 0) == 0) {
@@ -494,6 +501,7 @@ int main() {
 
     save_all();
     if (app->demiurge) app->demiurge->stop(); // riprenderà al prossimo avvio
+    if (app->forge) app->forge->stop();
     ui::pdf_shutdown();
     audio::unload(app->snd);
     ui::unload_fonts();

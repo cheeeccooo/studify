@@ -85,6 +85,7 @@ add_library(studify_core STATIC
     src/ai/process.cpp
     src/ai/agent.cpp
     src/ai/demiurge.cpp
+    src/ai/forge.cpp
 )
 target_include_directories(studify_core PUBLIC src)
 find_package(Threads REQUIRED)

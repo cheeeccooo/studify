@@ -199,7 +199,7 @@ Per quando il materiale è poco, o si vuole fare un solo capitolo di una materia
 - **Checkpoint a fine piano**: lo score del piano viene incassato, i token passano al profilo e si può salvare e uscire. Alla ripresa si parte dal piano successivo, con oggetti e cuori del checkpoint.
 - Dentro un piano valgono tutte le regole normali. Abbandonare a metà piano fa perdere solo lo score non ancora incassato di quel piano; si riparte dall'ultimo checkpoint.
 - Senza data d'esame l'inflazione usa parametri neutri.
-- Il boss finale è **l'Enigmista**, una prova costruita sullo scope caricato: il Demiurgo appare solo nei world.
+- Il boss finale è **l'Enigmista**, una prova costruita allo stesso modo sullo scope caricato (4 esercizi, 90 minuti): il Demiurgo appare solo nei world. Si sblocca quando tutto il materiale caricato è fatto; batterlo vale il platino della partita rapida.
 
 ---
 
@@ -242,8 +242,11 @@ Il boss finale dell'intero world è **il Demiurgo di quella materia** (es. *il D
 
 - È **l'ultimo passo per il platino**: senza batterlo il world non arriva al 100%.
 - È la prova d'esame più difficile che il Demiurgo sa costruire, sull'intero programma, con quesiti originali, ibridi e generati.
-- Si sblocca quando tutto il resto del world è completato (condizione esatta in §17).
-- Vincerlo dà la ricompensa più grande del world e un titolo permanente nel profilo.
+- Si sblocca con tutte le lezioni e ogni capacità allenata almeno una volta (§3.7).
+- **Evocazione**: dal dettaglio del world si evoca il Demiurgo, che scrive la sua prova in LaTeX (5 esercizi, 30 punti, 150 minuti) con le soluzioni complete, ispirandosi alle prove originali della libreria. L'app la compila con TeX Live; se non compila, il Demiurgo corregge il proprio LaTeX leggendo il log (fino a due volte). La prova resta in `worlds/<nome>/boss/`.
+- **Sfida**: una run speciale di una sola stanza. Il tempo da battere è la durata della prova; a fine prova si fa l'autocorrezione con le soluzioni, esercizio per esercizio. Il voto è in trentesimi, pesato sui punti.
+- **Vittoria**: voto almeno pari al voto obiettivo del world (18 se non indicato) senza morire. Contro il Demiurgo non si risorge: a zero cuori la sfida è persa. In ogni caso i minuti di studio restano.
+- Vincerlo dà il **platino**, minuti raddoppiati, 5 token e un forziere. Si può riaffrontare.
 
 Nella partita rapida il boss finale è **l'Enigmista** (§4.7).
 
@@ -640,7 +643,7 @@ La prima tappa deve essere già usabile per studiare. La **V1 beta** contiene tu
 3. ✅ **Il Demiurgo**: orchestratore con sub-agenti paralleli, costruzione del world dai PDF, capacità, libreria ordinata, menu di start, worlds e settings. Primo world: Analisi Vettoriale.
 4. ✅ **Partita rapida** con checkpoint.
 5. ✅ **Mappa e run**: generazione da seed, bivi, break room, coins, shop interno, tesoro, item, batterie, pickup, sacchetti, casse e forzieri, victory lap.
-6. **Esercizi e boss**: ✅ stanze di esercizi e hardcore, autocorrezione, boss di fine piano con i quesiti d'esame, PDF composti degli esercizi e delle soluzioni. Da fare: materiale generato in LaTeX, angel room, il Demiurgo e l'Enigmista come boss finali.
+6. **Esercizi e boss**: ✅ stanze di esercizi e hardcore, autocorrezione, boss di fine piano con i quesiti d'esame, PDF composti degli esercizi e delle soluzioni. ✅ Angel room, il Demiurgo e l'Enigmista come boss finali con prova generata in LaTeX. Da fare: lotti di esercizi generati per le lacune (AGGIUNTO).
 7. ✅ **Caos**: eventi, chiavi e bombe, secret room, mendicanti, azzardo, diavolo.
 8. **Inflazione**: tasso di cambio e parametri calcolati dall'AI, tarati sui dati raccolti.
 
@@ -652,7 +655,6 @@ Proposte non ancora confermate:
 
 - **Sblocco del Demiurgo**: tutte le lezioni e ogni capacità allenata almeno una volta (§3.7).
 - **Coins**: 2 per stanza, più 1 ogni 5 minuti, 2 per risposta giusta, 10 per il boss.
-- **Formato del Demiurgo**: simulazione d'esame completa alla durata reale dell'esame, con autocorrezione; si vince superandola con almeno il voto obiettivo senza morire. Rigiocabile in versioni più difficili.
 - **Abbandono in partita rapida**: perde solo lo score del piano in corso e riparte dall'ultimo checkpoint (§4.7).
 
 Valori di partenza da regolare giocando:

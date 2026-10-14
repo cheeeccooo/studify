@@ -764,6 +764,44 @@ static void test_angel_room_after_flawless_boss() {
     }
 }
 
+static void test_final_boss() {
+    FinalBoss fb;
+    fb.title = "La prova del Demiurgo";
+    fb.minutes = 120;
+    fb.labels = {"Esercizio 1", "Esercizio 2", "Esercizio 3"};
+    fb.points = {10, 10, 10};
+    fb.target_grade = 18;
+
+    Fixture lose;
+    start_final_boss(lose.g, 1, lose.t, fb);
+    CHECK(lose.g.run.phase == Phase::Room);
+    CHECK(near(lose.g.run.room.hidden_seconds, 7200));
+    lose.tick(100 * 60);
+    clear_room(lose.g, lose.t);
+    RoomResult r = submit_correction(lose.g, lose.t, {true, false, false}); // 10/30
+    CHECK(!r.final_won);
+    CHECK(near(r.grade, 10));
+    CHECK(!lose.progress.demiurge_defeated);
+    CHECK(lose.g.run.phase == Phase::Completed); // i minuti di studio restano
+
+    Fixture win;
+    start_final_boss(win.g, 1, win.t, fb);
+    win.tick(110 * 60);
+    clear_room(win.g, win.t);
+    r = submit_correction(win.g, win.t, {true, true, false}); // 20/30
+    CHECK(r.final_won);
+    CHECK(win.progress.demiurge_defeated);
+    CHECK(r.tokens == 5);
+    CHECK(near(win.profile.score, 220));
+
+    // Contro il boss finale non si risorge
+    Fixture dead;
+    start_final_boss(dead.g, 1, dead.t, fb);
+    dead.g.run.hearts = 1;
+    dead.tick(7200 + 1);
+    CHECK(dead.g.run.phase == Phase::Lost);
+}
+
 static void test_meta_shop() {
     Profile p;
     p.exchange_rate = 2.0;
@@ -820,6 +858,7 @@ int main() {
     test_secret_room_from_bomb();
     test_gamble_and_devil();
     test_angel_room_after_flawless_boss();
+    test_final_boss();
     test_ai(failures);
     if (failures) {
         std::printf("%d check falliti\n", failures);

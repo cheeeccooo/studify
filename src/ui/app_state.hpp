@@ -9,6 +9,7 @@
 #include <raylib.h>
 
 #include "ai/demiurge.hpp"
+#include "ai/forge.hpp"
 #include "core/run.hpp"
 #include "core/settings.hpp"
 #include "ui/audio.hpp"
@@ -75,6 +76,7 @@ struct App {
     std::string detail_dir; // world mostrato nel dettaglio (anche se non ancora costruito)
 
     std::unique_ptr<ai::Demiurge> demiurge;
+    std::unique_ptr<ai::BossForge> forge; // prova del boss finale in preparazione
     NewWorldForm form;
     ui::TextField claude_field;
 

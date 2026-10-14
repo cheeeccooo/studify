@@ -67,6 +67,18 @@ struct Room {
     int halves_lost = 0;
     bool revealed = false; // Clessidra: tempo da battere visibile
     int damage = 0;        // mezzi cuori persi davvero (l'angel room richiede zero nel boss)
+    std::vector<int> points; // boss finale: punti di ogni quesito
+};
+
+// La prova del boss finale (il Demiurgo, o l'Enigmista nella partita rapida), generata in LaTeX (§5.5)
+struct FinalBoss {
+    std::string dir;           // cartella con prova.pdf, soluzioni.pdf, boss.json
+    std::string title;
+    double minutes = 120;      // durata reale della prova: è il tempo da battere
+    std::vector<std::string> labels;
+    std::vector<int> points;
+    int target_grade = 18;     // voto (in trentesimi) da raggiungere per vincere
+    bool enigmista = false;
 };
 
 // Un patto col diavolo: un item in cambio di token, cuori (danno) o slot di cuore (§10.4)
@@ -108,6 +120,10 @@ struct Run {
     std::vector<DevilDeal> devil;
     bool angel = false;                // angel room in attesa, dopo un boss senza danni
     int plays = 0;                     // giocate in sala giochi (per estrazioni sempre diverse)
+    bool final_boss = false;           // run speciale: la sfida al Demiurgo o all'Enigmista
+    std::string final_dir;
+    int final_target = 18;
+    bool final_enigmista = false;
 
     Phase phase = Phase::Intermezzo;
     int hearts = kStartHalves; // in mezzi cuori
@@ -173,6 +189,8 @@ struct RoomResult {
     double cashed = 0;
     int coins = 0;
     std::vector<Offer> loot; // pickup e contenuto dei contenitori trovati
+    bool final_won = false;  // boss finale sconfitto
+    double grade = 0;        // boss finale: voto in trentesimi
 };
 
 using Logger = std::function<void(const std::string& type, const nlohmann::json& data)>;
@@ -194,6 +212,8 @@ double penalty_multiplier(double t, double grace);
 // carry: run precedente da cui un victory lap eredita item, coins e pickup
 void start_run(Game& g, uint64_t seed, int lap, double now, bool quick = false, const Run* carry = nullptr);
 void resume_checkpoint(Game& g, double now); // partita rapida: riparte dal checkpoint
+// Sfida al boss finale: una run di una sola stanza, la prova generata. Vincere vale il platino.
+void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb);
 std::vector<Event> update(Game& g, double now);
 
 // Sceglie un nodo raggiungibile. Una stanza nemico o un boss si aprono subito; shop, tesoro e break room
