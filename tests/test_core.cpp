@@ -2,7 +2,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 
+#include "core/inflation.hpp"
 #include "core/run.hpp"
 
 using namespace st;
@@ -802,6 +804,31 @@ static void test_final_boss() {
     CHECK(dead.g.run.phase == Phase::Lost);
 }
 
+static void test_inflation() {
+    World w;
+    w.name = "x";
+    for (int i = 0; i < 100; ++i) w.pages.push_back({"a.pdf", i + 1, "t1", 3, 6.0, {}, ""});
+    WorldProgress p;
+    double now = 1'800'000'000; // 2027
+    // Senza data: pressione neutra
+    CHECK(near(world_pressure(w, p, 30, now).pressure, 1));
+    // 600 minuti di teoria + 150 del Demiurgo in 10 giorni: 75 al giorno
+    std::time_t t = std::time_t(now + 10 * 86400);
+    char buf[16];
+    std::strftime(buf, sizeof buf, "%Y-%m-%d", std::localtime(&t));
+    w.exam.date = buf;
+    Pressure pr = world_pressure(w, p, 30, now);
+    CHECK(pr.days_left == 10 || pr.days_left == 11);
+    CHECK(pr.needed_per_day > 60 && pr.needed_per_day < 80);
+    CHECK(pr.pressure > 2); // 75 contro 30
+    CHECK(exchange_rate_for(pr.pressure) > kBaseExchangeRate);
+    CHECK(near(exchange_rate_for(1), kBaseExchangeRate));
+    CHECK(exchange_rate_for(0.5) < kBaseExchangeRate);
+    CHECK(coin_multiplier_for(3) <= 1.5);
+    // Chi studia più del necessario vede i prezzi scendere
+    CHECK(world_pressure(w, p, 200, now).pressure < 1);
+}
+
 static void test_meta_shop() {
     Profile p;
     p.exchange_rate = 2.0;
@@ -859,6 +886,7 @@ int main() {
     test_gamble_and_devil();
     test_angel_room_after_flawless_boss();
     test_final_boss();
+    test_inflation();
     test_ai(failures);
     if (failures) {
         std::printf("%d check falliti\n", failures);

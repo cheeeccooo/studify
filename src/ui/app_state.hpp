@@ -10,6 +10,7 @@
 
 #include "ai/demiurge.hpp"
 #include "ai/forge.hpp"
+#include "core/inflation.hpp"
 #include "core/run.hpp"
 #include "core/settings.hpp"
 #include "ui/audio.hpp"
@@ -63,6 +64,7 @@ struct App {
     std::vector<RewardDef> shop;
     std::string shop_error;
     std::string claude_version; // vuota = Claude Code non trovato
+    Pressure pressure;          // world più in ritardo (inflazione)
 
     std::vector<WorldEntry> worlds;
     std::map<std::string, std::pair<long long, WorldEntry>> world_cache; // dir -> (mtime, riepilogo)
@@ -127,6 +129,7 @@ void save_settings_now();
 bool open_world(const std::string& dir); // carica world e progresso
 void refresh_worlds(bool force = false);
 void go(Screen s);
+void refresh_inflation(); // ricalcola pressione, tasso di cambio e moltiplicatore delle coins
 void show_toast(const std::string& s, double seconds = 3.5);
 bool run_active();
 void start_new_run(int lap, bool quick = false, const Run* carry = nullptr);

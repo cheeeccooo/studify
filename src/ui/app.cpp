@@ -125,11 +125,30 @@ void refresh_worlds(bool force) {
     }
 }
 
+void refresh_inflation() {
+    double now = now_s();
+    double actual = study_minutes_last_days(app->log_path, now, 7) / 7.0;
+    Pressure worst;
+    worst.actual_per_day = actual;
+    for (const auto& w : app->worlds) {
+        if (!w.built || w.quick) continue;
+        try {
+            Pressure p = world_pressure(load_world(w.dir), load_progress(w.dir), actual, now);
+            if (p.days_left >= 0 && (worst.days_left < 0 || p.pressure > worst.pressure)) worst = p;
+        } catch (const std::exception&) {
+        }
+    }
+    app->pressure = worst;
+    if (app->settings.auto_rate) app->profile.exchange_rate = exchange_rate_for(worst.pressure);
+    app->game.coin_multiplier = coin_multiplier_for(worst.pressure);
+}
+
 void go(Screen s) {
     app->screen = s;
     app->scroll = 0;
     app->confirm_until = 0;
     if (s == Screen::Worlds) refresh_worlds(true);
+    if (s == Screen::Shop || s == Screen::Start) refresh_inflation();
 }
 
 void show_toast(const std::string& s, double seconds) {
@@ -342,6 +361,7 @@ int main() {
         }
     }
     refresh_worlds(true);
+    refresh_inflation();
 
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI);
     SetTraceLogLevel(LOG_WARNING);

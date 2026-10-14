@@ -160,6 +160,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
     // Coins: un po' per ogni stanza, di più per i minuti, le risposte giuste e il boss
     double coins = 2 + res.actual_seconds / 60.0 / 5.0 + drop.irange(0, 2) + res.correct * 2 + (room.boss ? 10 : 0);
     if (r.has("calamita")) coins *= 1.5;
+    coins *= g.coin_multiplier;
     res.coins = int(std::lround(coins));
     r.coins += res.coins;
 

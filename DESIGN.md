@@ -518,6 +518,15 @@ ritmo necessario = materiale rimanente ÷ ore disponibili prima dell'esame
 
 Sopra 1 si è in ritardo. Quando la pressione sale si alzano le ricompense, **non** si stringono i tempi nascosti: stringerli spingerebbe a leggere male.
 
+Implementazione attuale (deterministica, senza AI):
+
+- **Materiale che manca**: minuti stimati della teoria non fatta (corretti con la velocità personale), degli esercizi e quesiti non ancora giusti, più 150 minuti per il Demiurgo se non è battuto.
+- **Ritmo necessario**: materiale che manca diviso i giorni all'esame. **Ritmo reale**: minuti di studio degli ultimi 7 giorni diviso 7, mai meno di 20 (chi parte da zero non viene schiacciato).
+- **Pressione**: il rapporto, limitato tra 0,5 e 4. Conta il world più in ritardo; senza data d'esame vale 1.
+- **Tasso di cambio** del meta shop: 2 × pressione^0,7, tra 1,25 e 5.
+- **Coins in run**: moltiplicate per la pressione, fino a ×1,5.
+- Si può spegnere nei Settings e regolare il tasso a mano.
+
 ### 13.3 Fattori
 
 - **Esame**: giorni mancanti, mole rimanente, difficoltà, CFU, voto obiettivo, tipo di prova, esami sovrapposti, conoscenza pregressa.
@@ -645,7 +654,7 @@ La prima tappa deve essere già usabile per studiare. La **V1 beta** contiene tu
 5. ✅ **Mappa e run**: generazione da seed, bivi, break room, coins, shop interno, tesoro, item, batterie, pickup, sacchetti, casse e forzieri, victory lap.
 6. **Esercizi e boss**: ✅ stanze di esercizi e hardcore, autocorrezione, boss di fine piano con i quesiti d'esame, PDF composti degli esercizi e delle soluzioni. ✅ Angel room, il Demiurgo e l'Enigmista come boss finali con prova generata in LaTeX. Da fare: lotti di esercizi generati per le lacune (AGGIUNTO).
 7. ✅ **Caos**: eventi, chiavi e bombe, secret room, mendicanti, azzardo, diavolo.
-8. **Inflazione**: tasso di cambio e parametri calcolati dall'AI, tarati sui dati raccolti.
+8. ✅ **Inflazione** (formula deterministica; i parametri calcolati dall'AI restano da fare): tasso di cambio e parametri calcolati dall'AI, tarati sui dati raccolti.
 
 ---
 

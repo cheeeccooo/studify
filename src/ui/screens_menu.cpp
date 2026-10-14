@@ -658,7 +658,13 @@ void draw_settings(double now) {
     draw_title("SETTINGS");
     draw_back(W);
 
-    float x = 40, cx = 460, y = 140, row = 64;
+    // La pagina scorre con la rotella se la finestra è bassa
+    float H = float(GetScreenHeight()), top = 120;
+    static float content_h = 900;
+    app->scroll = std::clamp(app->scroll - GetMouseWheelMove() * 40, 0.f, std::max(0.f, content_h - (H - top)));
+    BeginScissorMode(0, int(top), int(W), int(H - top));
+    float x = 40, cx = 460, y = 140 - app->scroll, row = 64;
+    float y0 = y;
     auto label = [&](const std::string& l, const std::string& hint = "") {
         ui::text(l, x, y + 4, 22, col::text, true);
         if (!hint.empty()) ui::text(hint, x, y + 32, 15, col::dim);
@@ -714,11 +720,21 @@ void draw_settings(double now) {
 
     ui::text("Economia", x, y, 26, col::gold, true);
     y += 44;
+    label("Inflazione automatica", "il prezzo dello svago segue quanto sei in ritardo sull'esame");
+    if (ui::toggle({cx, y + 4, 64, 34}, s.auto_rate)) {
+        save_settings_now();
+        refresh_inflation();
+        save_all();
+    }
+    y += row;
     label("Tasso di cambio", "minuti di studio per un minuto di svago");
     double& rate = app->profile.exchange_rate;
-    if (btn({cx, y, 44, 44}, "-", rate > 0.5, col::panel_hi)) rate = std::max(0.5, rate - 0.25), save_all();
+    bool manual = !s.auto_rate;
+    if (btn({cx, y, 44, 44}, "-", manual && rate > 0.5, col::panel_hi)) rate = std::max(0.5, rate - 0.25), save_all();
     ui::text_center(ui::fmt_num(rate, 2), cx + 80, y + 8, 26, col::text, true);
-    if (btn({cx + 116, y, 44, 44}, "+", rate < 10, col::panel_hi)) rate = std::min(10.0, rate + 0.25), save_all();
+    if (btn({cx + 116, y, 44, 44}, "+", manual && rate < 10, col::panel_hi)) rate = std::min(10.0, rate + 0.25), save_all();
+    content_h = y + 80 - y0 + 20;
+    EndScissorMode();
     (void)now;
 }
 
@@ -728,9 +744,15 @@ void draw_shop(double now) {
     float W = float(GetScreenWidth());
     draw_title("META SHOP");
     ui::text("Score disponibile: " + ui::fmt_num(app->profile.score), 44, 92, 24, col::text, true);
-    ui::text("1 minuto di svago = " + ui::fmt_num(app->profile.exchange_rate, 2) +
-                 " minuti di studio. Il prezzo segue la durata media reale.",
-             44, 124, 18, col::dim);
+    const Pressure& p = app->pressure;
+    std::string rate = "1 minuto di svago = " + ui::fmt_num(app->profile.exchange_rate, 2) + " minuti di studio";
+    if (app->settings.auto_rate && p.days_left >= 0)
+        rate += "  ·  " + p.world + " tra " + std::to_string(p.days_left) + " giorni: servono " +
+                ui::fmt_num(p.needed_per_day, 0) + " min al giorno, ne fai " + ui::fmt_num(p.actual_per_day, 0) +
+                (p.pressure > 1.05 ? " (prezzi in salita)" : p.pressure < 0.95 ? " (prezzi in calo)" : "");
+    else if (app->settings.auto_rate)
+        rate += "  ·  nessun esame con data: tasso neutro";
+    ui::text(rate, 44, 124, 17, p.pressure > 1.05 ? col::orange : col::dim);
     draw_back(W);
     if (!app->shop_error.empty()) ui::text(app->shop_error, 44, 170, 20, col::red);
 

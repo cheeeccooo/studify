@@ -13,6 +13,7 @@ struct Settings {
     std::string model_bulk = "sonnet";  // sub-agenti che indicizzano pagine ed esercizi
     std::string model_fast = "haiku";   // sub-agenti di ricognizione: classificano i file
     int parallel_jobs = 6;              // sub-agenti in parallelo
+    bool auto_rate = true;              // tasso di cambio del meta shop calcolato dall'inflazione
 };
 
 } // namespace st

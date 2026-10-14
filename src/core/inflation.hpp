@@ -1,0 +1,31 @@
+#pragma once
+#include <string>
+
+#include "world/world.hpp"
+
+// Inflazione (DESIGN.md §13): quanto si è in ritardo sull'esame decide quanto costa lo svago.
+// pressione = ritmo necessario / ritmo reale. Sopra 1 si è in ritardo.
+namespace st {
+
+struct Pressure {
+    std::string world;
+    int days_left = -1;          // -1: nessuna data d'esame
+    double remaining_minutes = 0; // studio stimato che manca (teoria, esercizi, Demiurgo)
+    double needed_per_day = 0;
+    double actual_per_day = 0;
+    double pressure = 1;
+};
+
+constexpr double kBaseExchangeRate = 2.0;
+
+// Minuti studiati negli ultimi `days` giorni, dal log degli eventi (stanze completate).
+double study_minutes_last_days(const std::string& log_path, double now, int days);
+// Giorni interi da adesso alla data AAAA-MM-GG (almeno 1 se nel futuro, -1 se non valida o passata).
+int days_until_date(const std::string& date, double now);
+Pressure world_pressure(const World& w, const WorldProgress& p, double actual_per_day, double now);
+// Tasso di cambio del meta shop dato la pressione più alta tra i world
+double exchange_rate_for(double pressure);
+// Moltiplicatore delle coins in run: sotto pressione si guadagna di più
+double coin_multiplier_for(double pressure);
+
+} // namespace st

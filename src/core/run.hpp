@@ -202,6 +202,7 @@ struct Game {
     Profile* profile = nullptr;
     Run run;
     Logger log = [](const std::string&, const nlohmann::json&) {};
+    double coin_multiplier = 1.0; // inflazione: sotto pressione si guadagnano più coins
 };
 
 std::vector<std::vector<Node>> generate_floors(uint64_t seed);

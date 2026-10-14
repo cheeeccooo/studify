@@ -71,7 +71,6 @@ Rispetto al design completo, in attesa delle tappe successive:
 - Il boss di fine piano usa i quesiti d'esame originali. Il materiale AGGIUNTO per le lacune (esercizi generati in
   LaTeX) non c'è ancora: in LaTeX per ora c'è solo la prova del boss finale.
 - Il megatoken cade raramente dalle stanze (1%, 3% da quelle grandi).
-- Il tasso di cambio del meta shop non è ancora calcolato dall'inflazione: si regola a mano nei Settings.
 - Cleared room si attiva dopo il primo minuto.
 
 ## Il Demiurgo da terminale
