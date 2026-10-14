@@ -82,7 +82,7 @@ int count_material(const std::string& dir) {
 void draw_start(double now) {
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     ui::text("STUDIFY", 60, 50, 92, col::gold, true);
-    ui::text("studio roguelike", 66, 150, 22, col::dim);
+    ui::text("studio roguelike  ·  " STUDIFY_VERSION, 66, 150, 22, col::dim);
 
     float x = 60, y = 220, w = 380, h = 62, gap = 76;
     if (run_active()) {

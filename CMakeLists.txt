@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
-project(Studify CXX C)
+project(Studify VERSION 1.0.0 LANGUAGES CXX C)
+set(STUDIFY_VERSION_LABEL "V1 beta")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -117,7 +118,7 @@ else()
     add_custom_command(TARGET studify POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PDFium_LIBRARY} $<TARGET_FILE_DIR:studify>)
 endif()
-target_compile_definitions(studify PRIVATE STUDIFY_ROOT="${CMAKE_SOURCE_DIR}")
+target_compile_definitions(studify PRIVATE STUDIFY_ROOT="${CMAKE_SOURCE_DIR}" STUDIFY_VERSION="${STUDIFY_VERSION_LABEL}")
 studify_warnings(studify)
 if(APPLE AND STUDIFY_SYSTEM_DEPS)
     target_link_libraries(studify PRIVATE "-framework Cocoa" "-framework IOKit" "-framework OpenGL")

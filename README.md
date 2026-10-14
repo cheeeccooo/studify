@@ -2,6 +2,22 @@
 
 Studio trasformato in un roguelike. Le regole complete sono in [DESIGN.md](DESIGN.md).
 
+## Primi passi
+
+1. **Installa** (vedi sotto) e fai il login a Claude Code una volta: apri un terminale e lancia `claude`.
+2. **Avvia** con `play.sh` (Mac, Linux) o `play.bat` (Windows).
+3. **Crea un world**: *Worlds* → *Crea nuovo world*. Dai un nome alla materia, trascina sulla finestra la cartella con
+   tutto il materiale del corso (libri, dispense, schede, esami, soluzioni) e, se la sai, la data dell'esame.
+   *Evoca il Demiurgo*: legge tutto e costruisce il world. Per un corso intero servono 20-40 minuti; puoi chiudere
+   l'app, riprende da solo. Se il limite di utilizzo di Claude finisce, aspetta il reset e riparte.
+4. **Gioca**: dal world, *Inizia run*. Sulla mappa scegli il percorso; le stanze nemico possono essere teoria
+   (leggi fino alla pagina indicata, il PDF è nell'app), esercizi o hardcore (con autocorrezione). A fine piano c'è il
+   boss. Lo score si incassa solo finendo la run; nel *Meta shop* lo spendi in svago.
+5. **Il traguardo**: con tutte le lezioni fatte e ogni capacità allenata, nel world compare *Evoca il Demiurgo*: scrive
+   la sua prova d'esame, e batterlo vale il **platino**. Il **Dead God** è fare ogni singola cosa.
+
+Per poco materiale o un capitolo solo c'è la *Partita rapida*: una run unica con checkpoint, chiusa dall'Enigmista.
+
 ## Installazione
 
 Clona o copia la cartella, poi:
