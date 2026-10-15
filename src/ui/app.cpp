@@ -267,12 +267,14 @@ bool delete_world(const std::string& dir, std::string* error) {
         *error = "C'è una run in corso su questo world: abbandonala prima";
         return false;
     }
+    // Il Demiurgo di questa finestra si ferma prima del controllo: il suo file di lock risulterebbe
+    // "un'altra finestra". Fermandosi lo rimuove.
+    if (app->demiurge && app->demiurge->world_dir() == dir) app->demiurge.reset();
     if (ai::busy_elsewhere(dir)) {
         *error = "Il Demiurgo ci sta lavorando in un'altra finestra";
         return false;
     }
-    // Ferma chi ci sta lavorando e chiude i file aperti, che su Windows bloccherebbero l'eliminazione
-    if (app->demiurge && app->demiurge->world_dir() == dir) app->demiurge.reset();
+    // Chiude i file aperti, che su Windows bloccherebbero l'eliminazione
     if (app->forge && app->forge->world_dir() == dir) app->forge.reset();
     ui::pdf_close(app->lib_view);
     if (this_run) {
