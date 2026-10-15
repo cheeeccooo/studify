@@ -67,7 +67,9 @@ public:
     Demiurge(const Demiurge&) = delete;
     Demiurge& operator=(const Demiurge&) = delete;
 
-    void start();
+    // ignore_wait: riparte subito anche se un limite di utilizzo salvato chiederebbe di aspettare
+    // (per esempio dopo il login con un altro account)
+    void start(bool ignore_wait = false);
     void stop(); // interrompe i sub-agenti e aspetta
     Status status() const;
     const std::string& world_dir() const { return world_dir_; }

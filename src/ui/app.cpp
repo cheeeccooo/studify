@@ -253,14 +253,18 @@ void handle_events(const std::vector<Event>& events) {
     if (!events.empty()) save_all();
 }
 
-void start_demiurge(const std::string& world_dir) {
+void start_demiurge(const std::string& world_dir, bool ignore_wait) {
     if (app->demiurge && app->demiurge->status().running) {
-        if (app->demiurge->world_dir() == world_dir) return;
-        show_toast("Il Demiurgo sta già costruendo un altro world: aspetta che finisca");
-        return;
+        if (app->demiurge->world_dir() == world_dir) {
+            if (!ignore_wait) return;
+            app->demiurge->stop(); // riparte subito, senza aspettare il reset del limite
+        } else {
+            show_toast("Il Demiurgo sta già costruendo un altro world: aspetta che finisca");
+            return;
+        }
     }
     app->demiurge = std::make_unique<ai::Demiurge>(app->root, world_dir, app->settings);
-    app->demiurge->start();
+    app->demiurge->start(ignore_wait);
 }
 
 bool delete_world(const std::string& dir, std::string* error) {

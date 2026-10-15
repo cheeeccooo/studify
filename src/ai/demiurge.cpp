@@ -225,7 +225,7 @@ Demiurge::Demiurge(std::string root, std::string world_dir, Settings settings)
 
 Demiurge::~Demiurge() { stop(); }
 
-void Demiurge::start() {
+void Demiurge::start(bool ignore_wait) {
     if (thread_.joinable()) {
         if (status().running) return;
         thread_.join();
@@ -244,8 +244,8 @@ void Demiurge::start() {
         st_.failed = false;
         st_.error.clear();
         // Un'attesa salvata da una sessione precedente vale ancora
-        if (st_.waiting_until > now_s()) limit_until_ = st_.waiting_until;
-        else st_.waiting_until = 0;
+        if (st_.waiting_until > now_s() && !ignore_wait) limit_until_ = st_.waiting_until;
+        else st_.waiting_until = 0, limit_until_ = 0;
     }
     {
         std::ofstream(lock_path(world_dir_)) << std::to_string(now_s());

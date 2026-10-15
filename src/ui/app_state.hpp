@@ -169,7 +169,7 @@ void park_run();                             // partita rapida: salva al checkpo
 bool resume_parked(const std::string& dir);  // riprende una partita rapida salvata
 void spawn_confetti(int n);
 void handle_events(const std::vector<Event>& events);
-void start_demiurge(const std::string& world_dir);
+void start_demiurge(const std::string& world_dir, bool ignore_wait = false);
 // Elimina un world o una partita rapida con tutto il suo contenuto. false con *error se non si può.
 bool delete_world(const std::string& dir, std::string* error);
 ai::Status demiurge_status(const std::string& world_dir);

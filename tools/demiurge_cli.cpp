@@ -21,7 +21,7 @@ using namespace st;
 static int run(const std::string& world_dir) {
     Settings settings;
     ai::Demiurge d(STUDIFY_ROOT, world_dir, settings);
-    d.start();
+    d.start(true); // da terminale si riparte subito: chi lo lancia sa se il limite è passato
     size_t printed = 0;
     while (true) {
         std::this_thread::sleep_for(std::chrono::seconds(2));

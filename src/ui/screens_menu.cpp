@@ -270,7 +270,8 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
         ui::text("Limite di utilizzo di Claude raggiunto: " + ai::agent_name(q, false) + " riposa" + (when.empty() ? "" : " e riprende " + when) + ".",
                  x, y, 20, col::orange, true);
         y += 28;
-        ui::text("Il lavoro fatto è salvato. Puoi chiudere l'app: riprenderà da qui al prossimo avvio.", x, y, 17, col::dim);
+        ui::text("Il lavoro fatto è salvato. Se hai cambiato account Claude puoi riprovare subito.", x, y, 17, col::dim);
+        if (btn({r.x + r.width - 220, y - 30, 196, 40}, "RIPROVA ORA", true, col::purple, 17)) start_demiurge(dir, true);
         y += 32;
     }
     if (s.failed) {
@@ -288,8 +289,9 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
         if (mine && btn({40, by, 260, 60}, "FERMA", true, col::orange, 24)) app->demiurge->stop();
         ui::text("Puoi usare l'app mentre lavora. Se la chiudi, riprende al prossimo avvio.", 320, by + 20, 18, col::dim);
     } else {
-        if (btn({40, by, 340, 60}, s.failed ? "RIPROVA" : "RIPRENDI IL DEMIURGO", !app->claude_version.empty(), col::purple, 22))
-            start_demiurge(dir);
+        if (btn({40, by, 340, 60}, s.failed ? "RIPROVA" : q ? "RIPRENDI L'ENIGMISTA" : "RIPRENDI IL DEMIURGO",
+                !app->claude_version.empty(), col::purple, 22))
+            start_demiurge(dir, true);
         if (app->claude_version.empty()) ui::text("Claude Code non trovato (Settings)", 400, by + 20, 18, col::orange);
     }
 }
