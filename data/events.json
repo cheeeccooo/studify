@@ -144,5 +144,19 @@
         ] },
       { "label": "Aspetta che torni la luce", "outcomes": [{ "p": 1, "text": "Torna la luce. Il pavimento è vuoto." }] }
     ]
+  },
+  {
+    "id": "planimetria",
+    "title": "La planimetria del piano",
+    "text": "Appesa vicino alle scale c'è una planimetria scarabocchiata da chi è passato prima di te: qualcuno ha segnato le aule più dure con un teschio.",
+    "choices": [
+      { "label": "Copiala per 5 coins", "cost": { "coins": 5 },
+        "outcomes": [{ "p": 1, "text": "Ora sai cosa c'è dietro ogni porta di questo piano.", "reveal": true }] },
+      { "label": "Dacci un'occhiata veloce", "outcomes": [
+          { "p": 0.5, "text": "Te la ricordi abbastanza bene: il piano non ha più segreti.", "reveal": true },
+          { "p": 0.5, "text": "Troppi scarabocchi, non ci capisci niente." }
+        ] },
+      { "label": "Prosegui", "outcomes": [{ "p": 1, "text": "Le sorprese fanno parte del gioco." }] }
+    ]
   }
 ]

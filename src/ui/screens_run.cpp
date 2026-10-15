@@ -125,9 +125,10 @@ bool draw_room_reader(double now) {
     float sw = 340, x = 24, top = 116, w = sw - 24;
     ui::pdf_draw(app->room_view, {sw + 16, top, W - sw - 32, H - top - 16});
 
-    std::string kind = room.size == RoomSize::Big ? "STANZA GRANDE" : "STANZA";
+    std::string kind = room_title(room);
     if (room.calibration) kind += " · calibrazione";
     ui::text(kind, x, top + 4, 18, col::dim, true);
+    draw_hardcore_badge(x + ui::measure(kind, 18, true).x + 12, top + 4);
     // Numeri come sono stampati sulle pagine (un capitolo estratto da un libro parte da più avanti)
     const Page& last = page_at(room.to_page - 1);
     const Page& first = page_at(room.from_page);
@@ -231,10 +232,26 @@ st::pdf::Composed composed_of(const std::string& pdf) {
 
 std::string room_title(const Room& room) {
     if (app->game.run.final_boss) return app->game.run.final_enigmista ? "L'ENIGMISTA" : "IL DEMIURGO";
-    if (room.boss) return room.kind == RoomKind::Hardcore ? "BOSS HARDCORE" : "BOSS DEL PIANO";
-    if (room.kind == RoomKind::Hardcore) return "STANZA HARDCORE";
-    if (room.kind == RoomKind::Exercises) return room.size == RoomSize::Big ? "ESERCIZI · STANZA GRANDE" : "STANZA DI ESERCIZI";
+    if (room.boss) return room.kind == RoomKind::Lives ? "BOSS · A VITE" : "BOSS · A TEMPO";
+    std::string big = room.size == RoomSize::Big ? " · GRANDE" : "";
+    if (room.kind == RoomKind::Lives) return "ESERCIZI A VITE" + big;
+    if (room.kind == RoomKind::Exercises) return "ESERCIZI A TEMPO" + big;
     return room.size == RoomSize::Big ? "STANZA GRANDE" : "STANZA";
+}
+
+float draw_hardcore_badge(float x, float y) {
+    if (!app->game.run.room.hardcore) return 0;
+    float pulse = 0.5f + 0.5f * std::sin(float(GetTime()) * 6);
+    Vector2 m = ui::measure("HARDCORE", 16, true);
+    Rectangle b{x, y - 3, m.x + 18, 24};
+    DrawRectangleRounded(b, 0.35f, 6, ColorLerp(Color{150, 20, 24, 255}, Color{220, 40, 40, 255}, pulse));
+    DrawRectangleRoundedLinesEx(b, 0.35f, 6, 2, col::gold);
+    ui::text("HARDCORE", x + 9, y, 16, col::text, true);
+    if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), b))
+        ui::text(app->game.run.room.kind == RoomKind::Lives ? "ogni errore costa un cuore intero  ·  +50% score, +1 token"
+                                              : "30% di tempo in meno  ·  +50% score, +1 token",
+                 x, y + 26, 15, col::red);
+    return b.width + 8;
 }
 
 // Elenco degli esercizi nella colonna: clic per andare al testo (o alla soluzione)
@@ -308,6 +325,7 @@ void draw_exercise_room(double now) {
     draw_exercise_view({sw + 16, top, W - sw - 32, H - top - 16}, app->ex_pdf, c);
 
     ui::text(room_title(room), x, top + 4, 18, room.boss ? col::purple : col::dim, true);
+    draw_hardcore_badge(x + ui::measure(room_title(room), 18, true).x + 12, top + 4);
     std::string head = std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi");
     if (r.final_boss) head = "voto minimo " + std::to_string(r.final_target) + "/30";
     ui::text(head, x, top + 28, 32, room.boss ? col::purple : col::gold, true);
@@ -315,7 +333,7 @@ void draw_exercise_room(double now) {
     y += draw_exercise_list(x, y, w, H - y - 420, false, c) + 10;
 
     double el = room_elapsed(r, now);
-    if (room.kind == RoomKind::Hardcore) {
+    if (room.kind == RoomKind::Lives) {
         ui::text(ui::fmt_time(el), x, y, 60, col::text, true);
         y += 70;
         ui::text_wrapped("Nessun tempo da battere: ogni errore costa mezzo cuore.", x, y, w, 16, col::orange, 2);
@@ -374,8 +392,8 @@ void draw_correction(double now) {
     int marked = int(std::count_if(app->marks.begin(), app->marks.end(), [](int m) { return m >= 0; }));
     int wrong = int(std::count(app->marks.begin(), app->marks.end(), 0));
     std::string info = std::to_string(marked) + " / " + std::to_string(app->marks.size()) + " valutati";
-    if (room.kind == RoomKind::Hardcore && wrong) info += "  ·  costo: " + std::to_string(wrong) + " mezzi cuori";
-    ui::text(info, x, y, 17, room.kind == RoomKind::Hardcore && wrong ? col::orange : col::dim);
+    if (room.kind == RoomKind::Lives && wrong) info += "  ·  costo: " + std::to_string(wrong) + " mezzi cuori";
+    ui::text(info, x, y, 17, room.kind == RoomKind::Lives && wrong ? col::orange : col::dim);
     y += 30;
     ui::text_wrapped("Sii onesto: il gioco si fida di te.", x, y, w, 15, col::dim, 1);
     y += 30;
@@ -411,11 +429,13 @@ void draw_room(double now, float top) {
     ui::text_center(kind, cx, top, 22, col::dim, true);
     const Page& last = page_at(room.to_page - 1);
     const Page& first = page_at(room.from_page);
-    ui::text_center("Arriva a pagina " + std::to_string(last.page), cx, top + 30, 50, col::gold, true);
-    std::string sub = "da pagina " + std::to_string(first.page) + "  ·  " + std::to_string(room.to_page - room.from_page) +
-                      " pagine  ·  " + std::filesystem::path(first.source).filename().string();
-    ui::text_center(sub, cx, top + 88, 20, col::dim);
     std::string pdf = app->world.resolve(first.source);
+    ui::text_center("Arriva a pagina " + std::to_string(ui::pdf_printed_page(pdf, last.page)), cx, top + 30, 50, col::gold,
+                    true);
+    std::string sub = "da pagina " + std::to_string(ui::pdf_printed_page(pdf, first.page)) + "  ·  " +
+                      std::to_string(room.to_page - room.from_page) + " pagine  ·  " +
+                      std::filesystem::path(first.source).filename().string();
+    ui::text_center(sub, cx, top + 88, 20, col::dim);
     if (!pdf.empty() && btn({W - 210, top + 26, 180, 46}, "APRI FILE", true, col::blue, 20)) proc::open_with_system(pdf);
     if (const Topic* tp = app->world.topic(last.topic)) ui::text_center(tp->title, cx, top + 114, 20, col::text);
 
@@ -624,7 +644,7 @@ void draw_overlay(double now) {
     const RoomResult& lc = app->last_clear;
     float extra = app->overlay == Overlay::Clear
                       ? 38.f * float(lc.megatoken + lc.checkpoint + (lc.questions > 0) + (lc.bonus > 0) + (lc.coins > 0) +
-                                     (lc.kind == RoomKind::Hardcore ? -1 : 0)) +
+                                     (lc.kind == RoomKind::Lives ? -1 : 0)) +
                             (lc.loot.empty() ? 0.f : 30.f * float(std::min<size_t>(3, 1 + lc.loot.size() / 4)) + 8)
                       : 0.f;
     Rectangle box{cx - 330, H / 2 - 210 - extra / 2, 660, 420 + extra};
@@ -645,7 +665,7 @@ void draw_overlay(double now) {
             y += 38;
         };
         line("Il tuo tempo", ui::fmt_time(res.actual_seconds), col::text);
-        if (res.kind != RoomKind::Hardcore) {
+        if (res.kind != RoomKind::Lives) {
             line("Tempo da battere", ui::fmt_time(res.hidden_seconds), col::text);
             line("Risultato", res.beaten ? "BATTUTO!" : "FUORI TEMPO", res.beaten ? col::green : col::orange);
         }

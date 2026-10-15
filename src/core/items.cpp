@@ -23,7 +23,7 @@ std::string random_item(Rng& rng, bool shop, int max_rarity, const std::vector<s
     std::vector<std::pair<const ItemDef*, double>> pool;
     double total = 0;
     for (const auto& d : defs) {
-        if ((shop ? !d.in_shop : !d.in_treasure) || d.rarity > max_rarity || owned_has(exclude, d.id)) continue;
+        if (d.in_devil || (shop ? !d.in_shop : !d.in_treasure) || d.rarity > max_rarity || owned_has(exclude, d.id)) continue;
         double w = d.rarity == 1 ? 3 : d.rarity == 2 ? 1.5 : 0.5;
         pool.emplace_back(&d, w);
         total += w;
@@ -39,7 +39,7 @@ std::string random_item(Rng& rng, bool shop, int max_rarity, const std::vector<s
 
 Offer pickup(Rng& rng) {
     double x = rng.uniform();
-    if (x < 0.30) return {Goods::Coins, "", rng.irange(3, 8)};
+    if (x < 0.30) return {Goods::Coins, "", rng.irange(2, 5)};
     if (x < 0.50) return {Goods::Heart, "", 1};
     if (x < 0.65) return {Goods::Key, "", 1};
     if (x < 0.80) return {Goods::Bomb, "", 1};
@@ -63,7 +63,9 @@ bool load_item_defs(const std::string& path) {
             d.price = j.value("price", 20);
             d.rarity = j.value("rarity", 1);
             d.in_shop = j.value("shop", true);
-            d.in_treasure = j.value("treasure", true);
+            d.in_devil = j.value("devil", false);
+            d.in_shop = d.in_devil ? false : d.in_shop;
+            d.in_treasure = d.in_devil ? false : j.value("treasure", true);
             defs.push_back(d);
         }
     } catch (const nlohmann::json::exception&) {
@@ -150,16 +152,36 @@ std::vector<Offer> shop_stock(uint64_t seed, const std::vector<std::string>& own
         taken.push_back(id);
         out.push_back({Goods::Item, id, 1, item_def(id)->price});
     }
-    out.push_back({Goods::Heart, "", 1, 6});
-    out.push_back(rng.chance(0.5) ? Offer{Goods::Key, "", 1, 5} : Offer{Goods::Bomb, "", 1, 5});
-    if (has_active) out.push_back({Goods::Battery, "", 1, 9});
-    out.push_back({Goods::Token, "", 1, 30});
-    out.push_back({Goods::Score, "", 10, 20});
-    out.push_back({Goods::Sack, "", 1, 9});
-    if (rng.chance(0.45)) out.push_back({Goods::Chest, "", 1, 24});
-    if (rng.chance(0.06)) out.push_back({Goods::Vault, "", 1, 70});
+    out.push_back({Goods::Heart, "", 1, 10});
+    out.push_back(rng.chance(0.5) ? Offer{Goods::Key, "", 1, 9} : Offer{Goods::Bomb, "", 1, 9});
+    if (has_active) out.push_back({Goods::Battery, "", 1, 14});
+    out.push_back({Goods::Token, "", 1, 25});
+    out.push_back({Goods::Score, "", 10, 30});
+    out.push_back({Goods::Sack, "", 1, 16});
+    if (rng.chance(0.45)) out.push_back({Goods::Chest, "", 1, 40});
+    if (rng.chance(0.06)) out.push_back({Goods::Vault, "", 1, 110});
     if (discount)
         for (auto& o : out) o.price = std::max(1, int(std::lround(o.price * 0.85)));
+    return out;
+}
+
+std::vector<std::string> devil_choice(uint64_t seed, const std::vector<std::string>& owned) {
+    Rng rng(seed, 66);
+    std::vector<std::string> pool, out, taken = owned;
+    for (const auto& d : defs)
+        if (d.in_devil && !owned_has(owned, d.id)) pool.push_back(d.id);
+    for (int i = 0; i < 3 && !pool.empty(); ++i) {
+        size_t k = size_t(rng.irange(0, int(pool.size()) - 1));
+        out.push_back(pool[k]);
+        taken.push_back(pool[k]);
+        pool.erase(pool.begin() + long(k));
+    }
+    while (out.size() < 3) { // pool esaurito: item rari
+        std::string id = random_item(rng, false, 3, taken);
+        if (id.empty()) break;
+        out.push_back(id);
+        taken.push_back(id);
+    }
     return out;
 }
 

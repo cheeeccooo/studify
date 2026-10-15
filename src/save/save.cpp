@@ -141,7 +141,7 @@ void save_run(const std::string& path, const Run& r) {
         json fl = json::array();
         for (const auto& n : f)
             fl.push_back({{"type", int(n.type)}, {"size", int(n.size)}, {"layer", n.layer}, {"lane", n.lane},
-                          {"next", n.next}, {"roll", n.roll}});
+                          {"next", n.next}, {"roll", n.roll}, {"hardcore", n.hardcore}});
         floors.push_back(fl);
     }
     json shop = json::array();
@@ -156,7 +156,7 @@ void save_run(const std::string& path, const Run& r) {
         {"est_minutes", r.room.est_minutes}, {"hidden_seconds", r.room.hidden_seconds},
         {"calibration", r.room.calibration}, {"clock", timer_to_json(r.room.clock)},
         {"halves_lost", r.room.halves_lost}, {"revealed", r.room.revealed}, {"damage", r.room.damage},
-        {"points", r.room.points},
+        {"points", r.room.points}, {"hardcore", r.room.hardcore},
     };
     json j = {
         {"seed", std::to_string(r.seed)}, // stringa: un uint64 non sta in un double JSON
@@ -184,9 +184,11 @@ void save_run(const std::string& path, const Run& r) {
         {"event_result", r.event_result},
         {"seen_events", r.seen_events},
         {"secret", r.secret},
+        {"revealed_floor", r.revealed_floor},
         {"devil", devil},
         {"angel", r.angel},
         {"plays", r.plays},
+        {"sigil_used", r.sigil_used},
         {"final_boss", r.final_boss},
         {"final_dir", r.final_dir},
         {"final_target", r.final_target},
@@ -248,6 +250,7 @@ std::optional<Run> load_run(const std::string& path) {
                 node.lane = n.value("lane", 0.f);
                 node.next = n.value("next", std::vector<int>{});
                 node.roll = n.value("roll", 0.f);
+                node.hardcore = n.value("hardcore", false);
             }
             fl.push_back(node);
         }
@@ -278,10 +281,12 @@ std::optional<Run> load_run(const std::string& path) {
     r.event_result = j.value("event_result", "");
     r.seen_events = j.value("seen_events", std::vector<std::string>{});
     r.secret = j.value("secret", false);
+    r.revealed_floor = j.value("revealed_floor", -1);
     for (const auto& d : j.value("devil", json::array()))
         r.devil.push_back({d.value("item", ""), d.value("tokens", 0), d.value("hearts", 0), d.value("slots", 0), d.value("taken", false)});
     r.angel = j.value("angel", false);
     r.plays = j.value("plays", 0);
+    r.sigil_used = j.value("sigil_used", false);
     r.final_boss = j.value("final_boss", false);
     r.final_dir = j.value("final_dir", "");
     r.final_target = j.value("final_target", 18);
@@ -311,6 +316,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.room.revealed = room.value("revealed", false);
     r.room.damage = room.value("damage", 0);
     r.room.points = room.value("points", std::vector<int>{});
+    r.room.hardcore = room.value("hardcore", false);
     r.in_room = j.value("in_room", false);
     r.between = timer_from_json(j.at("between"));
     r.between_applied = j.value("between_applied", 1.0);

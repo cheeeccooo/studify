@@ -11,7 +11,7 @@ Studio trasformato in un roguelike. Le regole complete sono in [DESIGN.md](DESIG
    *Evoca il Demiurgo*: legge tutto e costruisce il world. Per un corso intero servono 20-40 minuti; puoi chiudere
    l'app, riprende da solo. Se il limite di utilizzo di Claude finisce, aspetta il reset e riparte.
 4. **Gioca**: dal world, *Inizia run*. Sulla mappa scegli il percorso; le stanze nemico possono essere teoria
-   (leggi fino alla pagina indicata, il PDF è nell'app), esercizi o hardcore (con autocorrezione). A fine piano c'è il
+   (leggi fino alla pagina indicata, il PDF è nell'app), esercizi a tempo o a vite (con autocorrezione); a volte una stanza è hardcore: più difficile, ma paga di più. A fine piano c'è il
    boss. Lo score si incassa solo finendo la run; nel *Meta shop* lo spendi in svago.
 5. **Il traguardo**: con tutte le lezioni fatte e ogni capacità allenata, nel world compare *Evoca il Demiurgo*: scrive
    la sua prova d'esame, e batterlo vale il **platino**. Il **Dead God** è fare ogni singola cosa.

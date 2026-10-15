@@ -90,6 +90,10 @@ void complete(Game& g, double now) {
 void die(Game& g, std::vector<Event>& events) {
     Run& r = g.run;
     double lost = r.score_unlocked / 2;
+    if (r.has("sigillo") && !r.sigil_used) {
+        r.sigil_used = true; // il Sigillo infernale prende il colpo una volta per run
+        lost = 0;
+    }
     r.score_locked += r.score_unlocked - lost;
     r.score_unlocked = 0;
     r.hearts = r.max_hearts;
@@ -148,13 +152,17 @@ void finish_room(Game& g, double now, RoomResult& res) {
     res.kind = room.kind;
     res.boss = room.boss;
     res.hidden_seconds = room.hidden_seconds;
+    // Hardcore e Patto di sangue: più score
+    if (room.hardcore) res.bonus += res.score_gain * 0.5, res.score_gain *= 1.5;
+    if (r.has("patto_sangue")) res.bonus += res.score_gain * 0.3, res.score_gain *= 1.3;
     // Token dal tempo di studio vero (non più di due volte la stima), più uno per il boss
     double studied = res.actual_seconds / 60.0;
     if (room.est_minutes > 0) studied = std::min(studied, room.est_minutes * 2);
     r.token_bank += studied;
     res.tokens = int(r.token_bank / kMinutesPerToken);
     r.token_bank -= res.tokens * kMinutesPerToken;
-    if (room.boss) res.tokens++;
+    if (room.boss) res.tokens += r.has("zoccolo") ? 3 : 1;
+    if (room.hardcore) res.tokens++;
     if (r.final_boss) res.tokens = res.final_won ? 5 : 0;
     Rng drop(r.seed, kSaltDrop + uint64_t(r.rooms_cleared));
     res.megatoken = drop.chance(room.boss ? 0.06 : room.size == RoomSize::Big ? 0.03 : 0.01);
@@ -164,8 +172,9 @@ void finish_room(Game& g, double now, RoomResult& res) {
     if (r.has("quadrifoglio")) res.megatoken = res.megatoken || drop.chance(room.boss ? 0.06 : 0.02);
 
     // Coins: un po' per ogni stanza, di più per i minuti, le risposte giuste e il boss
-    double coins = 2 + res.actual_seconds / 60.0 / 5.0 + drop.irange(0, 2) + res.correct * 2 + (room.boss ? 10 : 0);
+    double coins = 1 + res.actual_seconds / 60.0 / 8.0 + drop.irange(0, 1) + res.correct + (room.boss ? 6 : 0);
     if (r.has("calamita")) coins *= 1.5;
+    if (r.has("corno")) coins *= 2;
     coins *= g.coin_multiplier;
     res.coins = int(std::lround(coins));
     r.coins += res.coins;
@@ -174,12 +183,12 @@ void finish_room(Game& g, double now, RoomResult& res) {
     bool lucky = r.has("quadrifoglio");
     double luck = lucky ? 1.5 : 1.0;
     auto drop_one = [&](Goods kind, int amount) { gain(g, {kind, "", amount}, &res.loot); };
-    if (drop.chance(0.35)) {
+    if (drop.chance(0.18)) {
         double x = drop.uniform();
         drop_one(x < 0.3 ? Goods::Heart : x < 0.55 ? Goods::Key : x < 0.8 ? Goods::Bomb : Goods::Battery, 1);
     }
-    if (drop.chance((room.boss ? 0.5 : 0.10) * luck)) drop_one(Goods::Sack, 1);
-    if (drop.chance((room.boss ? 0.35 : 0.04) * luck)) drop_one(Goods::Chest, 1);
+    if (drop.chance((room.boss ? 0.35 : 0.06) * luck)) drop_one(Goods::Sack, 1);
+    if (drop.chance((room.boss ? 0.25 : 0.03) * luck)) drop_one(Goods::Chest, 1);
     if (drop.chance((room.boss ? 0.04 : 0.004) * luck)) drop_one(Goods::Vault, 1);
 
     r.score_unlocked += res.score_gain;
@@ -308,7 +317,9 @@ std::vector<Node> generate_floor(Rng& rng, bool allow_devil) {
         char kind = pattern[size_t(L)];
         if (kind == 'K') {
             by_layer[size_t(L)].push_back(int(nodes.size()));
-            nodes.push_back({NodeType::Boss, RoomSize::Big, L, 1.5f, {}, float(rng.uniform())});
+            Node boss{NodeType::Boss, RoomSize::Big, L, 1.5f, {}, float(rng.uniform())};
+            boss.hardcore = rng.chance(0.2);
+            nodes.push_back(boss);
             continue;
         }
         int count = rng.irange(2, 3);
@@ -325,6 +336,7 @@ std::vector<Node> generate_floor(Rng& rng, bool allow_devil) {
             case 'S':
                 n.type = NodeType::Enemy;
                 n.size = L > 0 && rng.chance(0.18) ? RoomSize::Big : RoomSize::Normal;
+                n.hardcore = L > 0 && rng.chance(0.12);
                 break;
             case 'B':
                 n.type = NodeType::Break;
@@ -432,7 +444,7 @@ std::vector<Event> update(Game& g, double now) {
     Run& r = g.run;
     switch (r.phase) {
     case Phase::Room: {
-        if (r.room.hidden_seconds <= 0) break; // hardcore: nessun tempo da battere
+        if (r.room.hidden_seconds <= 0) break; // a vite: nessun tempo da battere
         double elapsed = r.room.clock.elapsed(now);
         int intervals = int(std::floor(elapsed / r.room.hidden_seconds));
         while (r.room.halves_lost < intervals) {
@@ -530,13 +542,14 @@ RoomKind decide_kind(const Game& g, const Node& n, bool& boss) {
     double roll = n.roll;
     boss = n.type == NodeType::Boss;
     if (boss) {
-        if (any) return roll < 0.3 ? RoomKind::Hardcore : RoomKind::Exercises;
+        if (any) return roll < 0.5 ? RoomKind::Lives : RoomKind::Exercises;
         boss = false;
         return RoomKind::Theory;
     }
     if (!any || (theory && !has_open_exercises(g, "") && roll < 0.85)) return theory ? RoomKind::Theory : RoomKind::Exercises;
-    if (!theory) return roll < 0.25 ? RoomKind::Hardcore : RoomKind::Exercises;
-    return roll < 0.55 ? RoomKind::Theory : roll < 0.85 ? RoomKind::Exercises : RoomKind::Hardcore;
+    // Esercizi a tempo e a vite sono ugualmente probabili
+    if (!theory) return roll < 0.5 ? RoomKind::Lives : RoomKind::Exercises;
+    return roll < 0.5 ? RoomKind::Theory : roll < 0.75 ? RoomKind::Exercises : RoomKind::Lives;
 }
 
 // Contenuto della stanza (obiettivo di teoria o esercizi), tempo nascosto compreso.
@@ -577,8 +590,10 @@ void build_room(Game& g, Room& room, Rng& rng) {
     }
     room.est_minutes = est;
     room.calibration = calibration;
-    // L'hardcore non ha tempo: si paga sbagliando
-    room.hidden_seconds = room.kind == RoomKind::Hardcore ? 0 : est * 60.0 * (calibration ? 1.4 : random_factor);
+    // A vite non c'è tempo: si paga sbagliando. Hardcore: il 30% di tempo in meno; l'Occhio del diavolo ne dà di più
+    room.hidden_seconds = room.kind == RoomKind::Lives ? 0 : est * 60.0 * (calibration ? 1.4 : random_factor);
+    if (room.hardcore) room.hidden_seconds *= 0.7;
+    if (r.has("occhio_diavolo")) room.hidden_seconds *= 1.15;
 }
 
 } // namespace
@@ -605,6 +620,7 @@ bool enter_room(Game& g, double now) {
     const Node* n = r.current_node();
     Room room;
     room.size = n->size;
+    room.hardcore = n->hardcore;
     room.kind = decide_kind(g, *n, room.boss);
     if (n->type == NodeType::Boss && !room.boss) room.size = RoomSize::Big;
     build_room(g, room, rng);
@@ -645,7 +661,7 @@ RoomResult clear_room(Game& g, double now) {
     room.clock.stop(now);
     res.actual_seconds = room.clock.elapsed(now);
     res.hidden_seconds = room.hidden_seconds;
-    res.beaten = room.kind == RoomKind::Hardcore || res.actual_seconds <= room.hidden_seconds;
+    res.beaten = room.kind == RoomKind::Lives || res.actual_seconds <= room.hidden_seconds;
     res.kind = room.kind;
     res.boss = room.boss;
 
@@ -672,7 +688,7 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     Room& room = r.room;
     res.actual_seconds = room.clock.elapsed(now);
     res.hidden_seconds = room.hidden_seconds;
-    res.beaten = room.kind == RoomKind::Hardcore || res.actual_seconds <= room.hidden_seconds;
+    res.beaten = room.kind == RoomKind::Lives || res.actual_seconds <= room.hidden_seconds;
     res.questions = int(room.exercises.size());
     if (r.final_boss) {
         // Il voto in trentesimi, pesato sui punti di ogni quesito
@@ -706,13 +722,14 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     double minutes = res.actual_seconds / 60.0;
     int n = std::max(1, res.questions);
 
-    if (room.kind == RoomKind::Hardcore) {
+    if (room.kind == RoomKind::Lives) {
         // Ogni errore costa mezzo cuore, prima di incassare la stanza
         std::vector<Event> local;
-        for (int i = 0; i < res.questions - res.correct; ++i) {
-            room.halves_lost++;
-            lose_half(g, local);
-        }
+        for (int i = 0; i < res.questions - res.correct; ++i)
+            for (int h = 0; h < (room.hardcore ? 2 : 1); ++h) { // hardcore: un cuore intero per errore
+                room.halves_lost++;
+                lose_half(g, local);
+            }
         if (events) events->insert(events->end(), local.begin(), local.end());
         double capped = std::min(minutes, room.est_minutes * 1.5); // oltre 1,5 volte la stima i minuti non contano
         res.score_gain = capped / n * res.correct;
@@ -789,7 +806,7 @@ bool choose_node(Game& g, int index, double now) {
         std::vector<std::string> owned = r.items;
         if (!r.active.empty()) owned.push_back(r.active);
         Rng drng(r.seed, kSaltEvent + 50000 + salt);
-        for (const auto& id : treasure_choice(mix64(r.seed ^ (kSaltEvent + 7 + salt)), owned)) {
+        for (const auto& id : devil_choice(mix64(r.seed ^ (kSaltEvent + 7 + salt)), owned)) {
             DevilDeal d;
             d.item = id;
             const ItemDef* def = item_def(id);
@@ -977,6 +994,7 @@ bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Eve
         std::vector<Event> local;
         for (int i = 0; i < -out->hearts; ++i) lose_half(g, local);
         if (events) events->insert(events->end(), local.begin(), local.end());
+        if (out->reveal) r.revealed_floor = r.floor;
         if (out->secret) {
             // Stanza segreta: item migliori tra cui scegliere, più una cassa
             r.secret = true;
@@ -1162,6 +1180,8 @@ double room_elapsed(const Run& r, double now) { return r.room.clock.elapsed(now)
 double between_elapsed(const Run& r, double now) { return r.between.elapsed(now); }
 double break_remaining(const Run& r, double now) { return std::max(0.0, r.break_start + r.break_seconds - now); }
 double overrun_elapsed(const Run& r, double now) { return std::max(0.0, now - (r.break_start + r.break_seconds)); }
-bool time_revealed(const Run& r) { return r.room.halves_lost > 0 || r.room.revealed; }
+bool time_revealed(const Run& r) {
+    return r.room.halves_lost > 0 || r.room.revealed || (r.has("occhio_diavolo") && r.room.hidden_seconds > 0);
+}
 
 } // namespace st

@@ -242,12 +242,6 @@ bool room_is_quiz() {
     return true;
 }
 
-static std::string quiz_title(const Room& room) {
-    if (room.boss) return room.kind == RoomKind::Hardcore ? "BOSS HARDCORE" : "BOSS DEL PIANO";
-    if (room.kind == RoomKind::Hardcore) return "STANZA HARDCORE";
-    return room.size == RoomSize::Big ? "ESERCIZI · STANZA GRANDE" : "STANZA DI ESERCIZI";
-}
-
 void draw_quiz_room(double now) {
     Run& r = app->game.run;
     const Room& room = r.room;
@@ -256,14 +250,15 @@ void draw_quiz_room(double now) {
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
 
-    ui::text(quiz_title(room), x, top + 4, 18, room.boss ? col::purple : col::dim, true);
+    ui::text(room_title(room), x, top + 4, 18, room.boss ? col::purple : col::dim, true);
+    draw_hardcore_badge(x + ui::measure(room_title(room), 18, true).x + 12, top + 4);
     ui::text(std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi"), x, top + 28, 30,
              room.boss ? col::purple : col::gold, true);
     float y = top + 70;
     y += draw_list(q, x, y, w, H - y - 420, false) + 10;
 
     double el = room_elapsed(r, now);
-    if (room.kind == RoomKind::Hardcore) {
+    if (room.kind == RoomKind::Lives) {
         ui::text(ui::fmt_time(el), x, y, 56, col::text, true);
         y += 64;
         ui::text_wrapped("Nessun tempo da battere: ogni esercizio sbagliato costa mezzo cuore.", x, y, w, 16, col::orange, 2);
@@ -322,7 +317,7 @@ void draw_quiz_correction(double now) {
     std::string info = pending ? std::to_string(pending) + " esercizi con risposte aperte da valutare" : "Tutto valutato";
     ui::text_wrapped(info, x, y, w, 17, pending ? col::orange : col::green, 2);
     y += 30;
-    if (room.kind == RoomKind::Hardcore && wrong)
+    if (room.kind == RoomKind::Lives && wrong)
         ui::text("Costo: " + std::to_string(wrong) + " mezzi cuori", x, y, 17, col::orange), y += 26;
     ui::text_wrapped("I vero/falso si correggono da soli; le aperte le valuti tu, sulla soluzione. Sii onesto.", x, y, w, 15,
                      col::dim, 3);

@@ -46,6 +46,7 @@ bool load_event_defs(const std::string& path) {
                     out.text = o.value("text", "");
                     out.hearts = o.value("hearts", 0);
                     out.secret = o.value("secret", false);
+                    out.reveal = o.value("reveal", false);
                     for (const auto& gj : o.value("gain", nlohmann::json::array()))
                         out.gain.push_back({goods_from(gj.value("kind", "coins")), "", gj.value("amount", 1)});
                     ch.outcomes.push_back(out);

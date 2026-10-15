@@ -25,6 +25,7 @@ struct Fixture {
     Profile profile;
     Game g;
     double t = 1'000'000;
+    bool keep_hardcore = false; // di norma le stanze hardcore si spengono, per avere numeri prevedibili
 
     Fixture() {
         world.name = "test";
@@ -38,6 +39,9 @@ struct Fixture {
     std::vector<Event> tick(double dt) { t += dt; return update(g, t); }
     // Sceglie nodi sulla mappa (stanze prima di tutto) finché non entra in una stanza.
     bool enter() {
+        if (!keep_hardcore)
+            for (auto& fl : g.run.floors)
+                for (auto& n : fl) n.hardcore = false;
         for (int guard = 0; guard < 50 && g.run.phase == Phase::Intermezzo; ++guard) {
             auto ch = g.run.choices();
             if (ch.empty()) return false;
@@ -452,7 +456,7 @@ static void test_exercise_room_correction() {
     CHECK(f.g.run.phase == Phase::Intermezzo || f.g.run.phase == Phase::Completed);
 }
 
-static void test_hardcore_errors_cost_hearts() {
+static void test_lives_errors_cost_hearts() {
     Fixture f;
     add_exercises(f.world);
     f.progress.next_page = int(f.world.pages.size());
@@ -460,7 +464,7 @@ static void test_hardcore_errors_cost_hearts() {
     for (uint64_t seed = 1; seed < 40 && !found; ++seed) {
         f.progress.exercises.clear();
         start_run(f.g, seed, 0, f.t);
-        found = reach_kind(f, RoomKind::Hardcore, false);
+        found = reach_kind(f, RoomKind::Lives, false);
     }
     CHECK(found);
     CHECK(f.g.run.room.hidden_seconds == 0);
@@ -481,15 +485,101 @@ static void test_hardcore_errors_cost_hearts() {
     CHECK(r.score_gain <= f.g.run.room.est_minutes * 1.5 + 1e-6);
 }
 
+static void test_hardcore_rooms() {
+    // Il modificatore esce ogni tanto sulle stanze nemico e sui boss
+    int enemies = 0, hard = 0, bosses = 0, hard_bosses = 0;
+    for (uint64_t seed = 1; seed <= 200; ++seed)
+        for (const auto& fl : generate_floors(seed, 2))
+            for (const auto& n : fl) {
+                if (n.type == NodeType::Enemy) enemies++, hard += n.hardcore;
+                if (n.type == NodeType::Boss) bosses++, hard_bosses += n.hardcore;
+                if (n.type != NodeType::Enemy && n.type != NodeType::Boss) CHECK(!n.hardcore);
+            }
+    CHECK(hard > enemies / 20 && hard < enemies / 5);
+    CHECK(hard_bosses > bosses / 10 && hard_bosses < bosses / 3);
+
+    // A vite e hardcore: un cuore intero per errore, più score e un token in più
+    Fixture f;
+    f.keep_hardcore = true;
+    add_exercises(f.world);
+    f.progress.next_page = int(f.world.pages.size());
+    bool found = false;
+    for (uint64_t seed = 1; seed < 40 && !found; ++seed) {
+        f.progress.exercises.clear();
+        start_run(f.g, seed, 0, f.t);
+        found = reach_kind(f, RoomKind::Lives, false);
+    }
+    CHECK(found);
+    f.g.run.room.hardcore = true;
+    int hearts = f.g.run.hearts;
+    f.tick(10 * 60);
+    clear_room(f.g, f.t);
+    std::vector<bool> ok(f.g.run.room.exercises.size(), true);
+    ok[0] = false;
+    RoomResult r = submit_correction(f.g, f.t, ok);
+    CHECK(f.g.run.hearts == hearts - 2 || f.g.run.deaths > 0);
+    CHECK(r.bonus > 0);
+
+    // Teoria hardcore: il 30% di tempo in meno
+    Fixture a, b;
+    start_run(a.g, 5, 0, a.t);
+    start_run(b.g, 5, 0, b.t);
+    for (auto& fl : b.g.run.floors)
+        for (auto& n : fl) n.hardcore = n.type == NodeType::Enemy;
+    b.keep_hardcore = true;
+    CHECK(a.enter() && b.enter());
+    CHECK(b.g.run.room.hardcore && !a.g.run.room.hardcore);
+    CHECK(near(b.g.run.room.hidden_seconds, a.g.run.room.hidden_seconds * 0.7, 1e-3));
+    RoomResult ra = clear_room(a.g, a.t + 20 * 60), rb = clear_room(b.g, b.t + 20 * 60);
+    CHECK(rb.tokens == ra.tokens + 1);
+    CHECK(near(rb.score_gain, ra.score_gain * 1.5, 1e-6));
+}
+
+static void test_room_kind_odds() {
+    // Con teoria ed esercizi: metà teoria, il resto diviso alla pari tra a tempo e a vite
+    Fixture f;
+    add_exercises(f.world);
+    f.progress.next_page = int(f.world.pages.size()) / 2 + 1; // primo argomento finito: esercizi sbloccati
+    start_run(f.g, 2, 0, f.t);
+    int n[3] = {0, 0, 0};
+    for (int i = 0; i < 1000; ++i) {
+        Node node{NodeType::Enemy, RoomSize::Normal, 1, 0, {}, (float(i) + 0.5f) / 1000.f};
+        n[int(predict_kind(f.g, node))]++;
+    }
+    CHECK(n[int(RoomKind::Theory)] == 500);
+    CHECK(n[int(RoomKind::Exercises)] == 250);
+    CHECK(n[int(RoomKind::Lives)] == 250);
+}
+
+static void test_devil_pool() {
+    // Gli item del diavolo non escono dallo shop né dai tesori, e il diavolo ha solo i suoi
+    for (uint64_t seed = 1; seed < 300; ++seed) {
+        for (const auto& id : devil_choice(seed, {})) CHECK(item_def(id) && item_def(id)->in_devil);
+        for (const auto& id : treasure_choice(seed, {})) CHECK(!item_def(id)->in_devil);
+        for (const auto& o : shop_stock(seed, {}, true, false))
+            if (o.kind == Goods::Item) CHECK(!item_def(o.item)->in_devil);
+        for (const auto& o : open_container(Goods::Vault, seed, true, {}))
+            if (o.kind == Goods::Item) CHECK(!item_def(o.item)->in_devil);
+    }
+    CHECK(devil_choice(1, {}).size() == 3);
+}
+
 static void test_boss_uses_exam_questions() {
     Fixture f;
     add_exercises(f.world);
     f.progress.next_page = int(f.world.pages.size());
     start_run(f.g, 3, 0, f.t);
     bool found = false;
-    for (int tries = 0; tries < 2 && !found; ++tries)
-        found = reach_kind(f, RoomKind::Exercises, true) || reach_kind(f, RoomKind::Hardcore, true);
+    for (int guard = 0; guard < 200 && !found; ++guard) { // fino al primo boss, a tempo o a vite
+        if (!f.enter()) break;
+        found = f.g.run.room.boss;
+        if (found) break;
+        f.tick(5 * 60);
+        RoomResult rr = clear_room(f.g, f.t);
+        if (rr.needs_correction) submit_correction(f.g, f.t, std::vector<bool>(f.g.run.room.exercises.size(), true));
+    }
     CHECK(found);
+    CHECK(f.g.run.room.kind != RoomKind::Theory);
     for (const auto& id : f.g.run.room.exercises)
         for (const auto& e : f.world.exercises)
             if (e.id == id) CHECK(e.kind == "quesito_esame");
@@ -842,9 +932,9 @@ static void test_tokens_follow_study_time() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
     int total = 0;
-    for (int i = 0; i < 4; ++i) total += f.play_room(20 * 60).tokens; // 80 minuti
-    CHECK(total == 2);                                                 // 2 token, 20 minuti da parte
-    CHECK(near(f.g.run.token_bank, 20));
+    for (int m : {20, 20, 20, 10}) total += f.play_room(m * 60).tokens; // 70 minuti
+    CHECK(total == 3);                                                  // 3 token, 10 minuti da parte
+    CHECK(near(f.g.run.token_bank, 10));
 }
 
 static void test_locked_treasure() {
@@ -925,7 +1015,10 @@ int main() {
     test_unlocking();
     test_pick_prefers_new_then_wrong();
     test_exercise_room_correction();
-    test_hardcore_errors_cost_hearts();
+    test_lives_errors_cost_hearts();
+    test_hardcore_rooms();
+    test_room_kind_odds();
+    test_devil_pool();
     test_boss_uses_exam_questions();
     test_map_choices_and_floor_change();
     test_coins_and_drops();

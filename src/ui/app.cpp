@@ -477,6 +477,19 @@ int main() {
                           : kind == "mapbreak" ? NodeType::Break : kind == "mapevent" ? NodeType::Event
                           : kind == "mapgamble" ? NodeType::Gamble : kind == "mapdevil" ? NodeType::Devil : NodeType::Enemy;
             if (kind == "mapangel") r.angel = true;
+            if (kind == "map") // qualche stanza hardcore, per vederne la decorazione
+                for (auto& n : r.floors[0])
+                    if (n.type == NodeType::Boss || (n.type == NodeType::Enemy && n.layer % 4 == 1)) n.hardcore = true;
+            if (kind == "map") // e un diavolo, per vederne l'icona
+                for (auto& n : r.floors[0])
+                    if (n.type == NodeType::Break && n.layer >= 5) {
+                        n.type = NodeType::Devil;
+                        break;
+                    }
+            if (kind == "maphard") { // si entra subito in una stanza hardcore
+                for (auto& n : r.floors[0]) n.hardcore = n.type == NodeType::Enemy;
+                if (!r.choices().empty()) choose_node(app->game, r.choices()[0], now);
+            }
             if (want != NodeType::Enemy) {
                 // Il nodo voluto viene messo al primo strato, se il piano non ne ha uno raggiungibile
                 Node n{want, RoomSize::Normal, 0, 3, r.floors[0][0].next, 0.5f};

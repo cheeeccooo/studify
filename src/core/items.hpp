@@ -17,6 +17,7 @@ struct ItemDef {
     int rarity = 1; // 1 comune, 2 raro, 3 leggendario
     bool in_shop = true;
     bool in_treasure = true;
+    bool in_devil = false; // gli item del diavolo non si trovano altrove
 };
 
 // Carica data/items.json. Ritorna false (e lascia le definizioni vuote) se manca o non è valido.
@@ -44,5 +45,7 @@ std::vector<Offer> open_container(Goods kind, uint64_t seed, bool lucky, const s
 std::vector<Offer> shop_stock(uint64_t seed, const std::vector<std::string>& owned, bool has_active, bool discount);
 // Tre item tra cui scegliere in una stanza del tesoro.
 std::vector<std::string> treasure_choice(uint64_t seed, const std::vector<std::string>& owned);
+// Tre item del diavolo (solo dal suo pool; se finisce, item rari).
+std::vector<std::string> devil_choice(uint64_t seed, const std::vector<std::string>& owned);
 
 } // namespace st

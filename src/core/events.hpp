@@ -14,6 +14,7 @@ struct EventOutcome {
     std::vector<Offer> gain;
     int hearts = 0; // mezzi cuori: negativo = danno
     bool secret = false;
+    bool reveal = false; // mostra tipo e hardcore delle stanze del piano
 };
 
 struct EventChoice {

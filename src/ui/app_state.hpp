@@ -196,6 +196,8 @@ void draw_library(double now);
 void draw_run(double now);
 // Stanze di esercizi trascritti (screens_quiz.cpp)
 bool room_is_quiz();
+std::string room_title(const Room& room);
+float draw_hardcore_badge(float x, float y); // se la stanza è hardcore: etichetta pulsante, ritorna la larghezza
 void draw_quiz_room(double now);
 void draw_quiz_correction(double now);
 void draw_figure_window();

@@ -28,7 +28,7 @@ App personale di aiuto allo studio che trasforma lo studio in un roguelike alla 
 |---|---|---|---|
 | **Score** | Stanze nemico e boss (minuti di studio) | Meta shop, fuori dalla run | Incassato solo a run finita |
 | **Coins** | Stanze, eventi, azzardo | Shop interno, mendicanti, azzardo | Solo dentro la run |
-| **Token** | Uno ogni 30 minuti di studio effettivo, uno per boss, meta shop | Break room, patti col diavolo | Persistente |
+| **Token** | Uno ogni 20 minuti di studio effettivo, uno per boss, uno per stanza hardcore, meta shop | Break room, patti col diavolo | Persistente |
 | **Megatoken** | Forzieri, drop molto raro | Break da 30 minuti in qualsiasi momento | Persistente |
 | **Batterie** | Ricompense, shop interno | Ricaricano l'item attivo | Solo dentro la run |
 | **Cuori** | Inizio run, pickup, cure | Si perdono con ritardi ed errori | Solo dentro la run |
@@ -163,7 +163,9 @@ stanza → evento → stanza → break → stanza → evento → shop → stanza
 - Lo strato "shop" ha sempre uno shop, più eventi o tesori.
 - Una pausa ogni 2 stanze e una prima del boss.
 - I collegamenti tra uno strato e il successivo non si incrociano: partono dai nodi più in alto e scendono, con un bivio dove due strade possono proseguire in parallelo.
-- Il tipo di una stanza nemico (teoria, esercizi, hardcore) è estratto alla generazione e si scopre entrando, a meno di avere la Mappa.
+- Il tipo di una stanza nemico è estratto alla generazione e si scopre entrando, a meno di avere la Mappa: con teoria ed esercizi disponibili, metà teoria, un quarto esercizi a tempo, un quarto esercizi a vite. Il boss è a tempo o a vite alla pari.
+- **Hardcore** non è un tipo di stanza ma un modificatore casuale, estratto alla generazione: circa il 12% delle stanze nemico e il 20% dei boss. La stanza diventa più difficile (§5.7) e paga di più. Si scopre entrando; sulla mappa lo rivelano la Mappa o certi eventi (la planimetria del piano).
+- **Icone della mappa**: stanza nemico = teschio (più grande se è una stanza grande), boss = mega teschio con le corna, shop = $, evento = ?, break room = falò, diavolo = diavolo che sorride, tesoro = scrigno, sala giochi = dado. Una stanza hardcore rivelata ha una corona di spuntoni intorno al cerchio, con lo stesso simbolo dentro; se il tipo è rivelato, sotto il nodo c'è scritto "teoria", "a tempo" o "a vite".
 
 ### 4.4 Fine run, victory lap, abbandono
 
@@ -218,7 +220,7 @@ Ogni stanza inizia con **Enter room** e finisce con **Cleared room**. Al clear p
 
 ### 5.2 Esercizi a tempo
 
-- Gli esercizi si fanno **dentro l'app**, sulla loro trascrizione (§14.1): testo comune e parti, una alla volta. Le parti vero/falso hanno i tasti **Vero** e **Falso**; le domande aperte si scrivono in un campo di testo. Se l'esercizio ha un grafico, **Genera grafico** apre una finestra con il ritaglio dell'originale accanto al disegno rifatto in TikZ dall'AI.
+- Gli esercizi si fanno **dentro l'app**, sulla loro trascrizione (§14.1): testo comune e parti, una alla volta. Le parti vero/falso hanno i tasti **Vero** e **Falso**; le domande aperte si svolgono sul quaderno, e nell'app c'è solo uno spazio per un appunto. Se l'esercizio ha un grafico, **Genera grafico** apre una finestra con il ritaglio dell'originale accanto al disegno rifatto in TikZ dall'AI.
 - **Conferma risposte** ferma il tempo e apre la correzione: i vero/falso si correggono da soli e mostrano la spiegazione; per le aperte compaiono soluzione e spiegazione, e lo studente si autocorregge. Un esercizio è giusto se tutte le sue parti lo sono.
 - Se gli esercizi di una stanza non sono trascritti (world vecchi), l'app compone un PDF con le loro pagine originali e le soluzioni, come prima.
 - Si scelgono solo esercizi sbloccati (tutti gli argomenti richiesti già studiati), prima quelli mai provati, poi quelli sbagliati.
@@ -226,10 +228,10 @@ Ogni stanza inizia con **Enter room** e finisce con **Cleared room**. Al clear p
 - A fine stanza si aprono le soluzioni (un secondo PDF composto) e si segna **giusto/sbagliato** per ogni esercizio (autocorrezione). La correzione non ha tempo.
 - Score: minuti reali. **Bonus**: metà dei minuti, in proporzione alle risposte giuste.
 
-### 5.3 Esercizi hardcore
+### 5.3 Esercizi a vite
 
 - **Nessun timer.**
-- Ogni errore costa cuori (mezzo cuore per errore).
+- Ogni errore costa cuori (mezzo cuore per errore, un cuore intero se la stanza è hardcore).
 - Score: tempo trascorso ÷ numero di quesiti, incassato **per ogni quesito giusto**.
 - **Tetto**: oltre 1,5 × il tempo stimato per quegli esercizi, i minuti non contano più.
 - **Grande bonus** se si completa senza perdere cuori.
@@ -237,7 +239,7 @@ Ogni stanza inizia con **Enter room** e finisce con **Cleared room**. Al clear p
 ### 5.4 Boss
 
 - Prova d'esame adattata allo scope attuale, in PDF.
-- Può essere **a tempo** (regole §5.2) o **hardcore** (regole §5.3).
+- Può essere **a tempo** (regole §5.2) o **a vite** (regole §5.3), alla pari; e a volte hardcore (§5.7).
 - Dà più token (3 o più) e ricompense maggiori.
 - Se non si prendono danni nella stanza del boss, appare l'**angel room**.
 
@@ -257,7 +259,16 @@ Nella partita rapida il boss finale è **l'Enigmista** (§4.7).
 
 ### 5.6 Taglia
 
-Le stanze nemico possono essere **normali** (1 token) o **grandi** (2 token, obiettivo circa doppio).
+Le stanze nemico possono essere **normali** o **grandi** (obiettivo circa doppio, quindi più token: i token vengono dai minuti di studio).
+
+### 5.7 Hardcore
+
+Un modificatore casuale che può capitare su qualsiasi stanza nemico (circa il 12%) e sul boss (circa il 20%):
+
+- **Teoria ed esercizi a tempo**: il tempo nascosto è il 30% più corto.
+- **Esercizi a vite**: ogni errore costa un cuore intero invece di mezzo.
+- **Premio**: +50% dello score della stanza e un token in più.
+- Entrando, accanto al titolo della stanza compare l'etichetta rossa **HARDCORE** (passandoci sopra si leggono le regole). Sulla mappa si vede solo con la Mappa o dopo l'evento della planimetria (§4.3).
 
 ---
 
@@ -294,7 +305,7 @@ tempo_nascosto = somma dei minuti stimati dell'obiettivo
 ### 7.2 Come si perdono
 
 - **Stanze a tempo** (teoria, esercizi, boss): mezzo cuore ogni volta che trascorre un intervallo pari al tempo nascosto (a 1×, 2×, 3×…).
-- **Stanze hardcore**: per ogni risposta sbagliata.
+- **Esercizi a vite**: per ogni risposta sbagliata (un cuore intero se la stanza è hardcore).
 - **Eventi, azzardo, patti**: secondo la scelta fatta.
 
 Non esiste più la riduzione progressiva del reward: il ritardo costa solo cuori.
@@ -354,8 +365,9 @@ Alla scadenza del break (token o megatoken) suona l'allarme. Da lì vale la stes
 |---|---|
 | Teoria | Minuti reali |
 | Esercizi a tempo | Minuti reali + bonus per le risposte giuste |
-| Hardcore | (minuti ÷ quesiti) × quesiti giusti, con tetto a 1,5 × il tempo stimato; grande bonus se senza danni |
-| Boss | Come esercizi a tempo o hardcore, con ricompense maggiori |
+| Esercizi a vite | (minuti ÷ quesiti) × quesiti giusti, con tetto a 1,5 × il tempo stimato; grande bonus se senza danni |
+| Boss | Come esercizi a tempo o a vite, con ricompense maggiori |
+| Hardcore (qualsiasi) | +50% dello score della stanza e un token in più |
 
 La lentezza non conviene: restare troppo in una stanza a tempo fa perdere cuori, e morire dimezza tutto lo score accumulato.
 
@@ -366,7 +378,7 @@ La lentezza non conviene: restare troppo in una stanza a tempo fa perdere cuori,
 
 ### 9.3 Ricompense
 
-I token vengono dal tempo di studio: ogni stanza aggiunge i suoi minuti (al massimo il doppio della stima) a un salvadanaio della run, che dà un token ogni 30 minuti; il boss ne dà uno in più. I bonus (risposte giuste, hardcore senza danni, boss, eventi, tesori) pescano da queste ricompense:
+I token vengono dal tempo di studio: ogni stanza aggiunge i suoi minuti (al massimo il doppio della stima) a un salvadanaio della run, che dà un token ogni 20 minuti; il boss ne dà uno in più, e così ogni stanza hardcore. I bonus (risposte giuste, esercizi a vite senza danni, boss, eventi, tesori) pescano da queste ricompense:
 
 | Ricompensa | Contenuto |
 |---|---|
@@ -392,6 +404,8 @@ I contenuti si estraggono dal seed della run. I pool sono definiti in file dati.
 ### 9.5 Shop interno
 
 Nodo della mappa, si paga in coins. Vende **tutto ciò che compare in §9.3 e §9.4**: pickup, batterie, token, score, sacchetti, casse, forzieri, oltre agli item. Prezzi e disponibilità dipendono dalla rarità.
+
+Le coins devono restare scarse, perché ogni acquisto sia una scelta: una stanza ne dà circa 1 + 1 ogni 8 minuti + 1 per risposta giusta (6 in più per il boss), e i pickup cadono in una stanza su cinque circa. Prezzi indicativi: cuore 10, chiave o bomba 9, batteria 14, token 25, 10 score 30, sacchetto 16, cassa 40, forziere 110, item 30-55.
 
 ---
 
@@ -426,6 +440,16 @@ Si accumulano.
 | Calamita | +50% coins dalle stanze |
 | Pagnotta | Un cuore in più, e lo riempie |
 
+Solo dal diavolo (§10.4):
+
+| Item | Effetto |
+|---|---|
+| Patto di sangue | +30% score da ogni stanza |
+| Corno dell'abbondanza | Coins raddoppiate dalle stanze |
+| Occhio del diavolo | Il tempo da battere è sempre visibile, e ce n'è il 15% in più |
+| Sigillo infernale | La prima morte della run non dimezza lo score |
+| Zoccolo caprino | I boss danno 2 token in più |
+
 Le definizioni degli item (nome, descrizione, prezzo, rarità, pool) stanno in `data/items.json`; aggiungerne uno nuovo richiede di scriverne l'effetto nel codice.
 
 ### 10.3 Angel room
@@ -443,7 +467,7 @@ Appare dopo il boss **se non si sono presi danni nella stanza del boss**. Per or
 - **token**, e/o
 - **cuori**: come danno immediato, oppure come **slot** permanente per la run (come in Isaac).
 
-Ogni nodo diavolo offre tre item; il prezzo cresce con la rarità. Il diavolo non uccide: un patto che lascerebbe a zero cuori non si può fare. Al massimo un diavolo per piano, mai nei primi strati.
+Ogni nodo diavolo offre tre item del **suo pool**, che non si trovano nello shop né nei tesori (§10.2); il prezzo cresce con la rarità. Il diavolo non uccide: un patto che lascerebbe a zero cuori non si può fare. Al massimo un diavolo per piano, mai nei primi strati.
 
 ---
 
@@ -507,7 +531,7 @@ L'inflazione adatta l'economia agli impegni reali. I valori cambiano **solo tra 
 
 - Tasso di cambio del meta shop
 - Dimensione degli obiettivi delle stanze
-- Probabilità dei tipi di stanza (teoria, esercizi, hardcore)
+- Probabilità dei tipi di stanza (teoria, esercizi a tempo, a vite)
 - Quantità di coins e frequenza dei drop
 
 Non modifica mai: il valore del token (10 minuti) e la regola dello score (minuti di studio).
@@ -660,7 +684,7 @@ La prima tappa deve essere già usabile per studiare. La **V1 beta** contiene tu
 3. ✅ **Il Demiurgo**: orchestratore con sub-agenti paralleli, costruzione del world dai PDF, capacità, libreria ordinata, menu di start, worlds e settings. Primo world: Analisi Vettoriale.
 4. ✅ **Partita rapida** con checkpoint.
 5. ✅ **Mappa e run**: generazione da seed, bivi, break room, coins, shop interno, tesoro, item, batterie, pickup, sacchetti, casse e forzieri, victory lap.
-6. **Esercizi e boss**: ✅ stanze di esercizi e hardcore, autocorrezione, boss di fine piano con i quesiti d'esame, PDF composti degli esercizi e delle soluzioni. ✅ Angel room, il Demiurgo e l'Enigmista come boss finali con prova generata in LaTeX. ✅ Lotti di esercizi AGGIUNTI per le lacune, su richiesta.
+6. **Esercizi e boss**: ✅ esercizi a tempo e a vite, modificatore hardcore, autocorrezione, boss di fine piano con i quesiti d'esame, PDF composti degli esercizi e delle soluzioni. ✅ Angel room, il Demiurgo e l'Enigmista come boss finali con prova generata in LaTeX. ✅ Lotti di esercizi AGGIUNTI per le lacune, su richiesta.
 7. ✅ **Caos**: eventi, chiavi e bombe, secret room, mendicanti, azzardo, diavolo.
 8. ✅ **Inflazione** (formula deterministica; i parametri calcolati dall'AI restano da fare): tasso di cambio e parametri calcolati dall'AI, tarati sui dati raccolti.
 
@@ -671,7 +695,7 @@ La prima tappa deve essere già usabile per studiare. La **V1 beta** contiene tu
 Proposte non ancora confermate:
 
 - **Sblocco del Demiurgo**: tutte le lezioni e ogni capacità allenata almeno una volta (§3.7).
-- **Coins**: 2 per stanza, più 1 ogni 5 minuti, 2 per risposta giusta, 10 per il boss.
+- **Coins**: 1 per stanza, più 1 ogni 8 minuti, 1 per risposta giusta, 6 per il boss.
 - **Abbandono in partita rapida**: perde solo lo score del piano in corso e riparte dall'ultimo checkpoint (§4.7).
 
 Valori di partenza da regolare giocando:
@@ -679,7 +703,8 @@ Valori di partenza da regolare giocando:
 - Forma della curva di calo dei reward (per ora lineare)
 - Fattore casuale del tempo nascosto (0,85–1,30)
 - Percentuale di stanze battute (70-75%)
-- Tetto hardcore (1,5×)
+- Tetto degli esercizi a vite (1,5×)
+- Frequenza ed effetti dell'hardcore (12% stanze, 20% boss; tempo ×0,7 o un cuore per errore; +50% score e +1 token)
 - Frequenza delle break room (ogni 3-4 nodi)
 - Nodi per piano
 - Contenuto e prezzi di sacchetti, casse e forzieri

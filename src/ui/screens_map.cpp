@@ -10,37 +10,152 @@ namespace {
 
 struct NodeLook {
     Color color;
-    std::string icon;
+    std::string label; // tipo di stanza, sotto il nodo (solo se rivelato)
     std::string title;
     std::string info;
+    bool hardcore = false; // hardcore e rivelato
 };
 
+// La Mappa, o un evento sul piano corrente, rivela tipo e hardcore delle stanze
+bool floor_revealed() {
+    const Run& r = app->game.run;
+    return r.has("mappa") || r.revealed_floor == r.floor;
+}
+
 NodeLook look(const Node& n) {
+    bool known = floor_revealed();
+    NodeLook l;
     switch (n.type) {
-    case NodeType::Boss: return {col::purple, "B", "Boss del piano", "Prova d'esame  ·  3 token  ·  ricompense grandi"};
-    case NodeType::Break: return {col::blue, "Z", "Break room", "Qui si spendono i token: 10 minuti ciascuno"};
-    case NodeType::Shop: return {col::gold, "$", "Shop", "Item, pickup e contenitori in cambio di coins"};
-    case NodeType::Treasure: return {col::green, "*", "Tesoro", "Scegli un item tra tre"};
-    case NodeType::Event: return {Color{60, 170, 170, 255}, "E", "Evento", "Una scena e qualche scelta: chiavi e bombe tornano utili"};
-    case NodeType::Gamble: return {Color{200, 110, 60, 255}, "%", "Sala giochi", "Slot machine e mendicanti"};
-    case NodeType::Devil: return {Color{120, 20, 24, 255}, "D", "Diavolo", "Item potenti in cambio di token o cuori"};
-    case NodeType::Enemy:
+    case NodeType::Boss:
+        l = {col::purple, "", "Boss del piano", "Prova d'esame  ·  token e ricompense grandi"};
+        break;
+    case NodeType::Break: return {col::blue, "", "Break room", "Qui si spendono i token: 10 minuti ciascuno"};
+    case NodeType::Shop: return {col::gold, "", "Shop", "Item, pickup e contenitori in cambio di coins"};
+    case NodeType::Treasure: return {col::green, "", "Tesoro", "Scegli un item tra tre"};
+    case NodeType::Event: return {Color{60, 170, 170, 255}, "", "Evento", "Una scena e qualche scelta: chiavi e bombe tornano utili"};
+    case NodeType::Gamble: return {Color{200, 110, 60, 255}, "", "Sala giochi", "Slot machine e mendicanti"};
+    case NodeType::Devil: return {Color{120, 20, 24, 255}, "", "Diavolo", "Item che non trovi altrove, in cambio di token o cuori"};
+    case NodeType::Enemy: {
+        bool big = n.size == RoomSize::Big;
+        l = {big ? col::orange : col::red, "", big ? "Stanza grande" : "Stanza nemico",
+             big ? "Obiettivo più lungo  ·  più token" : "Studio vero: token in base ai minuti"};
         break;
     }
-    bool big = n.size == RoomSize::Big;
-    NodeLook l{big ? col::orange : col::red, big ? "!!" : "?", big ? "Stanza grande" : "Stanza nemico",
-               big ? "Obiettivo più lungo  ·  2 token" : "1 token"};
-    if (app->game.run.has("mappa")) {
-        // La Mappa rivela il tipo
-        switch (predict_kind(app->game, n)) {
-        case RoomKind::Theory: l.icon = "Te", l.info += "  ·  teoria"; break;
-        case RoomKind::Exercises: l.icon = "Es", l.info += "  ·  esercizi"; break;
-        case RoomKind::Hardcore: l.icon = "Hc", l.info += "  ·  hardcore"; break;
-        }
-    } else {
-        l.info += "  ·  teoria o esercizi?";
     }
+    if (!known) {
+        if (n.type == NodeType::Enemy) l.info += "  ·  teoria o esercizi?";
+        return l;
+    }
+    switch (predict_kind(app->game, n)) {
+    case RoomKind::Theory: l.label = "teoria", l.info += "  ·  teoria"; break;
+    case RoomKind::Exercises: l.label = "a tempo", l.info += "  ·  esercizi a tempo"; break;
+    case RoomKind::Lives: l.label = "a vite", l.info += "  ·  esercizi a vite"; break;
+    }
+    l.hardcore = n.hardcore;
+    if (n.hardcore) l.info += "  ·  HARDCORE";
     return l;
+}
+
+// Triangolo visibile qualunque sia l'ordine dei vertici (raylib scarta quelli orari)
+void tri(Vector2 a, Vector2 b, Vector2 c, Color col) {
+    DrawTriangle(a, b, c, col);
+    DrawTriangle(a, c, b, col);
+}
+
+// Teschio centrato in p, largo circa 2*s. horns: con le corna (boss)
+void draw_skull(Vector2 p, float s, Color bone, Color hole, bool horns) {
+    if (horns) {
+        Color horn{120, 14, 28, 255};
+        for (int side = -1; side <= 1; side += 2) { // corna ricurve verso l'alto, che escono dal cranio
+            float d = float(side);
+            Vector2 a1{p.x + d * s * 0.45f, p.y - s * 0.7f}, a2{p.x + d * s * 0.85f, p.y - s * 0.05f};
+            Vector2 m1{p.x + d * s * 1.25f, p.y - s * 0.55f}, m2{p.x + d * s * 0.95f, p.y - s * 0.85f};
+            Vector2 tip{p.x + d * s * 1.3f, p.y - s * 1.45f};
+            tri(a1, a2, m1, horn);
+            tri(a1, m1, m2, horn);
+            tri(m2, m1, tip, horn);
+        }
+    }
+    DrawCircleV({p.x, p.y - s * 0.15f}, s * 0.78f, bone);                                  // cranio
+    DrawRectangleRounded({p.x - s * 0.45f, p.y + s * 0.25f, s * 0.9f, s * 0.55f}, 0.4f, 6, bone); // mandibola
+    DrawCircleV({p.x - s * 0.3f, p.y - s * 0.1f}, s * 0.21f, hole);                          // occhi
+    DrawCircleV({p.x + s * 0.3f, p.y - s * 0.1f}, s * 0.21f, hole);
+    tri({p.x, p.y + s * 0.12f}, {p.x - s * 0.1f, p.y + s * 0.32f}, {p.x + s * 0.1f, p.y + s * 0.32f}, hole); // naso
+    for (int i = -1; i <= 1; ++i) // denti
+        DrawLineEx({p.x + float(i) * s * 0.2f, p.y + s * 0.52f}, {p.x + float(i) * s * 0.2f, p.y + s * 0.8f}, 1.6f, hole);
+}
+
+void draw_fire(Vector2 p, float s) {
+    Color wood{120, 75, 40, 255};
+    DrawLineEx({p.x - s * 0.7f, p.y + s * 0.75f}, {p.x + s * 0.7f, p.y + s * 0.35f}, s * 0.22f, wood);
+    DrawLineEx({p.x - s * 0.7f, p.y + s * 0.35f}, {p.x + s * 0.7f, p.y + s * 0.75f}, s * 0.22f, wood);
+    float flick = 0.08f * std::sin(float(GetTime()) * 9);
+    auto flame = [&](float sc, Color c) {
+        DrawCircleV({p.x, p.y + s * 0.15f}, s * 0.42f * sc, c);
+        tri({p.x - s * 0.41f * sc, p.y + s * 0.08f}, {p.x + s * 0.41f * sc, p.y + s * 0.08f},
+            {p.x + s * flick, p.y - s * (0.85f + flick) * sc}, c);
+    };
+    flame(1.f, Color{240, 110, 30, 255});
+    flame(0.6f, Color{255, 210, 70, 255});
+}
+
+void draw_devil(Vector2 p, float s, Color face, Color ink) {
+    tri({p.x - s * 0.62f, p.y - s * 0.35f}, {p.x - s * 0.25f, p.y - s * 0.6f}, {p.x - s * 0.75f, p.y - s * 1.05f}, ink);
+    tri({p.x + s * 0.62f, p.y - s * 0.35f}, {p.x + s * 0.25f, p.y - s * 0.6f}, {p.x + s * 0.75f, p.y - s * 1.05f}, ink);
+    DrawCircleV(p, s * 0.72f, face);
+    // Occhi a fessura, inclinati verso il centro
+    DrawLineEx({p.x - s * 0.42f, p.y - s * 0.28f}, {p.x - s * 0.12f, p.y - s * 0.12f}, s * 0.14f, ink);
+    DrawLineEx({p.x + s * 0.42f, p.y - s * 0.28f}, {p.x + s * 0.12f, p.y - s * 0.12f}, s * 0.14f, ink);
+    // Sorriso largo e pizzetto
+    DrawRing({p.x, p.y + s * 0.02f}, s * 0.36f, s * 0.48f, 20, 160, 16, ink);
+    tri({p.x - s * 0.13f, p.y + s * 0.62f}, {p.x + s * 0.13f, p.y + s * 0.62f}, {p.x, p.y + s * 0.98f}, ink);
+}
+
+void draw_chest(Vector2 p, float s, Color c, Color ink) {
+    DrawRectangleRounded({p.x - s * 0.75f, p.y - s * 0.55f, s * 1.5f, s * 0.6f}, 0.6f, 6, ColorBrightness(c, -0.15f));
+    DrawRectangleRec({p.x - s * 0.75f, p.y - s * 0.05f, s * 1.5f, s * 0.7f}, c);
+    DrawRectangleLinesEx({p.x - s * 0.75f, p.y - s * 0.55f, s * 1.5f, s * 1.2f}, 2, ink);
+    DrawLineEx({p.x - s * 0.75f, p.y - s * 0.05f}, {p.x + s * 0.75f, p.y - s * 0.05f}, 2, ink);
+    DrawRectangleRec({p.x - s * 0.12f, p.y - s * 0.15f, s * 0.24f, s * 0.3f}, col::gold);
+}
+
+void draw_die(Vector2 p, float s, Color c, Color ink) {
+    DrawRectangleRounded({p.x - s * 0.7f, p.y - s * 0.7f, s * 1.4f, s * 1.4f}, 0.3f, 6, c);
+    float d = s * 0.38f, r = s * 0.14f;
+    for (Vector2 o : {Vector2{-d, -d}, Vector2{d, d}, Vector2{0, 0}, Vector2{d, -d}, Vector2{-d, d}})
+        DrawCircleV({p.x + o.x, p.y + o.y}, r, ink);
+}
+
+// Corona di spuntoni intorno al cerchio: la stanza è hardcore
+void draw_spikes(Vector2 p, float rad, bool dim) {
+    int n = 14;
+    float t = float(GetTime()) * 0.4f;
+    Color metal = dim ? Color{70, 60, 60, 255} : Color{200, 200, 210, 255};
+    Color glow = dim ? Color{60, 20, 20, 255} : Color{230, 40, 40, 255};
+    DrawCircleV(p, rad + 5, glow);
+    for (int i = 0; i < n; ++i) {
+        float a = t + float(i) * 2 * PI / float(n), w = PI / float(n) * 0.75f;
+        Vector2 b1{p.x + std::cos(a - w) * (rad + 2), p.y + std::sin(a - w) * (rad + 2)};
+        Vector2 b2{p.x + std::cos(a + w) * (rad + 2), p.y + std::sin(a + w) * (rad + 2)};
+        Vector2 tip{p.x + std::cos(a) * (rad + 15), p.y + std::sin(a) * (rad + 15)};
+        tri(b1, b2, tip, metal);
+    }
+}
+
+void draw_node_icon(const Node& n, Vector2 p, float rad, Color c, bool past) {
+    Color ink = past ? ColorBrightness(c, -0.5f) : Color{28, 20, 22, 255};
+    Color bone = past ? col::dim : Color{240, 232, 214, 255};
+    float s = rad * 0.62f;
+    switch (n.type) {
+    case NodeType::Enemy: draw_skull({p.x, p.y + 1}, s, bone, c, false); break;
+    case NodeType::Boss: draw_skull({p.x, p.y + rad * 0.15f}, rad * 0.68f, bone, ink, true); break;
+    case NodeType::Shop: ui::text_center("$", p.x, p.y - 15, 30, past ? col::dim : col::bg, true); break;
+    case NodeType::Event: ui::text_center("?", p.x, p.y - 15, 30, past ? col::dim : col::text, true); break;
+    case NodeType::Break: draw_fire(p, s); break;
+    case NodeType::Devil: draw_devil(p, s, past ? col::dim : Color{230, 70, 50, 255}, ink); break;
+    case NodeType::Treasure: draw_chest(p, s, past ? col::dim : Color{150, 95, 45, 255}, ink); break;
+    case NodeType::Gamble: draw_die(p, s, bone, ink); break;
+    }
 }
 
 Rectangle map_area() {
@@ -82,15 +197,17 @@ void draw_map(double now) {
         const Node& n = nodes[size_t(i)];
         NodeLook l = look(n);
         Vector2 p = node_pos(n, layers, a);
-        float rad = n.type == NodeType::Boss ? 30.f : 22.f;
+        float rad = n.type == NodeType::Boss ? 30.f : n.size == RoomSize::Big && n.type == NodeType::Enemy ? 26.f : 22.f;
         bool choice = is_choice(i);
         bool past = n.layer < cur_layer || (n.layer == cur_layer && i != r.node);
         Color c = past ? ColorBrightness(l.color, -0.65f) : l.color;
-        if (choice) DrawCircleV(p, rad + 7 + pulse * 4, Fade(col::gold, 0.45f));
+        if (choice) DrawCircleV(p, rad + (l.hardcore ? 16 : 7) + pulse * 4, Fade(col::gold, 0.45f));
+        if (l.hardcore) draw_spikes(p, rad, past);
         if (i == r.node) DrawCircleV(p, rad + 6, col::text);
         DrawCircleV(p, rad, c);
-        ui::text_center(l.icon, p.x, p.y - 11, l.icon.size() > 1 ? 18.f : 22.f,
-                        past ? col::dim : (l.color.r + l.color.g > 380 ? col::bg : col::text), true);
+        draw_node_icon(n, p, rad, c, past);
+        if (!l.label.empty())
+            ui::text_center(l.label, p.x, p.y + rad + (l.hardcore ? 14 : 4), 14, past ? col::dim : col::text);
         if (ui::input_enabled() && CheckCollisionPointCircle(GetMousePosition(), p, rad + 4)) hovered = i;
     }
 

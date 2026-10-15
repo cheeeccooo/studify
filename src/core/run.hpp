@@ -24,14 +24,14 @@ constexpr double kEmergencyMax = 5 * 60;
 constexpr int kEmergencyStreakLimit = 3;
 constexpr double kMinRoomSeconds = 60;       // Cleared room disattivato prima di questo
 constexpr int kStartHalves = 6;              // 3 cuori
-constexpr double kMinutesPerToken = 30;      // un token (10 minuti di break) ogni mezz'ora di studio
+constexpr double kMinutesPerToken = 20;      // un token (10 minuti di break) ogni 20 minuti di studio
 
 // I valori sono salvati su disco: aggiungere solo in fondo.
 enum class NodeType { Enemy, Break, Boss, Shop, Treasure, Event, Gamble, Devil };
 enum class RoomSize { Normal, Big };
 enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoint, Correction };
 // Il tipo si scopre entrando: i nodi nemico non lo dicono (§4.3)
-enum class RoomKind { Theory, Exercises, Hardcore };
+enum class RoomKind { Theory, Exercises, Lives }; // Lives: esercizi a vite (senza tempo, ogni errore costa cuori)
 enum class BreakKind { Token, Megatoken };
 
 // Un nodo della mappa del piano: strati da sinistra a destra, bivi verso lo strato successivo (§4.3).
@@ -41,7 +41,8 @@ struct Node {
     int layer = 0;
     float lane = 0;        // posizione verticale nello strato (0..3)
     std::vector<int> next; // nodi raggiungibili nello strato successivo
-    float roll = 0;        // estratto alla generazione: decide il tipo della stanza (teoria/esercizi/hardcore)
+    float roll = 0;        // estratto alla generazione: decide il tipo della stanza (teoria, a tempo, a vite)
+    bool hardcore = false; // stanza resa più difficile (anche un boss): si scopre entrando, o con la Mappa
 };
 
 // Cronometro che si può mettere in pausa.
@@ -68,6 +69,7 @@ struct Room {
     int halves_lost = 0;
     bool revealed = false; // Clessidra: tempo da battere visibile
     int damage = 0;        // mezzi cuori persi davvero (l'angel room richiede zero nel boss)
+    bool hardcore = false; // meno tempo (o un cuore intero per errore), più premi
     std::vector<int> points; // boss finale: punti di ogni quesito
 };
 
@@ -119,9 +121,11 @@ struct Run {
     std::string event_result;          // esito della scelta fatta (vuoto: non ancora scelto)
     std::vector<std::string> seen_events;
     bool secret = false;               // l'evento ha aperto una stanza segreta
+    int revealed_floor = -1;           // un evento ha mostrato com'è fatto questo piano (come la Mappa)
     std::vector<DevilDeal> devil;
     bool angel = false;                // angel room in attesa, dopo un boss senza danni
     int plays = 0;                     // giocate in sala giochi (per estrazioni sempre diverse)
+    bool sigil_used = false;           // Sigillo infernale: la prima morte non dimezza lo score
     bool final_boss = false;           // run speciale: la sfida al Demiurgo o all'Enigmista
     std::string final_dir;
     int final_target = 18;
@@ -248,7 +252,7 @@ int available_tokens(const Game& g);
 int available_megatokens(const Game& g);
 bool take_break(Game& g, double now, int tokens = 1); // break room: spende 1 token (2 con il Doppio espresso)
 bool buy_break(Game& g, double now);                  // break room con la Tessera del bar
-constexpr int kBarBreakPrice = 15;
+constexpr int kBarBreakPrice = 25;
 int max_break_tokens(const Run& r);
 double token_minutes(const Run& r);
 bool skip_break_room(Game& g, double now);
