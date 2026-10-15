@@ -1,5 +1,6 @@
 // Schermate fuori dalla run: menu di start, worlds, creazione di un world, partita rapida, settings, meta shop.
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 
 #include "ai/agent.hpp"
@@ -466,13 +467,27 @@ void draw_world_detail(double now) {
         if (!why.empty()) ui::text(why, 44, by - 26, 16, col::dim);
     } else {
         bool ok = !other_run && !session && !world_exhausted(w, app->progress);
-        if (btn({40, by, 300, 64}, "INIZIA RUN", ok, col::red, 28) || (ok && enter_pressed())) start_new_run(0);
+        if (app->floors_for == dir && ok) {
+            // Quanti piani: li sceglie il giocatore (circa 5 stanze e un boss ciascuno)
+            ui::text("Quanti piani?", 44, by - 30, 18, col::text, true);
+            for (int n = 1; n <= 4; ++n) {
+                int hours10 = int(std::lround(n * 2.6 * 10)); // ~2 ore e mezza di studio a piano
+                std::string label = std::to_string(n) + (n == 1 ? " piano" : " piani");
+                std::string est = "~" + std::to_string(hours10 / 10) + (hours10 % 10 ? "," + std::to_string(hours10 % 10) : "") + " h";
+                Rectangle b{40 + float(n - 1) * 150, by, 140, 64};
+                if (btn(b, label, true, n == 2 ? col::red : col::panel_hi, 20)) start_new_run(0, false, nullptr, n);
+                ui::text_center(est, b.x + b.width / 2, by + 68, 14, col::dim);
+            }
+            if (back_pressed()) app->floors_for.clear();
+        } else {
+            if (btn({40, by, 300, 64}, "INIZIA RUN", ok, col::red, 28) || (ok && enter_pressed())) app->floors_for = dir;
+        }
         std::string why = other_run ? "C'è già una run in corso su un altro world"
                         : session  ? "Termina prima la sessione di svago"
                         : world_exhausted(w, app->progress) ? "Hai fatto tutto il materiale disponibile"
                         : !pages_left ? "Teoria finita: ora le run sono di esercizi"
                                       : "";
-        if (!why.empty()) ui::text(why, 44, by - 26, 16, col::dim);
+        if (!why.empty() && app->floors_for != dir) ui::text(why, 44, by - 26, 16, col::dim);
     }
     // Il boss finale: si evoca (il Demiurgo scrive la prova) e poi si affronta
     if (unlocked && !this_run) {

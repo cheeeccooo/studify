@@ -171,6 +171,7 @@ void save_run(const std::string& path, const Run& r) {
         {"node", r.node},
         {"node_done", r.node_done},
         {"coins", r.coins},
+        {"token_bank", r.token_bank},
         {"keys", r.keys},
         {"bombs", r.bombs},
         {"items", r.items},
@@ -262,6 +263,7 @@ std::optional<Run> load_run(const std::string& path) {
         r.node_done = true;
     }
     r.coins = j.value("coins", 0);
+    r.token_bank = j.value("token_bank", 0.0);
     r.keys = j.value("keys", 0);
     r.bombs = j.value("bombs", 0);
     r.items = j.value("items", std::vector<std::string>{});

@@ -24,6 +24,7 @@ constexpr double kEmergencyMax = 5 * 60;
 constexpr int kEmergencyStreakLimit = 3;
 constexpr double kMinRoomSeconds = 60;       // Cleared room disattivato prima di questo
 constexpr int kStartHalves = 6;              // 3 cuori
+constexpr double kMinutesPerToken = 30;      // un token (10 minuti di break) ogni mezz'ora di studio
 
 // I valori sono salvati su disco: aggiungere solo in fondo.
 enum class NodeType { Enemy, Break, Boss, Shop, Treasure, Event, Gamble, Devil };
@@ -107,6 +108,7 @@ struct Run {
 
     // Inventario (§9-§10): resta nei victory lap
     int coins = 0, keys = 0, bombs = 0;
+    double token_bank = 0; // minuti di studio non ancora convertiti in token (uno ogni kMinutesPerToken)
     std::vector<std::string> items; // passivi
     std::string active;             // attivo (uno slot)
     int charge = 0;
@@ -206,13 +208,14 @@ struct Game {
     bool debug = false;           // modalità debug: niente attese, tasti per far passare il tempo
 };
 
-std::vector<std::vector<Node>> generate_floors(uint64_t seed);
+// Piani della run: quanti li sceglie il giocatore all'inizio (la partita rapida ne aggiunge finché c'è materiale)
+std::vector<std::vector<Node>> generate_floors(uint64_t seed, int count);
 
 // Moltiplicatore dei reward dopo `t` secondi oltre le soglie (§4.6, §8.3).
 double penalty_multiplier(double t, double grace);
 
 // carry: run precedente da cui un victory lap eredita item, coins e pickup
-void start_run(Game& g, uint64_t seed, int lap, double now, bool quick = false, const Run* carry = nullptr);
+void start_run(Game& g, uint64_t seed, int lap, double now, bool quick = false, const Run* carry = nullptr, int floors = 2);
 void resume_checkpoint(Game& g, double now); // partita rapida: riparte dal checkpoint
 // Sfida al boss finale: una run di una sola stanza, la prova generata. Vincere vale il platino.
 void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb);
@@ -253,6 +256,8 @@ bool skip_break_room(Game& g, double now);
 // Shop e tesoro
 int buy(Game& g, int offer, std::vector<Offer>* loot = nullptr); // 0 ok, 1 coins insufficienti, 2 non disponibile
 bool take_treasure(Game& g, int choice);
+// Un tesoro chiuso si apre solo con una chiave (un terzo dei tesori, deciso alla generazione)
+bool treasure_locked(const Run& r);
 
 // Eventi: false se la scelta non è disponibile (costo non pagabile). L'esito finisce in run.event_result.
 bool can_afford(const Run& r, const EventChoice& c);

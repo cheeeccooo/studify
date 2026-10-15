@@ -490,7 +490,7 @@ void draw_run_end(float top) {
         bool more = !world_exhausted(app->world, app->progress);
         if (btn({cx - 330, top + 210, 320, 80}, "VICTORY LAP", more, col::gold, 30) || (more && enter_pressed())) {
             Run old = r;
-            start_new_run(r.lap + 1, false, &old);
+            start_new_run(r.lap + 1, false, &old, int(old.floors.size()));
             return;
         }
         if (btn({cx + 10, top + 210, 320, 80}, "TORNA AL MENU", true, col::panel_hi, 26)) close_run();

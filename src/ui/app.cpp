@@ -162,9 +162,10 @@ bool run_active() {
 
 bool is_quick_dir(const std::string& dir) { return fs::path(dir).parent_path().filename() == "quick"; }
 
-void start_new_run(int lap, bool quick, const Run* carry) {
+void start_new_run(int lap, bool quick, const Run* carry, int floors) {
     uint64_t seed = app->rng() % 1000000000ull; // corto, da poter leggere e annotare
-    start_run(app->game, seed, lap, now_s(), quick, carry);
+    start_run(app->game, seed, lap, now_s(), quick, carry, floors);
+    app->floors_for.clear();
     app->has_run = true;
     go(Screen::Run);
     save_all();

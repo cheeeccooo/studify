@@ -75,19 +75,20 @@ static int count(const std::vector<Event>& ev, EventType type) {
 }
 
 static void test_seed_is_deterministic() {
-    auto a = generate_floors(42), b = generate_floors(42);
+    auto a = generate_floors(42, 3), b = generate_floors(42, 3);
     CHECK(a.size() == b.size());
     for (size_t f = 0; f < a.size(); ++f) {
         CHECK(a[f].size() == b[f].size());
         CHECK(a[f].back().type == NodeType::Boss);
         CHECK(a[f].back().size == RoomSize::Big);
     }
-    CHECK(a.size() >= 2 && a.size() <= 4);
+    CHECK(a.size() == 3);
 }
 
-// Su qualunque percorso della mappa c'è una break room almeno ogni 3 nodi, e si arriva sempre al boss.
+// Su qualunque percorso della mappa ci sono al massimo 2 stanze tra una break room e l'altra, e si arriva sempre al boss.
 static int worst_gap(const std::vector<Node>& f, int i, int since) {
-    since = f[size_t(i)].type == NodeType::Break ? 0 : since + 1;
+    NodeType ty = f[size_t(i)].type;
+    since = ty == NodeType::Break ? 0 : (ty == NodeType::Enemy || ty == NodeType::Boss) ? since + 1 : since;
     if (f[size_t(i)].next.empty()) {
         CHECK(f[size_t(i)].type == NodeType::Boss);
         return since;
@@ -102,14 +103,14 @@ static int worst_gap(const std::vector<Node>& f, int i, int since) {
 
 static void test_break_room_every_few_nodes() {
     for (uint64_t seed = 0; seed < 200; ++seed)
-        for (const auto& f : generate_floors(seed)) {
+        for (const auto& f : generate_floors(seed, 2)) {
             int bosses = 0;
             for (const auto& n : f) bosses += n.type == NodeType::Boss;
             CHECK(bosses == 1);
             for (int i = 0; i < int(f.size()); ++i)
                 if (f[size_t(i)].layer == 0) {
                     CHECK(f[size_t(i)].type == NodeType::Enemy);
-                    CHECK(worst_gap(f, i, 0) <= 3);
+                    CHECK(worst_gap(f, i, 0) <= 2);
                 }
             // Ogni nodo oltre il primo strato è raggiungibile
             std::vector<bool> reached(f.size(), false);
@@ -146,7 +147,8 @@ static void test_room_page_wise_and_score() {
     CHECK(r.beaten);
     CHECK(near(r.score_gain, 10.5));
     CHECK(f.progress.next_page == to);
-    CHECK(f.g.run.tokens_earned >= 1);
+    CHECK(f.g.run.tokens_earned == 0); // un token ogni 30 minuti: 10,5 restano da parte
+    CHECK(near(f.g.run.token_bank, 10.5));
     CHECK(f.g.run.phase == Phase::Intermezzo);
     CHECK(near(f.profile.total_study_seconds, 10.5 * 60));
 }
@@ -213,6 +215,7 @@ static void test_break_overrun() {
     start_run(f.g, 7, 0, f.t);
     CHECK(f.to_break());
     double before = f.g.run.score();
+    f.g.run.tokens_earned = std::max(1, f.g.run.tokens_earned);
     int tokens = f.g.run.tokens_earned;
     CHECK(take_break(f.g, f.t));
     CHECK(f.g.run.tokens_earned == tokens - 1);
@@ -494,7 +497,7 @@ static void test_boss_uses_exam_questions() {
     clear_room(f.g, f.t);
     RoomResult r = submit_correction(f.g, f.t, std::vector<bool>(f.g.run.room.exercises.size(), true));
     CHECK(r.boss);
-    CHECK(r.tokens >= 3);
+    CHECK(r.tokens >= 1); // il boss dà sempre almeno un token
 }
 
 static void test_map_choices_and_floor_change() {
@@ -800,7 +803,7 @@ static void test_final_boss() {
     CHECK(r.final_won);
     CHECK(win.progress.demiurge_defeated);
     CHECK(r.tokens == 5);
-    CHECK(near(win.profile.score, 220));
+    CHECK(win.profile.score >= 220 - 1e-6); // minuti raddoppiati, più l'eventuale score del forziere
 
     // Contro il boss finale non si risorge
     Fixture dead;
@@ -833,6 +836,31 @@ static void test_inflation() {
     CHECK(coin_multiplier_for(3) <= 1.5);
     // Chi studia più del necessario vede i prezzi scendere
     CHECK(world_pressure(w, p, 200, now).pressure < 1);
+}
+
+static void test_tokens_follow_study_time() {
+    Fixture f;
+    start_run(f.g, 7, 0, f.t);
+    int total = 0;
+    for (int i = 0; i < 4; ++i) total += f.play_room(20 * 60).tokens; // 80 minuti
+    CHECK(total == 2);                                                 // 2 token, 20 minuti da parte
+    CHECK(near(f.g.run.token_bank, 20));
+}
+
+static void test_locked_treasure() {
+    Fixture f;
+    start_run(f.g, 4, 0, f.t);
+    Run& r = f.g.run;
+    CHECK(r.keys == 1 && r.bombs == 1); // si parte con una chiave e una bomba
+    Node n{NodeType::Treasure, RoomSize::Normal, 0, 3, r.floors[0][0].next, 0.1f}; // roll basso: chiuso
+    r.floors[0].push_back(n);
+    CHECK(choose_node(f.g, int(r.floors[0].size()) - 1, f.t));
+    CHECK(treasure_locked(r));
+    r.keys = 0;
+    CHECK(!take_treasure(f.g, 0));
+    r.keys = 1;
+    CHECK(take_treasure(f.g, 0));
+    CHECK(r.keys == 0);
 }
 
 static void test_meta_shop() {
@@ -893,6 +921,8 @@ int main() {
     test_angel_room_after_flawless_boss();
     test_final_boss();
     test_inflation();
+    test_tokens_follow_study_time();
+    test_locked_treasure();
     test_ai(failures);
     if (failures) {
         std::printf("%d check falliti\n", failures);

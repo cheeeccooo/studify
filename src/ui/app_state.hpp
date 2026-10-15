@@ -118,6 +118,7 @@ struct App {
     double last_save = 0;
     float scroll = 0;
     bool quit = false;
+    std::string floors_for; // world per cui si sta scegliendo quanti piani fare
     std::string material_checked; // cartella del form già contata
     int material_files = -1;
     std::future<std::vector<std::string>> picker; // finestra di sistema per scegliere il materiale
@@ -138,7 +139,7 @@ void go(Screen s);
 void refresh_inflation(); // ricalcola pressione, tasso di cambio e moltiplicatore delle coins
 void show_toast(const std::string& s, double seconds = 3.5);
 bool run_active();
-void start_new_run(int lap, bool quick = false, const Run* carry = nullptr);
+void start_new_run(int lap, bool quick = false, const Run* carry = nullptr, int floors = 2);
 bool is_quick_dir(const std::string& dir);
 void close_run();
 std::string parked_run_path(const std::string& world_dir);

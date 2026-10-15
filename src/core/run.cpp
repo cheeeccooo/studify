@@ -134,7 +134,7 @@ bool advance(Run& r) {
     }
     if (r.quick && r.floor >= int(r.floors.size())) {
         // La partita rapida non finisce con i piani ma con il materiale: se ne generano altri.
-        for (auto& f : generate_floors(mix64(r.seed + r.floors.size()))) r.floors.push_back(f);
+        for (auto& f : generate_floors(mix64(r.seed + r.floors.size()), 1)) r.floors.push_back(f);
     }
     return r.floor < int(r.floors.size());
 }
@@ -148,8 +148,14 @@ void finish_room(Game& g, double now, RoomResult& res) {
     res.kind = room.kind;
     res.boss = room.boss;
     res.hidden_seconds = room.hidden_seconds;
-    res.tokens = r.final_boss ? (res.final_won ? 5 : 1) : room.boss ? 3 : (room.size == RoomSize::Big ? 2 : 1);
-    if (res.flawless) res.tokens++;
+    // Token dal tempo di studio vero (non più di due volte la stima), più uno per il boss
+    double studied = res.actual_seconds / 60.0;
+    if (room.est_minutes > 0) studied = std::min(studied, room.est_minutes * 2);
+    r.token_bank += studied;
+    res.tokens = int(r.token_bank / kMinutesPerToken);
+    r.token_bank -= res.tokens * kMinutesPerToken;
+    if (room.boss) res.tokens++;
+    if (r.final_boss) res.tokens = res.final_won ? 5 : 0;
     Rng drop(r.seed, kSaltDrop + uint64_t(r.rooms_cleared));
     res.megatoken = drop.chance(room.boss ? 0.06 : room.size == RoomSize::Big ? 0.03 : 0.01);
     res.from_page = room.from_page;
@@ -263,82 +269,91 @@ std::vector<int> Run::choices() const {
 
 namespace {
 
-// Un piano: strati da sinistra a destra. Ogni terzo strato è fatto di sole break room, così su qualunque
-// percorso c'è una pausa almeno ogni 3 stanze (§4.3); l'ultimo strato è il boss.
-std::vector<Node> generate_floor(Rng& rng) {
-    int layers = rng.irange(6, 8);
+// Schema di un piano (§4.3): S stanza, X evento o simili, B break room, $ shop, K boss.
+// Un evento ogni 1-2 stanze, una pausa ogni 2 stanze e prima del boss, uno shop garantito.
+constexpr const char* kFloorPattern = "SXSBSX$SBSXBK";
+
+// Collegamenti tra due strati senza incroci: una "scala" che parte dai due nodi più in alto e scende
+// fino ai due più in basso. Ogni passo collega un nodo nuovo; dove scende su entrambi i lati nasce un bivio.
+void link_layers(std::vector<Node>& nodes, const std::vector<int>& a, const std::vector<int>& b, Rng& rng) {
+    size_t i = 0, j = 0;
+    auto link = [&](size_t x, size_t y) {
+        auto& nx = nodes[size_t(a[x])].next;
+        if (std::find(nx.begin(), nx.end(), b[y]) == nx.end()) nx.push_back(b[y]);
+    };
+    link(0, 0);
+    while (i + 1 < a.size() || j + 1 < b.size()) {
+        if (i + 1 == a.size()) ++j;
+        else if (j + 1 == b.size()) ++i;
+        else {
+            float di = std::fabs(nodes[size_t(a[i + 1])].lane - nodes[size_t(b[j])].lane);
+            float dj = std::fabs(nodes[size_t(a[i])].lane - nodes[size_t(b[j + 1])].lane);
+            float dd = std::fabs(nodes[size_t(a[i + 1])].lane - nodes[size_t(b[j + 1])].lane);
+            if (dd <= di && dd <= dj && rng.chance(0.6)) ++i, ++j; // avanzano insieme: due strade parallele
+            else if (di < dj) ++i;
+            else ++j;
+        }
+        link(i, j);
+    }
+    for (int x : a) std::sort(nodes[size_t(x)].next.begin(), nodes[size_t(x)].next.end());
+}
+
+std::vector<Node> generate_floor(Rng& rng, bool allow_devil) {
+    std::string pattern = kFloorPattern;
+    int layers = int(pattern.size());
     std::vector<Node> nodes;
-    int shops = 0;
-    bool devil = false;
     std::vector<std::vector<int>> by_layer(static_cast<size_t>(layers));
+    bool devil = !allow_devil;
     for (int L = 0; L < layers; ++L) {
-        if (L == layers - 1) {
+        char kind = pattern[size_t(L)];
+        if (kind == 'K') {
             by_layer[size_t(L)].push_back(int(nodes.size()));
             nodes.push_back({NodeType::Boss, RoomSize::Big, L, 1.5f, {}, float(rng.uniform())});
             continue;
         }
-        int count = L == 0 ? rng.irange(2, 3) : rng.irange(2, 4);
-        std::vector<int> lanes = {0, 1, 2, 3};
-        for (int i = 3; i > 0; --i) std::swap(lanes[size_t(i)], lanes[size_t(rng.irange(0, i))]);
-        lanes.resize(size_t(count));
-        std::sort(lanes.begin(), lanes.end());
-        bool shop_here = false;
-        for (int lane : lanes) {
+        int count = rng.irange(2, 3);
+        std::vector<float> lanes = count == 2 ? std::vector<float>{0.75f, 2.25f} : std::vector<float>{0.f, 1.5f, 3.f};
+        if (count == 2 && rng.chance(0.5)) lanes = rng.chance(0.5) ? std::vector<float>{0.f, 1.5f} : std::vector<float>{1.5f, 3.f};
+        int shop_at = kind == '$' ? rng.irange(0, count - 1) : -1;
+        for (int k = 0; k < count; ++k) {
             Node n;
             n.layer = L;
-            n.lane = float(lane);
+            n.lane = lanes[size_t(k)];
             n.roll = float(rng.uniform());
-            if (L % 3 == 2) {
+            double x = rng.uniform();
+            switch (kind) {
+            case 'S':
+                n.type = NodeType::Enemy;
+                n.size = L > 0 && rng.chance(0.18) ? RoomSize::Big : RoomSize::Normal;
+                break;
+            case 'B':
                 n.type = NodeType::Break;
-            } else if (L > 0) {
-                double x = rng.uniform();
-                if (x < 0.07 && !shop_here && shops < 2) n.type = NodeType::Shop, shop_here = true, shops++;
-                else if (x < 0.14) n.type = NodeType::Treasure;
-                else if (x < 0.24) n.type = NodeType::Event;
-                else if (x < 0.29) n.type = NodeType::Gamble;
-                else if (x < 0.32 && !devil && L >= 3) n.type = NodeType::Devil, devil = true;
-                else n.size = rng.chance(0.15) ? RoomSize::Big : RoomSize::Normal;
+                break;
+            case '$':
+                n.type = k == shop_at ? NodeType::Shop : x < 0.6 ? NodeType::Event : x < 0.8 ? NodeType::Treasure : NodeType::Break;
+                break;
+            default: // 'X'
+                if (x < 0.55) n.type = NodeType::Event;
+                else if (x < 0.70) n.type = NodeType::Treasure;
+                else if (x < 0.80) n.type = NodeType::Gamble;
+                else if (x < 0.88 && !devil && L >= 5) n.type = NodeType::Devil, devil = true;
+                else if (x < 0.94) n.type = NodeType::Break;
+                else n.type = NodeType::Event;
             }
             by_layer[size_t(L)].push_back(int(nodes.size()));
             nodes.push_back(n);
         }
     }
-    // Collegamenti: ogni nodo va ai più vicini dello strato dopo; nessun nodo resta irraggiungibile
-    for (int L = 0; L + 1 < layers; ++L) {
-        const auto& cur = by_layer[size_t(L)];
-        const auto& nxt = by_layer[size_t(L + 1)];
-        std::vector<bool> reached(nxt.size(), false);
-        for (int a : cur) {
-            std::vector<std::pair<float, size_t>> d;
-            for (size_t k = 0; k < nxt.size(); ++k) d.emplace_back(std::fabs(nodes[size_t(a)].lane - nodes[size_t(nxt[k])].lane), k);
-            std::sort(d.begin(), d.end());
-            size_t links = std::min<size_t>(d.size(), d.size() > 1 && rng.chance(0.55) ? 2 : 1);
-            for (size_t i = 0; i < links; ++i) {
-                nodes[size_t(a)].next.push_back(nxt[d[i].second]);
-                reached[d[i].second] = true;
-            }
-        }
-        for (size_t k = 0; k < nxt.size(); ++k) {
-            if (reached[k]) continue;
-            int best = cur[0];
-            for (int a : cur)
-                if (std::fabs(nodes[size_t(a)].lane - nodes[size_t(nxt[k])].lane) <
-                    std::fabs(nodes[size_t(best)].lane - nodes[size_t(nxt[k])].lane))
-                    best = a;
-            nodes[size_t(best)].next.push_back(nxt[k]);
-        }
-        for (int a : cur) std::sort(nodes[size_t(a)].next.begin(), nodes[size_t(a)].next.end());
-    }
+    for (int L = 0; L + 1 < layers; ++L) link_layers(nodes, by_layer[size_t(L)], by_layer[size_t(L + 1)], rng);
     return nodes;
 }
 
 } // namespace
 
-std::vector<std::vector<Node>> generate_floors(uint64_t seed) {
+std::vector<std::vector<Node>> generate_floors(uint64_t seed, int count) {
     Rng rng(seed, kSaltFloors);
     std::vector<std::vector<Node>> floors;
-    int n_floors = rng.irange(2, 4);
-    for (int f = 0; f < n_floors; ++f) floors.push_back(generate_floor(rng));
+    for (int f = 0; f < std::max(1, count); ++f) floors.push_back(generate_floor(rng, true));
     return floors;
 }
 
@@ -348,7 +363,7 @@ double penalty_multiplier(double t, double grace) {
     return 1.0 - 0.75 * (t - grace) / (kQuarterAt - grace);
 }
 
-void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Run* carry) {
+void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Run* carry, int floors) {
     Run r;
     if (carry) {
         // Victory lap: si tengono oggetti, coins e pickup (§4.4)
@@ -361,12 +376,13 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Ru
         r.max_hearts = carry->max_hearts;
         r.hearts = carry->max_hearts;
     }
+    if (!carry) r.keys = r.bombs = 1; // per avere subito un'occasione di usarle
     r.seed = seed;
     r.lap = lap;
     r.quick = quick;
     r.world_dir = g.world->dir;
     r.started_at = now;
-    r.floors = generate_floors(seed);
+    r.floors = generate_floors(seed, quick ? 1 : floors);
     r.phase = Phase::Intermezzo;
     r.between.start(now);
     g.run = r;
@@ -756,6 +772,16 @@ bool choose_node(Game& g, int index, double now) {
             for (const auto& d : event_defs()) fresh.push_back(&d);
         }
         Rng erng(r.seed, kSaltEvent + salt);
+        if ((r.keys > 0 || r.bombs > 0) && erng.chance(0.7)) {
+            std::vector<const EventDef*> usable;
+            for (const EventDef* d : fresh)
+                for (const auto& c : d->choices)
+                    if ((c.keys && r.keys) || (c.bombs && r.bombs)) {
+                        usable.push_back(d);
+                        break;
+                    }
+            if (!usable.empty()) fresh = usable;
+        }
         r.event = fresh[size_t(erng.irange(0, int(fresh.size()) - 1))]->id;
         r.seen_events.push_back(r.event);
     }
@@ -896,11 +922,20 @@ int buy(Game& g, int offer, std::vector<Offer>* loot) {
     return 0;
 }
 
+bool treasure_locked(const Run& r) {
+    const Node* n = r.current_node();
+    return n && n->type == NodeType::Treasure && n->roll < 0.35f;
+}
+
 bool take_treasure(Game& g, int choice) {
     Run& r = g.run;
     const Node* n = r.current_node();
     bool ok_node = n && (n->type == NodeType::Treasure || (n->type == NodeType::Event && r.secret));
     if (r.phase != Phase::Intermezzo || !ok_node || choice < 0 || choice >= int(r.treasure.size())) return false;
+    if (treasure_locked(r)) {
+        if (r.keys < 1) return false;
+        r.keys--;
+    }
     gain(g, {Goods::Item, r.treasure[size_t(choice)], 1}, nullptr);
     r.treasure.clear();
     r.secret = false;

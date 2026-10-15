@@ -49,9 +49,10 @@ Rectangle map_area() {
 }
 
 Vector2 node_pos(const Node& n, int layers, Rectangle a) {
-    float dx = a.width / float(std::max(1, layers));
-    float dy = a.height / 4.f;
-    return {a.x + dx * (float(n.layer) + 0.5f), a.y + dy * (n.lane + 0.5f)};
+    float pad = 22, top = 40; // margine dai bordi e spazio per l'intestazione
+    float dx = (a.width - 2 * pad) / float(std::max(1, layers));
+    float dy = (a.height - top - pad) / 4.f;
+    return {a.x + pad + dx * (float(n.layer) + 0.5f), a.y + top + dy * (n.lane + 0.5f)};
 }
 
 void draw_map(double now) {
@@ -398,8 +399,13 @@ void draw_treasure_panel(Rectangle a) {
     Run& r = app->game.run;
     ui::panel(a, col::panel);
     bool secret = r.secret;
-    ui::text(secret ? "STANZA SEGRETA" : "TESORO", a.x + 24, a.y + 18, 36, col::green, true);
-    ui::text("Scegli un item: gli altri restano qui.", a.x + (secret ? 330 : 190), a.y + 30, 19, col::text);
+    bool locked = treasure_locked(r);
+    ui::text(secret ? "STANZA SEGRETA" : locked ? "TESORO CHIUSO" : "TESORO", a.x + 24, a.y + 18, 36, col::green, true);
+    std::string hint = locked ? (r.keys > 0 ? "Usa una chiave per aprirlo e scegli un item (hai " + std::to_string(r.keys) +
+                                                 (r.keys == 1 ? " chiave)" : " chiavi)")
+                                            : "Serve una chiave: non ne hai. Le trovi nelle stanze, negli eventi e nello shop.")
+                         : "Scegli un item: gli altri restano qui.";
+    ui::text(hint, a.x + (secret ? 330 : locked ? 300 : 190), a.y + 30, 19, locked && r.keys == 0 ? col::orange : col::text);
     float gap = 16, cw = (a.width - 48 - gap * 2) / 3, ch = 220;
     for (int i = 0; i < int(r.treasure.size()); ++i) {
         const ItemDef* d = item_def(r.treasure[size_t(i)]);
@@ -407,7 +413,8 @@ void draw_treasure_panel(Rectangle a) {
         Rectangle c{a.x + 24 + float(i) * (cw + gap), a.y + 90, cw, ch};
         std::string kind = d->active ? "Attivo (" + std::to_string(d->charge) + " stanze)" : "Passivo";
         draw_offer_card(c, d->name, kind + "\n" + d->desc, d->rarity >= 3 ? col::gold : d->rarity == 2 ? col::purple : col::green);
-        if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, "PRENDI", true, col::green, 20)) {
+        if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, locked ? "APRI E PRENDI" : "PRENDI", !locked || r.keys > 0,
+                 col::green, 20)) {
             if (d->active && !r.active.empty()) show_toast("Sostituisce " + item_def(r.active)->name);
             take_treasure(app->game, i);
             PlaySound(app->snd.coin);
