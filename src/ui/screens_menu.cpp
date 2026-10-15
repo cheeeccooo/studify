@@ -190,14 +190,15 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
         float rx = r.x + r.width - (confirming ? 252 : 60); // margine destro libero dalla x
         ui::text(w.name, r.x + 24, r.y + 16, 30, col::text, true);
         if (w.built) {
-            float pct = float(w.platinum);
+            float pct = float(w.plat_progress);
             std::string info = std::to_string(w.pages_total) + " pagine di teoria  ·  " + std::to_string(w.exercises) +
                                " esercizi e quesiti  ·  " + std::to_string(w.capabilities) + " capacità";
             int days = w.quick ? -1 : days_until(w.exam_date);
             if (days >= 0) info += "  ·  esame tra " + std::to_string(days) + " giorni";
             ui::text(info, r.x + 24, r.y + 56, 18, col::dim);
-            ui::progress_bar({r.x + 24, r.y + 86, r.width - 160, 12}, pct, col::gold);
-            ui::text_right(ui::fmt_num(pct * 100, 1) + "%", r.x + r.width - 24, r.y + 78, 24, col::gold, true);
+            ui::progress_bar({r.x + 24, r.y + 86, r.width - 300, 12}, pct, col::purple);
+            ui::text_right("platino " + ui::fmt_num(pct * 100, 0) + "%  ·  dead god " + ui::fmt_num(w.platinum * 100, 0) + "%",
+                           r.x + r.width - 24, r.y + 80, 18, col::text, true);
             if (w.parked) ui::text_right("salvata a un checkpoint", rx, r.y + 20, 18, col::green);
             else if (w.dead_god) ui::text_right("DEAD GOD", rx, r.y + 18, 22, col::gold, true);
             else if (w.plat) ui::text_right("PLATINO", rx, r.y + 18, 22, col::purple, true);
@@ -342,41 +343,42 @@ void draw_world_detail(double now) {
     float x = left.x + 24, y = left.y + 20;
     int total = int(w.pages.size()), done = std::min(total, app->progress.next_page);
     Platinum pl = platinum(w, app->progress);
-    float pct = float(pl.total());
-    ui::text("Completamento", x, y + 4, 22, col::text, true);
-    ui::text_right(ui::fmt_num(pct * 100, 1) + "%", left.x + left.width - 24, y + 2, 26, col::gold, true);
-    y += 40;
-    ui::progress_bar({x, y, left.width - 48, 14}, pct, col::gold);
-    y += 26;
-    auto category = [&](const std::string& name, int d, int t) {
+    bool quick_world = is_quick_dir(dir);
+    bool unlocked = pl.demiurge_unlocked || (quick_world && world_exhausted(w, app->progress));
+    std::string boss = quick_world ? "l'Enigmista" : "il Demiurgo";
+    float bw = left.width - 48;
+    auto line = [&](const std::string& name, int d, int t, Color c) {
         if (t == 0) return;
         float f = float(d) / float(t);
-        ui::text(name, x, y, 17, col::text);
-        float bw = left.width - 48 - 260;
-        ui::progress_bar({x + 150, y + 5, bw, 9}, f, f >= 1 ? col::green : col::gold);
-        ui::text_right(std::to_string(d) + " / " + std::to_string(t), left.x + left.width - 24, y, 17, col::dim);
-        y += 26;
+        ui::text(name, x + 4, y, 16, col::dim);
+        ui::progress_bar({x + 170, y + 5, bw - 290, 8}, f, f >= 1 ? col::green : c);
+        ui::text_right(std::to_string(d) + " / " + std::to_string(t), x + bw, y, 16, col::dim);
+        y += 23;
     };
-    category("Lezioni", pl.pages_done, pl.pages_total);
-    category("Esercizi", pl.exercises_done, pl.exercises_total);
-    category("Prove d'esame", pl.exams_done, pl.exams_total);
-    category("Capacità", pl.caps_trained, pl.caps_total);
-    // I due traguardi
-    y += 6;
-    auto badge = [&](float bx, const std::string& name, bool got, const std::string& how, Color c) {
-        Rectangle b{bx, y, (left.width - 60) / 2, 46};
-        DrawRectangleRounded(b, 0.3f, 8, got ? c : col::panel_hi);
-        ui::text(name, b.x + 12, b.y + 5, 18, got ? col::bg : c, true);
-        ui::text(got ? "ottenuto" : how, b.x + 12, b.y + 26, 13, got ? col::bg : col::dim);
-    };
-    bool quick_world = is_quick_dir(dir);
-    bool unlocked = quick_world ? world_exhausted(w, app->progress) : pl.demiurge_unlocked;
-    badge(x, "PLATINO", pl.platinum,
-          unlocked ? (quick_world ? "l'Enigmista ti aspetta" : "il Demiurgo ti aspetta")
-                   : (quick_world ? "finisci il materiale, poi l'Enigmista" : "lezioni 100% e ogni capacità, poi il Demiurgo"),
-          col::purple);
-    badge(x + (left.width - 60) / 2 + 12, "DEAD GOD", pl.dead_god, "completa ogni singola cosa", col::gold);
-    y += 58;
+    // Barra del platino: ciò che il Demiurgo (o l'Enigmista) ritiene necessario, più il boss
+    float pp = float(pl.platinum_progress());
+    ui::text("PLATINO", x, y + 2, 20, col::purple, true);
+    ui::text(pl.platinum ? "ottenuto" : unlocked ? boss + " ti aspetta" : "teoria e set essenziale, poi " + boss, x + 112, y + 6, 15,
+             pl.platinum ? col::green : col::dim);
+    ui::text_right(ui::fmt_num(pp * 100, 1) + "%", x + bw, y, 22, col::purple, true);
+    y += 32;
+    ui::progress_bar({x, y, bw, 13}, pp, col::purple);
+    y += 22;
+    line("Lezioni", pl.pages_done, pl.pages_total, col::purple);
+    if (pl.core_total) line("Set essenziale", pl.core_done, pl.core_total, col::purple);
+    else line("Capacità allenate", pl.caps_trained, pl.caps_total, col::purple);
+    y += 10;
+    // Barra del Dead God: ogni singola cosa in scope
+    float dg = float(pl.total());
+    ui::text("DEAD GOD", x, y + 2, 20, col::gold, true);
+    ui::text(pl.dead_god ? "ottenuto" : "ogni singola cosa", x + 124, y + 6, 15, pl.dead_god ? col::green : col::dim);
+    ui::text_right(ui::fmt_num(dg * 100, 1) + "%", x + bw, y, 22, col::gold, true);
+    y += 32;
+    ui::progress_bar({x, y, bw, 13}, dg, col::gold);
+    y += 22;
+    line("Esercizi", pl.exercises_done, pl.exercises_total, col::gold);
+    line("Prove d'esame", pl.exams_done, pl.exams_total, col::gold);
+    y += 10;
     if (total) {
         const Page& next = page_at(done);
         BeginScissorMode(int(x), int(y), int(left.width - 48), 24);

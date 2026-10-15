@@ -49,6 +49,11 @@ struct TextField {
     bool active = false;
 };
 bool text_field(Rectangle r, TextField& f, const std::string& placeholder, float size = 20);
+// Campo su più righe: Invio va a capo, il testo si adatta alla larghezza. Ritorna l'altezza usata (cresce col testo).
+float text_area(Rectangle r, TextField& f, const std::string& placeholder, float size = 18);
+// Vero se in questo frame si sta scrivendo in un campo (allora Invio non conferma)
+bool typing();
+void begin_frame();
 bool slider(Rectangle r, float& value); // 0..1, true se cambiato
 bool toggle(Rectangle r, bool& value);
 // Testo a capo dentro una larghezza; ritorna l'altezza usata. max_lines 0 = senza limite.

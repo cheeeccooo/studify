@@ -1,6 +1,7 @@
 // Il Demiurgo da terminale, senza interfaccia: utile per costruire o riprendere un world e per il debug.
 //
 //   studify_demiurge new <cartella_materiale> "<Nome materia>" [AAAA-MM-GG]
+//   studify_demiurge quick <cartella_materiale> "<Nome>"   partita rapida, preparata dall'Enigmista
 //   studify_demiurge run <cartella_world>
 //   studify_demiurge boss <cartella_world> [enigmista|lacune]   prova del boss finale, o esercizi per le lacune
 #include <algorithm>
@@ -49,18 +50,20 @@ static int run(const std::string& world_dir) {
 }
 
 int main(int argc, char** argv) {
-    if (argc >= 4 && std::string(argv[1]) == "new") {
+    if (argc >= 4 && (std::string(argv[1]) == "new" || std::string(argv[1]) == "quick")) {
+        bool quick = std::string(argv[1]) == "quick";
         ai::WorldMeta meta;
         meta.material_dir = fs::absolute(argv[2]).string();
         meta.name = argv[3];
+        meta.quick = quick;
         if (argc >= 5) meta.exam_date = argv[4];
         std::string error;
-        std::string dir = ai::create_world(std::string(STUDIFY_ROOT) + "/worlds", meta, &error);
+        std::string dir = ai::create_world(std::string(STUDIFY_ROOT) + (quick ? "/quick" : "/worlds"), meta, &error);
         if (dir.empty()) {
             std::fprintf(stderr, "%s\n", error.c_str());
             return 1;
         }
-        std::printf("World creato in %s\n", dir.c_str());
+        std::printf("%s in %s\n", quick ? "Partita rapida creata" : "World creato", dir.c_str());
         return run(dir);
     }
     if (argc >= 3 && std::string(argv[1]) == "run") return run(fs::absolute(argv[2]).string());

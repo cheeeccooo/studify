@@ -1,0 +1,398 @@
+// Stanze di esercizi trascritti: le domande si fanno dentro l'app. Vero/falso con i loro tasti, risposte
+// aperte scritte; alla conferma i vero/falso si correggono da soli e le aperte si autocorreggono sulla soluzione.
+#include <algorithm>
+
+#include "ai/forge.hpp"
+#include "ui/app_state.hpp"
+
+
+namespace sapp {
+
+void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, float w);
+void clear_current_room(double now);
+
+namespace {
+
+constexpr float kPageScale = 1.75f; // pixel per punto: testo a 10 pt intorno ai 17 px
+
+const Exercise* find_ex(const std::string& id) {
+    for (const auto& e : app->world.exercises)
+        if (e.id == id) return &e;
+    return nullptr;
+}
+
+std::string items_pdf() { return app->world.resolve(app->world.items_pdf); }
+std::string solutions_pdf() { return app->world.resolve(app->world.solutions_pdf); }
+
+// Le risposte della stanza in corso (si azzerano a ogni stanza nuova)
+QuizState& quiz() {
+    Run& r = app->game.run;
+    std::string key = std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated);
+    QuizState& q = app->quiz;
+    if (q.key != key) {
+        q = QuizState{};
+        q.key = key;
+        for (const auto& id : r.room.exercises)
+            if (const Exercise* e = find_ex(id)) {
+                q.vf[id].assign(e->parts.size(), -1);
+                q.open[id].resize(e->parts.size());
+                q.self[id].assign(e->parts.size(), -1);
+            }
+    }
+    return q;
+}
+
+// Stato di un esercizio: quante parti hanno una risposta
+int answered(QuizState& q, const Exercise& e) {
+    int n = 0;
+    for (size_t i = 0; i < e.parts.size(); ++i)
+        n += e.parts[i].vf ? q.vf[e.id][i] >= 0 : !q.open[e.id][i].text.empty();
+    return n;
+}
+
+// Giusto o sbagliato di una parte dopo la conferma (-1: aperta non ancora valutata)
+int part_result(QuizState& q, const Exercise& e, size_t i) {
+    if (e.parts[i].vf) return q.vf[e.id][i] == (e.parts[i].answer ? 1 : 0) ? 1 : 0;
+    return q.self[e.id][i];
+}
+
+int exercise_result(QuizState& q, const Exercise& e) {
+    bool all = true;
+    for (size_t i = 0; i < e.parts.size(); ++i) {
+        int r = part_result(q, e, i);
+        if (r < 0) return -1;
+        all = all && r == 1;
+    }
+    return all ? 1 : 0;
+}
+
+// Colonna con l'elenco degli esercizi: clic per mostrarne uno
+float draw_list(QuizState& q, float x, float y, float w, float max_h, bool correction) {
+    Run& r = app->game.run;
+    float row = 46;
+    float h = std::min(max_h, row * float(r.room.exercises.size()));
+    for (size_t i = 0; i < r.room.exercises.size(); ++i) {
+        float ry = y + float(i) * row;
+        if (ry + row - 6 > y + h + 1) break;
+        const Exercise* e = find_ex(r.room.exercises[i]);
+        if (!e) continue;
+        Rectangle rr{x, ry, w, row - 6};
+        bool sel = int(i) == q.current;
+        bool hover = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), rr);
+        DrawRectangleRounded(rr, 0.2f, 6, sel ? col::panel_hi : hover ? Fade(col::panel_hi, 0.6f) : col::panel);
+        if (sel) DrawRectangleRounded({rr.x, rr.y, 4, rr.height}, 1, 4, col::gold);
+        BeginScissorMode(int(x + 12), int(ry), int(w - 60), int(row));
+        std::string label = std::to_string(i + 1) + ". " + (e->label.empty() ? "Esercizio" : e->label);
+        ui::text(label, x + 14, ry + 11, 17, col::text, sel);
+        EndScissorMode();
+        // A destra: risposte date, o l'esito dopo la correzione
+        std::string badge;
+        Color bc = col::dim;
+        if (correction) {
+            int res = exercise_result(q, *e);
+            badge = res < 0 ? "?" : res ? "V" : "X";
+            bc = res < 0 ? col::orange : res ? col::green : col::red;
+        } else {
+            badge = std::to_string(answered(q, *e)) + "/" + std::to_string(e->parts.size());
+            bc = answered(q, *e) == int(e->parts.size()) ? col::green : col::dim;
+        }
+        ui::text_right(badge, x + w - 12, ry + 11, 17, bc, true);
+        if (hover) {
+            SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+            if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) q.current = int(i), q.scroll = 0;
+        }
+    }
+    return h;
+}
+
+void start_figure(const Exercise& e) {
+    app->figure_ex = e.id;
+    if (app->figures.count(e.id) || (app->figure_job.valid() && app->figure_job_ex == e.id)) return;
+    if (app->figure_job.valid()) return; // un disegno alla volta
+    std::string source = app->world.resolve(e.source);
+    std::string root = app->root, dir = app->world.dir, id = e.id, desc = e.figure_desc;
+    Settings settings = app->settings;
+    bool quick = app->world.quick;
+    int page = e.figure_page;
+    float bbox[4] = {e.figure_bbox[0], e.figure_bbox[1], e.figure_bbox[2], e.figure_bbox[3]};
+    app->figure_job_ex = id;
+    app->figure_job = std::async(std::launch::async, [=] {
+        return ai::generate_figure(root, dir, settings, quick, id, source, page, bbox, desc);
+    });
+}
+
+// Il pannello di un esercizio: testo comune, poi le parti con risposta (o con la correzione)
+void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correction) {
+    ui::panel(area, Color{30, 23, 25, 255});
+    std::string qpdf = items_pdf(), spdf = solutions_pdf();
+    float pad = 22, x = area.x + pad, w = area.width - 2 * pad - 14;
+    float hover_scroll = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area) ? GetMouseWheelMove() : 0;
+    q.scroll = std::clamp(q.scroll - hover_scroll * 50, 0.f, std::max(0.f, q.content_h - area.height + 40));
+
+    BeginScissorMode(int(area.x), int(area.y + 2), int(area.width), int(area.height - 4));
+    float y0 = area.y + 18 - q.scroll, y = y0;
+    std::string title = e.label.empty() ? "Esercizio" : e.label;
+    ui::text(title, x, y, 24, col::gold, true);
+    float tx = x + ui::measure(title, 24, true).x + 14;
+    auto tag = [&](const std::string& t, Color c) {
+        float tw = ui::measure(t, 14, true).x + 16;
+        DrawRectangleRounded({tx, y + 5, tw, 22}, 0.5f, 6, Fade(c, 0.25f));
+        ui::text(t, tx + 8, y + 9, 14, c, true);
+        tx += tw + 8;
+    };
+    if (e.kind == "quesito_esame") tag("ESAME", col::purple);
+    if (e.core) tag("ESSENZIALE", col::gold);
+    if (e.generated) tag("AGGIUNTO", col::orange);
+    if (e.figure_page > 0 && btn({area.x + area.width - pad - 200, y, 200, 34}, "GENERA GRAFICO", true, col::blue, 16)) start_figure(e);
+    y += 46;
+    if (e.intro >= 0) y += ui::draw_pdf_page(qpdf, e.intro, x, y, kPageScale, w) + 16;
+
+    for (size_t i = 0; i < e.parts.size(); ++i) {
+        const ExercisePart& p = e.parts[i];
+        ui::text(std::string(1, char('a' + i)) + ")", x, y + 4, 20, col::text, true);
+        y += ui::draw_pdf_page(qpdf, p.q, x + 30, y, kPageScale, w - 30) + 10;
+        if (p.vf) {
+            int& v = q.vf[e.id][i];
+            bool right = correction && part_result(q, e, i) == 1;
+            auto vf_btn = [&](float bx, const char* label, int value) {
+                Color c = v == value ? (correction ? (right ? col::green : col::red) : col::gold) : col::panel_hi;
+                if (btn({bx, y, 130, 40}, label, !correction, c, 18)) v = value;
+                if (correction && v == value) DrawRectangleRoundedLinesEx({bx, y, 130, 40}, 0.25f, 8, 3, col::text);
+            };
+            vf_btn(x + 30, "VERO", 1);
+            vf_btn(x + 170, "FALSO", 0);
+            if (correction)
+                ui::text(v < 0 ? "Nessuna risposta" : right ? "Giusto" : "Sbagliato", x + 320, y + 10, 19,
+                         right ? col::green : col::red, true);
+            y += 54;
+        } else {
+            ui::TextField& f = q.open[e.id][i];
+            if (!correction) {
+                y += ui::text_area({x + 30, y, w - 30, 90}, f, "Scrivi qui la tua risposta (Invio per andare a capo)") + 12;
+            } else {
+                ui::text("La tua risposta:", x + 30, y, 16, col::dim, true);
+                y += 22;
+                y += ui::text_wrapped(f.text.empty() ? "(nessuna)" : f.text, x + 30, y, w - 30, 18, col::text) + 12;
+            }
+        }
+        if (correction) {
+            // Soluzione e spiegazione
+            float sx = x + 30;
+            DrawRectangleRounded({sx - 8, y - 4, w - 22, 4}, 1, 4, col::green);
+            y += 8;
+            ui::text("Soluzione" + std::string(p.generated ? " (scritta dall'AI)" : ""), sx, y, 16, col::green, true);
+            y += 24;
+            y += ui::draw_pdf_page(spdf, p.s, sx, y, kPageScale, w - 30) + 10;
+            if (!p.vf) {
+                int& s = q.self[e.id][i];
+                ui::text("Com'è andata?", sx, y + 10, 18, col::text, true);
+                if (btn({sx + 150, y, 130, 40}, "GIUSTA", true, s == 1 ? col::green : col::panel_hi, 17)) s = 1;
+                if (btn({sx + 290, y, 130, 40}, "SBAGLIATA", true, s == 0 ? col::red : col::panel_hi, 17)) s = 0;
+                y += 54;
+            }
+        }
+        y += 18;
+    }
+    q.content_h = y - y0 + 20;
+    EndScissorMode();
+    // Barra di scorrimento
+    if (q.content_h > area.height) {
+        float th = std::max(30.f, area.height * area.height / q.content_h);
+        float ty = area.y + (area.height - th) * (q.scroll / std::max(1.f, q.content_h - area.height + 40));
+        DrawRectangleRounded({area.x + area.width - 10, ty, 5, th}, 1, 6, Fade(col::text, 0.35f));
+    }
+}
+
+void draw_nav(QuizState& q, Rectangle area) {
+    Run& r = app->game.run;
+    int n = int(r.room.exercises.size());
+    if (n <= 1) return;
+    float y = area.y - 46;
+    if (btn({area.x + area.width - 300, y, 140, 38}, "< precedente", q.current > 0, col::panel_hi, 16)) q.current--, q.scroll = 0;
+    if (btn({area.x + area.width - 150, y, 140, 38}, "successivo >", q.current < n - 1, col::panel_hi, 16)) q.current++, q.scroll = 0;
+}
+
+} // namespace
+
+bool room_is_quiz() {
+    Run& r = app->game.run;
+    if (r.room.kind == RoomKind::Theory || r.room.exercises.empty() || app->world.items_pdf.empty()) return false;
+    if (items_pdf().empty() || solutions_pdf().empty()) return false;
+    for (const auto& id : r.room.exercises) {
+        const Exercise* e = find_ex(id);
+        if (!e || !e->transcribed()) return false;
+    }
+    return true;
+}
+
+static std::string quiz_title(const Room& room) {
+    if (room.boss) return room.kind == RoomKind::Hardcore ? "BOSS HARDCORE" : "BOSS DEL PIANO";
+    if (room.kind == RoomKind::Hardcore) return "STANZA HARDCORE";
+    return room.size == RoomSize::Big ? "ESERCIZI · STANZA GRANDE" : "STANZA DI ESERCIZI";
+}
+
+void draw_quiz_room(double now) {
+    Run& r = app->game.run;
+    const Room& room = r.room;
+    QuizState& q = quiz();
+    q.current = std::clamp(q.current, 0, int(room.exercises.size()) - 1);
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float sw = 340, x = 24, top = 116, w = sw - 24;
+
+    ui::text(quiz_title(room), x, top + 4, 18, room.boss ? col::purple : col::dim, true);
+    ui::text(std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi"), x, top + 28, 30,
+             room.boss ? col::purple : col::gold, true);
+    float y = top + 70;
+    y += draw_list(q, x, y, w, H - y - 420, false) + 10;
+
+    double el = room_elapsed(r, now);
+    if (room.kind == RoomKind::Hardcore) {
+        ui::text(ui::fmt_time(el), x, y, 56, col::text, true);
+        y += 64;
+        ui::text_wrapped("Nessun tempo da battere: ogni esercizio sbagliato costa mezzo cuore.", x, y, w, 16, col::orange, 2);
+        y += 46;
+    } else {
+        bool revealed = time_revealed(r);
+        ui::text(ui::fmt_time(el), x, y, 56, revealed ? col::red : col::text, true);
+        y += 64;
+        if (revealed) {
+            ui::text("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), x, y, 17, col::red, true);
+            ui::text("prossimo mezzo cuore tra " + ui::fmt_time(room.hidden_seconds * (room.halves_lost + 1) - el), x, y + 22,
+                     16, col::red);
+        } else {
+            ui::text("Tempo da battere: ???", x, y, 17, col::dim);
+        }
+        y += 46;
+    }
+    bool ok = can_clear(app->game, now);
+    std::string label = ok ? "CONFERMA RISPOSTE" : "CONFERMA (tra " + ui::fmt_time(kMinRoomSeconds - el) + ")";
+    if (btn({x, y, w, 64}, label, ok, col::green, 21) || (ok && enter_pressed())) {
+        clear_room(app->game, now); // il tempo si ferma: si passa alla correzione
+        q.current = 0;
+        q.scroll = 0;
+        PlaySound(app->snd.click);
+        save_all();
+        return;
+    }
+    y += 78;
+    draw_secondary_actions(now, y, true, x, w);
+
+    Rectangle area{sw + 16, top + 50, W - sw - 32, H - top - 66};
+    draw_nav(q, area);
+    if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, false);
+}
+
+void draw_quiz_correction(double now) {
+    Run& r = app->game.run;
+    const Room& room = r.room;
+    QuizState& q = quiz();
+    q.current = std::clamp(q.current, 0, int(room.exercises.size()) - 1);
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float sw = 340, x = 24, top = 116, w = sw - 24;
+
+    ui::text("CORREZIONE", x, top + 4, 18, col::dim, true);
+    ui::text("Com'è andata?", x, top + 28, 30, col::gold, true);
+    float y = top + 70;
+    y += draw_list(q, x, y, w, H - y - 260, true) + 12;
+
+    int pending = 0, wrong = 0;
+    for (const auto& id : room.exercises)
+        if (const Exercise* e = find_ex(id)) {
+            int res = exercise_result(q, *e);
+            pending += res < 0;
+            wrong += res == 0;
+        }
+    std::string info = pending ? std::to_string(pending) + " esercizi con risposte aperte da valutare" : "Tutto valutato";
+    ui::text_wrapped(info, x, y, w, 17, pending ? col::orange : col::green, 2);
+    y += 30;
+    if (room.kind == RoomKind::Hardcore && wrong)
+        ui::text("Costo: " + std::to_string(wrong) + " mezzi cuori", x, y, 17, col::orange), y += 26;
+    ui::text_wrapped("I vero/falso si correggono da soli; le aperte le valuti tu, sulla soluzione. Sii onesto.", x, y, w, 15,
+                     col::dim, 3);
+    y += 50;
+    if (btn({x, y, w, 64}, "CONCLUDI", pending == 0, col::green, 24) || (pending == 0 && enter_pressed())) {
+        std::vector<bool> ok;
+        for (const auto& id : room.exercises) {
+            const Exercise* e = find_ex(id);
+            ok.push_back(e && exercise_result(q, *e) == 1);
+        }
+        std::vector<Event> events;
+        app->last_clear = submit_correction(app->game, now, ok, &events);
+        handle_events(events);
+        if (app->overlay != Overlay::Death) {
+            app->overlay = Overlay::Clear;
+            app->overlay_t0 = now;
+        }
+        PlaySound(app->snd.fanfare);
+        spawn_confetti(app->last_clear.correct * 40 + 40);
+        save_all();
+        return;
+    }
+
+    Rectangle area{sw + 16, top + 50, W - sw - 32, H - top - 66};
+    draw_nav(q, area);
+    if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
+}
+
+void draw_figure_window() {
+    if (app->figure_ex.empty()) return;
+    if (app->figure_job.valid() && app->figure_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        app->figures[app->figure_job_ex] = app->figure_job.get();
+        app->figure_job_ex.clear();
+    }
+    const Exercise* e = find_ex(app->figure_ex);
+    if (!e) {
+        app->figure_ex.clear();
+        return;
+    }
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.7f));
+    Rectangle box{60, 70, W - 120, H - 140};
+    ui::panel(box);
+    ui::text("Il grafico: originale e ridisegnato", box.x + 24, box.y + 18, 24, col::gold, true);
+    if (btn({box.x + box.width - 164, box.y + 14, 140, 40}, "CHIUDI", true, col::panel_hi, 17) || IsKeyPressed(KEY_ESCAPE)) {
+        app->figure_ex.clear();
+        return;
+    }
+    float half = (box.width - 72) / 2, top = box.y + 70, ph = box.height - 100;
+    // Sinistra: il ritaglio dalla pagina originale
+    Rectangle left{box.x + 24, top, half, ph}, right{box.x + 48 + half, top, half, ph};
+    DrawRectangleRec(left, WHITE);
+    DrawRectangleRec(right, WHITE);
+    ui::text("Originale", left.x, top - 22, 16, col::dim, true);
+    ui::text(std::string("Ridisegnato da ") + (app->world.quick ? "l'Enigmista" : "il Demiurgo"), right.x, top - 22, 16, col::dim, true);
+    std::string src = app->world.resolve(e->source);
+    Vector2 ps = ui::pdf_page_size(src, e->figure_page - 1);
+    const float* bb = e->figure_bbox;
+    bool has_box = bb[2] > bb[0] && bb[3] > bb[1];
+    if (ps.x > 0) {
+        float bw = has_box ? bb[2] - bb[0] : 1, bh = has_box ? bb[3] - bb[1] : 1;
+        float render_w = std::min(2400.f, half / bw * GetWindowScaleDPI().x);
+        if (const Texture2D* t = ui::pdf_page_image(src, e->figure_page - 1, int(render_w))) {
+            Rectangle srcr{has_box ? bb[0] * float(t->width) : 0, has_box ? bb[1] * float(t->height) : 0, bw * float(t->width),
+                           bh * float(t->height)};
+            float s = std::min(left.width / srcr.width, left.height / srcr.height);
+            DrawTexturePro(*t, srcr, {left.x + (left.width - srcr.width * s) / 2, left.y + (left.height - srcr.height * s) / 2,
+                                      srcr.width * s, srcr.height * s}, {0, 0}, 0, WHITE);
+        }
+    }
+    // Destra: il disegno TikZ, quando è pronto
+    auto it = app->figures.find(e->id);
+    if (it == app->figures.end()) {
+        ui::text_center(app->figure_job_ex == e->id ? "Disegno in corso (circa un minuto)..." : "In coda: un altro disegno è in corso",
+                        right.x + right.width / 2, right.y + right.height / 2 - 10, 18, col::bg);
+    } else if (!it->second.error.empty()) {
+        ui::text_wrapped("Non riuscito: " + it->second.error, right.x + 20, right.y + 20, right.width - 40, 17, col::red, 6);
+    } else {
+        Vector2 fs_ = ui::pdf_page_size(it->second.pdf, 0);
+        if (fs_.x > 0) {
+            float s = std::min(right.width / fs_.x, right.height / fs_.y);
+            float dw = fs_.x * s, dh = fs_.y * s;
+            if (const Texture2D* t = ui::pdf_page_image(it->second.pdf, 0, int(dw * GetWindowScaleDPI().x)))
+                DrawTexturePro(*t, {0, 0, float(t->width), float(t->height)},
+                               {right.x + (right.width - dw) / 2, right.y + (right.height - dh) / 2, dw, dh}, {0, 0}, 0, WHITE);
+        }
+    }
+}
+
+} // namespace sapp

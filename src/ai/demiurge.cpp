@@ -10,8 +10,11 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include <tuple>
 
 #include "ai/agent.hpp"
+#include "ai/forge.hpp"
+#include "ai/process.hpp"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -185,9 +188,10 @@ const char* phase_name(Phase p) {
     case Phase::Survey: return "Ricognizione del materiale";
     case Phase::Plan: return "Piano della libreria";
     case Phase::Program: return "Programma e capacità";
-    case Phase::Index: return "Indicizzazione";
-    case Phase::Verify: return "Verifica";
-    case Phase::Assemble: return "Assemblaggio del world";
+    case Phase::Index: return "Indicizzazione e cernita";
+    case Phase::Transcribe: return "Trascrizione degli esercizi";
+    case Phase::Verify: return "Verifica e set essenziale";
+    case Phase::Assemble: return "Assemblaggio";
     case Phase::Done: return "Completato";
     }
     return "";
@@ -357,6 +361,24 @@ bool Demiurge::wait_for_limit() {
     return !cancelled();
 }
 
+std::vector<std::pair<std::string, std::string>> Demiurge::vars(std::vector<std::pair<std::string, std::string>> extra) const {
+    std::string scope =
+        meta_.quick
+            ? "Questa è una **partita rapida**: lo scope è **solo la teoria caricata** (i file di teoria). Esercizi e "
+              "quesiti d'esame che richiedono teoria non caricata sono fuori scope e vanno esclusi; un file di esercizi o "
+              "d'esame che non contiene niente in scope viene tolto dalla libreria. Nel piano includi comunque i file di "
+              "esercizi ed esami: la cernita dei singoli quesiti la fanno i sub-agenti."
+            : "Lo scope è il programma del corso. Ciò che non lo riguarda (altre materie, argomenti fuori programma) è "
+              "fuori scope e va escluso; un file che non contiene niente in scope viene tolto dalla libreria.";
+    std::vector<std::pair<std::string, std::string>> v = {
+        {"SUBJECT", meta_.name},
+        {"AGENT", meta_.quick ? "l'**Enigmista**" : "il **Demiurgo di " + meta_.name + "**"},
+        {"SPACE", meta_.quick ? "la partita rapida" : "il world"},
+        {"SCOPE_RULES", scope}};
+    v.insert(v.end(), extra.begin(), extra.end());
+    return v;
+}
+
 bool Demiurge::call(const std::string& tag, const std::string& template_name, const std::string& schema_name,
                     const std::vector<std::pair<std::string, std::string>>& vars, const std::string& model,
                     const std::string& out_path) {
@@ -427,7 +449,7 @@ void Demiurge::run() {
         if (!schemas) throw std::runtime_error("data/demiurge/schemas.json mancante");
         schemas_ = *schemas;
         log(meta_.quick ? "L'Enigmista prepara la partita rapida " + meta_.name : "Il Demiurgo di " + meta_.name + " si è risvegliato");
-        ok = survey() && plan() && program() && index() && verify() && assemble();
+        ok = survey() && plan() && program() && index() && collect() && transcribe() && verify() && assemble();
     } catch (const std::exception& e) {
         fail(e.what());
     }
@@ -440,7 +462,7 @@ void Demiurge::run() {
             st_.phase = Phase::Done;
         }
     }
-    if (ok) log("World pronto");
+    if (ok) log(meta_.quick ? "Partita rapida pronta" : "World pronto");
     else if (cancelled()) log(agent_name(meta_.quick) + " si è fermato: riprenderà da qui");
     save_status();
 }
@@ -501,7 +523,7 @@ bool Demiurge::survey() {
                 list += "- `" + files_[i].first + "`: `" + files_[i].second + "`\n";
             char tag[32];
             std::snprintf(tag, sizeof tag, "ricognizione_%02d", b + 1);
-            return call(tag, "inventory", "inventory", {{"SUBJECT", meta_.name}, {"FILES", list}}, settings_.model_fast,
+            return call(tag, "inventory", "inventory", vars({{"FILES", list}}), settings_.model_fast,
                         (fs::path(dir_) / "survey" / (std::string(tag) + ".json")).string());
         });
     }
@@ -530,7 +552,7 @@ bool Demiurge::plan() {
     set_phase(Phase::Plan, 1);
     fs::path out = fs::path(dir_) / "plan.json";
     auto inventory = read_json(fs::path(dir_) / "inventory.json");
-    if (!call("piano", "plan", "plan", {{"SUBJECT", meta_.name}, {"INVENTORY", inventory->dump(1)}}, settings_.model_think,
+    if (!call("piano", "plan", "plan", vars({{"INVENTORY", inventory->dump(1)}}), settings_.model_think,
               out.string()))
         return false;
     progress();
@@ -554,7 +576,7 @@ bool Demiurge::program() {
                                 {"solutions_of", str(p, "solutions_of")}, {"notes", str(f, "notes")}});
     }
     fs::path out = fs::path(dir_) / "program.json";
-    if (!call("programma", "program", "program", {{"SUBJECT", meta_.name}, {"PLAN", lib.dump(1)}}, settings_.model_think,
+    if (!call("programma", "program", "program", vars({{"PLAN", lib.dump(1)}}), settings_.model_think,
               out.string()))
         return false;
     progress();
@@ -676,9 +698,71 @@ bool Demiurge::index() {
             bool pages = str(t, "kind") == "pages";
             std::string tag = (pages ? "pagine_" : "esercizi_") + str(t, "id");
             return call(tag, pages ? "pages" : "exercises", pages ? "pages" : "exercises",
-                        {{"SUBJECT", meta_.name}, {"ITEMS", items}, {"FOCUS", str(t, "focus")}, {"TOPICS", topics},
-                         {"CAPABILITIES", caps}},
+                        vars({{"ITEMS", items}, {"FOCUS", str(t, "focus")}, {"TOPICS", topics}, {"CAPABILITIES", caps}}),
                         settings_.model_bulk, (fs::path(dir_) / "index" / (str(t, "id") + ".json")).string());
+        });
+    }
+    return parallel(jobs);
+}
+
+bool Demiurge::collect() {
+    fs::path out = fs::path(dir_) / "items.json";
+    if (fs::exists(out)) return true;
+    json items = json::array();
+    int dropped = 0;
+    std::set<std::tuple<std::string, int, std::string>> seen;
+    for (const auto& e : fs::directory_iterator(fs::path(dir_) / "index")) {
+        auto j = read_json(e.path());
+        if (!j) continue;
+        for (const auto& x : j->value("items", json::array())) {
+            if (!x.value("in_scope", true)) {
+                dropped++;
+                continue;
+            }
+            if (!seen.insert({str(x, "file"), num(x, "page"), str(x, "label")}).second) continue;
+            items.push_back(x);
+        }
+    }
+    std::sort(items.begin(), items.end(), [](const json& a, const json& b) {
+        return std::make_tuple(str(a, "file"), num(a, "page"), str(a, "label")) < std::make_tuple(str(b, "file"), num(b, "page"), str(b, "label"));
+    });
+    char id[16];
+    for (size_t i = 0; i < items.size(); ++i) {
+        std::snprintf(id, sizeof id, "e%04zu", i + 1);
+        items[i]["id"] = id;
+    }
+    write_json(out, items);
+    log("Cernita: " + std::to_string(items.size()) + " esercizi e quesiti in scope, " + std::to_string(dropped) + " esclusi");
+    return true;
+}
+
+bool Demiurge::transcribe() {
+    json items = *read_json(fs::path(dir_) / "items.json");
+    json inventory = *read_json(fs::path(dir_) / "inventory.json");
+    std::map<std::string, std::string> path_of;
+    for (const auto& f : inventory) path_of[str(f, "id")] = str(f, "path");
+    constexpr size_t kBatch = 6;
+    size_t batches = (items.size() + kBatch - 1) / kBatch;
+    set_phase(Phase::Transcribe, int(batches));
+    std::vector<std::function<bool()>> jobs;
+    for (size_t b = 0; b < batches; ++b) {
+        std::string list;
+        for (size_t i = b * kBatch; i < std::min(items.size(), (b + 1) * kBatch); ++i) {
+            const json& x = items[i];
+            list += "- `" + str(x, "id") + "` (" + str(x, "label") + "): testo in `" + path_of[str(x, "file")] + "`, pagine " +
+                    std::to_string(num(x, "page")) + "-" + std::to_string(std::max(num(x, "page"), num(x, "end_page")));
+            if (!str(x, "solution_file").empty() && num(x, "solution_page") > 0)
+                list += "; soluzione in `" + path_of[str(x, "solution_file")] + "` da pagina " + std::to_string(num(x, "solution_page")) +
+                        (num(x, "solution_end_page") > 0 ? " a " + std::to_string(num(x, "solution_end_page")) : "");
+            else
+                list += "; nessuna soluzione nel materiale";
+            list += ". Sintesi: " + str(x, "statement") + "\n";
+        }
+        char tag[32];
+        std::snprintf(tag, sizeof tag, "trascrizione_%03zu", b + 1);
+        jobs.push_back([this, list, tag = std::string(tag)] {
+            return call(tag, "transcribe", "transcribe", vars({{"ITEMS", list}}), settings_.model_bulk,
+                        (fs::path(dir_) / "transcribe" / (tag + ".json")).string());
         });
     }
     return parallel(jobs);
@@ -687,9 +771,10 @@ bool Demiurge::index() {
 bool Demiurge::verify() {
     set_phase(Phase::Verify, 1);
     json prog = *read_json(fs::path(dir_) / "program.json");
+    json items = *read_json(fs::path(dir_) / "items.json");
     std::map<std::string, std::pair<int, int>> cov; // capacità -> (pagine, esercizi)
     std::map<std::string, int> topic_pages;
-    int pages = 0, exercises = 0, unknown_topics = 0;
+    int pages = 0, unknown_topics = 0;
     std::set<std::string> topic_ids;
     for (const auto& t : prog.value("topics", json::array())) topic_ids.insert(str(t, "id"));
     for (const auto& c : prog.value("capabilities", json::array())) cov[str(c, "id")];
@@ -703,23 +788,146 @@ bool Demiurge::verify() {
             if (!topic_ids.count(str(p, "topic"))) unknown_topics++;
             for (const auto& c : p.value("capabilities", json::array())) cov[c.get<std::string>()].first++;
         }
-        for (const auto& x : j->value("items", json::array())) {
-            exercises++;
-            for (const auto& c : x.value("capabilities", json::array())) cov[c.get<std::string>()].second++;
-        }
     }
-    json summary = {{"pagine_di_teoria", pages}, {"esercizi_e_quesiti", exercises},
+    std::string list;
+    for (const auto& x : items) {
+        std::string caps;
+        for (const auto& c : x.value("capabilities", json::array())) caps += (caps.empty() ? "" : ",") + c.get<std::string>();
+        list += "- `" + str(x, "id") + "` " + (str(x, "kind") == "quesito_esame" ? "esame" : "esercizio") + " [" + caps + "] d" +
+                std::to_string(num(x, "difficulty")) + " " + std::to_string(num(x, "est_minutes")) + "' " + str(x, "statement") + "\n";
+        for (const auto& c : x.value("capabilities", json::array())) cov[c.get<std::string>()].second++;
+    }
+    json summary = {{"pagine_di_teoria", pages}, {"esercizi_e_quesiti_in_scope", items.size()},
                     {"pagine_con_argomento_sconosciuto", unknown_topics}, {"capacita", json::array()},
                     {"pagine_per_argomento", topic_pages}};
     for (const auto& c : prog.value("capabilities", json::array())) {
         auto [p, x] = cov[str(c, "id")];
         summary["capacita"].push_back({{"id", str(c, "id")}, {"testo", str(c, "text")}, {"pagine", p}, {"esercizi", x}});
     }
-    if (!call("verifica", "verify", "verify", {{"SUBJECT", meta_.name}, {"SUMMARY", summary.dump(1)}},
-              settings_.model_think, (fs::path(dir_) / "verify.json").string()))
+    if (!call("verifica", "verify", "verify", vars({{"SUMMARY", summary.dump(1)}, {"ITEMS", list}}), settings_.model_think,
+              (fs::path(dir_) / "verify.json").string()))
         return false;
     progress();
     return true;
+}
+
+namespace {
+
+// Compila name.tex in dir (latexmk, o pdflatex due volte). In *error_line la riga del primo errore, se c'è.
+bool latex_compile(const fs::path& dir, const std::string& name, int* error_line) {
+    *error_line = 0;
+    std::string latexmk = find_tex("latexmk"), pdflatex = find_tex("pdflatex");
+    std::string out = (dir / (name + ".out.txt")).string();
+    bool ok = false;
+    if (!latexmk.empty()) {
+        auto r = proc::run({latexmk, "-pdf", "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", name + ".tex"},
+                           dir.string(), "", out, out, nullptr, 600);
+        ok = r.started && r.exit_code == 0;
+    } else if (!pdflatex.empty()) {
+        auto r = proc::run({pdflatex, "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", name + ".tex"},
+                           dir.string(), "", out, out, nullptr, 600);
+        ok = r.started && r.exit_code == 0;
+    } else {
+        return false;
+    }
+    if (ok) return fs::exists(dir / (name + ".pdf"));
+    // "./testi.tex:123: Undefined control sequence."
+    std::ifstream log(dir / (name + ".log"));
+    std::string line, key = name + ".tex:";
+    while (std::getline(log, line)) {
+        size_t pos = line.find(key);
+        if (pos == std::string::npos) continue;
+        *error_line = std::atoi(line.c_str() + pos + key.size());
+        if (*error_line > 0) break;
+    }
+    return false;
+}
+
+const char* kStandalone = "\\documentclass[multi=blk,varwidth=15cm,border=12pt]{standalone}\n"
+                          "\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n"
+                          "\\usepackage{amsmath,amssymb,enumitem}\n\\newenvironment{blk}{}{}\n\\begin{document}\n";
+
+// Un documento di blocchi, uno per pagina: se un blocco non compila lo si sostituisce con un avviso
+bool compile_blocks(const fs::path& dir, const std::string& name, std::vector<std::string>& blocks) {
+    const std::string fallback = "\\textit{Trascrizione non riuscita: apri il PDF originale dalla libreria.}";
+    for (int attempt = 0; attempt < 60; ++attempt) {
+        std::string tex = kStandalone;
+        std::vector<int> start(blocks.size());
+        int line = 7; // righe del preambolo
+        for (size_t i = 0; i < blocks.size(); ++i) {
+            start[i] = line + 1;
+            std::string b = "\\begin{blk}\n" + blocks[i] + "\n\\end{blk}\n";
+            tex += b;
+            line += int(std::count(b.begin(), b.end(), '\n'));
+        }
+        tex += "\\end{document}\n";
+        {
+            std::ofstream out(dir / (name + ".tex"), std::ios::binary);
+            out << tex;
+        }
+        int err = 0;
+        if (latex_compile(dir, name, &err)) return true;
+        if (err <= 0) return false;
+        // Il blocco che contiene la riga dell'errore diventa l'avviso
+        size_t bad = 0;
+        for (size_t i = 0; i < blocks.size(); ++i)
+            if (start[i] <= err) bad = i;
+        if (blocks[bad] == fallback) return false;
+        blocks[bad] = fallback;
+    }
+    return false;
+}
+
+} // namespace
+
+void Demiurge::compile_items(json& exercises, const std::map<std::string, json>& tr) {
+    fs::path dir = fs::path(world_dir_) / "items";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    std::vector<std::string> qblocks, sblocks;
+    std::string author = meta_.quick ? "l'Enigmista" : "il Demiurgo";
+    for (auto& ex : exercises) {
+        auto it = tr.find(str(ex, "id"));
+        if (it == tr.end()) continue;
+        const json& t = it->second;
+        json parts = t.value("parts", json::array());
+        if (parts.empty()) continue;
+        json ui = {{"intro", -1}, {"parts", json::array()}};
+        std::string intro = str(t, "intro_tex");
+        if (!intro.empty()) {
+            ui["intro"] = int(qblocks.size());
+            qblocks.push_back(intro);
+        }
+        for (const auto& p : parts) {
+            bool vf = str(p, "type") == "vf";
+            bool answer = p.value("answer", false);
+            json part = {{"type", vf ? "vf" : "open"}, {"answer", answer}, {"q", int(qblocks.size())}, {"s", int(sblocks.size())},
+                         {"generated", p.value("solution_generated", false)}};
+            qblocks.push_back(str(p, "text_tex"));
+            std::string sol;
+            if (p.value("solution_generated", false))
+                sol += "\\textit{Soluzione scritta da " + author + " (AGGIUNTO): non era nel materiale.}\\par\\medskip\n";
+            if (vf) sol += std::string("\\textbf{Risposta: ") + (answer ? "vero" : "falso") + ".}\\par\\smallskip\n" + str(p, "explanation_tex");
+            else sol += str(p, "solution_tex") + "\n\\par\\medskip\\textit{In breve:} " + str(p, "explanation_tex");
+            if (vf && !str(p, "solution_tex").empty()) sol += "\n\\par\\medskip " + str(p, "solution_tex");
+            sblocks.push_back(sol);
+            ui["parts"].push_back(part);
+        }
+        const json& fig = t.value("figure", json::object());
+        if (fig.value("has", false) && fig.value("page", 0) > 0)
+            ui["figure"] = {{"page", fig.value("page", 0)}, {"bbox", fig.value("bbox", json::array())},
+                            {"description", str(fig, "description")}};
+        ex["ui"] = ui;
+    }
+    if (qblocks.empty()) return;
+    bool ok = compile_blocks(dir, "testi", qblocks) && compile_blocks(dir, "soluzioni", sblocks);
+    for (const char* n : {"testi", "soluzioni"})
+        for (const char* ext : {".aux", ".fls", ".fdb_latexmk", ".out.txt"}) fs::remove(dir / (std::string(n) + ext), ec);
+    if (!ok) {
+        // Senza i PDF le trascrizioni non si possono mostrare: gli esercizi restano giocabili sul PDF originale
+        for (auto& ex : exercises) ex.erase("ui");
+        log("Le trascrizioni non compilano: gli esercizi si faranno sul PDF originale");
+    }
 }
 
 bool Demiurge::assemble() {
@@ -728,8 +936,24 @@ bool Demiurge::assemble() {
     json plan = *read_json(fs::path(dir_) / "plan.json");
     json prog = *read_json(fs::path(dir_) / "program.json");
     json verify = read_json(fs::path(dir_) / "verify.json").value_or(json::object());
+    json items = read_json(fs::path(dir_) / "items.json").value_or(json::array());
     std::map<std::string, json> inv;
     for (const auto& f : inventory) inv[str(f, "id")] = f;
+    // Trascrizioni dei sub-agenti, per id
+    std::map<std::string, json> transcriptions;
+    if (fs::exists(fs::path(dir_) / "transcribe"))
+        for (const auto& e : fs::directory_iterator(fs::path(dir_) / "transcribe"))
+            if (auto j = read_json(e.path()))
+                for (const auto& t : j->value("items", json::array())) transcriptions[str(t, "id")] = t;
+    std::set<std::string> core;
+    for (const auto& c : verify.value("core", json::array()))
+        if (c.is_string()) core.insert(c.get<std::string>());
+    // File che contengono almeno un esercizio o una soluzione in scope
+    std::set<std::string> referenced;
+    for (const auto& x : items) {
+        referenced.insert(str(x, "file"));
+        if (!str(x, "solution_file").empty()) referenced.insert(str(x, "solution_file"));
+    }
 
     // Libreria: copia ordinata, gli originali restano dove sono.
     fs::path lib_root = fs::path(world_dir_) / "library";
@@ -743,6 +967,9 @@ bool Demiurge::assemble() {
         fs::path original = str(inv[id], "path");
         std::string reason = str(p, "exclude_reason");
         if (reason.empty() && !str(p, "duplicate_of").empty()) reason = "duplicato di " + str(p, "duplicate_of");
+        std::string role = str(p, "role");
+        if (reason.empty() && (role == "esercizi" || role == "esame" || role == "soluzioni") && !referenced.count(id))
+            reason = "fuori scope: nessun esercizio o quesito sugli argomenti " + std::string(meta_.quick ? "caricati" : "del corso");
         json entry = {{"id", id},
                       {"original", fs::relative(original, meta_.material_dir).generic_string()},
                       {"title", str(inv[id], "title")},
@@ -799,10 +1026,13 @@ bool Demiurge::assemble() {
                              {"capabilities", p.value("capabilities", json::array())},
                              {"summary", str(p, "summary")}});
         }
-        for (const auto& x : j->value("items", json::array())) {
+    }
+    for (const auto& x : items) {
+        {
             std::string file = str(x, "file");
             if (!lib_path.count(file)) continue;
-            json ex = {{"source", lib_path[file]},
+            json ex = {{"id", str(x, "id")},
+                       {"source", lib_path[file]},
                        {"page", num(x, "page")},
                        {"end_page", std::max(num(x, "page"), num(x, "end_page"))},
                        {"label", str(x, "label")},
@@ -814,7 +1044,8 @@ bool Demiurge::assemble() {
                        {"est_minutes", std::clamp(x.value("est_minutes", 10.0), 1.0, 120.0)}};
             std::string sol = str(x, "solution_file");
             if (lib_path.count(sol) && num(x, "solution_page") > 0)
-                ex["solution"] = {{"source", lib_path[sol]}, {"page", num(x, "solution_page")}};
+                ex["solution"] = {{"source", lib_path[sol]}, {"page", num(x, "solution_page")}, {"end_page", num(x, "solution_end_page")}};
+            ex["core"] = core.count(str(x, "id")) > 0;
             exercises.push_back(ex);
         }
     }
@@ -825,27 +1056,28 @@ bool Demiurge::assemble() {
     std::sort(pages.begin(), pages.end(), [&](const json& a, const json& b) {
         return std::make_pair(rank(a), num(a, "page")) < std::make_pair(rank(b), num(b, "page"));
     });
-    std::sort(exercises.begin(), exercises.end(), [](const json& a, const json& b) {
-        return std::make_pair(str(a, "source"), num(a, "page")) < std::make_pair(str(b, "source"), num(b, "page"));
-    });
-    char id[16];
-    for (size_t i = 0; i < exercises.size(); ++i) {
-        std::snprintf(id, sizeof id, "e%04zu", i + 1);
-        exercises[i]["id"] = id;
-    }
     for (auto& p : pages) p.erase("file");
 
     // Un world vuoto non si gioca: di solito i sub-agenti non sono riusciti a leggere i file.
     // Si scartano i risultati intermedi, così RIPROVA rifà tutto invece di riusarli.
     if (pages.empty() && exercises.empty()) {
         std::error_code ec;
-        for (const char* f : {"survey", "inventory.json", "plan.json", "program.json", "tasks.json", "index", "verify.json", "calls"})
+        for (const char* f : {"survey", "inventory.json", "plan.json", "program.json", "tasks.json", "index", "items.json",
+                              "transcribe", "verify.json", "calls"})
             fs::remove_all(fs::path(dir_) / f, ec);
         fs::remove_all(lib_root, ec);
         fail("Nessuna pagina di teoria e nessun esercizio indicizzati: i sub-agenti non sono riusciti a leggere il materiale "
              "(file illeggibili o creduti protetti da password). I risultati intermedi sono stati scartati: RIPROVA rifà tutto.");
         return false;
     }
+
+    // Testi e soluzioni trascritti, compilati per l'interfaccia
+    log("Compilo le trascrizioni con LaTeX");
+    json ex_json = exercises;
+    compile_items(ex_json, transcriptions);
+    int transcribed = 0;
+    for (const auto& e : ex_json) transcribed += e.contains("ui");
+    log(std::to_string(transcribed) + " esercizi su " + std::to_string(ex_json.size()) + " giocabili nell'app");
 
     json world = {{"name", meta_.name},
                   {"built_by", "demiurge"},
@@ -854,7 +1086,10 @@ bool Demiurge::assemble() {
                   {"topics", prog.value("topics", json::array())},
                   {"capabilities", prog.value("capabilities", json::array())},
                   {"pages", pages},
-                  {"exercises", exercises},
+                  {"exercises", ex_json},
+                  {"items_pdf", "items/testi.pdf"},
+                  {"solutions_pdf", "items/soluzioni.pdf"},
+                  {"quick", meta_.quick},
                   {"library", library},
                   {"gaps", verify.value("gaps", json::array())},
                   {"report", verify.value("report", std::string())},

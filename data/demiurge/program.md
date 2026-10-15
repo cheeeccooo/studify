@@ -1,10 +1,14 @@
-Sei il **Demiurgo di {{SUBJECT}}**. La libreria è decisa (sotto). Ora definisci cosa lo studente deve imparare e distribuisci il lavoro di indicizzazione ai tuoi sub-agenti.
+Sei {{AGENT}}. La libreria è decisa (sotto). Ora definisci cosa lo studente deve imparare e distribuisci il lavoro di indicizzazione ai tuoi sub-agenti.
 
 Leggi tu stesso ciò che serve per capire il programma: l'indice delle fonti di teoria, il programma del corso se c'è, e alcune prove d'esame recenti per capire cosa viene davvero chiesto. Non leggere tutto: il resto lo leggono i sub-agenti.
 
+## Scope
+
+{{SCOPE_RULES}}
+
 ## 1. Argomenti
 
-`topics`: gli argomenti del corso nell'ordine di studio della teoria. Per ognuno `id` breve (`t01`, `t02`, ...), `title`, `requires` (id degli argomenti che servono prima). Granularità: un argomento è circa un capitolo o un paragrafo importante, tipicamente 8-25 argomenti.
+`topics`: gli argomenti nell'ordine di studio della teoria. Per ognuno `id` breve (`t01`, `t02`, ...), `title`, `requires` (id degli argomenti che servono prima). Granularità: un argomento è circa un capitolo o un paragrafo importante, tipicamente 8-25 argomenti.
 
 ## 2. Capacità
 
@@ -15,7 +19,7 @@ Leggi tu stesso ciò che serve per capire il programma: l'indice delle fonti di 
 `tasks`: unità di lavoro indipendenti, che verranno eseguite in parallelo. Due tipi:
 
 - `pages`: indicizzare un intervallo di pagine di un file di teoria. Massimo 20 pagine per task, possibilmente allineate a capitoli o paragrafi. Tutte le pagine di tutti i file in `theory_order` devono essere coperte.
-- `exercises`: indicizzare esercizi e quesiti d'esame. Raggruppa più file piccoli nello stesso task, fino a circa 25 pagine in tutto; metti nello stesso task il testo e il file con le sue soluzioni. Tutti i file con ruolo `esercizi` o `esame` devono essere coperti.
+- `exercises`: indicizzare esercizi e quesiti d'esame. Raggruppa più file piccoli nello stesso task, fino a circa 25 pagine in tutto; metti nello stesso task il testo e il file con le sue soluzioni. Tutti i file con ruolo `esercizi` o `esame` devono essere coperti: sarà il sub-agente a scartare i quesiti fuori scope.
 
 Per ogni task: `id` (`k001`, ...), `kind`, `items` (lista di `{file, from, to}`, con id file e pagine incluse), `focus` (una frase di istruzioni specifiche per il sub-agente, es. "le soluzioni sono da pagina 5", "le pagine 1-2 sono indice").
 

@@ -23,6 +23,15 @@ struct Capability {
     std::string text;
 };
 
+// Una domanda di un esercizio trascritto: vero/falso o aperta. q e s sono le pagine (indice 0) di
+// items/testi.pdf e items/soluzioni.pdf dove stanno domanda e soluzione.
+struct ExercisePart {
+    bool vf = false;
+    bool answer = false; // per i vero/falso
+    int q = -1, s = -1;
+    bool generated = false; // soluzione scritta dall'AI
+};
+
 // Esercizio o quesito d'esame indicizzato dal Demiurgo (usato dalle stanze di esercizi, tappa 6).
 struct Exercise {
     std::string id;
@@ -40,6 +49,14 @@ struct Exercise {
     int solution_page = 0;
     int solution_end_page = 0; // 0: sconosciuta
     bool generated = false; // AGGIUNTO dal Demiurgo: non conta per platino e Dead God
+    bool core = false;      // nel set essenziale scelto dal Demiurgo o dall'Enigmista: serve per il platino
+    // Trascrizione per l'interfaccia (vuota: si fa sul PDF originale)
+    int intro = -1;
+    std::vector<ExercisePart> parts;
+    int figure_page = 0; // pagina fisica della figura nel PDF originale (0: nessuna)
+    float figure_bbox[4] = {0, 0, 0, 0};
+    std::string figure_desc;
+    bool transcribed() const { return !parts.empty(); }
 };
 
 // File della libreria ordinata dal Demiurgo
@@ -72,6 +89,8 @@ struct World {
     std::vector<Page> pages; // in ordine di lettura
     std::vector<Exercise> exercises;
     std::vector<LibraryFile> library;
+    std::string items_pdf, solutions_pdf; // trascrizioni compilate (relative al world)
+    bool quick = false;
     std::string report;      // riepilogo del Demiurgo
     bool by_demiurge = false;
 
@@ -123,15 +142,20 @@ bool world_exhausted(const World& w, const WorldProgress& p);
 
 // Progresso verso i due traguardi del world (DESIGN.md §3.7):
 // platino = Demiurgo sconfitto; Dead God = ogni singola cosa completata.
+// Progresso verso i due traguardi, con due barre distinte (DESIGN.md §3.7):
+// - platino: tutta la teoria e il set essenziale (scelto dal Demiurgo o dall'Enigmista), poi il boss finale;
+// - Dead God: ogni singola cosa in scope.
 struct Platinum {
     int pages_done = 0, pages_total = 0;
-    int exercises_done = 0, exercises_total = 0; // giusti / totali (originali)
-    int exams_done = 0, exams_total = 0;         // quesiti d'esame giusti / totali
+    int core_done = 0, core_total = 0;           // set essenziale: giusti / totali
+    int exercises_done = 0, exercises_total = 0; // tutti gli esercizi originali in scope
+    int exams_done = 0, exams_total = 0;         // tutti i quesiti d'esame in scope
     int caps_trained = 0, caps_total = 0;        // capacità allenate almeno una volta
-    bool demiurge_unlocked = false;              // lezioni finite e ogni capacità allenata
-    bool platinum = false;                       // Demiurgo sconfitto
-    bool dead_god = false;                       // platino e tutto il materiale originale giusto
-    double total() const;                        // 0..1, completamento verso il Dead God
+    bool demiurge_unlocked = false;              // il boss finale si può affrontare
+    bool platinum = false;                       // boss finale sconfitto
+    bool dead_god = false;                       // platino e tutto il materiale giusto
+    double platinum_progress() const;            // 0..1 verso il platino
+    double total() const;                        // 0..1 verso il Dead God
 };
 Platinum platinum(const World& w, const WorldProgress& p);
 

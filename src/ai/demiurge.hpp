@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -39,7 +40,7 @@ bool world_built(const std::string& world_dir); // world.json presente
 // Un altro processo (un'altra finestra, il comando da terminale) sta già costruendo questo world.
 bool busy_elsewhere(const std::string& world_dir);
 
-enum class Phase { Survey, Plan, Program, Index, Verify, Assemble, Done };
+enum class Phase { Survey, Plan, Program, Index, Transcribe, Verify, Assemble, Done };
 const char* phase_name(Phase p);
 
 struct Status {
@@ -77,10 +78,16 @@ private:
     bool plan();
     bool program();
     bool index();
+    bool collect();    // esercizi in scope da tutti gli indici, con gli id definitivi (items.json)
+    bool transcribe(); // sub-agenti: esercizi riscritti in parti per l'interfaccia
     bool verify();
     bool assemble();
 
     // Chiama un agente con fino a 3 tentativi; salva l'uscita in out_path. false se fallisce.
+    // Variabili comuni ai prompt: materia, chi lavora (Demiurgo o Enigmista), regole di scope
+    std::vector<std::pair<std::string, std::string>> vars(std::vector<std::pair<std::string, std::string>> extra) const;
+    // Compila le parti trascritte in items/testi.pdf e items/soluzioni.pdf; segna le pagine in ogni esercizio
+    void compile_items(nlohmann::json& exercises, const std::map<std::string, nlohmann::json>& transcriptions);
     bool call(const std::string& tag, const std::string& template_name, const std::string& schema_name,
               const std::vector<std::pair<std::string, std::string>>& vars, const std::string& model,
               const std::string& out_path);

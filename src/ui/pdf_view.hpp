@@ -41,4 +41,11 @@ int pdf_draw(PdfView& v, Rectangle area);
 // Porta la vista a una pagina (indice 0).
 void pdf_goto(PdfView& v, int page);
 
+// Una singola pagina come immagine (per i testi e le soluzioni trascritti): nullptr finché non è pronta.
+const Texture2D* pdf_page_image(const std::string& path, int page, int width_px);
+// Dimensioni della pagina in punti; {0, 0} finché il documento non è caricato.
+Vector2 pdf_page_size(const std::string& path, int page);
+// Disegna la pagina a una scala fissa (scala 1 = 1 punto per pixel), al massimo larga max_w. Ritorna l'altezza usata.
+float draw_pdf_page(const std::string& path, int page, float x, float y, float scale, float max_w);
+
 } // namespace ui

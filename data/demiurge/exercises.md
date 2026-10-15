@@ -1,4 +1,4 @@
-Sei un sub-agente del **Demiurgo di {{SUBJECT}}**. Indicizza gli esercizi e i quesiti d'esame contenuti nei file indicati sotto.
+Sei un sub-agente di {{AGENT}} ({{SUBJECT}}). Indicizza gli esercizi e i quesiti d'esame contenuti nei file indicati sotto, e fai la **cernita**: tieni solo ciò che è nello scope.
 
 {{ITEMS}}
 
@@ -13,6 +13,12 @@ Leggi le pagine con Read (parametro `pages`, al massimo 20 pagine per lettura). 
 ## Capacità (usa solo questi id)
 
 {{CAPABILITIES}}
+
+## Scope
+
+{{SCOPE_RULES}}
+
+Un esercizio o quesito è **in scope** solo se si risolve con gli argomenti elencati sotto. Se richiede anche teoria che non c'è nell'elenco, mettilo comunque nella risposta con `in_scope` falso: verrà scartato. Nelle prove d'esame valuta **ogni quesito separatamente**: spesso solo alcuni sono in scope.
 
 ## Per ogni esercizio o quesito
 
@@ -29,3 +35,5 @@ Un esercizio con sottopunti legati tra loro (a, b, c sulla stessa funzione o sup
 - `est_minutes`: minuti per risolverlo per bene
 - `solution_file`: id del file con la soluzione (anche lo stesso file), stringa vuota se non c'è
 - `solution_page`: pagina dove inizia la soluzione, 0 se non c'è
+- `solution_end_page`: pagina dove finisce la soluzione, 0 se non c'è
+- `in_scope`: vero se si risolve con i soli argomenti elencati

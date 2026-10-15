@@ -74,6 +74,20 @@ World load_world(const std::string& dir) {
         e.difficulty = std::clamp(x.value("difficulty", 3), 1, 5);
         e.est_minutes = x.value("est_minutes", 10.0);
         e.generated = x.value("generated", false);
+        e.core = x.value("core", false);
+        if (x.contains("ui")) {
+            const auto& ui = x["ui"];
+            e.intro = ui.value("intro", -1);
+            for (const auto& p : ui.value("parts", json::array()))
+                e.parts.push_back({p.value("type", "open") == "vf", p.value("answer", false), p.value("q", -1), p.value("s", -1),
+                                   p.value("generated", false)});
+            if (ui.contains("figure")) {
+                e.figure_page = ui["figure"].value("page", 0);
+                auto bb = ui["figure"].value("bbox", std::vector<float>{});
+                for (size_t k = 0; k < 4 && k < bb.size(); ++k) e.figure_bbox[k] = bb[k];
+                e.figure_desc = ui["figure"].value("description", "");
+            }
+        }
         if (x.contains("solution")) {
             e.solution_source = x["solution"].value("source", "");
             e.solution_page = x["solution"].value("page", 0);
@@ -86,6 +100,9 @@ World load_world(const std::string& dir) {
         w.library.push_back({l.value("path", ""), l.value("title", ""), l.value("role", "altro"), l.value("original", "")});
     }
     w.report = j.value("report", "");
+    w.items_pdf = j.value("items_pdf", "");
+    w.solutions_pdf = j.value("solutions_pdf", "");
+    w.quick = j.value("quick", false);
     w.by_demiurge = j.value("built_by", "") == "demiurge";
     // Intervalli di pagine con le stesse caratteristiche: { "source", "from", "to", "topic", "difficulty", "est_minutes" }
     for (const auto& r : j.value("page_ranges", json::array())) {
@@ -182,6 +199,12 @@ bool world_exhausted(const World& w, const WorldProgress& p) {
     return true;
 }
 
+double Platinum::platinum_progress() const {
+    int done = pages_done + core_done + (platinum ? 1 : 0);
+    int all = pages_total + core_total + 1;
+    return double(done) / all;
+}
+
 double Platinum::total() const {
     // Il Demiurgo vale come un elemento: senza di lui non si arriva al 100%
     int done = pages_done + exercises_done + exams_done + (platinum ? 1 : 0);
@@ -199,6 +222,7 @@ Platinum platinum(const World& w, const WorldProgress& p) {
         bool ok = it != p.exercises.end() && it->second;
         if (e.kind == "quesito_esame") pl.exams_total++, pl.exams_done += ok;
         else pl.exercises_total++, pl.exercises_done += ok;
+        if (e.core) pl.core_total++, pl.core_done += ok;
     }
     // Una capacità è allenata quando un esercizio che la allena è stato risolto; se nessun esercizio la
     // allena basta averne studiato la teoria.
@@ -214,7 +238,9 @@ Platinum platinum(const World& w, const WorldProgress& p) {
         pl.caps_total++;
         pl.caps_trained += trained;
     }
-    pl.demiurge_unlocked = pl.pages_done == pl.pages_total && pl.caps_trained == pl.caps_total;
+    // Con un set essenziale il boss finale si sblocca finendolo; senza (world vecchi) con ogni capacità allenata
+    pl.demiurge_unlocked = pl.pages_done == pl.pages_total &&
+                           (pl.core_total > 0 ? pl.core_done == pl.core_total : pl.caps_trained == pl.caps_total);
     pl.platinum = p.demiurge_defeated;
     pl.dead_god = pl.platinum && pl.exercises_done == pl.exercises_total && pl.exams_done == pl.exams_total &&
                   pl.pages_done == pl.pages_total;

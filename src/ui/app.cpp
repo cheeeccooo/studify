@@ -108,6 +108,7 @@ void refresh_worlds(bool force) {
             try {
                 Platinum pl = platinum(load_world(dir), prog);
                 w.platinum = pl.total();
+                w.plat_progress = pl.platinum_progress();
                 w.plat = pl.platinum;
                 w.dead_god = pl.dead_god;
             } catch (const std::exception&) {
@@ -316,7 +317,7 @@ bool btn(Rectangle r, const std::string& label, bool enabled, Color base, float 
 }
 
 bool enter_pressed() {
-    if (app->enter_consumed || !ui::input_enabled()) return false;
+    if (app->enter_consumed || !ui::input_enabled() || ui::typing()) return false;
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
         app->enter_consumed = true;
         return true;
@@ -521,6 +522,7 @@ int main() {
         float dt = GetFrameTime();
         app->enter_consumed = false;
         SetMouseCursor(MOUSE_CURSOR_DEFAULT);
+        ui::begin_frame();
         if (claude_check.valid() && claude_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             app->claude_version = claude_check.get();
         if (pdf_check.valid() && pdf_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
@@ -538,7 +540,7 @@ int main() {
 
         BeginDrawing();
         ClearBackground(col::bg);
-        ui::set_input_enabled(app->overlay == Overlay::None);
+        ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty());
         // L'overlay consuma Invio prima delle schermate sotto.
         if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
         switch (app->screen) {
@@ -554,6 +556,7 @@ int main() {
         }
         draw_hurt_flash(now);
         ui::set_input_enabled(true);
+        draw_figure_window();
         app->enter_consumed = false;
         draw_overlay(now);
         update_particles(dt);

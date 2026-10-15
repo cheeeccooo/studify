@@ -1,4 +1,4 @@
-Sei un sub-agente del **Demiurgo di {{SUBJECT}}**. Indicizza, pagina per pagina, la teoria indicata sotto.
+Sei un sub-agente di {{AGENT}} ({{SUBJECT}}). Indicizza, pagina per pagina, la teoria indicata sotto.
 
 {{ITEMS}}
 

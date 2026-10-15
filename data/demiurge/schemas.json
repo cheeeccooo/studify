@@ -372,6 +372,13 @@
       "solution_page": {
        "type": "integer",
        "minimum": 0
+      },
+      "in_scope": {
+       "type": "boolean"
+      },
+      "solution_end_page": {
+       "type": "integer",
+       "minimum": 0
       }
      },
      "required": [
@@ -386,7 +393,9 @@
       "difficulty",
       "est_minutes",
       "solution_file",
-      "solution_page"
+      "solution_page",
+      "in_scope",
+      "solution_end_page"
      ],
      "additionalProperties": false
     }
@@ -425,11 +434,18 @@
    },
    "report": {
     "type": "string"
+   },
+   "core": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
    }
   },
   "required": [
    "gaps",
-   "report"
+   "report",
+   "core"
   ],
   "additionalProperties": false
  },
@@ -536,6 +552,115 @@
       }
      }
     }
+   }
+  }
+ },
+ "transcribe": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "items"
+  ],
+  "properties": {
+   "items": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "id",
+      "intro_tex",
+      "parts",
+      "figure"
+     ],
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "intro_tex": {
+       "type": "string"
+      },
+      "parts": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "type",
+         "text_tex",
+         "answer",
+         "solution_tex",
+         "explanation_tex",
+         "solution_generated"
+        ],
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "vf",
+           "open"
+          ]
+         },
+         "text_tex": {
+          "type": "string"
+         },
+         "answer": {
+          "type": "boolean"
+         },
+         "solution_tex": {
+          "type": "string"
+         },
+         "explanation_tex": {
+          "type": "string"
+         },
+         "solution_generated": {
+          "type": "boolean"
+         }
+        }
+       }
+      },
+      "figure": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "has",
+        "page",
+        "bbox",
+        "description"
+       ],
+       "properties": {
+        "has": {
+         "type": "boolean"
+        },
+        "page": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "bbox": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         }
+        },
+        "description": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "figure": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "tikz"
+  ],
+  "properties": {
+   "tikz": {
+    "type": "string"
    }
   }
  }

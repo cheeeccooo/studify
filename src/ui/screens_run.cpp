@@ -291,6 +291,10 @@ void draw_exercise_view(Rectangle area, const std::string& pdf, const st::pdf::C
 }
 
 void draw_exercise_room(double now) {
+    if (room_is_quiz()) {
+        draw_quiz_room(now);
+        return;
+    }
     Run& r = app->game.run;
     const Room& room = r.room;
     prepare_exercise_pdfs();
@@ -340,6 +344,10 @@ void draw_exercise_room(double now) {
 }
 
 void draw_correction(double now) {
+    if (room_is_quiz()) {
+        draw_quiz_correction(now);
+        return;
+    }
     Run& r = app->game.run;
     const Room& room = r.room;
     prepare_exercise_pdfs();

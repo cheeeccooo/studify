@@ -30,6 +30,16 @@ void discard_final_boss(const std::string& world_dir);
 // Percorso di latexmk o pdflatex, cercando anche nelle cartelle standard di TeX Live.
 std::string find_tex(const std::string& name);
 
+// Ridisegna in TikZ la figura di un esercizio (tasto "genera grafico"). Bloccante: va chiamata in un thread.
+// Il risultato resta in <world>/figures/<id>.pdf e le volte dopo viene solo riletto.
+struct FigureResult {
+    std::string pdf;
+    std::string error;
+};
+FigureResult generate_figure(const std::string& root, const std::string& world_dir, const Settings& settings, bool quick,
+                             const std::string& exercise_id, const std::string& source_pdf, int page, const float bbox[4],
+                             const std::string& description);
+
 // Cosa forgiare: la prova del Demiurgo, quella dell'Enigmista, o un lotto di esercizi AGGIUNTI
 // per le lacune del world (in <world>/generated/, aggiunti a world.json).
 enum class ForgeMode { Demiurge, Enigmista, Gaps };

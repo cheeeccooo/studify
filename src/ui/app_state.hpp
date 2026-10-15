@@ -40,13 +40,25 @@ struct WorldEntry {
     std::string error;
     int pages_total = 0;
     int pages_done = 0;
-    double platinum = 0; // completamento 0..1
+    double platinum = 0; // completamento verso il Dead God 0..1
+    double plat_progress = 0; // verso il platino 0..1
     bool plat = false, dead_god = false;
     int exercises = 0;
     int capabilities = 0;
     std::string exam_date;
     bool quick = false;  // partita rapida (cartella quick/)
     bool parked = false; // partita rapida salvata a un checkpoint
+};
+
+// Risposte date nella stanza di esercizi trascritti (per esercizio, una voce per parte)
+struct QuizState {
+    std::string key; // stanza a cui si riferisce
+    int current = 0; // esercizio mostrato
+    float scroll = 0;
+    float content_h = 0;
+    std::map<std::string, std::vector<int>> vf;   // -1 senza risposta, 0 falso, 1 vero
+    std::map<std::string, std::vector<ui::TextField>> open;
+    std::map<std::string, std::vector<int>> self; // risposte aperte: -1 da valutare, 0 sbagliata, 1 giusta
 };
 
 struct NewWorldForm {
@@ -96,6 +108,12 @@ struct App {
     std::string ex_pdf, sol_pdf;
     std::vector<int> marks; // autocorrezione: -1 da valutare, 0 sbagliato, 1 giusto
     bool show_solutions = true;
+    QuizState quiz;
+    // Finestra "genera grafico"
+    std::string figure_ex;                        // esercizio mostrato (vuoto: finestra chiusa)
+    std::future<ai::FigureResult> figure_job;
+    std::string figure_job_ex;
+    std::map<std::string, ai::FigureResult> figures;
     float ex_scroll = 0;
     std::string node_text; // esito dell'ultima azione in un evento o in sala giochi
     std::string node_loot;
@@ -172,6 +190,11 @@ void draw_settings(double now);
 void draw_shop(double now);
 void draw_library(double now);
 void draw_run(double now);
+// Stanze di esercizi trascritti (screens_quiz.cpp)
+bool room_is_quiz();
+void draw_quiz_room(double now);
+void draw_quiz_correction(double now);
+void draw_figure_window();
 // Run: mappa e nodi (screens_map.cpp), parti condivise (screens_run.cpp)
 void draw_map_screen(double now);
 void draw_active_button(Rectangle r, double now);

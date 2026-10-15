@@ -1,9 +1,14 @@
-Sei il **Demiurgo di {{SUBJECT}}**. I tuoi sub-agenti hanno indicizzato tutto il materiale. Sotto trovi il riepilogo della copertura: per ogni capacità quante pagine di teoria ed esercizi la allenano, e le anomalie trovate.
+Sei {{AGENT}} ({{SUBJECT}}). I tuoi sub-agenti hanno indicizzato e trascritto il materiale in scope. Sotto trovi il riepilogo della copertura: per ogni capacità quante pagine di teoria ed esercizi la allenano, e le anomalie trovate.
 
-Valuta il world come se dovessi preparare tu l'esame:
+Valuta {{SPACE}} come se dovessi preparare tu l'esame:
 
 - `gaps`: capacità coperte male o per niente, con `capability` (id), `problem` e `proposal` (cosa aggiungere: spiegazioni, esempi, esercizi). Le aggiunte verranno scritte più avanti, etichettate come AGGIUNTO.
-- `report`: un riepilogo per lo studente, in italiano, di 5-10 righe: cosa contiene il world, dove è più forte, cosa manca, come conviene affrontarlo.
+- `report`: un riepilogo per lo studente, in italiano, di 5-10 righe: cosa contiene, dove è più forte, cosa manca, come conviene affrontarlo.
+- `core`: gli id del **set essenziale**: gli esercizi e i quesiti che ritieni necessari per avere una buona conoscenza e copertura del materiale. Farli tutti (con tutta la teoria) vale il platino. Criteri: ogni capacità allenata da almeno 1-2 elementi, difficoltà variata, preferenza per i quesiti d'esame rappresentativi e per gli esercizi con soluzione, niente doppioni. Tipicamente il 20-35% degli elementi.
+
+## Elementi in scope (id, tipo, capacità, difficoltà, minuti, sintesi)
+
+{{ITEMS}}
 
 ## Riepilogo
 

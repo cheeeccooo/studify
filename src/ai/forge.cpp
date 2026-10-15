@@ -487,4 +487,74 @@ void BossForge::run_gaps() {
     }
 }
 
+FigureResult generate_figure(const std::string& root, const std::string& world_dir, const Settings& settings, bool quick,
+                             const std::string& exercise_id, const std::string& source_pdf, int page, const float bbox[4],
+                             const std::string& description) {
+    FigureResult res;
+    fs::path dir = fs::path(world_dir) / "figures";
+    fs::path pdf = dir / (exercise_id + ".pdf");
+    if (fs::exists(pdf)) {
+        res.pdf = pdf.string();
+        return res;
+    }
+    try {
+        fs::create_directories(dir);
+        auto schemas = json::parse(read_text(fs::path(root) / "data" / "demiurge" / "schemas.json"));
+        char box[96];
+        std::snprintf(box, sizeof box, "(%.2f, %.2f, %.2f, %.2f)", bbox[0], bbox[1], bbox[2], bbox[3]);
+        AgentCall call;
+        call.tag = "figura_" + exercise_id;
+        call.prompt = fill(read_text(fs::path(root) / "data" / "demiurge" / "figure.md"),
+                           {{"AGENT", quick ? "l'Enigmista" : "il Demiurgo"}, {"PAGE", std::to_string(page)},
+                            {"PDF", source_pdf}, {"BBOX", box}, {"DESCRIPTION", description.empty() ? "(nessuna)" : description}});
+        call.schema = schemas.at("figure");
+        call.model = settings.model_bulk;
+        call.read_dirs = {world_dir};
+        call.work_dir = dir.string();
+        call.timeout_seconds = 10 * 60;
+        std::string last_error;
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            if (attempt > 0)
+                call.prompt += "\n\nIl tentativo precedente non compila. Fine del log:\n```\n" + last_error +
+                               "\n```\nCorreggi e rispondi di nuovo.";
+            AgentResult r = run_agent(settings.claude_command, call, nullptr);
+            if (r.limited) {
+                res.error = "Limite di Claude raggiunto: riprova dopo il reset";
+                return res;
+            }
+            if (!r.ok) {
+                res.error = r.error;
+                return res;
+            }
+            std::string tex = "\\documentclass[tikz,border=8pt]{standalone}\n\\usepackage[utf8]{inputenc}\n"
+                              "\\usepackage{amsmath,amssymb}\n\\usetikzlibrary{arrows.meta,calc,patterns,decorations.markings}\n"
+                              "\\begin{document}\n" + r.output.value("tikz", std::string()) + "\n\\end{document}\n";
+            write_text(dir / (exercise_id + ".tex"), tex);
+            std::string latexmk = find_tex("latexmk"), pdflatex = find_tex("pdflatex");
+            std::string exe = !latexmk.empty() ? latexmk : pdflatex;
+            if (exe.empty()) {
+                res.error = "TeX Live non trovato";
+                return res;
+            }
+            std::vector<std::string> argv = {exe};
+            if (!latexmk.empty()) argv.push_back("-pdf");
+            argv.insert(argv.end(), {"-interaction=nonstopmode", "-halt-on-error", exercise_id + ".tex"});
+            fs::path out = dir / (exercise_id + ".out.txt");
+            auto pr = proc::run(argv, dir.string(), "", out.string(), out.string(), nullptr, 300);
+            if (pr.started && pr.exit_code == 0 && fs::exists(pdf)) {
+                std::error_code ec;
+                for (const char* ext : {".aux", ".fls", ".fdb_latexmk", ".out.txt", ".log"})
+                    fs::remove(dir / (exercise_id + ext), ec);
+                res.pdf = pdf.string();
+                return res;
+            }
+            last_error = last_lines(read_text(dir / (exercise_id + ".log")), 30);
+        }
+        res.error = "Il disegno non compila";
+    } catch (const std::exception& e) {
+        res.error = e.what();
+    }
+    return res;
+}
+
 } // namespace st::ai

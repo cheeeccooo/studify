@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <set>
 #include <vector>
 
 #include "ui/ui.hpp"
@@ -13,6 +14,18 @@ namespace {
 
 std::unique_ptr<st::pdf::Renderer> renderer;
 std::vector<PdfView*> views; // viste aperte, per consegnare le immagini pronte
+
+// Pagine singole (testi e soluzioni trascritti)
+struct PageTex {
+    Texture2D tex{};
+    double used = 0;
+};
+std::map<std::string, PageTex> page_cache;     // chiave: percorso#pagina#larghezza
+std::set<std::string> page_pending;
+constexpr size_t kMaxPageImages = 120;
+std::string page_key(const std::string& path, int page, int width) {
+    return path + "#" + std::to_string(page) + "#" + std::to_string(width);
+}
 
 constexpr float kMargin = 16, kGap = 14, kToolbar = 46;
 constexpr size_t kMaxTextures = 14;
@@ -26,6 +39,23 @@ void free_textures(PdfView& v) {
 void deliver_ready() {
     if (!renderer) return;
     for (auto& img : renderer->take_ready()) {
+        std::string key = page_key(img.path, img.page, img.width);
+        if (page_pending.count(key)) {
+            page_pending.erase(key);
+            Image im{img.rgba.data(), img.w, img.h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+            PageTex& pt = page_cache[key];
+            if (pt.tex.id) UnloadTexture(pt.tex);
+            pt.tex = LoadTextureFromImage(im);
+            SetTextureFilter(pt.tex, TEXTURE_FILTER_BILINEAR);
+            pt.used = GetTime();
+            if (page_cache.size() > kMaxPageImages) {
+                auto victim = page_cache.begin();
+                for (auto it = page_cache.begin(); it != page_cache.end(); ++it)
+                    if (it->second.used < victim->second.used) victim = it;
+                UnloadTexture(victim->second.tex);
+                page_cache.erase(victim);
+            }
+        }
         for (PdfView* v : views) {
             if (v->path != img.path) continue;
             auto& slot = v->textures[img.page];
@@ -62,9 +92,52 @@ st::pdf::Renderer* pdf_renderer() { return renderer.get(); }
 
 void pdf_goto(PdfView& v, int page) { v.jump_to = std::max(0, page); }
 
+const Texture2D* pdf_page_image(const std::string& path, int page, int width_px) {
+    if (!renderer || path.empty() || page < 0) return nullptr;
+    deliver_ready();
+    width_px = std::max(64, (width_px + 63) / 64 * 64);
+    std::string key = page_key(path, page, width_px);
+    auto it = page_cache.find(key);
+    if (it != page_cache.end()) {
+        it->second.used = GetTime();
+        return &it->second.tex;
+    }
+    if (!page_pending.count(key)) {
+        page_pending.insert(key);
+        renderer->request(path, page, width_px);
+    }
+    return nullptr;
+}
+
+Vector2 pdf_page_size(const std::string& path, int page) {
+    if (!renderer || path.empty()) return {0, 0};
+    st::pdf::DocInfo info = renderer->info(path);
+    if (!info.loaded || page < 0 || page >= int(info.page_sizes.size())) return {0, 0};
+    return {info.page_sizes[size_t(page)].first, info.page_sizes[size_t(page)].second};
+}
+
+float draw_pdf_page(const std::string& path, int page, float x, float y, float scale, float max_w) {
+    Vector2 size = pdf_page_size(path, page);
+    if (size.x <= 0) {
+        text("...", x, y, 18, col::dim);
+        return 24;
+    }
+    float w = std::min(max_w, size.x * scale), h = w * size.y / size.x;
+    float dpi = GetWindowScaleDPI().x;
+    if (const Texture2D* t = pdf_page_image(path, page, int(w * dpi))) {
+        DrawTexturePro(*t, {0, 0, float(t->width), float(t->height)}, {x, y, w, h}, {0, 0}, 0, WHITE);
+    } else {
+        DrawRectangleRec({x, y, w, h}, Color{245, 242, 236, 255});
+    }
+    return h;
+}
+
 void pdf_shutdown() {
     for (PdfView* v : views) free_textures(*v);
     views.clear();
+    for (auto& [k, t] : page_cache) UnloadTexture(t.tex);
+    page_cache.clear();
+    page_pending.clear();
     renderer.reset();
 }
 

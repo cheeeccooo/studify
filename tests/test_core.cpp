@@ -863,6 +863,25 @@ static void test_locked_treasure() {
     CHECK(r.keys == 0);
 }
 
+static void test_core_set_platinum() {
+    Fixture f;
+    add_exercises(f.world);
+    for (int i = 0; i < 6; ++i) f.world.exercises[size_t(i)].core = true; // set essenziale: 6 su 30
+    f.progress.next_page = int(f.world.pages.size());
+    Platinum pl = platinum(f.world, f.progress);
+    CHECK(pl.core_total == 6);
+    CHECK(!pl.demiurge_unlocked);
+    for (int i = 0; i < 6; ++i) f.progress.exercises[f.world.exercises[size_t(i)].id] = true;
+    pl = platinum(f.world, f.progress);
+    CHECK(pl.demiurge_unlocked); // teoria e set essenziale: il boss si sblocca
+    CHECK(pl.platinum_progress() > pl.total()); // la barra del platino è più avanti di quella del Dead God
+    CHECK(pl.platinum_progress() < 1);          // manca il boss
+    f.progress.demiurge_defeated = true;
+    pl = platinum(f.world, f.progress);
+    CHECK(near(pl.platinum_progress(), 1));
+    CHECK(!pl.dead_god);
+}
+
 static void test_meta_shop() {
     Profile p;
     p.exchange_rate = 2.0;
@@ -923,6 +942,7 @@ int main() {
     test_inflation();
     test_tokens_follow_study_time();
     test_locked_treasure();
+    test_core_set_platinum();
     test_ai(failures);
     if (failures) {
         std::printf("%d check falliti\n", failures);

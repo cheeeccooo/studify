@@ -139,11 +139,86 @@ void hearts_row(float x, float y, float size, int halves, int max_halves) {
     }
 }
 
+// Vale anche il frame precedente: i tasti di conferma possono essere disegnati prima del campo
+static bool g_typing = false, g_typing_prev = false;
+bool typing() { return g_typing || g_typing_prev; }
+void begin_frame() {
+    g_typing_prev = g_typing;
+    g_typing = false;
+}
+
+static bool edit_text(TextField& f, bool multiline) {
+    bool changed = false;
+    for (int c = GetCharPressed(); c > 0; c = GetCharPressed()) {
+        int len = 0;
+        const char* utf8 = CodepointToUTF8(c, &len);
+        f.text.append(utf8, size_t(len));
+        changed = true;
+    }
+    if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !f.text.empty()) {
+        size_t n = f.text.size() - 1;
+        while (n > 0 && (static_cast<unsigned char>(f.text[n]) & 0xC0) == 0x80) --n;
+        f.text.erase(n);
+        changed = true;
+    }
+    if (multiline && (IsKeyPressed(KEY_ENTER) || IsKeyPressedRepeat(KEY_ENTER))) {
+        f.text += '\n';
+        changed = true;
+    }
+    bool mod = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_RIGHT_SUPER);
+    if (mod && IsKeyPressed(KEY_V))
+        if (const char* clip = GetClipboardText()) {
+            f.text += clip;
+            changed = true;
+        }
+    return changed;
+}
+
+float text_area(Rectangle r, TextField& f, const std::string& placeholder, float size) {
+    bool hover = input_on && CheckCollisionPointRec(GetMousePosition(), r);
+    if (input_on && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) f.active = hover;
+    if (hover) SetMouseCursor(MOUSE_CURSOR_IBEAM);
+    if (f.active && input_on) {
+        g_typing = true;
+        edit_text(f, true);
+    }
+    // L'altezza segue il testo
+    float pad = 10, line_h = size * 1.3f;
+    int lines = 1;
+    {
+        std::string para;
+        std::stringstream in(f.text);
+        lines = 0;
+        while (std::getline(in, para)) {
+            std::string line, word;
+            std::stringstream words(para);
+            int n = 1;
+            while (words >> word) {
+                std::string cand = line.empty() ? word : line + " " + word;
+                if (!line.empty() && measure(cand, size).x > r.width - 2 * pad) ++n, line = word;
+                else line = cand;
+            }
+            lines += n;
+        }
+        if (!f.text.empty() && f.text.back() == '\n') lines++;
+        lines = std::max(lines, 1);
+    }
+    float h = std::max(r.height, lines * line_h + 2 * pad);
+    Rectangle box{r.x, r.y, r.width, h};
+    DrawRectangleRounded(box, 0.08f, 8, col::panel_hi);
+    DrawRectangleRoundedLinesEx(box, 0.08f, 8, 2, f.active ? col::gold : col::line);
+    if (f.text.empty() && !f.active) text(placeholder, r.x + pad, r.y + pad, size, col::dim);
+    else text_wrapped(f.text + (f.active && std::fmod(GetTime(), 1.0) < 0.55 ? "|" : ""), r.x + pad, r.y + pad, r.width - 2 * pad,
+                      size, col::text);
+    return h;
+}
+
 bool text_field(Rectangle r, TextField& f, const std::string& placeholder, float size) {
     bool hover = input_on && CheckCollisionPointRec(GetMousePosition(), r);
     if (input_on && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) f.active = hover;
     if (hover) SetMouseCursor(MOUSE_CURSOR_IBEAM);
     bool changed = false;
+    if (f.active && input_on) g_typing = true;
     if (f.active && input_on) {
         for (int c = GetCharPressed(); c > 0; c = GetCharPressed()) {
             int len = 0;
