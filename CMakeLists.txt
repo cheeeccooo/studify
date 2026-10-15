@@ -100,6 +100,8 @@ add_executable(studify
     src/ui/screens_run.cpp
     src/ui/screens_map.cpp
     src/ui/screens_quiz.cpp
+    src/ui/screens_casino.cpp
+    src/ui/screens_debug.cpp
     src/ui/ui.cpp
     src/ui/audio.cpp
     src/ui/pdf_view.cpp

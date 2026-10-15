@@ -38,6 +38,7 @@ static std::string find_root() {
 // ---------------------------------------------------------------- stato e salvataggi
 
 void save_all() {
+    if (app->sandbox) return; // durante i test delle stanze non si tocca niente su disco
     save_profile(app->profile_path, app->profile);
     if (app->has_world) save_progress(app->world.dir, app->progress);
     if (app->has_run) save_run(app->run_path, app->game.run);
@@ -145,6 +146,7 @@ void refresh_inflation() {
 }
 
 void go(Screen s) {
+    if (app->sandbox && s != Screen::Run && s != Screen::DebugRooms) sandbox_end();
     app->screen = s;
     app->scroll = 0;
     app->confirm_until = 0;
@@ -173,6 +175,11 @@ void start_new_run(int lap, bool quick, const Run* carry, int floors) {
 }
 
 void close_run() {
+    if (app->sandbox) {
+        sandbox_end();
+        go(Screen::DebugRooms);
+        return;
+    }
     delete_run(app->run_path);
     app->has_run = false;
     app->detail_dir = app->world.dir;
@@ -395,7 +402,9 @@ int main() {
     }
     app->game.profile = &app->profile;
     app->game.debug = app->settings.debug;
-    app->game.log = [](const std::string& type, const nlohmann::json& data) { append_log(app->log_path, now_s(), type, data); };
+    app->game.log = [](const std::string& type, const nlohmann::json& data) {
+        if (!app->sandbox) append_log(app->log_path, now_s(), type, data);
+    };
     auto claude_check = std::async(std::launch::async, [cmd = app->settings.claude_command] { return ai::claude_version(cmd); });
     auto pdf_check = std::async(std::launch::async, [] { return ai::pdf_render_problem(); });
 
@@ -441,9 +450,9 @@ int main() {
         }
     }
 
-    // STUDIFY_SHOT=file.png: salva uno screenshot dopo 2 secondi ed esce (per controllare le schermate).
+    // STUDIFY_SHOT=file.png: salva uno screenshot dopo 2 secondi (o STUDIFY_SHOT_AT) ed esce (per controllare le schermate).
     const char* shot = std::getenv("STUDIFY_SHOT");
-    double shot_at = now + 2;
+    double shot_at = now + (std::getenv("STUDIFY_SHOT_AT") ? std::atof(std::getenv("STUDIFY_SHOT_AT")) : 2.0);
     if (const char* demo = std::getenv("STUDIFY_DEMO")) {
         std::string d = demo;
         app->overlay_t0 = now - 3;
@@ -508,6 +517,8 @@ int main() {
                 }
             }
             app->screen = Screen::Run;
+            // STUDIFY_CASINO=slot|chicken|aviator: in sala giochi, apre il minigioco e lo avvia
+            if (const char* casino = std::getenv("STUDIFY_CASINO")) casino_demo(casino, now);
         } else if (d.rfind("final:", 0) == 0) {
             open_world(app->root + "/worlds/" + d.substr(6));
             if (auto fb = ai::load_final_boss(app->world.dir)) {
@@ -515,6 +526,11 @@ int main() {
                 app->has_run = true;
                 app->screen = Screen::Run;
             }
+        } else if (d.rfind("debug:", 0) == 0) {
+            // debug:<world>: il menu dei test; con STUDIFY_DEBUG_TEST=<test> lo avvia (teoria, tempo, vite, shop, ...)
+            open_world(app->root + "/worlds/" + d.substr(6));
+            app->screen = Screen::DebugRooms;
+            if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
         } else if (d == "run" && app->has_run) {
             app->screen = Screen::Run;
         } else if (d.rfind("detail:", 0) == 0) {
@@ -588,6 +604,7 @@ int main() {
         case Screen::Shop: draw_shop(now); break;
         case Screen::Run: draw_run(now); break;
         case Screen::Library: draw_library(now); break;
+        case Screen::DebugRooms: draw_debug_rooms(now); break;
         }
         draw_hurt_flash(now);
         ui::set_input_enabled(true);

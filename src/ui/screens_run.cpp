@@ -363,6 +363,26 @@ void draw_exercise_room(double now) {
     draw_secondary_actions(now, y, true, x, w);
 }
 
+float draw_correction_timer(float x, float y, float w, double now) {
+    const Room& room = app->game.run.room;
+    if (room.correction_seconds <= 0) return 0;
+    double left = room.correction_start + room.correction_seconds - now;
+    if (left > 0) {
+        Color c = left < 30 ? col::orange : col::green;
+        ui::text("Tempo per correggere", x, y, 16, col::dim);
+        ui::text_right(ui::fmt_time(left), x + w, y - 6, 28, c, true);
+        float frac = float(std::clamp(left / room.correction_seconds, 0.0, 1.0));
+        DrawRectangleRounded({x, y + 26, w, 6}, 1, 4, col::bg);
+        DrawRectangleRounded({x, y + 26, w * frac, 6}, 1, 4, c);
+    } else {
+        int pct = int(std::lround(correction_factor(app->game.run, now) * 100));
+        ui::text("Oltre il tempo per correggere", x, y, 16, col::red);
+        ui::text_right("score " + std::to_string(pct) + "%", x + w, y - 4, 22, col::red, true);
+        ui::text("Lo score della stanza cala fino a metà: concludi appena puoi.", x, y + 22, 14, col::dim);
+    }
+    return 44;
+}
+
 void draw_correction(double now) {
     if (room_is_quiz()) {
         draw_quiz_correction(now);
@@ -389,10 +409,12 @@ void draw_correction(double now) {
     y += 48;
     y += draw_exercise_list(x, y, w, H - y - 250, true, c) + 10;
 
+    y += draw_correction_timer(x, y, w, now) + 8;
     int marked = int(std::count_if(app->marks.begin(), app->marks.end(), [](int m) { return m >= 0; }));
     int wrong = int(std::count(app->marks.begin(), app->marks.end(), 0));
     std::string info = std::to_string(marked) + " / " + std::to_string(app->marks.size()) + " valutati";
-    if (room.kind == RoomKind::Lives && wrong) info += "  ·  costo: " + std::to_string(wrong) + " mezzi cuori";
+    if (room.kind == RoomKind::Lives && wrong)
+        info += "  ·  costo: " + std::to_string(wrong * (room.hardcore ? 2 : 1)) + " mezzi cuori";
     ui::text(info, x, y, 17, room.kind == RoomKind::Lives && wrong ? col::orange : col::dim);
     y += 30;
     ui::text_wrapped("Sii onesto: il gioco si fida di te.", x, y, w, 15, col::dim, 1);
@@ -567,6 +589,7 @@ void draw_run(double now) {
     bool reader = (r.phase == Phase::Room && (r.room.kind != RoomKind::Theory || room_has_reader(r.room))) ||
                   r.phase == Phase::Correction || r.phase == Phase::Intermezzo;
     float top = 190;
+    draw_sandbox_banner(now);
     switch (r.phase) {
     case Phase::Intermezzo: draw_map_screen(now); break;
     case Phase::Room: draw_room(now, top); break;
@@ -677,7 +700,9 @@ void draw_overlay(double now) {
                  res.correct == res.questions ? col::green : col::text);
         float count = std::min(1.f, std::max(0.f, (t - 0.4f) / 1.0f));
         if (res.bonus > 0) line(res.flawless ? "Bonus senza errori" : "Bonus", "+" + ui::fmt_num(res.bonus * count, 1), col::gold);
-        line("Score", "+" + ui::fmt_num(res.score_gain * count, 1), col::gold);
+        line(res.correction_factor < 1 ? "Score (correzione lenta: " + std::to_string(int(std::lround(res.correction_factor * 100))) + "%)"
+                                       : "Score",
+             "+" + ui::fmt_num(res.score_gain * count, 1), col::gold);
         line("Token", "+" + std::to_string(res.tokens), col::blue);
         if (res.coins) line("Coins", "+" + std::to_string(res.coins), col::gold);
         if (res.megatoken) line("MEGATOKEN!", "+1", col::purple);

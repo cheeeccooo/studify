@@ -14,6 +14,7 @@ struct NodeLook {
     std::string title;
     std::string info;
     bool hardcore = false; // hardcore e rivelato
+    int eyes = 0;          // occhi del teschio se il tipo è rivelato: 0 vuoti, 1 libri, 2 orologi, 3 cuori
 };
 
 // La Mappa, o un evento sul piano corrente, rivela tipo e hardcore delle stanze
@@ -47,14 +48,15 @@ NodeLook look(const Node& n) {
         return l;
     }
     switch (predict_kind(app->game, n)) {
-    case RoomKind::Theory: l.label = "teoria", l.info += "  ·  teoria"; break;
-    case RoomKind::Exercises: l.label = "a tempo", l.info += "  ·  esercizi a tempo"; break;
-    case RoomKind::Lives: l.label = "a vite", l.info += "  ·  esercizi a vite"; break;
+    case RoomKind::Theory: l.label = "teoria", l.info += "  ·  teoria", l.eyes = 1; break;
+    case RoomKind::Exercises: l.label = "a tempo", l.info += "  ·  esercizi a tempo", l.eyes = 2; break;
+    case RoomKind::Lives: l.label = "a vite", l.info += "  ·  esercizi a vite", l.eyes = 3; break;
     }
     l.hardcore = n.hardcore;
     if (n.hardcore) l.info += "  ·  HARDCORE";
     return l;
 }
+
 
 // Triangolo visibile qualunque sia l'ordine dei vertici (raylib scarta quelli orari)
 void tri(Vector2 a, Vector2 b, Vector2 c, Color col) {
@@ -62,8 +64,45 @@ void tri(Vector2 a, Vector2 b, Vector2 c, Color col) {
     DrawTriangle(a, c, b, col);
 }
 
-// Teschio centrato in p, largo circa 2*s. horns: con le corna (boss)
-void draw_skull(Vector2 p, float s, Color bone, Color hole, bool horns) {
+// Occhio del teschio: vuoto, oppure un libro, un orologio o un cuore (il tipo di stanza rivelato)
+void draw_eye(Vector2 e, float r, int kind, Color hole, bool dim) {
+    Color paper = dim ? Color{150, 150, 150, 255} : Color{250, 246, 235, 255};
+    switch (kind) {
+    case 1: { // libro aperto: due pagine inclinate con la copertina sotto
+        Color cover = dim ? Color{70, 80, 100, 255} : Color{40, 110, 210, 255};
+        float w = r * 0.85f, h = r * 1.1f;
+        DrawCircleV(e, r * 1.3f, Color{28, 20, 22, 255}); // orbita scura, se no le pagine spariscono sull'osso
+        DrawRectangleRec({e.x - w - r * 0.12f, e.y - h * 0.45f, 2 * w + r * 0.24f, h + r * 0.15f}, cover);
+        tri({e.x, e.y - h * 0.35f}, {e.x - w, e.y - h * 0.55f}, {e.x - w, e.y + h * 0.45f}, paper);
+        tri({e.x, e.y - h * 0.35f}, {e.x - w, e.y + h * 0.45f}, {e.x, e.y + h * 0.6f}, paper);
+        tri({e.x, e.y - h * 0.35f}, {e.x + w, e.y - h * 0.55f}, {e.x + w, e.y + h * 0.45f}, paper);
+        tri({e.x, e.y - h * 0.35f}, {e.x + w, e.y + h * 0.45f}, {e.x, e.y + h * 0.6f}, paper);
+        DrawLineEx({e.x, e.y - h * 0.35f}, {e.x, e.y + h * 0.6f}, 1, cover);
+        break;
+    }
+    case 2: { // orologio
+        Color ink{28, 20, 22, 255};
+        DrawCircleV(e, r * 1.25f, ink);
+        DrawCircleV(e, r, paper);
+        DrawLineEx(e, {e.x, e.y - r * 0.75f}, 1.4f, ink);
+        DrawLineEx(e, {e.x + r * 0.55f, e.y + r * 0.1f}, 1.4f, ink);
+        break;
+    }
+    case 3: { // cuore
+        Color red = dim ? Color{110, 60, 60, 255} : Color{230, 40, 60, 255};
+        float h = r * 0.55f;
+        DrawCircleV({e.x - h, e.y - h * 0.5f}, h * 1.05f, red);
+        DrawCircleV({e.x + h, e.y - h * 0.5f}, h * 1.05f, red);
+        DrawTriangle({e.x - h * 2.0f, e.y - h * 0.2f}, {e.x, e.y + r * 1.25f}, {e.x + h * 2.0f, e.y - h * 0.2f}, red);
+        DrawTriangle({e.x - h * 2.0f, e.y - h * 0.2f}, {e.x + h * 2.0f, e.y - h * 0.2f}, {e.x, e.y + r * 1.25f}, red);
+        break;
+    }
+    default: DrawCircleV(e, r, hole);
+    }
+}
+
+// Teschio centrato in p, largo circa 2*s. horns: con le corna (boss). eyes: vedi NodeLook
+void draw_skull(Vector2 p, float s, Color bone, Color hole, bool horns, int eyes = 0, bool dim = false) {
     if (horns) {
         Color horn{120, 14, 28, 255};
         for (int side = -1; side <= 1; side += 2) { // corna ricurve verso l'alto, che escono dal cranio
@@ -78,8 +117,9 @@ void draw_skull(Vector2 p, float s, Color bone, Color hole, bool horns) {
     }
     DrawCircleV({p.x, p.y - s * 0.15f}, s * 0.78f, bone);                                  // cranio
     DrawRectangleRounded({p.x - s * 0.45f, p.y + s * 0.25f, s * 0.9f, s * 0.55f}, 0.4f, 6, bone); // mandibola
-    DrawCircleV({p.x - s * 0.3f, p.y - s * 0.1f}, s * 0.21f, hole);                          // occhi
-    DrawCircleV({p.x + s * 0.3f, p.y - s * 0.1f}, s * 0.21f, hole);
+    float er = eyes ? s * 0.27f : s * 0.21f; // occhi
+    draw_eye({p.x - s * 0.33f, p.y - s * 0.12f}, er, eyes, hole, dim);
+    draw_eye({p.x + s * 0.33f, p.y - s * 0.12f}, er, eyes, hole, dim);
     tri({p.x, p.y + s * 0.12f}, {p.x - s * 0.1f, p.y + s * 0.32f}, {p.x + s * 0.1f, p.y + s * 0.32f}, hole); // naso
     for (int i = -1; i <= 1; ++i) // denti
         DrawLineEx({p.x + float(i) * s * 0.2f, p.y + s * 0.52f}, {p.x + float(i) * s * 0.2f, p.y + s * 0.8f}, 1.6f, hole);
@@ -142,13 +182,13 @@ void draw_spikes(Vector2 p, float rad, bool dim) {
     }
 }
 
-void draw_node_icon(const Node& n, Vector2 p, float rad, Color c, bool past) {
+void draw_node_icon(const Node& n, const NodeLook& l, Vector2 p, float rad, Color c, bool past) {
     Color ink = past ? ColorBrightness(c, -0.5f) : Color{28, 20, 22, 255};
     Color bone = past ? col::dim : Color{240, 232, 214, 255};
     float s = rad * 0.62f;
     switch (n.type) {
-    case NodeType::Enemy: draw_skull({p.x, p.y + 1}, s, bone, c, false); break;
-    case NodeType::Boss: draw_skull({p.x, p.y + rad * 0.15f}, rad * 0.68f, bone, ink, true); break;
+    case NodeType::Enemy: draw_skull({p.x, p.y + 1}, l.eyes ? rad * 0.7f : s, bone, c, false, l.eyes, past); break;
+    case NodeType::Boss: draw_skull({p.x, p.y + rad * 0.15f}, rad * 0.68f, bone, ink, true, l.eyes, past); break;
     case NodeType::Shop: ui::text_center("$", p.x, p.y - 15, 30, past ? col::dim : col::bg, true); break;
     case NodeType::Event: ui::text_center("?", p.x, p.y - 15, 30, past ? col::dim : col::text, true); break;
     case NodeType::Break: draw_fire(p, s); break;
@@ -205,7 +245,7 @@ void draw_map(double now) {
         if (l.hardcore) draw_spikes(p, rad, past);
         if (i == r.node) DrawCircleV(p, rad + 6, col::text);
         DrawCircleV(p, rad, c);
-        draw_node_icon(n, p, rad, c, past);
+        draw_node_icon(n, l, p, rad, c, past);
         if (!l.label.empty())
             ui::text_center(l.label, p.x, p.y + rad + (l.hardcore ? 14 : 4), 14, past ? col::dim : col::text);
         if (ui::input_enabled() && CheckCollisionPointCircle(GetMousePosition(), p, rad + 4)) hovered = i;
@@ -289,8 +329,6 @@ std::string cost_text(const EventChoice& c) {
 }
 
 void draw_treasure_panel(Rectangle a);
-void draw_offer_card(Rectangle c, const std::string& title, const std::string& desc, Color accent);
-
 void draw_event_panel(Rectangle a) {
     Run& r = app->game.run;
     if (r.secret) {
@@ -334,46 +372,6 @@ void draw_event_panel(Rectangle a) {
             leave_node(app->game);
             save_all();
         }
-    }
-}
-
-void draw_gamble_panel(Rectangle a) {
-    Run& r = app->game.run;
-    ui::panel(a, col::panel);
-    ui::text("SALA GIOCHI", a.x + 24, a.y + 18, 36, Color{230, 130, 70, 255}, true);
-    ui::text("Hai " + std::to_string(r.coins) + " coins. Si gioca solo con coins e cuori, mai con lo score.", a.x + 24, a.y + 64, 17, col::dim);
-    struct Game { const char* name; const char* desc; std::string price; bool ok; };
-    Game games[] = {
-        {"Slot machine", "Tre simboli uguali e vinci coins, un sacchetto, una chiave o una bomba. Il jackpot è una cassa.",
-         std::to_string(kSlotPrice) + " coins", r.coins >= kSlotPrice},
-        {"Mendicante", "Dagli qualche moneta: ogni tanto ricambia con un item.", "dona " + std::to_string(kBeggarPrice) + " coins",
-         r.coins >= kBeggarPrice},
-        {"Mendicante del sangue", "Vuole mezzo cuore. In cambio coins, un sacchetto o una cassa.", "mezzo cuore", r.hearts > 1},
-    };
-    float gap = 16, cw = (a.width - 48 - gap * 2) / 3, ch = 210;
-    for (int i = 0; i < 3; ++i) {
-        Rectangle c{a.x + 24 + float(i) * (cw + gap), a.y + 100, cw, ch};
-        draw_offer_card(c, games[i].name, games[i].desc, i == 2 ? col::red : col::orange);
-        if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, games[i].price, games[i].ok, col::green, 18)) {
-            std::vector<Offer> loot;
-            std::vector<Event> events;
-            app->node_text = gamble(app->game, i, &loot, &events);
-            app->node_loot = loot_text(loot);
-            handle_events(events);
-            PlaySound(loot.empty() ? app->snd.click : app->snd.coin);
-            save_all();
-        }
-    }
-    float y = a.y + 100 + ch + 24;
-    if (!app->node_text.empty()) {
-        ui::text(app->node_text, a.x + 24, y, 22, col::gold, true);
-        if (!app->node_loot.empty()) ui::text("Ottieni: " + app->node_loot, a.x + 24, y + 34, 18, col::green);
-    }
-    if (btn({a.x + a.width - 244, a.y + 14, 220, 46}, "ESCI", true, col::panel_hi, 18) || back_pressed()) {
-        app->node_text.clear();
-        app->node_loot.clear();
-        leave_node(app->game);
-        save_all();
     }
 }
 
@@ -440,15 +438,6 @@ void draw_angel_panel(Rectangle a) {
         angel_leave(app->game);
         save_all();
     }
-}
-
-void draw_offer_card(Rectangle c, const std::string& title, const std::string& desc, Color accent) {
-    ui::panel(c, col::panel_hi);
-    DrawRectangleRounded({c.x, c.y, c.width, 6}, 1, 4, accent);
-    BeginScissorMode(int(c.x + 10), int(c.y + 10), int(c.width - 20), int(c.height - 20));
-    ui::text(title, c.x + 14, c.y + 16, 20, col::text, true);
-    ui::text_wrapped(desc, c.x + 14, c.y + 46, c.width - 28, 15, col::dim, 3);
-    EndScissorMode();
 }
 
 std::string goods_desc(const Offer& o) {
@@ -634,12 +623,21 @@ void draw_map_screen(double now) {
     if (r.angel) draw_angel_panel(a);
     else if (n && n->type == NodeType::Break) draw_break_panel(now, a);
     else if (n && n->type == NodeType::Event) draw_event_panel(a);
-    else if (n && n->type == NodeType::Gamble) draw_gamble_panel(a);
+    else if (n && n->type == NodeType::Gamble) draw_gamble_panel(a, now);
     else if (n && n->type == NodeType::Devil) draw_devil_panel(a);
     else if (n && n->type == NodeType::Shop) draw_shop_panel(a);
     else if (n && n->type == NodeType::Treasure) draw_treasure_panel(a);
     else draw_map(now);
     draw_inventory({a.x, H - 108, a.width, 100}, now);
+}
+
+void draw_offer_card(Rectangle c, const std::string& title, const std::string& desc, Color accent) {
+    ui::panel(c, col::panel_hi);
+    DrawRectangleRounded({c.x, c.y, c.width, 6}, 1, 4, accent);
+    BeginScissorMode(int(c.x + 10), int(c.y + 10), int(c.width - 20), int(c.height - 20));
+    ui::text(title, c.x + 14, c.y + 16, 20, col::text, true);
+    ui::text_wrapped(desc, c.x + 14, c.y + 46, c.width - 28, 15, col::dim, 3);
+    EndScissorMode();
 }
 
 } // namespace sapp

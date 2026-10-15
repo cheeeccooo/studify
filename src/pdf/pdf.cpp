@@ -268,7 +268,13 @@ void Renderer::loop() {
                     FPDF_GetPageSizeByIndexF(doc, i, &size);
                     info.page_sizes.emplace_back(size.width, size.height);
                 }
-                info.page_offset = detect_page_offset(doc);
+                // Un PDF composto mette insieme pagine di file diversi: i loro numeri non dicono niente
+                bool composed;
+                {
+                    std::lock_guard lk(mu_);
+                    composed = composed_.count(job.path) > 0;
+                }
+                info.page_offset = composed ? 0 : detect_page_offset(doc);
             }
             std::lock_guard lk(mu_);
             docs_[job.path] = info;

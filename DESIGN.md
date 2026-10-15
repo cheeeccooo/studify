@@ -165,7 +165,7 @@ stanza → evento → stanza → break → stanza → evento → shop → stanza
 - I collegamenti tra uno strato e il successivo non si incrociano: partono dai nodi più in alto e scendono, con un bivio dove due strade possono proseguire in parallelo.
 - Il tipo di una stanza nemico è estratto alla generazione e si scopre entrando, a meno di avere la Mappa: con teoria ed esercizi disponibili, metà teoria, un quarto esercizi a tempo, un quarto esercizi a vite. Il boss è a tempo o a vite alla pari.
 - **Hardcore** non è un tipo di stanza ma un modificatore casuale, estratto alla generazione: circa il 12% delle stanze nemico e il 20% dei boss. La stanza diventa più difficile (§5.7) e paga di più. Si scopre entrando; sulla mappa lo rivelano la Mappa o certi eventi (la planimetria del piano).
-- **Icone della mappa**: stanza nemico = teschio (più grande se è una stanza grande), boss = mega teschio con le corna, shop = $, evento = ?, break room = falò, diavolo = diavolo che sorride, tesoro = scrigno, sala giochi = dado. Una stanza hardcore rivelata ha una corona di spuntoni intorno al cerchio, con lo stesso simbolo dentro; se il tipo è rivelato, sotto il nodo c'è scritto "teoria", "a tempo" o "a vite".
+- **Icone della mappa**: stanza nemico = teschio (più grande se è una stanza grande), boss = mega teschio con le corna, shop = $, evento = ?, break room = falò, diavolo = diavolo che sorride, tesoro = scrigno, sala giochi = dado. Una stanza hardcore rivelata ha una corona di spuntoni intorno al cerchio, con lo stesso simbolo dentro; se il tipo è rivelato, sotto il nodo c'è scritto "teoria", "a tempo" o "a vite", e il teschio ha negli occhi due libri (teoria), due orologi (a tempo) o due cuori (a vite).
 
 ### 4.4 Fine run, victory lap, abbandono
 
@@ -225,7 +225,8 @@ Ogni stanza inizia con **Enter room** e finisce con **Cleared room**. Al clear p
 - Se gli esercizi di una stanza non sono trascritti (world vecchi), l'app compone un PDF con le loro pagine originali e le soluzioni, come prima.
 - Si scelgono solo esercizi sbloccati (tutti gli argomenti richiesti già studiati), prima quelli mai provati, poi quelli sbagliati.
 - Timer nascosto e perdita di cuori per i ritardi, come nella teoria.
-- A fine stanza si aprono le soluzioni (un secondo PDF composto) e si segna **giusto/sbagliato** per ogni esercizio (autocorrezione). La correzione non ha tempo.
+- A fine stanza si aprono le soluzioni (un secondo PDF composto) e si segna **giusto/sbagliato** per ogni esercizio (autocorrezione).
+- L'autocorrezione ha un **tempo ragionevole**, visibile: un minuto per orientarsi più, per ogni esercizio, 30 secondi per ogni vero/falso e 2 minuti per ogni domanda aperta (almeno un minuto), o 2 minuti e mezzo se si correggono le pagine originali. Non costa cuori: oltre quel tempo lo score della stanza cala piano, fino a metà quando si è al doppio. Il boss finale non ha questo limite.
 - Score: minuti reali. **Bonus**: metà dei minuti, in proporzione alle risposte giuste.
 
 ### 5.3 Esercizi a vite
@@ -492,7 +493,12 @@ La **stanza segreta** offre la scelta tra tre item e lascia una cassa.
 ### 11.3 Azzardo
 
 - **Mendicanti**: si donano coins o cuori per una probabilità di ottenere item o pickup.
-- **Sala giochi**: slot machine (5 coins), mendicante (dona 5 coins, ogni tanto ricambia con un item), mendicante del sangue (mezzo cuore in cambio di coins o contenitori). Si gioca quante volte si vuole, mentre il timer tra le stanze corre.
+- **Sala giochi**: si gioca quante volte si vuole, mentre il timer tra le stanze corre. Gli esiti sono estratti dal seed della run; le animazioni sono solo spettacolo.
+  - **Slot machine** (5 coins a giro): leva e tre rulli che girano davvero e si fermano uno dopo l'altro. Tre ciliegie 9 coins, tre campane un sacchetto, tre chiavi o tre bombe una chiave o una bomba, 777 (jackpot) una cassa.
+  - **Il pollo** (tipo Crossy Road): si punta 1, 3, 5 o 10 coins e il pollo attraversa la strada una corsia alla volta. Il rischio di essere investiti sale a ogni corsia (dal 10% al 27,5%) e con lui il moltiplicatore (da 1,06x a 5,10x su otto corsie, con il 5% al banco). Si incassa quando si vuole; se passa una macchina la puntata è persa.
+  - **L'aereo** (tipo Aviator): si punta e l'aereo decolla; il moltiplicatore cresce col tempo (×2 dopo circa 8 secondi) finché l'aereo non vola via, in un punto estratto con il 4% al banco (P(oltre x) = 0,96/x). Bisogna incassare prima. Si vedono gli ultimi voli.
+  - **Mendicante** (dona 5 coins, ogni tanto ricambia con un item) e **mendicante del sangue** (mezzo cuore in cambio di coins o contenitori).
+  - Uscire a metà di una giocata la fa perdere.
 - Si possono puntare **solo coins, pickup e cuori**. Mai lo score, mai i token.
 
 ---
@@ -670,6 +676,7 @@ Fino alla V1 beta compresa il gioco si avvia con gli script `play`. La release v
 - Durante una run, *Menu* torna allo start senza fermare i tempi.
 - **Materiale**: nella creazione di world e partite rapide si sceglie una cartella o dei singoli file con la finestra di sistema (*Cartella...*, *File...*), oppure li si trascina sulla finestra.
 - **Modalità debug** (Settings): *Cleared room* subito disponibile e tasti per far passare 1, 5 o 30 minuti della fase in corso, per provare il gioco senza aspettare.
+- **Test delle stanze** (Settings, con la modalità debug): un menu che apre da solo ogni stanza e ogni nodo sul world aperto (teoria, stanza grande, esercizi a tempo e a vite, autocorrezione, boss a tempo e a vite, boss finale, mappa, shop, tesoro aperto e chiuso, stanza segreta, sala giochi, diavolo, angel room, break room, schermate di stanza superata e di morte, e ogni evento), con le opzioni hardcore, Mappa e risorse abbondanti. Il test lavora su una copia: profilo, progresso e run non cambiano e non si salva niente; FINE TEST riporta tutto com'era.
 - **Stanza di teoria**: a sinistra obiettivo, timer, *Cleared room*, emergenza e megatoken; a destra il PDF aperto alla prima pagina della stanza, con le pagine dell'obiettivo evidenziate e il *traguardo* sull'ultima. Scorrimento con rotella e tastiera (Pag su/giù, frecce, spazio), zoom con Ctrl/Cmd e rotella.
 - **Libreria**: dal dettaglio del world, tutti i file della libreria ordinata per ruolo, ognuno leggibile nell'app (*Apri fuori* lo apre con il lettore di sistema).
 

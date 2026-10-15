@@ -1,0 +1,280 @@
+// Menu di debug (Settings, modalità debug attiva): prova una stanza o un nodo alla volta, su una copia del profilo,
+// del progresso e della run. Durante il test non si salva niente; alla fine si torna esattamente a prima.
+#include <algorithm>
+
+#include "ui/app_state.hpp"
+
+namespace sapp {
+
+namespace {
+
+struct Sandbox {
+    Profile profile;
+    WorldProgress progress;
+    Run run;
+    bool had_run = false;
+    // Opzioni del menu
+    bool hardcore = false;
+    bool rich = true;
+    bool mappa = true;
+    std::string error;
+};
+
+Sandbox& sb() {
+    static Sandbox s;
+    return s;
+}
+
+void begin(double now) {
+    Sandbox& s = sb();
+    if (!app->sandbox) {
+        s.profile = app->profile;
+        s.progress = app->progress;
+        s.run = app->game.run;
+        s.had_run = app->has_run;
+        app->sandbox = true;
+    } else {
+        // Un test dopo l'altro: si riparte sempre dai dati veri
+        app->profile = s.profile;
+        app->progress = s.progress;
+    }
+    app->overlay = Overlay::None;
+    app->node_text.clear(), app->node_loot.clear();
+    start_run(app->game, app->rng() % 1000000000ull, 0, now, false, nullptr, 1);
+    app->has_run = true;
+    Run& r = app->game.run;
+    if (s.rich) {
+        r.coins = 200, r.keys = 5, r.bombs = 5;
+        r.tokens_earned = 6, r.megatokens_earned = 1;
+    }
+    if (s.mappa) gain(app->game, {Goods::Item, "mappa", 1}, nullptr);
+    app->screen = Screen::Run;
+}
+
+// Mette un nodo al primo strato e ci entra. Ritorna false se il gioco lo rifiuta.
+bool place(NodeType type, double now, float roll = 0.5f, RoomSize size = RoomSize::Normal) {
+    Run& r = app->game.run;
+    Node n{type, size, 0, 3, r.floors[0][0].next, roll};
+    n.hardcore = sb().hardcore && (type == NodeType::Enemy || type == NodeType::Boss);
+    r.floors[0].push_back(n);
+    r.node = -1;
+    r.node_done = true;
+    return choose_node(app->game, int(r.floors[0].size()) - 1, now);
+}
+
+void unlock_all_exercises() {
+    app->progress.next_page = int(app->world.pages.size());
+    app->progress.exercises.clear();
+}
+
+// Una stanza del tipo voluto: si cerca un roll che lo dia, sbloccando gli esercizi se serve
+bool room(RoomKind kind, bool boss, RoomSize size, double now) {
+    if (kind == RoomKind::Theory) {
+        if (app->progress.next_page >= int(app->world.pages.size()))
+            app->progress.next_page = std::max(0, int(app->world.pages.size()) - 12);
+    } else if (boss || available_exercises(app->world, app->progress).empty()) {
+        unlock_all_exercises();
+    } else {
+        app->progress.exercises.clear();
+    }
+    NodeType type = boss ? NodeType::Boss : NodeType::Enemy;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        for (float roll : {0.05f, 0.3f, 0.45f, 0.55f, 0.62f, 0.7f, 0.8f, 0.9f, 0.97f}) {
+            Node probe{type, size, 0, 0, {}, roll};
+            if (predict_kind(app->game, probe) == kind) return place(type, now, roll, size);
+        }
+        unlock_all_exercises();
+    }
+    return false;
+}
+
+void run_test(const std::string& what, double now) {
+    Sandbox& s = sb();
+    s.error.clear();
+    begin(now);
+    Run& r = app->game.run;
+    bool ok = true;
+    if (what == "teoria") ok = room(RoomKind::Theory, false, RoomSize::Normal, now);
+    else if (what == "grande") ok = room(RoomKind::Theory, false, RoomSize::Big, now);
+    else if (what == "tempo") ok = room(RoomKind::Exercises, false, RoomSize::Normal, now);
+    else if (what == "vite") ok = room(RoomKind::Lives, false, RoomSize::Normal, now);
+    else if (what == "correzione") { // esercizi a tempo già finiti: si entra subito nell'autocorrezione
+        ok = room(RoomKind::Exercises, false, RoomSize::Normal, now);
+        if (ok) {
+            r.room.clock.accumulated += 10 * 60;
+            clear_room(app->game, now);
+            app->quiz = QuizState{};
+        }
+    }
+    else if (what == "boss_tempo") ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
+    else if (what == "boss_vite") ok = room(RoomKind::Lives, true, RoomSize::Big, now);
+    else if (what == "shop") ok = place(NodeType::Shop, now);
+    else if (what == "tesoro") ok = place(NodeType::Treasure, now, 0.9f);
+    else if (what == "tesoro_chiuso") ok = place(NodeType::Treasure, now, 0.1f);
+    else if (what == "giochi") ok = place(NodeType::Gamble, now);
+    else if (what == "diavolo") ok = place(NodeType::Devil, now);
+    else if (what == "break") ok = place(NodeType::Break, now);
+    else if (what == "angel") r.angel = true;
+    else if (what == "segreta") {
+        ok = place(NodeType::Event, now);
+        if (ok) {
+            r.secret = true;
+            std::vector<std::string> owned = r.items;
+            if (!r.active.empty()) owned.push_back(r.active);
+            r.treasure = treasure_choice(r.seed ^ 0x5eC2e7, owned);
+        }
+    } else if (what.rfind("evento:", 0) == 0) {
+        ok = place(NodeType::Event, now);
+        if (ok) r.event = what.substr(7), r.event_result.clear();
+    } else if (what == "finale") {
+        auto fb = ai::load_final_boss(app->world.dir);
+        ok = fb.has_value();
+        if (ok) start_final_boss(app->game, 42, now, *fb);
+    } else if (what == "mappa") {
+        // la mappa di un piano normale, con qualche stanza hardcore se richiesto
+        if (s.hardcore)
+            for (auto& n : r.floors[0])
+                if (n.type == NodeType::Enemy && n.layer % 3 == 1) n.hardcore = true;
+    } else if (what == "clear") {
+        app->overlay = Overlay::Clear;
+        app->overlay_t0 = now;
+        app->last_clear = RoomResult{};
+        app->last_clear.actual_seconds = 1234;
+        app->last_clear.hidden_seconds = 1380;
+        app->last_clear.beaten = true;
+        app->last_clear.score_gain = 20.6;
+        app->last_clear.tokens = 2;
+        app->last_clear.coins = 4;
+        app->last_clear.megatoken = true;
+        spawn_confetti(180);
+    } else if (what == "morte") {
+        app->overlay = Overlay::Death;
+        app->overlay_t0 = now;
+        app->death_lost = 41.5;
+    }
+    if (!ok) {
+        s.error = what == "finale" ? "Questo world non ha ancora la prova del boss finale."
+                                   : "Il gioco non ha potuto preparare questa stanza (manca il materiale?).";
+        sandbox_end();
+        app->screen = Screen::DebugRooms;
+    }
+}
+
+} // namespace
+
+void debug_test(const std::string& what, double now) { run_test(what, now); }
+
+void sandbox_end() {
+    if (!app->sandbox) return;
+    Sandbox& s = sb();
+    app->sandbox = false;
+    app->profile = s.profile;
+    app->progress = s.progress;
+    app->game.run = s.run;
+    app->has_run = s.had_run;
+    app->overlay = Overlay::None;
+    app->node_text.clear(), app->node_loot.clear();
+    app->quiz = QuizState{};
+    app->ex_key.clear();
+    app->room_view_key.clear();
+}
+
+void draw_sandbox_banner(double now) {
+    if (!app->sandbox) return;
+    (void)now;
+    float W = float(GetScreenWidth());
+    Rectangle b{W - 372, 22, 200, 40};
+    DrawRectangleRounded({b.x - 6, b.y - 6, b.width + 12, b.height + 32}, 0.2f, 6, Fade(col::purple, 0.25f));
+    if (btn(b, "FINE TEST", true, col::purple, 18)) {
+        sandbox_end();
+        go(Screen::DebugRooms);
+    }
+    ui::text_center("test: non si salva niente", b.x + b.width / 2, b.y + b.height + 4, 13, col::purple);
+}
+
+void draw_debug_rooms(double now) {
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    Sandbox& s = sb();
+    draw_title("TEST DELLE STANZE", app->has_world ? app->world.name : "");
+    if (btn({W - 220, 30, 190, 50}, "< SETTINGS", true, col::panel_hi, 20) || back_pressed()) go(Screen::Settings);
+    if (!app->has_world) {
+        ui::text_center("Apri prima un world (dal suo dettaglio): i test usano il suo materiale.", W / 2, 220, 22, col::orange);
+        return;
+    }
+    if (run_active()) {
+        ui::text_center("C'è una run in corso: finiscila o mettila in pausa prima di provare le stanze.", W / 2, 220, 22,
+                        col::orange);
+        return;
+    }
+    // La pagina scorre con la rotella se la finestra è bassa
+    static float content_h = 800;
+    float top = 110;
+    app->scroll = std::clamp(app->scroll - GetMouseWheelMove() * 40, 0.f, std::max(0.f, content_h - (H - top)));
+    BeginScissorMode(0, int(top), int(W), int(H - top));
+    float x = 40, y = 130 - app->scroll, y0 = y;
+    ui::text_wrapped("Ogni tasto apre un test su una copia dei tuoi dati: profilo, progresso e run non cambiano. "
+                     "Premi FINE TEST in alto per tornare qui.",
+                     x, y, W - 80, 17, col::dim, 2);
+    y += 46;
+    // Opzioni
+    auto option = [&](const char* label, bool& v, float ox) {
+        if (ui::toggle({ox, y, 56, 30}, v)) {}
+        ui::text(label, ox + 66, y + 4, 18, col::text);
+    };
+    option("Hardcore", s.hardcore, x);
+    option("Mappa", s.mappa, x + 220);
+    option("Tante coins, chiavi, bombe e token", s.rich, x + 420);
+    y += 50;
+    if (!s.error.empty()) ui::text(s.error, x, y - 8, 17, col::red), y += 20;
+
+    struct Item { const char* label; const char* what; Color c; };
+    auto grid = [&](const char* title, std::initializer_list<Item> items) {
+        ui::text(title, x, y, 20, col::gold, true);
+        y += 32;
+        float bw = 210, bh = 46, gap = 12, bx = x;
+        for (const Item& it : items) {
+            if (bx + bw > W - 40) bx = x, y += bh + gap;
+            if (btn({bx, y, bw, bh}, it.label, true, it.c, 17)) {
+                PlaySound(app->snd.click);
+                run_test(it.what, now);
+            }
+            bx += bw + gap;
+        }
+        y += bh + 22;
+    };
+    grid("Stanze", {{"Teoria", "teoria", col::red},
+                    {"Teoria, stanza grande", "grande", col::orange},
+                    {"Esercizi a tempo", "tempo", col::red},
+                    {"Esercizi a vite", "vite", col::red},
+                    {"Autocorrezione", "correzione", col::green},
+                    {"Boss a tempo", "boss_tempo", col::purple},
+                    {"Boss a vite", "boss_vite", col::purple},
+                    {"Boss finale", "finale", col::purple}});
+    grid("Nodi", {{"Mappa del piano", "mappa", col::panel_hi},
+                  {"Shop", "shop", col::panel_hi},
+                  {"Tesoro", "tesoro", col::panel_hi},
+                  {"Tesoro chiuso", "tesoro_chiuso", col::panel_hi},
+                  {"Stanza segreta", "segreta", col::panel_hi},
+                  {"Sala giochi", "giochi", col::panel_hi},
+                  {"Diavolo", "diavolo", col::panel_hi},
+                  {"Angel room", "angel", col::panel_hi},
+                  {"Break room", "break", col::panel_hi},
+                  {"Room cleared", "clear", col::panel_hi},
+                  {"Morte", "morte", col::panel_hi}});
+    // Un tasto per ogni evento
+    ui::text("Eventi", x, y, 20, col::gold, true);
+    y += 32;
+    float bw = 210, bh = 40, gap = 10, bx = x;
+    for (const auto& e : event_defs()) {
+        if (bx + bw > W - 40) bx = x, y += bh + gap;
+        if (btn({bx, y, bw, bh}, e.title, true, Color{40, 110, 110, 255}, 14)) {
+            PlaySound(app->snd.click);
+            run_test("evento:" + e.id, now);
+        }
+        bx += bw + gap;
+    }
+    EndScissorMode();
+    content_h = y + bh + 30 - y0;
+}
+
+} // namespace sapp

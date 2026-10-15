@@ -23,7 +23,7 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, NewWorld, QuickPlay, Settings, Shop, Run, Library };
+enum class Screen { Start, Worlds, WorldDetail, NewWorld, QuickPlay, Settings, Shop, Run, Library, DebugRooms };
 enum class Overlay { None, Clear, Death };
 
 struct Particle {
@@ -99,6 +99,7 @@ struct App {
 
     Game game;
     bool has_run = false;
+    bool sandbox = false; // test di una stanza dal menu debug: non si salva niente (screens_debug.cpp)
 
     ui::PdfView room_view;     // il PDF della stanza in corso
     std::string room_view_key; // stanza a cui si riferisce
@@ -197,7 +198,15 @@ void draw_run(double now);
 // Stanze di esercizi trascritti (screens_quiz.cpp)
 bool room_is_quiz();
 std::string room_title(const Room& room);
-float draw_hardcore_badge(float x, float y); // se la stanza è hardcore: etichetta pulsante, ritorna la larghezza
+float draw_hardcore_badge(float x, float y);
+float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza
+void draw_gamble_panel(Rectangle a, double now); // screens_casino.cpp
+void casino_demo(const std::string& what, double now); // per gli screenshot
+void draw_debug_rooms(double now);    // screens_debug.cpp
+void draw_sandbox_banner(double now);
+void sandbox_end();                   // fine del test: tornano profilo, progresso e run veri
+void debug_test(const std::string& what, double now); // avvia un test (per gli screenshot)
+void draw_offer_card(Rectangle c, const std::string& title, const std::string& desc, Color accent); // se la stanza è hardcore: etichetta pulsante, ritorna la larghezza
 void draw_quiz_room(double now);
 void draw_quiz_correction(double now);
 void draw_figure_window();

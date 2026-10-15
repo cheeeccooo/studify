@@ -71,6 +71,8 @@ struct Room {
     int damage = 0;        // mezzi cuori persi davvero (l'angel room richiede zero nel boss)
     bool hardcore = false; // meno tempo (o un cuore intero per errore), più premi
     std::vector<int> points; // boss finale: punti di ogni quesito
+    double correction_start = 0;   // inizio dell'autocorrezione (orario assoluto)
+    double correction_seconds = 0; // tempo ragionevole per correggere (0: senza limite)
 };
 
 // La prova del boss finale (il Demiurgo, o l'Enigmista nella partita rapida), generata in LaTeX (§5.5)
@@ -126,6 +128,12 @@ struct Run {
     bool angel = false;                // angel room in attesa, dopo un boss senza danni
     int plays = 0;                     // giocate in sala giochi (per estrazioni sempre diverse)
     bool sigil_used = false;           // Sigillo infernale: la prima morte non dimezza lo score
+    // Minigioco in corso in sala giochi (§11): 0 nessuno, 1 il pollo, 2 l'aereo
+    int mini = 0;
+    int mini_bet = 0;
+    int mini_lane = 0;       // pollo: corsie attraversate
+    double mini_crash = 0;   // aereo: moltiplicatore a cui vola via
+    double mini_start = 0;   // aereo: decollo (orario assoluto)
     bool final_boss = false;           // run speciale: la sfida al Demiurgo o all'Enigmista
     std::string final_dir;
     int final_target = 18;
@@ -182,6 +190,7 @@ struct RoomResult {
     bool needs_correction = false; // esercizi: prima dei premi c'è l'autocorrezione
     int questions = 0, correct = 0;
     double bonus = 0;              // score in più per le risposte giuste o per l'hardcore senza errori
+    double correction_factor = 1;  // autocorrezione oltre il tempo: lo score della stanza cala (fino a 0,5)
     bool flawless = false;         // hardcore senza errori
     double actual_seconds = 0;
     double hidden_seconds = 0;
@@ -237,6 +246,9 @@ bool enter_room(Game& g, double now); // apre la stanza del nodo corrente
 bool can_clear(const Game& g, double now);
 // Debug: fa passare `seconds` nella fase corrente (stanza, tra le stanze, break, emergenza)
 void debug_skip(Game& g, double now, double seconds);
+// Autocorrezione: tempo ragionevole (dipende da quanti quesiti e parti ci sono) e fattore sullo score della stanza
+double correction_budget(const Game& g, const Room& room);
+double correction_factor(const Run& r, double now);
 // Teoria: chiude la stanza e assegna i premi. Esercizi: ferma il tempo e passa all'autocorrezione
 // (Phase::Correction, needs_correction = true).
 RoomResult clear_room(Game& g, double now);
@@ -267,8 +279,24 @@ bool treasure_locked(const Run& r);
 bool can_afford(const Run& r, const EventChoice& c);
 bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Event>* events);
 // Sala giochi: 0 slot machine, 1 mendicante, 2 mendicante del sangue. Ritorna l'esito ("" se non si può).
+// outcome (slot): 0 niente, 1 tre ciliegie, 2 tre campane, 3 chiave, 4 bomba, 5 jackpot.
 constexpr int kSlotPrice = 5, kBeggarPrice = 5;
-std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Event>* events);
+std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Event>* events, int* outcome = nullptr);
+// Il pollo (tipo Crossy Road): si punta, si attraversa una corsia alla volta e il moltiplicatore sale; si può
+// incassare quando si vuole, ma se passa una macchina si perde la puntata.
+constexpr int kChickenLanes = 8;
+double chicken_risk(int lane);          // probabilità di essere investiti nella corsia lane (da 0)
+double chicken_multiplier(int lanes);   // vincita dopo aver attraversato lanes corsie
+bool chicken_start(Game& g, int bet);
+int chicken_step(Game& g);              // 1 attraversata, 0 investito, -1 non si può
+int chicken_cashout(Game& g, std::vector<Offer>* loot); // coins vinte
+// L'aereo (tipo Aviator): il moltiplicatore sale col tempo finché l'aereo non vola via; bisogna incassare prima.
+double aviator_multiplier(double seconds);
+bool aviator_start(Game& g, int bet, double now);
+double aviator_now(const Run& r, double now); // moltiplicatore attuale (si ferma a quello finale)
+bool aviator_flown(const Run& r, double now); // l'aereo è già volato via
+int aviator_cashout(Game& g, double now, std::vector<Offer>* loot); // coins vinte (0 se è volato via)
+void aviator_settle(Game& g, double now);    // chiude la giocata persa
 // Diavolo
 bool devil_take(Game& g, int deal, std::vector<Event>* events);
 // Angel room

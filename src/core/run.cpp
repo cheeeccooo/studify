@@ -648,7 +648,33 @@ void debug_skip(Game& g, double now, double seconds) {
     else if (r.phase == Phase::Intermezzo) r.between.accumulated += seconds;
     else if (r.phase == Phase::Break) r.break_start -= seconds;
     else if (r.phase == Phase::Emergency) r.emergency_start -= seconds;
+    else if (r.phase == Phase::Correction) r.room.correction_start -= seconds;
+    if (r.mini == 2) r.mini_start -= seconds;
     (void)now;
+}
+
+double correction_budget(const Game& g, const Room& room) {
+    if (g.run.final_boss) return 0;
+    double s = 60; // per orientarsi
+    for (const auto& id : room.exercises) {
+        const Exercise* e = find_exercise(*g.world, id);
+        if (!e || !e->transcribed()) {
+            s += 150; // PDF delle soluzioni da sfogliare
+            continue;
+        }
+        double ex = 0;
+        for (const auto& p : e->parts) ex += p.vf ? 30 : 120; // i vero/falso si correggono da soli
+        s += std::max(60.0, ex);
+    }
+    return s;
+}
+
+double correction_factor(const Run& r, double now) {
+    double budget = r.room.correction_seconds;
+    if (budget <= 0) return 1;
+    double over = now - r.room.correction_start - budget;
+    if (over <= 0) return 1;
+    return std::max(0.5, 1 - 0.5 * over / budget);
 }
 
 RoomResult clear_room(Game& g, double now) {
@@ -667,6 +693,8 @@ RoomResult clear_room(Game& g, double now) {
 
     if (room.kind != RoomKind::Theory) {
         r.phase = Phase::Correction;
+        room.correction_start = now;
+        room.correction_seconds = correction_budget(g, room);
         res.needs_correction = true;
         res.questions = int(room.exercises.size());
         g.log("correction_started", {{"exercises", room.exercises}, {"actual_seconds", res.actual_seconds}});
@@ -752,7 +780,12 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
         g.progress->ex_speed = std::clamp(g.progress->ex_speed * (1 + alpha * (ratio - 1)), 0.3, 4.0);
     }
     g.progress->ex_rooms++;
-    g.log("correction_submitted", {{"correct", res.correct}, {"questions", res.questions}, {"bonus", res.bonus}});
+    // Oltre il tempo ragionevole per correggere, lo score della stanza cala
+    res.correction_factor = correction_factor(r, now);
+    res.score_gain *= res.correction_factor;
+    res.bonus *= res.correction_factor;
+    g.log("correction_submitted", {{"correct", res.correct}, {"questions", res.questions}, {"bonus", res.bonus},
+                                   {"factor", res.correction_factor}});
     finish_room(g, now, res);
     return res;
 }
@@ -833,6 +866,7 @@ void leave_node(Game& g) {
     Run& r = g.run;
     const Node* n = r.current_node();
     if (r.phase != Phase::Intermezzo || !n || n->type == NodeType::Enemy || n->type == NodeType::Boss) return;
+    r.mini = 0, r.mini_bet = 0; // un minigioco lasciato a metà: la puntata è persa
     r.shop.clear();
     r.treasure.clear();
     r.devil.clear();
@@ -1008,7 +1042,7 @@ bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Eve
     return true;
 }
 
-std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Event>* events) {
+std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Event>* events, int* outcome) {
     Run& r = g.run;
     const Node* n = r.current_node();
     if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Gamble) return "";
@@ -1019,12 +1053,17 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
         if (r.coins < kSlotPrice) return "";
         r.coins -= kSlotPrice;
         double x = rng.uniform();
-        if (x < 0.50) text = "Ciliegia, limone, campana. Niente.";
-        else if (x < 0.75) text = "Tre ciliegie!", gain(g, {Goods::Coins, "", 9}, loot);
-        else if (x < 0.88) text = "Tre campane: un sacchetto!", gain(g, {Goods::Sack, "", 1}, loot);
-        else if (x < 0.96) text = rng.chance(0.5) ? "Esce una chiave." : "Esce una bomba.",
-                           gain(g, {text == "Esce una chiave." ? Goods::Key : Goods::Bomb, "", 1}, loot);
-        else text = "JACKPOT! Una cassa!", gain(g, {Goods::Chest, "", 1}, loot);
+        int out = 0;
+        if (x < 0.50) text = "Niente, ritenta.";
+        else if (x < 0.75) out = 1, text = "Tre ciliegie!", gain(g, {Goods::Coins, "", 9}, loot);
+        else if (x < 0.88) out = 2, text = "Tre campane: un sacchetto!", gain(g, {Goods::Sack, "", 1}, loot);
+        else if (x < 0.96) {
+            bool key = rng.chance(0.5);
+            out = key ? 3 : 4;
+            text = key ? "Tre chiavi: una chiave!" : "Tre bombe: una bomba!";
+            gain(g, {key ? Goods::Key : Goods::Bomb, "", 1}, loot);
+        } else out = 5, text = "JACKPOT! Una cassa!", gain(g, {Goods::Chest, "", 1}, loot);
+        if (outcome) *outcome = out;
     } else if (game == 1) { // mendicante: dona coins, a volte ricambia con un item
         if (r.coins < kBeggarPrice) return "";
         r.coins -= kBeggarPrice;
@@ -1053,6 +1092,97 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
     }
     g.log("gamble", {{"game", game}, {"result", text}});
     return text;
+}
+
+double chicken_risk(int lane) { return 0.10 + 0.025 * lane; }
+
+double chicken_multiplier(int lanes) {
+    double p = 1;
+    for (int i = 0; i < lanes; ++i) p *= 1 - chicken_risk(i);
+    return lanes == 0 ? 1 : 0.95 / p; // il banco si tiene il 5%
+}
+
+namespace {
+bool in_gamble_room(const Run& r) {
+    const Node* n = r.current_node();
+    return r.phase == Phase::Intermezzo && n && n->type == NodeType::Gamble;
+}
+} // namespace
+
+bool chicken_start(Game& g, int bet) {
+    Run& r = g.run;
+    if (!in_gamble_room(r) || r.mini != 0 || bet <= 0 || r.coins < bet) return false;
+    r.coins -= bet;
+    r.mini = 1, r.mini_bet = bet, r.mini_lane = 0;
+    r.plays++;
+    g.log("chicken_start", {{"bet", bet}});
+    return true;
+}
+
+int chicken_step(Game& g) {
+    Run& r = g.run;
+    if (r.mini != 1 || r.mini_lane >= kChickenLanes) return -1;
+    Rng rng(r.seed, kSaltEvent + 300000 + uint64_t(r.plays) * 7919 + uint64_t(r.mini_lane));
+    if (rng.chance(chicken_risk(r.mini_lane))) {
+        g.log("chicken_lost", {{"bet", r.mini_bet}, {"lane", r.mini_lane}});
+        r.mini = 0, r.mini_bet = 0;
+        return 0;
+    }
+    r.mini_lane++;
+    return 1;
+}
+
+int chicken_cashout(Game& g, std::vector<Offer>* loot) {
+    Run& r = g.run;
+    if (r.mini != 1 || r.mini_lane == 0) return 0;
+    int won = int(std::floor(r.mini_bet * chicken_multiplier(r.mini_lane)));
+    gain(g, {Goods::Coins, "", won}, loot);
+    g.log("chicken_won", {{"bet", r.mini_bet}, {"lane", r.mini_lane}, {"won", won}});
+    r.mini = 0, r.mini_bet = 0, r.mini_lane = 0;
+    return won;
+}
+
+double aviator_multiplier(double seconds) { return std::exp(0.09 * std::max(0.0, seconds)); }
+
+bool aviator_start(Game& g, int bet, double now) {
+    Run& r = g.run;
+    if (!in_gamble_room(r) || r.mini != 0 || bet <= 0 || r.coins < bet) return false;
+    r.coins -= bet;
+    r.plays++;
+    Rng rng(r.seed, kSaltEvent + 400000 + uint64_t(r.plays) * 7919);
+    // Punto di crash con il 4% al banco: P(crash > m) = 0,96 / m
+    double u = rng.uniform();
+    r.mini_crash = std::clamp(0.96 / std::max(1e-9, 1 - u), 1.0, 100.0);
+    r.mini = 2, r.mini_bet = bet, r.mini_start = now;
+    g.log("aviator_start", {{"bet", bet}});
+    return true;
+}
+
+double aviator_now(const Run& r, double now) {
+    if (r.mini != 2) return 1;
+    return std::min(aviator_multiplier(now - r.mini_start), r.mini_crash);
+}
+
+bool aviator_flown(const Run& r, double now) {
+    return r.mini == 2 && aviator_multiplier(now - r.mini_start) >= r.mini_crash;
+}
+
+int aviator_cashout(Game& g, double now, std::vector<Offer>* loot) {
+    Run& r = g.run;
+    if (r.mini != 2 || aviator_flown(r, now)) return 0;
+    double m = aviator_multiplier(now - r.mini_start);
+    int won = int(std::floor(r.mini_bet * m));
+    gain(g, {Goods::Coins, "", won}, loot);
+    g.log("aviator_won", {{"bet", r.mini_bet}, {"x", m}, {"won", won}});
+    r.mini = 0, r.mini_bet = 0;
+    return won;
+}
+
+void aviator_settle(Game& g, double now) {
+    Run& r = g.run;
+    if (!aviator_flown(r, now)) return;
+    g.log("aviator_lost", {{"bet", r.mini_bet}, {"crash", r.mini_crash}});
+    r.mini = 0, r.mini_bet = 0;
 }
 
 bool devil_take(Game& g, int deal, std::vector<Event>* events) {

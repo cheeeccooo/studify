@@ -883,6 +883,7 @@ void draw_settings(double now) {
         app->game.debug = s.debug;
         save_settings_now();
     }
+    if (s.debug && btn({cx + 90, y, 240, 44}, "TEST DELLE STANZE", true, col::purple, 18)) go(Screen::DebugRooms);
     y += row;
     label("Inflazione automatica", "il prezzo dello svago segue quanto sei in ritardo sull'esame");
     if (ui::toggle({cx, y + 4, 64, 34}, s.auto_rate)) {

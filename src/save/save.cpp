@@ -157,6 +157,7 @@ void save_run(const std::string& path, const Run& r) {
         {"calibration", r.room.calibration}, {"clock", timer_to_json(r.room.clock)},
         {"halves_lost", r.room.halves_lost}, {"revealed", r.room.revealed}, {"damage", r.room.damage},
         {"points", r.room.points}, {"hardcore", r.room.hardcore},
+        {"correction_start", r.room.correction_start}, {"correction_seconds", r.room.correction_seconds},
     };
     json j = {
         {"seed", std::to_string(r.seed)}, // stringa: un uint64 non sta in un double JSON
@@ -189,6 +190,8 @@ void save_run(const std::string& path, const Run& r) {
         {"angel", r.angel},
         {"plays", r.plays},
         {"sigil_used", r.sigil_used},
+        {"mini", r.mini}, {"mini_bet", r.mini_bet}, {"mini_lane", r.mini_lane}, {"mini_crash", r.mini_crash},
+        {"mini_start", r.mini_start},
         {"final_boss", r.final_boss},
         {"final_dir", r.final_dir},
         {"final_target", r.final_target},
@@ -287,6 +290,11 @@ std::optional<Run> load_run(const std::string& path) {
     r.angel = j.value("angel", false);
     r.plays = j.value("plays", 0);
     r.sigil_used = j.value("sigil_used", false);
+    r.mini = j.value("mini", 0);
+    r.mini_bet = j.value("mini_bet", 0);
+    r.mini_lane = j.value("mini_lane", 0);
+    r.mini_crash = j.value("mini_crash", 0.0);
+    r.mini_start = j.value("mini_start", 0.0);
     r.final_boss = j.value("final_boss", false);
     r.final_dir = j.value("final_dir", "");
     r.final_target = j.value("final_target", 18);
@@ -317,6 +325,8 @@ std::optional<Run> load_run(const std::string& path) {
     r.room.damage = room.value("damage", 0);
     r.room.points = room.value("points", std::vector<int>{});
     r.room.hardcore = room.value("hardcore", false);
+    r.room.correction_start = room.value("correction_start", 0.0);
+    r.room.correction_seconds = room.value("correction_seconds", 0.0);
     r.in_room = j.value("in_room", false);
     r.between = timer_from_json(j.at("between"));
     r.between_applied = j.value("between_applied", 1.0);

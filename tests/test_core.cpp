@@ -442,8 +442,9 @@ static void test_exercise_room_correction() {
     RoomResult r = clear_room(f.g, f.t);
     CHECK(r.needs_correction);
     CHECK(f.g.run.phase == Phase::Correction);
-    f.tick(3600); // la correzione non ha tempo
+    f.tick(3600); // la correzione non toglie cuori: oltre il tempo ragionevole cala solo lo score
     CHECK(update(f.g, f.t).empty());
+    f.g.run.room.correction_start = f.t - 30;
     double before = f.g.run.score();
     std::vector<bool> ok(room.exercises.size(), false);
     ok[0] = true;
@@ -562,6 +563,131 @@ static void test_devil_pool() {
             if (o.kind == Goods::Item) CHECK(!item_def(o.item)->in_devil);
     }
     CHECK(devil_choice(1, {}).size() == 3);
+}
+
+static int place_node(Fixture& f, NodeType type);
+
+static void test_correction_timer() {
+    Fixture f;
+    add_exercises(f.world);
+    f.progress.next_page = int(f.world.pages.size());
+    f.progress.ex_rooms = kCalibrationRooms;
+    start_run(f.g, 11, 0, f.t);
+    CHECK(reach_kind(f, RoomKind::Exercises, false));
+    f.tick(10 * 60);
+    clear_room(f.g, f.t);
+    const Room& room = f.g.run.room;
+    // Esercizi non trascritti: un minuto per orientarsi e due minuti e mezzo ciascuno
+    CHECK(near(room.correction_seconds, 60 + 150.0 * double(room.exercises.size())));
+    CHECK(near(correction_factor(f.g.run, f.t + room.correction_seconds - 1), 1));
+    CHECK(near(correction_factor(f.g.run, f.t + room.correction_seconds * 1.5), 0.75));
+    CHECK(near(correction_factor(f.g.run, f.t + room.correction_seconds * 5), 0.5));
+    RoomResult on_time = submit_correction(f.g, f.t + 30, std::vector<bool>(room.exercises.size(), true));
+    CHECK(near(on_time.correction_factor, 1));
+}
+
+static void test_correction_late_halves_at_most() {
+    for (double late : {0.0, 2.0}) {
+        Fixture f;
+        add_exercises(f.world);
+        f.progress.next_page = int(f.world.pages.size());
+        f.progress.ex_rooms = kCalibrationRooms;
+        start_run(f.g, 11, 0, f.t);
+        CHECK(reach_kind(f, RoomKind::Exercises, false));
+        f.tick(10 * 60);
+        clear_room(f.g, f.t);
+        double budget = f.g.run.room.correction_seconds;
+        RoomResult r = submit_correction(f.g, f.t + budget * (1 + late), std::vector<bool>(f.g.run.room.exercises.size(), true));
+        CHECK(near(r.correction_factor, late > 0 ? 0.5 : 1));
+        // 10 minuti più metà di bonus per le risposte giuste, per il fattore
+        CHECK(near(r.score_gain, 15 * r.correction_factor));
+    }
+}
+
+static void test_chicken() {
+    // Ogni corsia è più rischiosa, il moltiplicatore sale e il banco tiene il 5%
+    double prev = 1;
+    for (int i = 1; i <= kChickenLanes; ++i) {
+        CHECK(chicken_multiplier(i) > prev);
+        CHECK(chicken_risk(i) > chicken_risk(i - 1));
+        prev = chicken_multiplier(i);
+    }
+    Fixture f;
+    start_run(f.g, 8, 0, f.t);
+    Run& r = f.g.run;
+    CHECK(!chicken_start(f.g, 5)); // fuori dalla sala giochi
+    place_node(f, NodeType::Gamble);
+    r.coins = 4;
+    CHECK(!chicken_start(f.g, 5)); // non bastano
+    r.coins = 1000;
+    int wins = 0, losses = 0;
+    for (int game = 0; game < 300; ++game) {
+        int before = r.coins;
+        CHECK(chicken_start(f.g, 10));
+        CHECK(r.coins == before - 10);
+        CHECK(chicken_cashout(f.g, nullptr) == 0); // non si incassa prima di partire
+        int step = chicken_step(f.g);
+        if (step == 0) {
+            losses++;
+            CHECK(r.mini == 0);
+            continue;
+        }
+        step = chicken_step(f.g);
+        if (step == 0) {
+            losses++;
+            continue;
+        }
+        int won = chicken_cashout(f.g, nullptr);
+        CHECK(won == int(std::floor(10 * chicken_multiplier(2))));
+        CHECK(r.coins == before - 10 + won);
+        CHECK(r.mini == 0);
+        wins++;
+    }
+    // Sopravvivere a due corsie: 0,9 × 0,875 ≈ 79%
+    CHECK(wins > 200 && wins < 270);
+    CHECK(losses > 30);
+    // Uscire a metà fa perdere la puntata
+    CHECK(chicken_start(f.g, 10));
+    leave_node(f.g);
+    CHECK(r.mini == 0);
+}
+
+static void test_aviator() {
+    CHECK(near(aviator_multiplier(0), 1));
+    CHECK(aviator_multiplier(10) > aviator_multiplier(5));
+    Fixture f;
+    start_run(f.g, 8, 0, f.t);
+    Run& r = f.g.run;
+    place_node(f, NodeType::Gamble);
+    r.coins = 5000;
+    int flown_early = 0, games = 400;
+    double total_crash = 0;
+    for (int game = 0; game < games; ++game) {
+        double t0 = f.t + game * 100;
+        CHECK(aviator_start(f.g, 10, t0));
+        CHECK(!aviator_start(f.g, 10, t0)); // una giocata alla volta
+        CHECK(r.mini_crash >= 1 && r.mini_crash <= 100);
+        total_crash += std::min(r.mini_crash, 2.0);
+        // Si prova a incassare a 2x
+        double at = t0 + std::log(2.0) / 0.09 + 1e-6;
+        int before = r.coins;
+        if (r.mini_crash > 2.0001) {
+            CHECK(!aviator_flown(r, at));
+            int won = aviator_cashout(f.g, at, nullptr);
+            CHECK(won == 20);
+            CHECK(r.coins == before + 20);
+        } else {
+            flown_early++;
+            CHECK(aviator_flown(r, at));
+            CHECK(aviator_cashout(f.g, at, nullptr) == 0);
+            aviator_settle(f.g, at);
+            CHECK(r.coins == before);
+        }
+        CHECK(r.mini == 0);
+    }
+    // P(crash < 2) = 1 - 0,96/2 = 52%
+    CHECK(flown_early > games * 40 / 100 && flown_early < games * 64 / 100);
+    (void)total_crash;
 }
 
 static void test_boss_uses_exam_questions() {
@@ -1019,6 +1145,10 @@ int main() {
     test_hardcore_rooms();
     test_room_kind_odds();
     test_devil_pool();
+    test_correction_timer();
+    test_correction_late_halves_at_most();
+    test_chicken();
+    test_aviator();
     test_boss_uses_exam_questions();
     test_map_choices_and_floor_change();
     test_coins_and_drops();

@@ -305,7 +305,8 @@ void draw_quiz_correction(double now) {
     ui::text("CORREZIONE", x, top + 4, 18, col::dim, true);
     ui::text("Com'è andata?", x, top + 28, 30, col::gold, true);
     float y = top + 70;
-    y += draw_list(q, x, y, w, H - y - 260, true) + 12;
+    y += draw_list(q, x, y, w, H - y - 310, true) + 12;
+    y += draw_correction_timer(x, y, w, now) + 10;
 
     int pending = 0, wrong = 0;
     for (const auto& id : room.exercises)
@@ -318,7 +319,7 @@ void draw_quiz_correction(double now) {
     ui::text_wrapped(info, x, y, w, 17, pending ? col::orange : col::green, 2);
     y += 30;
     if (room.kind == RoomKind::Lives && wrong)
-        ui::text("Costo: " + std::to_string(wrong) + " mezzi cuori", x, y, 17, col::orange), y += 26;
+        ui::text("Costo: " + std::to_string(wrong * (room.hardcore ? 2 : 1)) + " mezzi cuori", x, y, 17, col::orange), y += 26;
     ui::text_wrapped("I vero/falso si correggono da soli; le aperte le valuti tu, sulla soluzione. Sii onesto.", x, y, w, 15,
                      col::dim, 3);
     y += 50;
