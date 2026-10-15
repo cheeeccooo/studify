@@ -28,7 +28,7 @@ App personale di aiuto allo studio che trasforma lo studio in un roguelike alla 
 |---|---|---|---|
 | **Score** | Stanze nemico e boss (minuti di studio) | Meta shop, fuori dalla run | Incassato solo a run finita |
 | **Coins** | Stanze, eventi, azzardo | Shop interno, mendicanti, azzardo | Solo dentro la run |
-| **Token** | Stanze (1 normale, 2 grande, 3+ boss), meta shop | Break room, patti col diavolo | Persistente |
+| **Token** | Uno ogni 30 minuti di studio effettivo, uno per boss, meta shop | Break room, patti col diavolo | Persistente |
 | **Megatoken** | Forzieri, drop molto raro | Break da 30 minuti in qualsiasi momento | Persistente |
 | **Batterie** | Ricompense, shop interno | Ricaricano l'item attivo | Solo dentro la run |
 | **Cuori** | Inizio run, pickup, cure | Si perdono con ritardi ed errori | Solo dentro la run |
@@ -110,21 +110,16 @@ Regole:
 
 I minuti stimati per pagina sono un punto di partenza. L'app li corregge con i tempi reali, tramite un fattore di velocità personale per world e per livello di difficoltà. Le prime 3-4 stanze di ogni world sono di calibrazione, con tempo nascosto generoso.
 
-### 3.7 Completamento, platino e Dead God
+### 3.7 Platino e Dead God
 
-Un world ha due traguardi distinti, come in Isaac:
+Un world (o una partita rapida) ha due traguardi distinti, come in Isaac, con **due barre separate**:
 
-- **Platino**: aver sconfitto **il Demiurgo** (§5.5). È il traguardo della progressione principale.
-- **Dead God**: aver completato **ogni singola cosa**: tutte le lezioni, tutti gli esercizi e tutti i quesiti d'esame originali risolti giusti, e il Demiurgo sconfitto. In futuro conteranno anche le altre collezioni (item scoperti, secret room).
+- **Platino**: ciò che il Demiurgo (o l'Enigmista) ritiene necessario per avere una buona conoscenza e copertura del materiale: **tutta la teoria** e il **set essenziale** di esercizi e quesiti, che sceglie in verifica (ogni capacità allenata da 1-2 elementi, difficoltà variata, quesiti d'esame rappresentativi; di solito il 20-35%). Finiti questi si sblocca il boss finale, e batterlo dà il platino.
+- **Dead God**: **ogni singola cosa in scope**: tutta la teoria, tutti gli esercizi e tutti i quesiti d'esame, risolti giusti, e il boss finale. In futuro conteranno anche le altre collezioni (item scoperti, secret room).
 
-Il **completamento** è la percentuale verso il Dead God, sul solo materiale originale (il Demiurgo vale un elemento):
+Il materiale fuori scope non conta mai: viene escluso alla costruzione (§14.1). Il materiale AGGIUNTO dall'AI non conta per nessuna delle due barre.
 
-- **Totale** del world
-- **Per categoria**: lezioni (pagine), esercizi, prove d'esame
-- **Per argomento**
-- **Per capacità**: gli obiettivi che il Demiurgo ricava dal materiale (§14.1). Una capacità è allenata quando si risolve giusto un esercizio che la allena; se nessun esercizio la allena, basta averne studiato la teoria.
-
-Il Demiurgo si sblocca prima del Dead God: bastano **tutte le lezioni e ogni capacità allenata almeno una volta**.
+Il dettaglio mostra anche il progresso **per argomento** e le **capacità** allenate (una capacità è allenata quando si risolve giusto un esercizio che la allena; se nessun esercizio la allena, basta averne studiato la teoria). Nei world costruiti prima del set essenziale, il boss si sblocca con tutte le lezioni e ogni capacità allenata.
 
 ---
 
@@ -135,7 +130,7 @@ Una run è una sessione di studio su un world. È casuale, come una partita di I
 ### 4.1 Struttura
 
 - La run è fatta di **piani**. Ogni piano è una mappa a nodi che termina con un **boss**.
-- Il **numero di piani è casuale e ignoto** al giocatore.
+- Il **numero di piani lo sceglie il giocatore** all'inizio della run (1-4, con la stima delle ore di studio). Il victory lap tiene lo stesso numero.
 - Dopo l'ultimo boss la run è **finita** e lo score viene incassato.
 
 ### 4.2 Seed
@@ -159,9 +154,16 @@ Mappa procedurale a nodi con bivi, nello stile di *Slay the Spire* / *Mewgenics*
 | **Angel room** | No: appare dopo il boss se non si sono presi danni | §10.3 |
 | **Secret room** | No: si apre da certi eventi | Ricompensa extra |
 
-Ogni piano è fatto di 6-8 strati, da sinistra a destra, con 2-4 nodi per strato; ogni nodo porta a 1-2 nodi dello strato successivo. L'ultimo strato è il boss. Il tipo di una stanza nemico (teoria, esercizi, hardcore) è estratto alla generazione e si scopre entrando, a meno di avere la Mappa.
+Ogni piano segue uno schema fisso di 13 strati, da sinistra a destra, con 2-3 nodi per strato:
 
-**Vincolo del generatore**: ogni terzo strato è fatto di sole break room, così su qualunque percorso c'è una pausa almeno ogni 3 nodi. Al massimo 2 shop per piano.
+stanza → evento → stanza → break → stanza → evento → shop → stanza → break → stanza → evento → break → boss
+
+- 5 stanze nemico (circa il 18% grandi) e il boss: un piano vale circa due ore e mezza di studio.
+- Gli strati "evento" sono per lo più eventi, a volte tesori, sala giochi, diavolo (al più uno per piano, mai all'inizio) o una pausa: un evento ogni 1-2 stanze.
+- Lo strato "shop" ha sempre uno shop, più eventi o tesori.
+- Una pausa ogni 2 stanze e una prima del boss.
+- I collegamenti tra uno strato e il successivo non si incrociano: partono dai nodi più in alto e scendono, con un bivio dove due strade possono proseguire in parallelo.
+- Il tipo di una stanza nemico (teoria, esercizi, hardcore) è estratto alla generazione e si scopre entrando, a meno di avere la Mappa.
 
 ### 4.4 Fine run, victory lap, abbandono
 
@@ -216,7 +218,9 @@ Ogni stanza inizia con **Enter room** e finisce con **Cleared room**. Al clear p
 
 ### 5.2 Esercizi a tempo
 
-- L'app compone e mostra un **PDF scaricabile** con gli esercizi della stanza, prendendo le pagine dai file della libreria (`worlds/<nome>/rooms/`). Gli esercizi generati in LaTeX si aggiungeranno qui.
+- Gli esercizi si fanno **dentro l'app**, sulla loro trascrizione (§14.1): testo comune e parti, una alla volta. Le parti vero/falso hanno i tasti **Vero** e **Falso**; le domande aperte si scrivono in un campo di testo. Se l'esercizio ha un grafico, **Genera grafico** apre una finestra con il ritaglio dell'originale accanto al disegno rifatto in TikZ dall'AI.
+- **Conferma risposte** ferma il tempo e apre la correzione: i vero/falso si correggono da soli e mostrano la spiegazione; per le aperte compaiono soluzione e spiegazione, e lo studente si autocorregge. Un esercizio è giusto se tutte le sue parti lo sono.
+- Se gli esercizi di una stanza non sono trascritti (world vecchi), l'app compone un PDF con le loro pagine originali e le soluzioni, come prima.
 - Si scelgono solo esercizi sbloccati (tutti gli argomenti richiesti già studiati), prima quelli mai provati, poi quelli sbagliati.
 - Timer nascosto e perdita di cuori per i ritardi, come nella teoria.
 - A fine stanza si aprono le soluzioni (un secondo PDF composto) e si segna **giusto/sbagliato** per ogni esercizio (autocorrezione). La correzione non ha tempo.
@@ -362,7 +366,7 @@ La lentezza non conviene: restare troppo in una stanza a tempo fa perdere cuori,
 
 ### 9.3 Ricompense
 
-Ogni stanza nemico dà token secondo la taglia (§5.6). I bonus (risposte giuste, hardcore senza danni, boss, eventi, tesori) pescano da queste ricompense:
+I token vengono dal tempo di studio: ogni stanza aggiunge i suoi minuti (al massimo il doppio della stima) a un salvadanaio della run, che dà un token ogni 30 minuti; il boss ne dà uno in più. I bonus (risposte giuste, hardcore senza danni, boss, eventi, tesori) pescano da queste ricompense:
 
 | Ricompensa | Contenuto |
 |---|---|
@@ -554,9 +558,10 @@ Lavora a passi. Ogni passo salva il suo risultato, così un'interruzione non cos
 1. **Inventario**: legge ogni file, ne riconosce il tipo (libro, dispensa, scheda, esame, soluzioni, formulario), abbina testi e soluzioni, riconosce duplicati e versioni diverse dello stesso documento.
 2. **Obiettivi e capacità**: dal programma, dagli esami e dal libro ricava cosa lo studente deve saper fare (es. "calcolare il flusso di un campo attraverso una superficie con il teorema della divergenza"). Ogni pagina, esercizio e quesito viene collegato alle capacità che allena.
 3. **Libreria ordinata**: costruisce in `worlds/<nome>/library/` una copia del materiale ordinata per argomento e tipo, con nomi uniformi (es. `esami/2023-06-21_scritto.pdf` e `esami/2023-06-21_scritto_soluzioni.pdf`).
-4. **Indicizzazione**: mappa delle pagine, prerequisiti, indice di esercizi e prove (§3.2).
-5. **Aggiunte e modifiche**: dove il materiale non basta o è poco chiaro, scrive materiale nuovo in LaTeX. Ogni aggiunta è etichettata **AGGIUNTO**, ogni intervento su materiale esistente **MODIFICATO**, sempre con il riferimento alla fonte.
-6. **Verifica**: controlla che ogni capacità sia coperta da materiale e che ogni file sia stato classificato.
+4. **Indicizzazione e cernita**: mappa delle pagine, prerequisiti, indice di esercizi e prove (§3.2). I sub-agenti valutano ogni esercizio e ogni singolo quesito d'esame: se richiede teoria fuori scope viene escluso. Nella partita rapida lo scope è **solo la teoria caricata**; nei world è il programma del corso. I file di esercizi o d'esame che non contengono niente in scope vengono tolti dalla libreria (con il motivo).
+5. **Trascrizione**: i sub-agenti riscrivono in LaTeX ogni esercizio in scope: testo comune, parti (vero/falso con risposta e spiegazione; aperte con soluzione e spiegazione), posizione dell'eventuale figura. Se la soluzione non c'è nel materiale la scrivono loro, ed è segnata. L'app compila tutto in `items/testi.pdf` e `items/soluzioni.pdf`, una parte per pagina; un pezzo che non compila viene sostituito da un avviso senza fermare il resto.
+6. **Aggiunte e modifiche**: dove il materiale non basta o è poco chiaro, scrive materiale nuovo in LaTeX. Ogni aggiunta è etichettata **AGGIUNTO**, ogni intervento su materiale esistente **MODIFICATO**, sempre con il riferimento alla fonte.
+7. **Verifica e set essenziale**: controlla che ogni capacità sia coperta, segnala le lacune e sceglie il set essenziale per il platino (§3.7).
 
 ### 14.2 Regole sul materiale
 
@@ -639,6 +644,8 @@ Fino alla V1 beta compresa il gioco si avvia con gli script `play`. La release v
 - **Partita rapida**: carica materiale per una run unica con checkpoint.
 - **Settings**: volume, schermo intero, comando di Claude Code con verifica, modelli e parallelismo del Demiurgo, tasso di cambio del meta shop.
 - Durante una run, *Menu* torna allo start senza fermare i tempi.
+- **Materiale**: nella creazione di world e partite rapide si sceglie una cartella o dei singoli file con la finestra di sistema (*Cartella...*, *File...*), oppure li si trascina sulla finestra.
+- **Modalità debug** (Settings): *Cleared room* subito disponibile e tasti per far passare 1, 5 o 30 minuti della fase in corso, per provare il gioco senza aspettare.
 - **Stanza di teoria**: a sinistra obiettivo, timer, *Cleared room*, emergenza e megatoken; a destra il PDF aperto alla prima pagina della stanza, con le pagine dell'obiettivo evidenziate e il *traguardo* sull'ultima. Scorrimento con rotella e tastiera (Pag su/giù, frecce, spazio), zoom con Ctrl/Cmd e rotella.
 - **Libreria**: dal dettaglio del world, tutti i file della libreria ordinata per ruolo, ognuno leggibile nell'app (*Apri fuori* lo apre con il lettore di sistema).
 
