@@ -577,11 +577,11 @@ static void test_correction_timer() {
     f.tick(10 * 60);
     clear_room(f.g, f.t);
     const Room& room = f.g.run.room;
-    // Esercizi non trascritti: un minuto per orientarsi e due minuti e mezzo ciascuno
-    CHECK(near(room.correction_seconds, 60 + 150.0 * double(room.exercises.size())));
+    // Esercizi non trascritti: cinque minuti per orientarsi e dodici ciascuno
+    CHECK(near(room.correction_seconds, 5 * 60 + 12 * 60.0 * double(room.exercises.size())));
     CHECK(near(correction_factor(f.g.run, f.t + room.correction_seconds - 1), 1));
-    CHECK(near(correction_factor(f.g.run, f.t + room.correction_seconds * 1.5), 0.75));
-    CHECK(near(correction_factor(f.g.run, f.t + room.correction_seconds * 5), 0.5));
+    CHECK(near(correction_factor(f.g.run, f.t + room.correction_seconds * 2), 0.875));
+    CHECK(near(correction_factor(f.g.run, f.t + room.correction_seconds * 5), 0.75));
     RoomResult on_time = submit_correction(f.g, f.t + 30, std::vector<bool>(room.exercises.size(), true));
     CHECK(near(on_time.correction_factor, 1));
 }
@@ -598,7 +598,7 @@ static void test_correction_late_halves_at_most() {
         clear_room(f.g, f.t);
         double budget = f.g.run.room.correction_seconds;
         RoomResult r = submit_correction(f.g, f.t + budget * (1 + late), std::vector<bool>(f.g.run.room.exercises.size(), true));
-        CHECK(near(r.correction_factor, late > 0 ? 0.5 : 1));
+        CHECK(near(r.correction_factor, late > 0 ? 0.75 : 1));
         // 10 minuti più metà di bonus per le risposte giuste, per il fattore
         CHECK(near(r.score_gain, 15 * r.correction_factor));
     }

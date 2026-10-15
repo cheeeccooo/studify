@@ -655,16 +655,17 @@ void debug_skip(Game& g, double now, double seconds) {
 
 double correction_budget(const Game& g, const Room& room) {
     if (g.run.final_boss) return 0;
-    double s = 60; // per orientarsi
+    // Tempo largo: la correzione serve a capire le soluzioni, non a correre
+    double s = 5 * 60;
     for (const auto& id : room.exercises) {
         const Exercise* e = find_exercise(*g.world, id);
         if (!e || !e->transcribed()) {
-            s += 150; // PDF delle soluzioni da sfogliare
+            s += 12 * 60; // PDF delle soluzioni da leggere e capire
             continue;
         }
         double ex = 0;
-        for (const auto& p : e->parts) ex += p.vf ? 30 : 120; // i vero/falso si correggono da soli
-        s += std::max(60.0, ex);
+        for (const auto& p : e->parts) ex += p.vf ? 2 * 60 : 8 * 60; // la spiegazione dei vero/falso si legge in fretta
+        s += std::max(5 * 60.0, ex);
     }
     return s;
 }
@@ -674,7 +675,8 @@ double correction_factor(const Run& r, double now) {
     if (budget <= 0) return 1;
     double over = now - r.room.correction_start - budget;
     if (over <= 0) return 1;
-    return std::max(0.5, 1 - 0.5 * over / budget);
+    // Cala piano: un quarto in meno al massimo, raggiunto al triplo del tempo
+    return std::max(0.75, 1 - 0.25 * over / (2 * budget));
 }
 
 RoomResult clear_room(Game& g, double now) {

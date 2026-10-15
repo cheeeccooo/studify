@@ -226,7 +226,7 @@ Ogni stanza inizia con **Enter room** e finisce con **Cleared room**. Al clear p
 - Si scelgono solo esercizi sbloccati (tutti gli argomenti richiesti già studiati), prima quelli mai provati, poi quelli sbagliati.
 - Timer nascosto e perdita di cuori per i ritardi, come nella teoria.
 - A fine stanza si aprono le soluzioni (un secondo PDF composto) e si segna **giusto/sbagliato** per ogni esercizio (autocorrezione).
-- L'autocorrezione ha un **tempo ragionevole**, visibile: un minuto per orientarsi più, per ogni esercizio, 30 secondi per ogni vero/falso e 2 minuti per ogni domanda aperta (almeno un minuto), o 2 minuti e mezzo se si correggono le pagine originali. Non costa cuori: oltre quel tempo lo score della stanza cala piano, fino a metà quando si è al doppio. Il boss finale non ha questo limite.
+- L'autocorrezione serve a **capire** le soluzioni, non a correre: ha un tempo largo, mostrato senza conto alla rovescia ("ancora ~20 min"). Cinque minuti per orientarsi più, per ogni esercizio, 2 minuti per ogni vero/falso e 8 per ogni domanda aperta (almeno 5), o 12 minuti se si correggono le pagine originali. Non costa cuori: oltre quel tempo lo score della stanza cala piano, al massimo di un quarto (raggiunto al triplo del tempo). Il boss finale non ha questo limite.
 - Score: minuti reali. **Bonus**: metà dei minuti, in proporzione alle risposte giuste.
 
 ### 5.3 Esercizi a vite

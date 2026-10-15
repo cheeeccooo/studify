@@ -367,18 +367,19 @@ float draw_correction_timer(float x, float y, float w, double now) {
     const Room& room = app->game.run.room;
     if (room.correction_seconds <= 0) return 0;
     double left = room.correction_start + room.correction_seconds - now;
+    // Niente conto alla rovescia: solo un'idea di quanto tempo c'è, senza fretta
     if (left > 0) {
-        Color c = left < 30 ? col::orange : col::green;
-        ui::text("Tempo per correggere", x, y, 16, col::dim);
-        ui::text_right(ui::fmt_time(left), x + w, y - 6, 28, c, true);
+        int mins = std::max(1, int(std::ceil(left / 60)));
+        ui::text("Prenditi il tempo per capirle", x, y, 16, col::dim);
+        ui::text_right("ancora ~" + std::to_string(mins) + " min", x + w, y - 2, 18, col::blue, true);
         float frac = float(std::clamp(left / room.correction_seconds, 0.0, 1.0));
-        DrawRectangleRounded({x, y + 26, w, 6}, 1, 4, col::bg);
-        DrawRectangleRounded({x, y + 26, w * frac, 6}, 1, 4, c);
+        DrawRectangleRounded({x, y + 26, w, 5}, 1, 4, col::bg);
+        DrawRectangleRounded({x, y + 26, w * frac, 5}, 1, 4, Fade(col::blue, 0.7f));
     } else {
         int pct = int(std::lround(correction_factor(app->game.run, now) * 100));
-        ui::text("Oltre il tempo per correggere", x, y, 16, col::red);
-        ui::text_right("score " + std::to_string(pct) + "%", x + w, y - 4, 22, col::red, true);
-        ui::text("Lo score della stanza cala fino a metà: concludi appena puoi.", x, y + 22, 14, col::dim);
+        ui::text("Tempo largo finito, con calma", x, y, 16, col::dim);
+        ui::text_right("score " + std::to_string(pct) + "%", x + w, y - 2, 18, col::orange, true);
+        ui::text("Lo score cala piano, al massimo di un quarto.", x, y + 22, 14, col::dim);
     }
     return 44;
 }
