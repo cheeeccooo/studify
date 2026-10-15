@@ -137,6 +137,10 @@ struct App {
     float scroll = 0;
     bool quit = false;
     std::string floors_for; // world per cui si sta scegliendo quanti piani fare
+    // Per annunciare oggetti nuovi e cambi dei cuori massimi, da qualunque parte arrivino
+    std::vector<std::string> known_items;
+    int known_max_hearts = -1;
+    std::string known_run;
     std::string material_checked; // cartella del form già contata
     int material_files = -1;
     std::future<std::vector<std::string>> picker; // finestra di sistema per scegliere il materiale

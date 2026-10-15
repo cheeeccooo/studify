@@ -529,6 +529,25 @@ int main() {
             app->pdf_problem = pdf_check.get();
 
         if (run_active()) handle_events(update(app->game, now));
+        if (app->has_run) {
+            // Annuncia ciò che cambia nell'inventario e nei cuori massimi (contenitori, mendicanti, diavolo...)
+            const Run& r = app->game.run;
+            std::string run_key = std::to_string(r.seed) + "_" + std::to_string(r.lap);
+            std::vector<std::string> items = r.items;
+            if (!r.active.empty()) items.push_back(r.active);
+            if (app->known_run != run_key) {
+                app->known_run = run_key;
+                app->known_items = items;
+                app->known_max_hearts = r.max_hearts;
+            }
+            for (const auto& id : items)
+                if (std::find(app->known_items.begin(), app->known_items.end(), id) == app->known_items.end())
+                    if (const ItemDef* d = item_def(id)) show_toast("Nuovo oggetto: " + d->name + " - " + d->desc, 5);
+            if (r.max_hearts != app->known_max_hearts && app->known_max_hearts >= 0)
+                show_toast(r.max_hearts > app->known_max_hearts ? "Un cuore in più!" : "Un cuore in meno per sempre", 5);
+            app->known_items = items;
+            app->known_max_hearts = r.max_hearts;
+        }
         if (now - app->last_save > 15) save_all();
 
         bool alarm = app->has_run && app->game.run.phase == Phase::Break && break_remaining(app->game.run, now) <= 0;
