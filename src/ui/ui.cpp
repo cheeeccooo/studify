@@ -99,7 +99,7 @@ bool button(Rectangle r, const std::string& label, bool enabled, Color base, flo
     Color tc = !enabled ? col::dim : (lum > 0.55f ? col::bg : col::text);
     Vector2 m = measure(label, size, true);
     text(label, face.x + (face.width - m.x) / 2, face.y + (face.height - m.y) / 2, size, tc, true);
-    if (hover) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+    if (hover) set_cursor(MOUSE_CURSOR_POINTING_HAND);
     return hover && IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
 }
 
@@ -142,9 +142,18 @@ void hearts_row(float x, float y, float size, int halves, int max_halves) {
 // Vale anche il frame precedente: i tasti di conferma possono essere disegnati prima del campo
 static bool g_typing = false, g_typing_prev = false;
 bool typing() { return g_typing || g_typing_prev; }
+static int g_cursor = MOUSE_CURSOR_DEFAULT, g_cursor_applied = -1;
+void set_cursor(int cursor) { g_cursor = cursor; }
 void begin_frame() {
     g_typing_prev = g_typing;
     g_typing = false;
+    g_cursor = MOUSE_CURSOR_DEFAULT;
+}
+void end_frame() {
+    if (g_cursor != g_cursor_applied) {
+        SetMouseCursor(g_cursor);
+        g_cursor_applied = g_cursor;
+    }
 }
 
 static bool edit_text(TextField& f, bool multiline) {
@@ -177,7 +186,7 @@ static bool edit_text(TextField& f, bool multiline) {
 float text_area(Rectangle r, TextField& f, const std::string& placeholder, float size) {
     bool hover = input_on && CheckCollisionPointRec(GetMousePosition(), r);
     if (input_on && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) f.active = hover;
-    if (hover) SetMouseCursor(MOUSE_CURSOR_IBEAM);
+    if (hover) set_cursor(MOUSE_CURSOR_IBEAM);
     if (f.active && input_on) {
         g_typing = true;
         edit_text(f, true);
@@ -216,7 +225,7 @@ float text_area(Rectangle r, TextField& f, const std::string& placeholder, float
 bool text_field(Rectangle r, TextField& f, const std::string& placeholder, float size) {
     bool hover = input_on && CheckCollisionPointRec(GetMousePosition(), r);
     if (input_on && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) f.active = hover;
-    if (hover) SetMouseCursor(MOUSE_CURSOR_IBEAM);
+    if (hover) set_cursor(MOUSE_CURSOR_IBEAM);
     bool changed = false;
     if (f.active && input_on) g_typing = true;
     if (f.active && input_on) {
@@ -270,7 +279,7 @@ bool slider(Rectangle r, float& value) {
     }
     progress_bar(r, value, col::gold);
     DrawCircleV({r.x + r.width * value, r.y + r.height / 2}, r.height, col::text);
-    if (hover) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+    if (hover) set_cursor(MOUSE_CURSOR_POINTING_HAND);
     return changed;
 }
 
@@ -281,7 +290,7 @@ bool toggle(Rectangle r, bool& value) {
     DrawRectangleRounded(r, 1.f, 12, value ? col::green : col::panel_hi);
     float rad = r.height / 2 - 3;
     DrawCircleV({value ? r.x + r.width - rad - 3 : r.x + rad + 3, r.y + r.height / 2}, rad, col::text);
-    if (hover) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+    if (hover) set_cursor(MOUSE_CURSOR_POINTING_HAND);
     return clicked;
 }
 

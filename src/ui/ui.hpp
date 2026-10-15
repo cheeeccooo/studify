@@ -54,6 +54,10 @@ float text_area(Rectangle r, TextField& f, const std::string& placeholder, float
 // Vero se in questo frame si sta scrivendo in un campo (allora Invio non conferma)
 bool typing();
 void begin_frame();
+// Il cursore si decide durante il frame e si applica una volta sola alla fine: chiamarlo più volte nello
+// stesso frame (normale, poi dito) lo faceva sfarfallare.
+void set_cursor(int cursor);
+void end_frame();
 bool slider(Rectangle r, float& value); // 0..1, true se cambiato
 bool toggle(Rectangle r, bool& value);
 // Testo a capo dentro una larghezza; ritorna l'altezza usata. max_lines 0 = senza limite.

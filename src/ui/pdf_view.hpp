@@ -45,6 +45,8 @@ void pdf_goto(PdfView& v, int page);
 const Texture2D* pdf_page_image(const std::string& path, int page, int width_px);
 // Dimensioni della pagina in punti; {0, 0} finché il documento non è caricato.
 Vector2 pdf_page_size(const std::string& path, int page);
+// Numero stampato sulla pagina fisica `physical` (da 1); se il documento non è ancora caricato, la fisica.
+int pdf_printed_page(const std::string& path, int physical);
 // Disegna la pagina a una scala fissa (scala 1 = 1 punto per pixel), al massimo larga max_w. Ritorna l'altezza usata.
 float draw_pdf_page(const std::string& path, int page, float x, float y, float scale, float max_w);
 

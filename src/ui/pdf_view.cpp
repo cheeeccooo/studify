@@ -109,6 +109,12 @@ const Texture2D* pdf_page_image(const std::string& path, int page, int width_px)
     return nullptr;
 }
 
+int pdf_printed_page(const std::string& path, int physical) {
+    if (!renderer || path.empty()) return physical;
+    st::pdf::DocInfo info = renderer->info(path);
+    return info.loaded ? physical + info.page_offset : physical;
+}
+
 Vector2 pdf_page_size(const std::string& path, int page) {
     if (!renderer || path.empty()) return {0, 0};
     st::pdf::DocInfo info = renderer->info(path);
@@ -237,7 +243,7 @@ int pdf_draw(PdfView& v, Rectangle area) {
     if (total_h > view.height && input_enabled()) {
         float th = std::max(30.f, view.height * view.height / total_h);
         bool on_track = CheckCollisionPointRec(GetMousePosition(), track);
-        if (on_track) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+        if (on_track) ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
         if (on_track && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) v.dragging = true;
         if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) v.dragging = false;
         if (v.dragging) {
@@ -274,11 +280,24 @@ int pdf_draw(PdfView& v, Rectangle area) {
         }
         bool target = p >= v.hl_from && p <= v.hl_to;
         if (target) {
-            DrawRectangleLinesEx({r.x - 4, r.y - 4, r.width + 8, r.height + 8}, 4, col::gold);
+            // Cornice spessa e pulsante intorno alle pagine dell'obiettivo
+            float glow = 0.5f + 0.5f * std::sin(float(GetTime()) * 3.f);
+            DrawRectangleLinesEx({r.x - 14, r.y - 14, r.width + 28, r.height + 28}, 6, Fade(col::gold, 0.25f + 0.25f * glow));
+            DrawRectangleLinesEx({r.x - 8, r.y - 8, r.width + 16, r.height + 16}, 7, col::gold);
+            auto flag = [&](const char* label, float fx, float fy, Color c) {
+                Vector2 m = measure(label, 24, true);
+                Rectangle tag{fx, fy, m.x + 36, 44};
+                DrawRectangleRounded(tag, 0.35f, 8, c);
+                DrawRectangleRoundedLinesEx(tag, 0.35f, 8, 3, col::bg);
+                text(label, tag.x + 18, tag.y + 9, 24, col::bg, true);
+            };
+            if (p == v.hl_from) flag("INIZIO", r.x - 8, r.y - 8, col::green);
             if (p == v.hl_to) {
-                Rectangle tag{r.x + r.width - 160, r.y + r.height - 34, 152, 28};
-                DrawRectangleRounded(tag, 0.4f, 8, col::gold);
-                text_center("TRAGUARDO", tag.x + tag.width / 2, tag.y + 5, 18, col::bg, true);
+                Vector2 m = measure("TRAGUARDO", 24, true);
+                flag("TRAGUARDO", r.x + r.width + 8 - (m.x + 36), r.y + r.height + 8 - 44, col::gold);
+                // A scacchi sotto la cornice: è il traguardo
+                for (int k = 0; k < int((r.width + 16) / 14); ++k)
+                    DrawRectangle(int(r.x - 8 + float(k) * 14), int(r.y + r.height + 8), 14, 7, (k % 2) ? col::text : col::bg);
             }
         }
     }
@@ -290,7 +309,9 @@ int pdf_draw(PdfView& v, Rectangle area) {
     float bx = tb.x + 8, by = tb.y + 6, bh = kToolbar - 12;
     if (button({bx, by, 40, bh}, "<", v.current > 0, col::panel_hi, 20)) go_to(v.current - 1);
     bx += 46;
-    std::string label = "p. " + std::to_string(v.current + 1) + " / " + std::to_string(n);
+    // Il numero stampato sulla pagina, quando il documento lo ha diverso dall'indice
+    int printed = v.current + 1 + info.page_offset;
+    std::string label = "p. " + std::to_string(printed) + (info.page_offset ? "" : " / " + std::to_string(n));
     text(label, bx + 6, by + 7, 19, col::text, true);
     bx += measure(label, 19, true).x + 18;
     if (button({bx, by, 40, bh}, ">", v.current < n - 1, col::panel_hi, 20)) go_to(v.current + 1);
@@ -303,8 +324,6 @@ int pdf_draw(PdfView& v, Rectangle area) {
     bx += 46;
     if (button({bx, by, 90, bh}, "adatta", v.zoom != 1, col::panel_hi, 16)) set_zoom(1);
     bx += 104;
-    if (v.hl_from >= 0 && bx + 130 < tb.x + tb.width)
-        if (button({bx, by, 120, bh}, "obiettivo", true, col::gold, 16)) go_to(v.hl_from);
 
     // Barra di scorrimento
     if (total_h > view.height) {

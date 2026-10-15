@@ -119,7 +119,7 @@ void draw_start(double now) {
         DrawRectangleRounded(r, 0.4f, 8, col::panel_hi);
         ui::text(line, r.x + 12, r.y + 10, 20, col::purple);
         if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), r)) {
-            SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+            ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
             if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
                 app->detail_dir = app->demiurge->world_dir();
                 go(Screen::WorldDetail);
@@ -179,7 +179,7 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
             DrawRectangleRounded(xr, 0.3f, 6, hover_x ? col::red : col::panel_hi);
             ui::text_center("x", xr.x + xr.width / 2, xr.y + 4, 24, hover_x ? col::text : col::dim, true);
             if (hover_x) {
-                SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+                ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
                 if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
                     PlaySound(app->snd.click);
                     app->confirm_dir = w.dir;
@@ -216,7 +216,7 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
         }
         if (!w.error.empty()) ui::text(w.error, r.x + 24, r.y + 86, 16, col::red);
         if (hover) {
-            SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+            ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
             if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
                 PlaySound(app->snd.click);
                 app->detail_dir = w.dir;
@@ -607,7 +607,7 @@ void draw_library(double now) {
             else if (hover) DrawRectangleRounded(r, 0.3f, 6, Fade(col::panel_hi, 0.5f));
             ui::text(fs::path(f.path).stem().string(), r.x + 14, r.y + 5, 16, it == app->lib_selected ? col::text : col::dim);
             if (hover) {
-                SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+                ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
                 if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) app->lib_selected = it;
             }
         }

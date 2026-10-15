@@ -98,7 +98,7 @@ float draw_list(QuizState& q, float x, float y, float w, float max_h, bool corre
         }
         ui::text_right(badge, x + w - 12, ry + 11, 17, bc, true);
         if (hover) {
-            SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+            ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
             if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) q.current = int(i), q.scroll = 0;
         }
     }
@@ -161,26 +161,34 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
             };
             vf_btn(x + 30, "VERO", 1);
             vf_btn(x + 170, "FALSO", 0);
-            if (correction)
-                ui::text(v < 0 ? "Nessuna risposta" : right ? "Giusto" : "Sbagliato", x + 320, y + 10, 19,
-                         right ? col::green : col::red, true);
+            if (correction) {
+                std::string verdict = v < 0 ? "NESSUNA RISPOSTA" : right ? "GIUSTO" : "SBAGLIATO";
+                Color vc = right ? col::green : col::red;
+                Vector2 m = ui::measure(verdict, 19, true);
+                Rectangle vb{x + 316, y, m.x + 32, 40};
+                DrawRectangleRounded(vb, 0.3f, 8, Fade(vc, 0.18f));
+                DrawRectangleRoundedLinesEx(vb, 0.3f, 8, 3, vc);
+                ui::text(verdict, vb.x + 16, vb.y + 10, 19, vc, true);
+            }
             y += 54;
         } else {
             ui::TextField& f = q.open[e.id][i];
             if (!correction) {
-                y += ui::text_area({x + 30, y, w - 30, 90}, f, "Scrivi qui la tua risposta (Invio per andare a capo)") + 12;
-            } else {
-                ui::text("La tua risposta:", x + 30, y, 16, col::dim, true);
+                ui::text("Svolgilo sul quaderno. Qui, se vuoi, un appunto:", x + 30, y, 15, col::dim);
                 y += 22;
-                y += ui::text_wrapped(f.text.empty() ? "(nessuna)" : f.text, x + 30, y, w - 30, 18, col::text) + 12;
+                y += ui::text_area({x + 30, y, w - 30, 54}, f, "Appunti (facoltativi): risultato, idea, dubbio...", 16) + 12;
+            } else if (!f.text.empty()) {
+                ui::text("I tuoi appunti:", x + 30, y, 15, col::dim, true);
+                y += 20;
+                y += ui::text_wrapped(f.text, x + 30, y, w - 30, 16, col::text) + 10;
             }
         }
         if (correction) {
             // Soluzione e spiegazione
             float sx = x + 30;
-            DrawRectangleRounded({sx - 8, y - 4, w - 22, 4}, 1, 4, col::green);
+            DrawRectangleRounded({sx - 8, y - 4, w - 22, 4}, 1, 4, col::blue);
             y += 8;
-            ui::text("Soluzione" + std::string(p.generated ? " (scritta dall'AI)" : ""), sx, y, 16, col::green, true);
+            ui::text("SOLUZIONE" + std::string(p.generated ? "  (scritta dall'AI)" : ""), sx, y, 16, col::blue, true);
             y += 24;
             y += ui::draw_pdf_page(spdf, p.s, sx, y, kPageScale, w - 30) + 10;
             if (!p.vf) {
@@ -192,6 +200,15 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
             }
         }
         y += 18;
+    }
+    // In fondo: frecce per passare al quesito precedente o successivo
+    int n = int(app->game.run.room.exercises.size());
+    if (n > 1) {
+        float bw2 = 220;
+        if (btn({x, y, bw2, 48}, "<  precedente", q.current > 0, col::panel_hi, 18)) q.current--, q.scroll = 0;
+        if (btn({x + w - bw2, y, bw2, 48}, "successivo  >", q.current < n - 1, col::blue, 18)) q.current++, q.scroll = 0;
+        ui::text_center(std::to_string(q.current + 1) + " / " + std::to_string(n), x + w / 2, y + 14, 18, col::dim, true);
+        y += 64;
     }
     q.content_h = y - y0 + 20;
     EndScissorMode();

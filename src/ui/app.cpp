@@ -525,7 +525,6 @@ int main() {
         now = now_s();
         float dt = GetFrameTime();
         app->enter_consumed = false;
-        SetMouseCursor(MOUSE_CURSOR_DEFAULT);
         ui::begin_frame();
         if (claude_check.valid() && claude_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             app->claude_version = claude_check.get();
@@ -584,6 +583,7 @@ int main() {
         draw_overlay(now);
         update_particles(dt);
         draw_toast(now);
+        ui::end_frame();
         EndDrawing();
         if (shot && now > shot_at) {
             TakeScreenshot(shot);

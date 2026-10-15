@@ -128,11 +128,13 @@ bool draw_room_reader(double now) {
     std::string kind = room.size == RoomSize::Big ? "STANZA GRANDE" : "STANZA";
     if (room.calibration) kind += " · calibrazione";
     ui::text(kind, x, top + 4, 18, col::dim, true);
+    // Numeri come sono stampati sulle pagine (un capitolo estratto da un libro parte da più avanti)
     const Page& last = page_at(room.to_page - 1);
-    ui::text("Arriva a pagina " + std::to_string(last.page), x, top + 28, 34, col::gold, true);
     const Page& first = page_at(room.from_page);
-    ui::text("da p. " + std::to_string(first.page) + "  ·  " + std::to_string(room.to_page - room.from_page) + " pagine", x,
-             top + 70, 18, col::dim);
+    ui::text("Arriva a pagina " + std::to_string(ui::pdf_printed_page(pdf, last.page)), x, top + 28, 34, col::gold, true);
+    ui::text("da p. " + std::to_string(ui::pdf_printed_page(pdf, first.page)) + "  ·  " +
+                 std::to_string(room.to_page - room.from_page) + " pagine",
+             x, top + 70, 18, col::dim);
     float y = top + 98;
     if (const Topic* tp = app->world.topic(last.topic)) y += ui::text_wrapped(tp->title, x, y, w, 17, col::text, 2);
     if (segs.size() > 1) {

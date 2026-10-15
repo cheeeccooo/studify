@@ -17,6 +17,9 @@ struct DocInfo {
     bool failed = false;
     std::string error;
     std::vector<std::pair<float, float>> page_sizes; // in punti, per pagina (indice 0)
+    // Numero stampato sulla pagina = indice fisico (da 1) + page_offset. Ricavato dal testo delle
+    // intestazioni e dei piè di pagina; 0 se non si riconosce (per esempio un capitolo estratto da un libro).
+    int page_offset = 0;
 };
 
 // Un intervallo di pagine (1 = prima, estremi inclusi; vengono limitati alla lunghezza del file)

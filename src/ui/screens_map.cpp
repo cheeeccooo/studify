@@ -106,7 +106,7 @@ void draw_map(double now) {
         DrawRectangleRounded({tx, ty, m.x + 24, 34}, 0.4f, 8, col::panel_hi);
         ui::text(line, tx + 12, ty + 8, 17, col::text);
         if (is_choice(hovered)) {
-            SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+            ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
             if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
                 PlaySound(app->snd.click);
                 if (choose_node(app->game, hovered, now)) save_all();

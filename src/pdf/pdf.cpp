@@ -1,6 +1,9 @@
 #include "pdf/pdf.hpp"
 
 #include <algorithm>
+#include <set>
+#include <map>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <list>
@@ -8,6 +11,7 @@
 #include <fpdf_edit.h>
 #include <fpdf_ppo.h>
 #include <fpdf_save.h>
+#include <fpdf_text.h>
 #include <fpdfview.h>
 
 namespace st::pdf {
@@ -49,6 +53,56 @@ std::FILE* open_utf8(const std::string& path, const char* mode) {
 #else
     return std::fopen(path.c_str(), mode);
 #endif
+}
+
+// Lo scarto tra il numero stampato e la pagina fisica: in diverse pagine si cercano i numeri all'inizio e
+// alla fine del testo (intestazione e piè di pagina); lo scarto giusto è quello che si ripete.
+int detect_page_offset(FPDF_DOCUMENT doc) {
+    int n = FPDF_GetPageCount(doc);
+    if (n < 3) return 0;
+    std::map<int, int> votes;
+    int sampled = 0;
+    for (int k = 0; k < 12; ++k) {
+        int i = n <= 12 ? k : int(int64_t(k) * (n - 1) / 11);
+        if (i >= n) break;
+        FPDF_PAGE page = FPDF_LoadPage(doc, i);
+        if (!page) continue;
+        FPDF_TEXTPAGE tp = FPDFText_LoadPage(page);
+        if (tp) {
+            int count = FPDFText_CountChars(tp);
+            std::vector<unsigned short> buf(size_t(count) + 1, 0);
+            if (count > 0) FPDFText_GetText(tp, 0, count, buf.data());
+            std::string text;
+            for (int c = 0; c < count; ++c) text += buf[size_t(c)] < 128 ? char(buf[size_t(c)]) : ' ';
+            // Solo l'inizio e la fine della pagina, dove stanno i numeri
+            std::string zones = text.substr(0, std::min<size_t>(text.size(), 160)) + " " +
+                                text.substr(text.size() > 160 ? text.size() - 160 : 0);
+            std::set<int> seen;
+            for (size_t p = 0; p < zones.size();) {
+                if (!std::isdigit(static_cast<unsigned char>(zones[p]))) {
+                    ++p;
+                    continue;
+                }
+                size_t q = p;
+                while (q < zones.size() && std::isdigit(static_cast<unsigned char>(zones[q]))) ++q;
+                bool part_of_decimal = (p > 0 && zones[p - 1] == '.') || (q < zones.size() && zones[q] == '.' &&
+                                                                          q + 1 < zones.size() && std::isdigit(static_cast<unsigned char>(zones[q + 1])));
+                if (q - p <= 4 && !part_of_decimal) {
+                    int offset = std::atoi(zones.substr(p, q - p).c_str()) - (i + 1);
+                    if (offset > -10 && offset < 2000 && seen.insert(offset).second) votes[offset]++;
+                }
+                p = q;
+            }
+            FPDFText_ClosePage(tp);
+            sampled++;
+        }
+        FPDF_ClosePage(page);
+    }
+    int best = 0, best_votes = 0;
+    for (auto [off, v] : votes)
+        if (v > best_votes) best = off, best_votes = v;
+    // Deve ripetersi in buona parte delle pagine, se no non è un numero di pagina
+    return best_votes >= std::max(3, sampled * 6 / 10) ? best : 0;
 }
 
 } // namespace
@@ -214,6 +268,7 @@ void Renderer::loop() {
                     FPDF_GetPageSizeByIndexF(doc, i, &size);
                     info.page_sizes.emplace_back(size.width, size.height);
                 }
+                info.page_offset = detect_page_offset(doc);
             }
             std::lock_guard lk(mu_);
             docs_[job.path] = info;
