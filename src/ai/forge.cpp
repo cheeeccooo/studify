@@ -398,7 +398,8 @@ void BossForge::run_gaps() {
         AgentCall call;
         call.tag = name;
         call.prompt = fill(read_text(fs::path(root_) / "data" / "demiurge" / "gaps.md"),
-                           {{"SUBJECT", w.name}, {"GAPS", gaps}, {"TOPICS", topics}, {"CAPABILITIES", caps},
+                           {{"SUBJECT", w.name}, {"AGENT", w.quick ? "l'**Enigmista**" : "il **Demiurgo di " + w.name + "**"},
+                            {"SPACE", w.quick ? "la partita rapida" : "il world"}, {"GAPS", gaps}, {"TOPICS", topics}, {"CAPABILITIES", caps},
                             {"LIBRARY", library}, {"N", std::to_string(std::min(8, n_gaps * 2))}});
         call.schema = schemas.at("gaps");
         call.model = settings_.model_think;

@@ -409,7 +409,7 @@ void draw_world_detail(double now) {
     x = right.x + 24;
     y = right.y + 20;
     // Lacune: il Demiurgo scrive esercizi AGGIUNTI per le capacità scoperte
-    if (w.by_demiurge && !is_quick_dir(dir)) {
+    if (w.by_demiurge) {
         Rectangle gb{right.x + right.width - 196, right.y + 14, 180, 36};
         bool forging = app->forge && app->forge->world_dir() == dir && app->forge->status().running;
         bool gaps_mode = app->forge && app->forge->mode() == ai::ForgeMode::Gaps;
