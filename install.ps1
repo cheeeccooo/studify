@@ -11,7 +11,25 @@ function Refresh-Path {
     # TeX Live potrebbe non essere ancora nel PATH di questa sessione
     $tl = Get-ChildItem 'C:\texlive\*\bin\windows' -Directory -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
     if ($tl) { $env:Path = "$($tl.FullName);$env:Path" }
+    # Poppler davanti a TeX Live: il suo pdftoppm è quello che Claude Code deve trovare
+    $pop = Poppler-Bin
+    if ($pop) { $env:Path = "$pop;$env:Path" }
     $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+}
+function Poppler-Bin {
+    Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\oschwartz10612.Poppler_*\*\Library\bin" -Directory -ErrorAction SilentlyContinue |
+        Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
+}
+# Claude Code legge le pagine dei PDF con `pdftoppm -jpeg`. Il pdftoppm di TeX Live non ha il JPEG:
+# con quello ogni PDF risulta "protetto da password" e il Demiurgo costruisce world vuoti.
+function Pdftoppm-Ok {
+    if (-not (Have pdftoppm)) { return $false }
+    $help = cmd /c "pdftoppm -h 2>&1" | Out-String
+    return $help -match '-jpeg'
+}
+function Put-First-In-UserPath($dir) {
+    $parts = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ -and ($_.TrimEnd('\') -ne $dir.TrimEnd('\')) }
+    [Environment]::SetEnvironmentVariable('Path', ((@($dir) + $parts) -join ';'), 'User')
 }
 function Winget-Install($id, [string[]]$extra = @()) {
     winget install --id $id -e --silent --accept-source-agreements --accept-package-agreements @extra
@@ -50,6 +68,18 @@ if (-not ((Have latexmk) -and (Have pdflatex))) {
     tlmgr install collection-latexextra collection-mathscience collection-langitalian latexmk
 }
 
+if (-not (Pdftoppm-Ok)) {
+    if (-not (Poppler-Bin)) { Say 'Installo Poppler (Claude Code lo usa per leggere i PDF)'; Winget-Install 'oschwartz10612.Poppler' }
+    $pop = Poppler-Bin
+    if ($pop) { Say 'Metto Poppler nel PATH prima di TeX Live'; Put-First-In-UserPath $pop }
+    Refresh-Path
+}
+if (-not (Pdftoppm-Ok)) {
+    $where = (Get-Command pdftoppm -ErrorAction SilentlyContinue).Source
+    Write-Host "Il pdftoppm nel PATH ($where) non produce JPEG: Claude Code non leggera' i PDF." -ForegroundColor Red
+    Write-Host "Probabilmente TeX Live e' nel PATH di sistema: sposta la cartella bin di Poppler prima di TeX Live." -ForegroundColor Red
+}
+
 if (-not (Have claude)) { Say 'Installo Claude Code'; Winget-Install 'Anthropic.ClaudeCode'; Refresh-Path }
 
 Say 'Compilo Studify (la prima volta scarica raylib e nlohmann/json)'
@@ -63,5 +93,6 @@ Say 'Riepilogo'
 foreach ($c in @(@('cmake', 'CMake'), @('latexmk', 'TeX Live (latexmk)'), @('pdflatex', 'TeX Live (pdflatex)'), @('claude', 'Claude Code'))) {
     if (Have $c[0]) { Write-Host "  OK  $($c[1])" -ForegroundColor Green } else { Write-Host "  NO  $($c[1])" -ForegroundColor Red }
 }
+if (Pdftoppm-Ok) { Write-Host "  OK  Poppler (pdftoppm con JPEG)" -ForegroundColor Green } else { Write-Host "  NO  Poppler (pdftoppm con JPEG)" -ForegroundColor Red }
 Write-Host "`nPer giocare: doppio clic su play.bat"
 Write-Host "Se non l'hai mai fatto, apri un terminale e lancia 'claude' una volta per fare il login."

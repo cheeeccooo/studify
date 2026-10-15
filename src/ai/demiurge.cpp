@@ -461,6 +461,18 @@ bool Demiurge::survey() {
         fail("Nessun file utilizzabile nella cartella (PDF, .tex, .md, .txt)");
         return false;
     }
+    bool any_pdf = std::any_of(files_.begin(), files_.end(), [](const auto& f) {
+        std::string ext = fs::path(f.second).extension().string();
+        for (auto& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+        return ext == ".pdf";
+    });
+    if (any_pdf) {
+        std::string problem = pdf_render_problem();
+        if (!problem.empty()) {
+            fail(problem);
+            return false;
+        }
+    }
 
     int batches = int((files_.size() + kSurveyBatch - 1) / kSurveyBatch);
     set_phase(Phase::Survey, batches);
@@ -805,6 +817,18 @@ bool Demiurge::assemble() {
         exercises[i]["id"] = id;
     }
     for (auto& p : pages) p.erase("file");
+
+    // Un world vuoto non si gioca: di solito i sub-agenti non sono riusciti a leggere i file.
+    // Si scartano i risultati intermedi, così RIPROVA rifà tutto invece di riusarli.
+    if (pages.empty() && exercises.empty()) {
+        std::error_code ec;
+        for (const char* f : {"survey", "inventory.json", "plan.json", "program.json", "tasks.json", "index", "verify.json", "calls"})
+            fs::remove_all(fs::path(dir_) / f, ec);
+        fs::remove_all(lib_root, ec);
+        fail("Nessuna pagina di teoria e nessun esercizio indicizzati: i sub-agenti non sono riusciti a leggere il materiale "
+             "(file illeggibili o creduti protetti da password). I risultati intermedi sono stati scartati: RIPROVA rifà tutto.");
+        return false;
+    }
 
     json world = {{"name", meta_.name},
                   {"built_by", "demiurge"},

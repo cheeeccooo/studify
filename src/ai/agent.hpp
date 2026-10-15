@@ -38,4 +38,9 @@ AgentResult run_agent(const std::string& claude_command, const AgentCall& call, 
 // Verifica che Claude Code sia installato: ritorna la versione, o stringa vuota.
 std::string claude_version(const std::string& claude_command);
 
+// Claude Code legge le pagine dei PDF con `pdftoppm -jpeg`. Se pdftoppm manca o non sa produrre JPEG
+// (quello di TeX Live su Windows), ogni PDF risulta "protetto da password" e il world esce vuoto.
+// Ritorna il problema in italiano, o stringa vuota se è tutto a posto.
+std::string pdf_render_problem();
+
 } // namespace st::ai

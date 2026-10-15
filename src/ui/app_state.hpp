@@ -64,6 +64,7 @@ struct App {
     std::vector<RewardDef> shop;
     std::string shop_error;
     std::string claude_version; // vuota = Claude Code non trovato
+    std::string pdf_problem;    // pdftoppm assente o senza JPEG: Claude Code non legge i PDF
     Pressure pressure;          // world più in ritardo (inflazione)
 
     std::vector<WorldEntry> worlds;
@@ -108,6 +109,7 @@ struct App {
     std::vector<Particle> particles;
     double hurt_until = 0;
     double confirm_until = 0; // conferme a doppio clic (abbandono, eliminazione)
+    std::string confirm_dir;  // world che si sta per eliminare con la x
     std::string toast;
     double toast_until = 0;
     bool enter_consumed = false;
@@ -141,6 +143,8 @@ bool resume_parked(const std::string& dir);  // riprende una partita rapida salv
 void spawn_confetti(int n);
 void handle_events(const std::vector<Event>& events);
 void start_demiurge(const std::string& world_dir);
+// Elimina un world o una partita rapida con tutto il suo contenuto. false con *error se non si può.
+bool delete_world(const std::string& dir, std::string* error);
 ai::Status demiurge_status(const std::string& world_dir);
 
 // "il 14/10 alle 19:01" per un istante futuro (stringa vuota se è passato)

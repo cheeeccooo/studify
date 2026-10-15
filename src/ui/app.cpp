@@ -261,6 +261,42 @@ void start_demiurge(const std::string& world_dir) {
     app->demiurge->start();
 }
 
+bool delete_world(const std::string& dir, std::string* error) {
+    bool this_run = app->has_run && app->game.run.world_dir == dir;
+    if (this_run && run_active()) {
+        *error = "C'è una run in corso su questo world: abbandonala prima";
+        return false;
+    }
+    if (ai::busy_elsewhere(dir)) {
+        *error = "Il Demiurgo ci sta lavorando in un'altra finestra";
+        return false;
+    }
+    // Ferma chi ci sta lavorando e chiude i file aperti, che su Windows bloccherebbero l'eliminazione
+    if (app->demiurge && app->demiurge->world_dir() == dir) app->demiurge.reset();
+    if (app->forge && app->forge->world_dir() == dir) app->forge.reset();
+    ui::pdf_close(app->lib_view);
+    if (this_run) {
+        ui::pdf_close(app->room_view);
+        app->room_view_key.clear();
+        delete_run(app->run_path);
+        app->has_run = false;
+    }
+    if (app->has_world && app->world.dir == dir) app->has_world = false;
+    if (app->profile.selected_world == dir) app->profile.selected_world.clear();
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    app->world_cache.erase(dir);
+    refresh_worlds(true);
+    save_all();
+    if (ec) {
+        *error = "Eliminazione incompleta: " + ec.message();
+        return false;
+    }
+    append_log(app->log_path, now_s(), "world_deleted", {{"dir", dir}});
+    return true;
+}
+
 ai::Status demiurge_status(const std::string& world_dir) {
     if (app->demiurge && app->demiurge->world_dir() == world_dir) return app->demiurge->status();
     ai::Status s = ai::load_status(world_dir);
@@ -352,6 +388,7 @@ int main() {
     app->game.profile = &app->profile;
     app->game.log = [](const std::string& type, const nlohmann::json& data) { append_log(app->log_path, now_s(), type, data); };
     auto claude_check = std::async(std::launch::async, [cmd = app->settings.claude_command] { return ai::claude_version(cmd); });
+    auto pdf_check = std::async(std::launch::async, [] { return ai::pdf_render_problem(); });
 
     // Una run lasciata aperta continua: si torna al menu con "Riprendi run".
     if (auto saved = load_run(app->run_path)) {
@@ -476,6 +513,8 @@ int main() {
         SetMouseCursor(MOUSE_CURSOR_DEFAULT);
         if (claude_check.valid() && claude_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             app->claude_version = claude_check.get();
+        if (pdf_check.valid() && pdf_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            app->pdf_problem = pdf_check.get();
 
         if (run_active()) handle_events(update(app->game, now));
         if (now - app->last_save > 15) save_all();
