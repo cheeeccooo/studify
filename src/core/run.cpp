@@ -664,7 +664,7 @@ double correction_budget(const Game& g, const Room& room) {
             continue;
         }
         double ex = 0;
-        for (const auto& p : e->parts) ex += p.vf ? 2 * 60 : 8 * 60; // la spiegazione dei vero/falso si legge in fretta
+        for (const auto& p : e->parts) ex += p.vf ? 5 * 60 : 8 * 60; // almeno 5 minuti per ogni domanda da correggere
         s += std::max(5 * 60.0, ex);
     }
     return s;
