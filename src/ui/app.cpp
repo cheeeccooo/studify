@@ -274,6 +274,33 @@ void start_demiurge(const std::string& world_dir, bool ignore_wait) {
     app->demiurge->start(ignore_wait);
 }
 
+bool reset_world_progress(const std::string& dir, std::string* error) {
+    bool this_run = app->has_run && app->game.run.world_dir == dir;
+    if (this_run && run_active()) {
+        *error = "C'è una run in corso su questo world: abbandonala prima";
+        return false;
+    }
+    if (this_run) {
+        delete_run(app->run_path);
+        app->has_run = false;
+    }
+    std::error_code ec;
+    fs::remove(parked_run_path(dir), ec); // partita rapida salvata a un checkpoint
+    WorldProgress old = app->has_world && app->world.dir == dir ? app->progress : load_progress(dir);
+    WorldProgress fresh;
+    fresh.speed = old.speed;
+    fresh.ex_speed = old.ex_speed;
+    fresh.rooms_cleared = old.rooms_cleared;
+    fresh.ex_rooms = old.ex_rooms;
+    save_progress(dir, fresh);
+    if (app->has_world && app->world.dir == dir) app->progress = fresh;
+    app->world_cache.erase(dir);
+    refresh_worlds(true);
+    append_log(app->log_path, now_s(), "world_reset", {{"dir", dir}, {"pages", old.next_page}, {"exercises", old.exercises.size()}});
+    save_all();
+    return true;
+}
+
 bool delete_world(const std::string& dir, std::string* error) {
     bool this_run = app->has_run && app->game.run.world_dir == dir;
     if (this_run && run_active()) {
@@ -533,6 +560,12 @@ int main() {
             if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
         } else if (d == "run" && app->has_run) {
             app->screen = Screen::Run;
+        } else if (d.rfind("reset:", 0) == 0) {
+            // reset:<world>: azzera i progressi (provare solo su una copia) e mostra il dettaglio
+            std::string dir = app->root + "/worlds/" + d.substr(6), error;
+            if (!reset_world_progress(dir, &error)) std::fprintf(stderr, "%s\n", error.c_str());
+            app->detail_dir = dir;
+            app->screen = Screen::WorldDetail;
         } else if (d.rfind("detail:", 0) == 0) {
             app->detail_dir = app->root + "/worlds/" + d.substr(7);
             app->screen = Screen::WorldDetail;

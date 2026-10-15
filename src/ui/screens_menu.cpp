@@ -332,6 +332,27 @@ void draw_world_detail(double now) {
         return;
     }
     const World& w = app->world;
+    // Resetta i progressi: doppio clic, come l'eliminazione
+    {
+        std::string key = "reset:" + dir;
+        bool confirming = app->confirm_dir == key && now < app->confirm_until;
+        Rectangle rb{W - 200 - (confirming ? 330.f : 250.f), 36, confirming ? 320.f : 240.f, 50};
+        if (btn(rb, confirming ? "SICURO? SI RIPARTE DA ZERO" : "RESETTA PROGRESSI", true, confirming ? col::red : col::panel_hi,
+                confirming ? 16 : 18)) {
+            if (confirming) {
+                app->confirm_dir.clear();
+                app->confirm_until = 0;
+                std::string error;
+                if (reset_world_progress(dir, &error)) show_toast("Progressi azzerati: si riparte dalla prima pagina", 5);
+                else show_toast(error, 5);
+            } else {
+                app->confirm_dir = key;
+                app->confirm_until = now + 3;
+            }
+        }
+        if (confirming)
+            ui::text_right("pagine, esercizi, platino e run salvata; il materiale resta", rb.x + rb.width, rb.y + 56, 14, col::red);
+    }
     std::string sub = quick ? "Partita rapida" : "";
     if (!quick && !w.exam.date.empty()) {
         int days = days_until(w.exam.date);

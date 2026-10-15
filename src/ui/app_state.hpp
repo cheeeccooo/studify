@@ -173,6 +173,9 @@ void handle_events(const std::vector<Event>& events);
 void start_demiurge(const std::string& world_dir, bool ignore_wait = false);
 // Elimina un world o una partita rapida con tutto il suo contenuto. false con *error se non si può.
 bool delete_world(const std::string& dir, std::string* error);
+// Riparte da zero su un world o una partita rapida, senza ricostruirli: pagine, esercizi, platino e run salvata.
+// Restano la velocità personale (niente nuova calibrazione) e tutto quello che il Demiurgo ha scritto.
+bool reset_world_progress(const std::string& dir, std::string* error);
 ai::Status demiurge_status(const std::string& world_dir);
 
 // "il 14/10 alle 19:01" per un istante futuro (stringa vuota se è passato)
