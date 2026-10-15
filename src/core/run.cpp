@@ -546,6 +546,8 @@ void build_room(Game& g, Room& room, Rng& rng) {
         room.from_page = from;
         room.to_page = to;
         calibration = g.progress->rooms_cleared < kCalibrationRooms;
+        // Se resta poca teoria la stanza non può essere "grande": diventa normale (e paga come tale)
+        if (room.size == RoomSize::Big && !room.boss && est < 22) room.size = RoomSize::Normal;
     } else {
         double target = (room.boss ? rng.range(45, 60) : room.size == RoomSize::Big ? rng.range(30, 45) : rng.range(15, 25)) * lap_scale;
         // Il boss usa i quesiti d'esame; le altre stanze gli esercizi. Se un tipo manca si usa l'altro.
@@ -604,7 +606,17 @@ bool enter_room(Game& g, double now) {
 }
 
 bool can_clear(const Game& g, double now) {
-    return g.run.phase == Phase::Room && g.run.room.clock.elapsed(now) >= kMinRoomSeconds;
+    return g.run.phase == Phase::Room && (g.debug || g.run.room.clock.elapsed(now) >= kMinRoomSeconds);
+}
+
+void debug_skip(Game& g, double now, double seconds) {
+    Run& r = g.run;
+    if (!g.debug) return;
+    if (r.phase == Phase::Room) r.room.clock.accumulated += seconds;
+    else if (r.phase == Phase::Intermezzo) r.between.accumulated += seconds;
+    else if (r.phase == Phase::Break) r.break_start -= seconds;
+    else if (r.phase == Phase::Emergency) r.emergency_start -= seconds;
+    (void)now;
 }
 
 RoomResult clear_room(Game& g, double now) {

@@ -20,6 +20,8 @@ namespace st::ai {
 struct WorldMeta {
     std::string name;
     std::string material_dir; // cartella originale: non viene mai modificata
+    std::vector<std::string> material_files; // se scelti uno per uno: solo questi (material_dir = cartella comune)
+    bool quick = false;       // partita rapida: la costruisce l'Enigmista
     std::string exam_date;    // AAAA-MM-GG o vuota
     std::string exam_type;
     int cfu = 0;
@@ -28,6 +30,8 @@ struct WorldMeta {
 };
 
 std::string slugify(const std::string& name);
+// Chi costruisce: il Demiurgo per i world, l'Enigmista per le partite rapide (che sono run, non world)
+std::string agent_name(bool quick, bool capital = true); // "Il Demiurgo" / "L'Enigmista"
 // Crea worlds/<slug>/demiurge/meta.json. Ritorna la cartella del world, o "" con *error.
 std::string create_world(const std::string& worlds_root, const WorldMeta& meta, std::string* error);
 std::optional<WorldMeta> load_meta(const std::string& world_dir);

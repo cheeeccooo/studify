@@ -159,6 +159,19 @@ int pdf_draw(PdfView& v, Rectangle area) {
         if (mod && IsKeyPressed(KEY_ZERO)) set_zoom(1);
     }
     page_w = std::max(80.f, (view.width - 2 * kMargin) * v.zoom);
+    // Barra di scorrimento: clic o trascinamento per saltare in un punto del documento
+    Rectangle track{view.x + view.width - 16, view.y, 16, view.height};
+    if (total_h > view.height && input_enabled()) {
+        float th = std::max(30.f, view.height * view.height / total_h);
+        bool on_track = CheckCollisionPointRec(GetMousePosition(), track);
+        if (on_track) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+        if (on_track && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) v.dragging = true;
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) v.dragging = false;
+        if (v.dragging) {
+            float t = (GetMousePosition().y - view.y - th / 2) / std::max(1.f, view.height - th);
+            v.scroll = std::clamp(t, 0.f, 1.f) * (total_h - view.height);
+        }
+    }
     v.scroll = std::clamp(v.scroll, 0.f, std::max(0.f, total_h - view.height));
     v.scroll_x = std::clamp(v.scroll_x, 0.f, std::max(0.f, total_w - view.width));
     v.current = page_at(v.scroll + view.height * 0.4f);
@@ -224,7 +237,9 @@ int pdf_draw(PdfView& v, Rectangle area) {
     if (total_h > view.height) {
         float th = std::max(30.f, view.height * view.height / total_h);
         float ty = view.y + (view.height - th) * (v.scroll / (total_h - view.height));
-        DrawRectangleRounded({view.x + view.width - 8, ty, 5, th}, 1, 6, Fade(col::text, 0.35f));
+        bool active = v.dragging || CheckCollisionPointRec(GetMousePosition(), track);
+        DrawRectangleRec(track, Fade(col::bg, active ? 0.6f : 0.3f));
+        DrawRectangleRounded({track.x + 4, ty, 8, th}, 1, 6, Fade(col::text, active ? 0.75f : 0.4f));
     }
     return n;
 }

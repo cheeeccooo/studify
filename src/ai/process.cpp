@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -220,6 +221,55 @@ Result run(const std::vector<std::string>& argv, const std::string& cwd, const s
 #endif
 
 namespace st::proc {
+
+std::vector<std::string> pick_paths(bool folder) {
+    std::vector<std::string> argv;
+#if defined(_WIN32)
+    std::string ps =
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; ";
+    if (folder)
+        ps += "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Cartella del materiale'; "
+              "if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }";
+    else
+        ps += "$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; "
+              "$d.Title = 'File del materiale'; $d.Filter = 'Materiale (PDF, LaTeX, testo)|*.pdf;*.tex;*.md;*.txt|Tutti i file|*.*'; "
+              "if ($d.ShowDialog() -eq 'OK') { $d.FileNames -join \"`n\" }";
+    argv = {find_executable("powershell"), "-NoProfile", "-STA", "-Command", ps};
+#elif defined(__APPLE__)
+    if (folder)
+        argv = {"/usr/bin/osascript", "-e", "POSIX path of (choose folder with prompt \"Cartella del materiale\")"};
+    else
+        argv = {"/usr/bin/osascript", "-e", "set fs to choose file with prompt \"File del materiale\" with multiple selections allowed",
+                "-e", "set out to \"\"", "-e", "repeat with f in fs", "-e", "set out to out & POSIX path of f & linefeed",
+                "-e", "end repeat", "-e", "return out"};
+#else
+    std::string zenity = find_executable("zenity"), kdialog = find_executable("kdialog");
+    if (!zenity.empty())
+        argv = folder ? std::vector<std::string>{zenity, "--file-selection", "--directory", "--title=Cartella del materiale"}
+                      : std::vector<std::string>{zenity, "--file-selection", "--multiple", "--separator=\n", "--title=File del materiale"};
+    else if (!kdialog.empty())
+        argv = folder ? std::vector<std::string>{kdialog, "--getexistingdirectory", "."}
+                      : std::vector<std::string>{kdialog, "--getopenfilename", ".", "--multiple", "--separate-output"};
+#endif
+    std::vector<std::string> out;
+    if (argv.empty() || argv[0].empty()) return out;
+    fs::path tmp = fs::temp_directory_path() / "studify_pick.txt";
+    fs::path err = fs::temp_directory_path() / "studify_pick.err";
+    Result r = run(argv, "", "", tmp.string(), err.string(), nullptr, 0);
+    if (!r.started || r.exit_code != 0) return out;
+    std::ifstream in(tmp, std::ios::binary);
+    std::string line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (line.size() >= 3 && (unsigned char)line[0] == 0xEF && (unsigned char)line[1] == 0xBB && (unsigned char)line[2] == 0xBF)
+            line = line.substr(3); // BOM di PowerShell
+        if (!line.empty()) out.push_back(line);
+    }
+    // Una cartella scelta su macOS finisce con "/"
+    for (auto& p : out)
+        if (p.size() > 1 && (p.back() == '/' || p.back() == '\\')) p.pop_back();
+    return out;
+}
 
 void open_with_system(const std::string& path) {
 #if defined(_WIN32)

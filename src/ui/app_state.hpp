@@ -1,6 +1,7 @@
 #pragma once
 // Stato condiviso dell'app e funzioni comuni alle schermate.
 #include <map>
+#include <future>
 #include <memory>
 #include <random>
 #include <string>
@@ -50,6 +51,7 @@ struct WorldEntry {
 
 struct NewWorldForm {
     ui::TextField name, material, exam_date, target_grade, cfu;
+    std::vector<std::string> files; // file scelti uno per uno (vuoto: si usa la cartella)
     std::string error;
     bool quick = false;
 };
@@ -118,6 +120,8 @@ struct App {
     bool quit = false;
     std::string material_checked; // cartella del form già contata
     int material_files = -1;
+    std::future<std::vector<std::string>> picker; // finestra di sistema per scegliere il materiale
+    bool picker_folder = false;
 
     audio::Sounds snd{};
     std::mt19937_64 rng{std::random_device{}()};

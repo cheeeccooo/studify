@@ -388,6 +388,7 @@ int main() {
         app->shop_error = e.what();
     }
     app->game.profile = &app->profile;
+    app->game.debug = app->settings.debug;
     app->game.log = [](const std::string& type, const nlohmann::json& data) { append_log(app->log_path, now_s(), type, data); };
     auto claude_check = std::async(std::launch::async, [cmd = app->settings.claude_command] { return ai::claude_version(cmd); });
     auto pdf_check = std::async(std::launch::async, [] { return ai::pdf_render_problem(); });
@@ -402,7 +403,13 @@ int main() {
     refresh_worlds(true);
     refresh_inflation();
 
+    // L'alta risoluzione solo su macOS: su Windows e Linux raylib sbaglia ritagli e coordinate
+    // con lo schermo scalato; lì ridimensiona il sistema.
+#ifdef __APPLE__
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI);
+#else
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
+#endif
     SetTraceLogLevel(LOG_WARNING);
     InitWindow(1180, 760, "Studify");
     SetWindowMinSize(1000, 700);

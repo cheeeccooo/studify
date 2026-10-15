@@ -124,7 +124,13 @@ std::string create_world(const std::string& worlds_root, const WorldMeta& meta, 
         *error = "Manca il nome della materia";
         return "";
     }
-    if (meta.material_dir.empty() || !fs::is_directory(meta.material_dir)) {
+    if (!meta.material_files.empty()) {
+        for (const auto& f : meta.material_files)
+            if (!fs::is_regular_file(f)) {
+                *error = "File non trovato: " + f;
+                return "";
+            }
+    } else if (meta.material_dir.empty() || !fs::is_directory(meta.material_dir)) {
         *error = "La cartella del materiale non esiste";
         return "";
     }
@@ -135,7 +141,7 @@ std::string create_world(const std::string& worlds_root, const WorldMeta& meta, 
     }
     json j = {{"name", meta.name},         {"material_dir", meta.material_dir}, {"exam_date", meta.exam_date},
               {"exam_type", meta.exam_type}, {"cfu", meta.cfu},                   {"target_grade", meta.target_grade},
-              {"created", now_s()}};
+              {"created", now_s()},          {"material_files", meta.material_files}, {"quick", meta.quick}};
     write_json(dir / "demiurge" / "meta.json", j);
     return dir.string();
 }
@@ -151,6 +157,8 @@ std::optional<WorldMeta> load_meta(const std::string& world_dir) {
     m.cfu = j->value("cfu", 0);
     m.target_grade = j->value("target_grade", 0);
     m.created = j->value("created", 0.0);
+    m.material_files = j->value("material_files", std::vector<std::string>{});
+    m.quick = j->value("quick", false) || fs::path(world_dir).parent_path().filename() == "quick";
     return m;
 }
 
@@ -165,6 +173,11 @@ bool busy_elsewhere(const std::string& world_dir) {
     std::ifstream in(lock_path(world_dir));
     double t = 0;
     return in >> t && now_s() - t < kLockFresh;
+}
+
+std::string agent_name(bool quick, bool capital) {
+    if (quick) return capital ? "L'Enigmista" : "l'Enigmista";
+    return capital ? "Il Demiurgo" : "il Demiurgo";
 }
 
 const char* phase_name(Phase p) {
@@ -201,6 +214,7 @@ Status load_status(const std::string& world_dir) {
 Demiurge::Demiurge(std::string root, std::string world_dir, Settings settings)
     : root_(std::move(root)), world_dir_(std::move(world_dir)), settings_(std::move(settings)) {
     dir_ = (fs::path(world_dir_) / "demiurge").string();
+    if (auto m = load_meta(world_dir_)) meta_ = *m;
     st_ = load_status(world_dir_);
     st_.running = false;
 }
@@ -216,7 +230,7 @@ void Demiurge::start() {
     if (busy_elsewhere(world_dir_)) {
         std::lock_guard lk(mu_);
         st_.failed = true;
-        st_.error = "Il Demiurgo sta già lavorando a questo world in un'altra finestra";
+        st_.error = agent_name(meta_.quick) + " sta già lavorando qui in un'altra finestra";
         return;
     }
     cancel_ = false;
@@ -322,7 +336,7 @@ void Demiurge::hit_limit(double reset_at) {
     std::time_t t = std::time_t(reset_at);
     char when[32];
     std::strftime(when, sizeof when, "%d/%m alle %H:%M", std::localtime(&t));
-    log(std::string("Limite di utilizzo di Claude raggiunto: il Demiurgo riposa e riprende il ") + when);
+    log("Limite di utilizzo di Claude raggiunto: " + agent_name(meta_.quick, false) + " riposa e riprende il " + when);
 }
 
 bool Demiurge::wait_for_limit() {
@@ -338,7 +352,7 @@ bool Demiurge::wait_for_limit() {
             first = st_.waiting_until > 0;
             st_.waiting_until = 0;
         }
-        if (first) log("Il Demiurgo si risveglia: riprendo il lavoro");
+        if (first) log(agent_name(meta_.quick) + " si risveglia: riprendo il lavoro");
     }
     return !cancelled();
 }
@@ -412,7 +426,7 @@ void Demiurge::run() {
         auto schemas = read_json(fs::path(root_) / "data" / "demiurge" / "schemas.json");
         if (!schemas) throw std::runtime_error("data/demiurge/schemas.json mancante");
         schemas_ = *schemas;
-        log("Il Demiurgo di " + meta_.name + " si è risvegliato");
+        log(meta_.quick ? "L'Enigmista prepara la partita rapida " + meta_.name : "Il Demiurgo di " + meta_.name + " si è risvegliato");
         ok = survey() && plan() && program() && index() && verify() && assemble();
     } catch (const std::exception& e) {
         fail(e.what());
@@ -427,7 +441,7 @@ void Demiurge::run() {
         }
     }
     if (ok) log("World pronto");
-    else if (cancelled()) log("Demiurgo fermato: riprenderà da qui");
+    else if (cancelled()) log(agent_name(meta_.quick) + " si è fermato: riprenderà da qui");
     save_status();
 }
 
@@ -439,6 +453,9 @@ bool Demiurge::survey() {
         for (const auto& f : *saved) files_.emplace_back(f.at("id"), f.at("path"));
     } else {
         std::vector<std::string> paths;
+        for (const auto& f : meta_.material_files)
+            if (is_material(f)) paths.push_back(f);
+        if (meta_.material_files.empty())
         for (const auto& e : fs::recursive_directory_iterator(meta_.material_dir, fs::directory_options::skip_permission_denied)) {
             if (!e.is_regular_file() || !is_material(e.path())) continue;
             fs::path rel = fs::relative(e.path(), meta_.material_dir);
@@ -845,7 +862,7 @@ bool Demiurge::assemble() {
 
     // Riepilogo leggibile
     std::ofstream md(fs::path(world_dir_) / "README.md");
-    md << "# " << meta_.name << "\n\nWorld costruito dal Demiurgo.\n\n" << verify.value("report", std::string()) << "\n\n";
+    md << "# " << meta_.name << "\n\n" << (meta_.quick ? "Partita rapida preparata dall'Enigmista." : "World costruito dal Demiurgo.") << "\n\n" << verify.value("report", std::string()) << "\n\n";
     md << "## Libreria\n\n| File | Originale | Ruolo |\n|---|---|---|\n";
     for (const auto& e : library)
         if (!e.value("excluded", false)) md << "| `" << str(e, "path") << "` | " << str(e, "original") << " | " << str(e, "role") << " |\n";

@@ -116,15 +116,20 @@ static void heart_shape(Vector2 c, float s, Color color) {
     DrawTriangle({c.x - s * 0.51f, c.y - s * 0.04f}, {c.x, c.y + s * 0.52f}, {c.x + s * 0.51f, c.y - s * 0.04f}, color);
 }
 
+// Metà sinistra del cuore, disegnata come forma (senza ritaglio dello schermo, che su Windows con
+// lo schermo scalato finiva nel posto sbagliato e faceva sembrare pieno o vuoto il mezzo cuore).
+static void left_half(Vector2 c, float s, Color color) {
+    float r = s * 0.29f;
+    Vector2 bump{c.x - s * 0.24f, c.y - s * 0.12f};
+    DrawCircleSector(bump, r, 90, 270, 24, color);                       // metà esterna della gobba
+    DrawRectangleV({bump.x, bump.y - r}, {c.x - bump.x, 2 * r}, color);  // tra la gobba e il centro
+    DrawTriangle({c.x - s * 0.51f, c.y - s * 0.04f}, {c.x, c.y + s * 0.52f}, {c.x, c.y - s * 0.04f}, color);
+}
+
 void heart(Vector2 center, float size, int fill) {
     heart_shape(center, size, col::dark_red);
-    if (fill == 2) {
-        heart_shape(center, size, col::red);
-    } else if (fill == 1) {
-        BeginScissorMode(int(center.x - size), int(center.y - size), int(size), int(size * 2));
-        heart_shape(center, size, col::red);
-        EndScissorMode();
-    }
+    if (fill == 2) heart_shape(center, size, col::red);
+    else if (fill == 1) left_half(center, size, col::red);
 }
 
 void hearts_row(float x, float y, float size, int halves, int max_halves) {

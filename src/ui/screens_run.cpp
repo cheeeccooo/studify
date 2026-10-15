@@ -563,6 +563,15 @@ void draw_run(double now) {
         }
     }
     // Il menu non mette in pausa: i tempi della run continuano a scorrere.
+    // Modalità debug: far passare il tempo della fase corrente
+    if (app->game.debug && run_active()) {
+        float bx = W - 420, by = H - 48;
+        DrawRectangleRounded({bx - 10, by - 6, 412, 42}, 0.3f, 6, Fade(col::orange, 0.25f));
+        ui::text("DEBUG", bx, by + 6, 15, col::orange, true);
+        if (btn({bx + 60, by, 100, 30}, "+1 min", true, col::panel_hi, 15)) debug_skip(app->game, now, 60), save_all();
+        if (btn({bx + 168, by, 100, 30}, "+5 min", true, col::panel_hi, 15)) debug_skip(app->game, now, 300), save_all();
+        if (btn({bx + 276, by, 120, 30}, "+30 min", true, col::panel_hi, 15)) debug_skip(app->game, now, 1800), save_all();
+    }
     Rectangle menu = reader ? Rectangle{24, H - 116, 160, 44} : Rectangle{W - 184, H - 64, 160, 44};
     if (btn(menu, "Menu", true, col::panel_hi, 18)) go(Screen::Start);
 }

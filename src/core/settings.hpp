@@ -14,6 +14,7 @@ struct Settings {
     std::string model_fast = "haiku";   // sub-agenti di ricognizione: classificano i file
     int parallel_jobs = 6;              // sub-agenti in parallelo
     bool auto_rate = true;              // tasso di cambio del meta shop calcolato dall'inflazione
+    bool debug = false;                 // tasti per saltare le attese (per provare il gioco)
 };
 
 } // namespace st

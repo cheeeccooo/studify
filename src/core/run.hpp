@@ -203,6 +203,7 @@ struct Game {
     Run run;
     Logger log = [](const std::string&, const nlohmann::json&) {};
     double coin_multiplier = 1.0; // inflazione: sotto pressione si guadagnano più coins
+    bool debug = false;           // modalità debug: niente attese, tasti per far passare il tempo
 };
 
 std::vector<std::vector<Node>> generate_floors(uint64_t seed);
@@ -227,6 +228,8 @@ RoomKind predict_kind(const Game& g, const Node& n);
 bool can_enter_room(const Game& g);
 bool enter_room(Game& g, double now); // apre la stanza del nodo corrente
 bool can_clear(const Game& g, double now);
+// Debug: fa passare `seconds` nella fase corrente (stanza, tra le stanze, break, emergenza)
+void debug_skip(Game& g, double now, double seconds);
 // Teoria: chiude la stanza e assegna i premi. Esercizi: ferma il tempo e passa all'autocorrezione
 // (Phase::Correction, needs_correction = true).
 RoomResult clear_room(Game& g, double now);

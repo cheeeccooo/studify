@@ -108,11 +108,12 @@ void draw_start(double now) {
     float by = H - 60;
     if (app->demiurge && app->demiurge->status().running) {
         ai::Status s = app->demiurge->status();
-        std::string line = "Il Demiurgo sta costruendo " + world_name(app->demiurge->world_dir()) + ":  " +
+        bool q = is_quick_dir(app->demiurge->world_dir());
+        std::string line = ai::agent_name(q) + (q ? " prepara " : " sta costruendo ") + world_name(app->demiurge->world_dir()) + ":  " +
                            ai::phase_name(s.phase) + " (" + std::to_string(s.done) + "/" + std::to_string(s.total) + ")";
         if (s.waiting_until > 0)
-            line = "Il Demiurgo di " + world_name(app->demiurge->world_dir()) +
-                   " riposa: limite di Claude raggiunto, riprende " + fmt_when(s.waiting_until);
+            line = ai::agent_name(q) + " (" + world_name(app->demiurge->world_dir()) +
+                   ") riposa: limite di Claude raggiunto, riprende " + fmt_when(s.waiting_until);
         Rectangle r{60, by - 8, ui::measure(line, 20).x + 24, 40};
         DrawRectangleRounded(r, 0.4f, 8, col::panel_hi);
         ui::text(line, r.x + 12, r.y + 10, 20, col::purple);
@@ -126,7 +127,7 @@ void draw_start(double now) {
     } else if (app->claude_version.empty()) {
         ui::text("Claude Code non trovato: serve per creare i world. Controlla in Settings.", 60, by, 20, col::orange);
     } else if (!app->pdf_problem.empty()) {
-        ui::text("Claude Code non riesce a leggere i PDF: il Demiurgo creerebbe world vuoti. Dettagli in Settings.", 60, by, 20,
+        ui::text("Claude Code non riesce a leggere i PDF: Demiurgo ed Enigmista lavorerebbero a vuoto. Dettagli in Settings.", 60, by, 20,
                  col::orange);
     }
 }
@@ -204,10 +205,10 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
             std::string info;
             Color c = col::purple;
             if (s.running && s.waiting_until > 0)
-                info = "Limite di Claude raggiunto: il Demiurgo riprende " + fmt_when(s.waiting_until), c = col::orange;
-            else if (s.running) info = "Il Demiurgo è al lavoro:  " + std::string(ai::phase_name(s.phase)) + " (" +
+                info = "Limite di Claude raggiunto: " + ai::agent_name(w.quick, false) + " riprende " + fmt_when(s.waiting_until), c = col::orange;
+            else if (s.running) info = ai::agent_name(w.quick) + " è al lavoro:  " + std::string(ai::phase_name(s.phase)) + " (" +
                                   std::to_string(s.done) + "/" + std::to_string(s.total) + ")";
-            else if (s.failed) info = "Il Demiurgo si è fermato per un errore", c = col::red;
+            else if (s.failed) info = ai::agent_name(w.quick) + " si è fermato per un errore", c = col::red;
             else info = "In costruzione, in pausa", c = col::orange;
             ui::text(info, r.x + 24, r.y + 60, 20, c);
         }
@@ -239,7 +240,8 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
     Rectangle r{40, 140, W - 80, H - 260};
     ui::panel(r);
     float x = r.x + 28, y = r.y + 22;
-    ui::text("Il Demiurgo sta plasmando il world", x, y, 28, col::purple, true);
+    bool q = is_quick_dir(dir);
+    ui::text(q ? "L'Enigmista sta preparando la run" : "Il Demiurgo sta plasmando il world", x, y, 28, col::purple, true);
     y += 50;
     const ai::Phase phases[] = {ai::Phase::Survey, ai::Phase::Plan, ai::Phase::Program,
                                 ai::Phase::Index,  ai::Phase::Verify, ai::Phase::Assemble};
@@ -263,7 +265,7 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
     y += 34;
     if (s.waiting_until > 0) {
         std::string when = fmt_when(s.waiting_until);
-        ui::text("Limite di utilizzo di Claude raggiunto: il Demiurgo riposa" + (when.empty() ? "" : " e riprende " + when) + ".",
+        ui::text("Limite di utilizzo di Claude raggiunto: " + ai::agent_name(q, false) + " riposa" + (when.empty() ? "" : " e riprende " + when) + ".",
                  x, y, 20, col::orange, true);
         y += 28;
         ui::text("Il lavoro fatto è salvato. Puoi chiudere l'app: riprenderà da qui al prossimo avvio.", x, y, 17, col::dim);
@@ -300,7 +302,7 @@ void draw_world_detail(double now) {
     }
     if (!ai::world_built(dir)) {
         auto meta = ai::load_meta(dir);
-        draw_title(meta ? meta->name : fs::path(dir).filename().string(), "World in costruzione");
+        draw_title(meta ? meta->name : fs::path(dir).filename().string(), quick ? "Partita rapida in preparazione" : "World in costruzione");
         draw_demiurge_panel(dir, W, H);
         return;
     }
@@ -429,7 +431,7 @@ void draw_world_detail(double now) {
             }
         }
     }
-    ui::text(w.by_demiurge ? "Il Demiurgo di " + w.name : "World scritto a mano", x, y, 24, col::purple, true);
+    ui::text(!w.by_demiurge ? "Scritto a mano" : is_quick_dir(dir) ? "L'Enigmista" : "Il Demiurgo di " + w.name, x, y, 24, col::purple, true);
     y += 40;
     int added = int(std::count_if(w.exercises.begin(), w.exercises.end(), [](const Exercise& e) { return e.generated; }));
     std::string stats = std::to_string(w.pages.size()) + " pagine  ·  " + std::to_string(w.exercises.size() - size_t(added)) +
@@ -620,7 +622,7 @@ void draw_library(double now) {
 void draw_new_world(double now) {
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     NewWorldForm& f = app->form;
-    if (f.quick) draw_title("NUOVA PARTITA RAPIDA", "Il Demiurgo preparerà il materiale per una run unica, con checkpoint.");
+    if (f.quick) draw_title("NUOVA PARTITA RAPIDA", "L'Enigmista preparerà il materiale per una run unica, con checkpoint.");
     else draw_title("NUOVO WORLD", "Il Demiurgo leggerà il materiale del corso e costruirà il world.");
     if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
         go(f.quick ? Screen::QuickPlay : Screen::Worlds);
@@ -630,11 +632,17 @@ void draw_new_world(double now) {
     // Trascinare una cartella (o un file al suo interno) sulla finestra la imposta come materiale.
     if (IsFileDropped()) {
         FilePathList dropped = LoadDroppedFiles();
-        if (dropped.count > 0) {
-            fs::path p = dropped.paths[0];
-            f.material.text = fs::is_directory(p) ? p.string() : p.parent_path().string();
-            if (f.name.text.empty()) f.name.text = fs::path(f.material.text).filename().string();
+        if (dropped.count == 1 && fs::is_directory(dropped.paths[0])) {
+            f.files.clear();
+            f.material.text = dropped.paths[0];
+        } else if (dropped.count > 0) {
+            // File trascinati: solo quelli (la cartella comune serve per i permessi di lettura)
+            f.files.clear();
+            for (unsigned i = 0; i < dropped.count; ++i)
+                if (fs::is_regular_file(dropped.paths[i])) f.files.push_back(dropped.paths[i]);
+            f.material.text = fs::path(dropped.paths[0]).parent_path().string();
         }
+        if (dropped.count > 0 && f.name.text.empty()) f.name.text = fs::path(f.material.text).filename().string();
         UnloadDroppedFiles(dropped);
     }
 
@@ -646,13 +654,46 @@ void draw_new_world(double now) {
     label("Materia", "es. Analisi Vettoriale");
     ui::text_field({fx, y, fw, 50}, f.name, "Nome della materia");
     y += row;
-    label("Cartella del materiale", "trascinala qui o incolla il percorso");
-    ui::text_field({fx, y, fw, 50}, f.material, "Trascina qui la cartella con libri, dispense, esami...");
-    if (f.material.text != app->material_checked) {
+    label("Materiale", "scegli o trascina una cartella o dei file");
+    float tw = fw - 252;
+    if (ui::text_field({fx, y, tw, 50}, f.material, "Trascina qui cartella o file, o usa i tasti")) f.files.clear();
+    bool picking = app->picker.valid();
+    if (btn({fx + tw + 8, y + 3, 118, 44}, "Cartella...", !picking, col::blue, 17)) {
+        app->picker_folder = true;
+        app->picker = std::async(std::launch::async, [] { return proc::pick_paths(true); });
+    }
+    if (btn({fx + tw + 134, y + 3, 118, 44}, "File...", !picking, col::blue, 17)) {
+        app->picker_folder = false;
+        app->picker = std::async(std::launch::async, [] { return proc::pick_paths(false); });
+    }
+    if (picking && app->picker.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        auto chosen = app->picker.get();
+        if (!chosen.empty()) {
+            if (app->picker_folder || (chosen.size() == 1 && fs::is_directory(chosen[0]))) {
+                f.files.clear();
+                f.material.text = chosen[0];
+            } else {
+                f.files = chosen;
+                f.material.text = fs::path(chosen[0]).parent_path().string();
+            }
+            if (f.name.text.empty()) f.name.text = fs::path(f.material.text).filename().string();
+        }
+    }
+    if (!f.files.empty()) {
+        app->material_checked.clear();
+        app->material_files = int(f.files.size());
+    } else if (f.material.text != app->material_checked) {
         app->material_checked = f.material.text;
         app->material_files = count_material(f.material.text);
     }
-    if (!f.material.text.empty()) {
+    if (picking) {
+        ui::text("Scegli nella finestra che si è aperta...", fx + 4, y + 54, 16, col::dim);
+    } else if (!f.files.empty()) {
+        std::string list;
+        for (size_t i = 0; i < f.files.size() && i < 3; ++i) list += (i ? ", " : "") + fs::path(f.files[i]).filename().string();
+        if (f.files.size() > 3) list += " e altri " + std::to_string(f.files.size() - 3);
+        ui::text(std::to_string(f.files.size()) + " file scelti: " + list, fx + 4, y + 54, 16, col::green);
+    } else if (!f.material.text.empty()) {
         std::string info = app->material_files < 0 ? "Cartella non trovata"
                                                    : std::to_string(app->material_files) + " file utilizzabili (PDF, .tex, .md, .txt)";
         ui::text(info, fx + 4, y + 54, 16, app->material_files > 0 ? col::green : col::orange);
@@ -669,7 +710,7 @@ void draw_new_world(double now) {
         y += row + 10;
     }
 
-    ui::text_wrapped("Il Demiurgo usa Claude Code con il tuo account: per un corso intero (circa 100 PDF) servono "
+    ui::text_wrapped(std::string(f.quick ? "L'Enigmista" : "Il Demiurgo") + " usa Claude Code con il tuo account: per un corso intero (circa 100 PDF) servono "
                      "20-40 minuti e una parte del tuo piano. Gli originali non vengono toccati: la libreria ordinata "
                      "è una copia dentro il world.",
                      x, y, W - 80, 17, col::dim);
@@ -677,10 +718,21 @@ void draw_new_world(double now) {
     bool ok = !f.name.text.empty() && app->material_files > 0 && !app->claude_version.empty() && app->pdf_problem.empty();
     float by = H - 100;
     if (!app->pdf_problem.empty()) ui::text_wrapped(app->pdf_problem, 40, by - 56, W - 80, 17, col::orange, 2);
-    if (btn({40, by, 380, 64}, "EVOCA IL DEMIURGO", ok, col::purple, 26)) {
+    if (btn({40, by, 380, 64}, f.quick ? "EVOCA L'ENIGMISTA" : "EVOCA IL DEMIURGO", ok, col::purple, 26)) {
         ai::WorldMeta meta;
         meta.name = f.name.text;
         meta.material_dir = fs::absolute(f.material.text).string();
+        meta.material_files = f.files;
+        if (!f.files.empty()) {
+            // Cartella comune a tutti i file scelti: serve a Claude Code per poterli leggere
+            fs::path common = fs::absolute(f.files[0]).parent_path();
+            for (const auto& file : f.files) {
+                fs::path p = fs::absolute(file).parent_path();
+                while (!common.empty() && p.string().rfind(common.string(), 0) != 0) common = common.parent_path();
+            }
+            meta.material_dir = common.string();
+        }
+        meta.quick = f.quick;
         meta.exam_date = f.exam_date.text;
         meta.target_grade = std::atoi(f.target_grade.text.c_str());
         meta.cfu = std::atoi(f.cfu.text.c_str());
@@ -718,8 +770,8 @@ void draw_quick_play(double now) {
         Rectangle r{40, 140, W - 80, 220};
         ui::panel(r);
         float y = r.y + 24;
-        y += ui::text_wrapped("Carichi il materiale e il Demiurgo lo prepara come per un world, ma senza esame e senza "
-                              "world permanente. È un'unica grande run che finisce quando tutto è platinato.",
+        y += ui::text_wrapped("Carichi il materiale e l'Enigmista lo prepara: niente esame e niente "
+                              "world da mantenere. È un'unica grande run che finisce quando hai fatto tutto il materiale.",
                               r.x + 28, y, r.width - 56, 20, col::text) + 16;
         ui::text_wrapped("A fine piano c'è un checkpoint: lo score viene incassato e puoi salvare e uscire. "
                          "Se perdi, perdi solo il piano in corso. Il boss finale è l'Enigmista.",
@@ -807,6 +859,12 @@ void draw_settings(double now) {
 
     ui::text("Economia", x, y, 26, col::gold, true);
     y += 44;
+    label("Modalità debug", "tasti per saltare le attese e far passare il tempo");
+    if (ui::toggle({cx, y + 4, 64, 34}, s.debug)) {
+        app->game.debug = s.debug;
+        save_settings_now();
+    }
+    y += row;
     label("Inflazione automatica", "il prezzo dello svago segue quanto sei in ritardo sull'esame");
     if (ui::toggle({cx, y + 4, 64, 34}, s.auto_rate)) {
         save_settings_now();
