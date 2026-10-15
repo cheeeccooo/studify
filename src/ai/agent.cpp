@@ -163,4 +163,22 @@ std::string claude_version(const std::string& claude_command) {
     return v;
 }
 
+std::string pdf_render_problem() {
+#ifdef _WIN32
+    const std::string fix = "Rilancia install.bat: installa Poppler e lo mette nel PATH prima di TeX Live.";
+#else
+    const std::string fix = "Rilancia ./install.sh: installa Poppler (poppler-utils).";
+#endif
+    std::string exe = proc::find_executable("pdftoppm");
+    if (exe.empty()) return "pdftoppm non trovato: Claude Code non può leggere le pagine dei PDF. " + fix;
+    fs::path out = fs::temp_directory_path() / "studify_pdftoppm.txt";
+    fs::path err = fs::temp_directory_path() / "studify_pdftoppm.err";
+    proc::Result r = proc::run({exe, "-h"}, "", "", out.string(), err.string(), nullptr, 30);
+    if (!r.started) return "pdftoppm non si avvia (" + exe + "). " + fix;
+    // L'elenco delle opzioni dice se è compilato con il supporto JPEG
+    if ((read_file(out) + read_file(err)).find("-jpeg") == std::string::npos)
+        return "Il pdftoppm nel PATH (" + exe + ") non produce JPEG: Claude Code crede ogni PDF protetto da password. " + fix;
+    return "";
+}
+
 } // namespace st::ai

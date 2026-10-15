@@ -125,6 +125,9 @@ void draw_start(double now) {
         }
     } else if (app->claude_version.empty()) {
         ui::text("Claude Code non trovato: serve per creare i world. Controlla in Settings.", 60, by, 20, col::orange);
+    } else if (!app->pdf_problem.empty()) {
+        ui::text("Claude Code non riesce a leggere i PDF: il Demiurgo creerebbe world vuoti. Dettagli in Settings.", 60, by, 20,
+                 col::orange);
     }
 }
 
@@ -156,11 +159,33 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
     app->scroll = std::clamp(app->scroll - GetMouseWheelMove() * 40, 0.f, std::max(0.f, content - (H - top - 30)));
     BeginScissorMode(0, int(top), int(W), int(H - top));
     float y = top - app->scroll;
+    double now = now_s();
+    std::string to_delete, to_delete_name; // si elimina dopo il ciclo: la lista punta dentro app->worlds
     for (const WorldEntry* wp : list) {
         const WorldEntry& w = *wp;
         Rectangle r{40, y, W - 80, card_h};
-        bool hover = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), r) && GetMousePosition().y > top;
+        // x in alto a destra: il primo clic chiede conferma, il secondo elimina
+        bool confirming = app->confirm_dir == w.dir && now < app->confirm_until;
+        Rectangle xr = confirming ? Rectangle{r.x + r.width - 238, r.y + 10, 228, 36} : Rectangle{r.x + r.width - 46, r.y + 10, 36, 36};
+        bool mouse_in = ui::input_enabled() && GetMousePosition().y > top;
+        bool hover_x = mouse_in && CheckCollisionPointRec(GetMousePosition(), xr);
+        bool hover = mouse_in && CheckCollisionPointRec(GetMousePosition(), r) && !hover_x;
         ui::panel(r, hover ? col::panel_hi : col::panel);
+        if (confirming) {
+            if (btn(xr, "SICURO? ELIMINA", true, col::red, 18)) to_delete = w.dir, to_delete_name = w.name;
+        } else {
+            DrawRectangleRounded(xr, 0.3f, 6, hover_x ? col::red : col::panel_hi);
+            ui::text_center("x", xr.x + xr.width / 2, xr.y + 4, 24, hover_x ? col::text : col::dim, true);
+            if (hover_x) {
+                SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+                if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+                    PlaySound(app->snd.click);
+                    app->confirm_dir = w.dir;
+                    app->confirm_until = now + 3;
+                }
+            }
+        }
+        float rx = r.x + r.width - (confirming ? 252 : 60); // margine destro libero dalla x
         ui::text(w.name, r.x + 24, r.y + 16, 30, col::text, true);
         if (w.built) {
             float pct = float(w.platinum);
@@ -171,9 +196,9 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
             ui::text(info, r.x + 24, r.y + 56, 18, col::dim);
             ui::progress_bar({r.x + 24, r.y + 86, r.width - 160, 12}, pct, col::gold);
             ui::text_right(ui::fmt_num(pct * 100, 1) + "%", r.x + r.width - 24, r.y + 78, 24, col::gold, true);
-            if (w.parked) ui::text_right("salvata a un checkpoint", r.x + r.width - 24, r.y + 20, 18, col::green);
-            else if (w.dead_god) ui::text_right("DEAD GOD", r.x + r.width - 24, r.y + 18, 22, col::gold, true);
-            else if (w.plat) ui::text_right("PLATINO", r.x + r.width - 24, r.y + 18, 22, col::purple, true);
+            if (w.parked) ui::text_right("salvata a un checkpoint", rx, r.y + 20, 18, col::green);
+            else if (w.dead_god) ui::text_right("DEAD GOD", rx, r.y + 18, 22, col::gold, true);
+            else if (w.plat) ui::text_right("PLATINO", rx, r.y + 18, 22, col::purple, true);
         } else {
             ai::Status s = demiurge_status(w.dir);
             std::string info;
@@ -198,6 +223,13 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
         y += card_h + gap;
     }
     EndScissorMode();
+    if (!to_delete.empty()) {
+        app->confirm_dir.clear();
+        app->confirm_until = 0;
+        std::string error;
+        if (delete_world(to_delete, &error)) show_toast("Eliminato: " + to_delete_name);
+        else show_toast(error, 5);
+    }
 }
 
 // ---------------------------------------------------------------- dettaglio di un world
@@ -275,6 +307,22 @@ void draw_world_detail(double now) {
     if (!open_world(dir)) {
         draw_title(fs::path(dir).filename().string(), "World non leggibile");
         ui::text(app->world_error, 44, 150, 20, col::red);
+        bool confirming = app->confirm_dir == dir && now < app->confirm_until;
+        if (btn({40, H - 100, confirming ? 340.f : 260.f, 60}, confirming ? "SICURO? ELIMINA" : "ELIMINA", true,
+                confirming ? col::red : col::panel_hi, 22)) {
+            if (confirming) {
+                std::string error, back = dir;
+                if (delete_world(back, &error)) {
+                    show_toast("Eliminato");
+                    go(quick ? Screen::QuickPlay : Screen::Worlds);
+                } else {
+                    show_toast(error, 5);
+                }
+            } else {
+                app->confirm_dir = dir;
+                app->confirm_until = now + 3;
+            }
+        }
         return;
     }
     const World& w = app->world;
@@ -626,8 +674,9 @@ void draw_new_world(double now) {
                      "è una copia dentro il world.",
                      x, y, W - 80, 17, col::dim);
 
-    bool ok = !f.name.text.empty() && app->material_files > 0 && !app->claude_version.empty();
+    bool ok = !f.name.text.empty() && app->material_files > 0 && !app->claude_version.empty() && app->pdf_problem.empty();
     float by = H - 100;
+    if (!app->pdf_problem.empty()) ui::text_wrapped(app->pdf_problem, 40, by - 56, W - 80, 17, col::orange, 2);
     if (btn({40, by, 380, 64}, "EVOCA IL DEMIURGO", ok, col::purple, 26)) {
         ai::WorldMeta meta;
         meta.name = f.name.text;
@@ -727,9 +776,16 @@ void draw_settings(double now) {
         s.claude_command = app->claude_field.text.empty() ? "claude" : app->claude_field.text;
         save_settings_now();
     }
-    if (btn({cx + 316, y, 140, 44}, "VERIFICA", true, col::blue, 18)) app->claude_version = ai::claude_version(s.claude_command);
+    if (btn({cx + 316, y, 140, 44}, "VERIFICA", true, col::blue, 18)) {
+        app->claude_version = ai::claude_version(s.claude_command);
+        app->pdf_problem = ai::pdf_render_problem();
+    }
     ui::text(app->claude_version.empty() ? "non trovato" : app->claude_version, cx + 472, y + 12, 18,
              app->claude_version.empty() ? col::orange : col::green);
+    y += row;
+    label("Lettura dei PDF", "pdftoppm di Poppler, usato da Claude Code");
+    if (app->pdf_problem.empty()) ui::text("OK", cx, y + 8, 18, col::green);
+    else y += ui::text_wrapped(app->pdf_problem, cx, y + 8, W - cx - 40, 17, col::orange, 3) - 24;
     y += row + 10;
 
     ui::text("Il Demiurgo", x, y, 26, col::purple, true);

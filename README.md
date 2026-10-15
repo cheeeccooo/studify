@@ -28,7 +28,8 @@ Clona o copia la cartella, poi:
 | Linux (apt, dnf, pacman) | `./install.sh` | `./play.sh` |
 | Windows | doppio clic su `install.bat` | doppio clic su `play.bat` |
 
-L'installer aggiunge solo ciò che manca: compilatore C++, CMake, TeX Live, Claude Code. Poi compila il gioco
+L'installer aggiunge solo ciò che manca: compilatore C++, CMake, TeX Live, Poppler (`pdftoppm`, con cui Claude Code
+legge le pagine dei PDF), Claude Code. Poi compila il gioco
 (la prima volta scarica raylib, nlohmann/json e PDFium, circa un minuto) e lancia i test. Si può rilanciare quando si vuole.
 Dopo l'installazione, lancia `claude` una volta in un terminale per fare il login.
 
