@@ -52,8 +52,7 @@ struct RouletteAnim {
 };
 
 struct WheelAnim {
-    std::vector<WheelBet> bets; // fiches sul tavolo
-    std::vector<WheelBet> last; // quelle dell'ultimo giro (per rimetterle)
+    std::vector<WheelBet> bets; // fiches sul tavolo: restano lì, giro dopo giro, finché non si tolgono
     double t0 = -1;             // inizio del giro
     float wheel0 = 0, wheel1 = 0; // rotazione della ruota (radianti)
     float ball1 = 0;              // angolo finale della pallina
@@ -897,8 +896,6 @@ void wheel_go(double now) {
     int won = wheel_spin(app->game, wh.bets, &n, &loot);
     if (won < 0) return;
     wh.number = n, wh.won = won, wh.staked = total, wh.shown = false;
-    wh.last = wh.bets;
-    wh.bets.clear();
     wh.t0 = now;
     wh.wheel0 = std::fmod(wh.wheel1, 2 * PI);
     wh.wheel1 = wh.wheel0 + 2 * PI * 2.5f + float(GetRandomValue(0, 360)) * DEG2RAD;
@@ -999,9 +996,9 @@ void draw_wheel_game(Rectangle a, double now) {
     if (btn({bx, y - 4, 200, 50}, total ? "GIRA  ·  " + std::to_string(total) + " coins" : "GIRA", can, col::green, 18) ||
         (can && IsKeyPressed(KEY_SPACE)))
         wheel_go(now);
-    bool again = !spinning && wh.bets.empty() && !wh.last.empty() && r.coins >= staked(wh.last);
-    if (btn({bx + 210, y - 4, 120, 50}, "RIPUNTA", again, col::panel_hi, 16)) wh.bets = wh.last;
-    if (btn({bx + 340, y - 4, 100, 50}, "TOGLI", !spinning && !wh.bets.empty(), col::panel_hi, 16)) wh.bets.clear();
+    if (btn({bx + 210, y - 4, 120, 50}, "TOGLI", !spinning && !wh.bets.empty(), col::panel_hi, 16)) wh.bets.clear();
+    if (!wh.bets.empty() && r.coins < total && !spinning)
+        ui::text("Non bastano le coins per rigiocare queste fiches", bx, y + 52, 14, col::orange);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1087,11 +1084,12 @@ void casino_demo(const std::string& what, double now) {
             c.chick.hit = true, c.chick.from = 3, c.chick.to = 4, c.chick.t0 = now;
             app->game.run.mini = 0;
         }
-    } else if (what == "wheel" || what == "wheelspin") {
+    } else if (what == "wheel" || what == "wheelspin" || what == "wheelmid") {
         c.view = View::Wheel;
         c.wheel.bets = {{WheelBetKind::Red, 0, 5}, {WheelBetKind::Number, 17, 3}, {WheelBetKind::Dozen2, 0, 1}};
         c.wheel.history = {17, 0, 32, 5};
         if (what == "wheelspin") wheel_go(now - 6); // giro già finito: si vede il risultato
+        if (what == "wheelmid") wheel_go(now - 1.5);
     } else if (what == "roulette" || what == "roulettebang") {
         c.view = View::Roulette;
         c.bet = 5;
