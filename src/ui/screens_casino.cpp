@@ -10,7 +10,7 @@ namespace sapp {
 
 namespace {
 
-enum class View { Lobby, Slot, Chicken, Aviator };
+enum class View { Lobby, Slot, Chicken, Aviator, Roulette, Wheel };
 
 struct SlotAnim {
     double t0 = -1;             // inizio del giro (-1: fermo)
@@ -41,12 +41,36 @@ struct PlaneAnim {
     std::deque<double> history;
 };
 
+struct RouletteAnim {
+    double spin_t0 = -1;  // il tamburo che gira all'inizio
+    float spin_from = 0, spin_to = 0;
+    double pull_t0 = -1;  // il grilletto
+    float angle = 0;      // rotazione del tamburo (gradi)
+    bool bang = false;
+    std::string msg;
+    Color msg_col = col::text;
+};
+
+struct WheelAnim {
+    std::vector<WheelBet> bets; // fiches sul tavolo
+    std::vector<WheelBet> last; // quelle dell'ultimo giro (per rimetterle)
+    double t0 = -1;             // inizio del giro
+    float wheel0 = 0, wheel1 = 0; // rotazione della ruota (radianti)
+    float ball1 = 0;              // angolo finale della pallina
+    int number = -1;              // uscito (si mostra a fine giro)
+    int won = 0, staked = 0;
+    bool shown = true;
+    std::deque<int> history;
+};
+
 struct Casino {
     View view = View::Lobby;
     int bet = 3;
     SlotAnim slot;
     ChickenAnim chick;
     PlaneAnim plane;
+    RouletteAnim roul;
+    WheelAnim wheel;
     std::string text, loot; // esito dei mendicanti
 };
 
@@ -597,6 +621,390 @@ void draw_aviator(Rectangle a, double now) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// La roulette russa
+
+// Il tamburo visto di fronte: sei camere, quella in alto è sotto il cane
+void draw_cylinder(Vector2 c, float R, float angle_deg, int empty_shown, bool bullet_up, float flash) {
+    Color steel{150, 150, 160, 255}, dark{70, 70, 80, 255};
+    DrawCircleV({c.x + 4, c.y + 6}, R, Fade(BLACK, 0.4f));
+    DrawCircleV(c, R, steel);
+    DrawRing(c, R - 6, R, 0, 360, 48, dark);
+    for (int i = 0; i < kRouletteChambers; ++i) { // scanalature tra le camere
+        float a = (angle_deg + 30 + 60.f * float(i)) * DEG2RAD - PI / 2;
+        DrawCircleV({c.x + std::cos(a) * R * 0.98f, c.y + std::sin(a) * R * 0.98f}, R * 0.13f, col::panel);
+    }
+    for (int i = 0; i < kRouletteChambers; ++i) {
+        float a = (angle_deg + 60.f * float(i)) * DEG2RAD - PI / 2;
+        Vector2 h{c.x + std::cos(a) * R * 0.56f, c.y + std::sin(a) * R * 0.56f};
+        DrawCircleV(h, R * 0.22f, Color{25, 22, 26, 255});
+        DrawRing(h, R * 0.2f, R * 0.24f, 0, 360, 24, Color{110, 110, 120, 255});
+        bool up = std::fabs(std::fmod(angle_deg + 60.f * float(i) + 3600.f, 360.f)) < 1.f;
+        if (up && bullet_up) { // il fondello del proiettile
+            DrawCircleV(h, R * 0.17f, Color{210, 160, 60, 255});
+            DrawCircleV(h, R * 0.06f, Color{150, 100, 40, 255});
+        }
+    }
+    DrawCircleV(c, R * 0.16f, dark);
+    DrawCircleV(c, R * 0.07f, steel);
+    (void)empty_shown;
+    // Il segno della camera che sparerà
+    tri({c.x, c.y - R - 6}, {c.x - 12, c.y - R - 26}, {c.x + 12, c.y - R - 26}, col::red);
+    if (flash > 0) DrawCircleV({c.x, c.y - R * 0.56f}, R * 0.6f * flash, Fade(Color{255, 220, 120, 255}, flash));
+}
+
+// La rivoltella di lato: il cane si alza e cade, dalla canna esce la fiammata
+void draw_revolver(Vector2 p, float z, float hammer, float flash) {
+    Color steel{160, 160, 170, 255}, dark{60, 60, 70, 255}, wood{120, 70, 40, 255};
+    DrawRectangleRounded({p.x - z * 0.2f, p.y - z * 0.18f, z * 1.5f, z * 0.2f}, 0.4f, 6, steel); // canna
+    DrawRectangleRec({p.x + z * 1.15f, p.y - z * 0.26f, z * 0.08f, z * 0.08f}, dark);            // mirino
+    DrawRectangleRounded({p.x - z * 0.55f, p.y - z * 0.28f, z * 0.6f, z * 0.42f}, 0.25f, 6, steel); // tamburo
+    for (int i = 0; i < 3; ++i)
+        DrawLineEx({p.x - z * 0.5f, p.y - z * 0.16f + float(i) * z * 0.12f}, {p.x, p.y - z * 0.16f + float(i) * z * 0.12f}, 2, dark);
+    DrawRectangleRounded({p.x - z * 0.8f, p.y - z * 0.26f, z * 0.3f, z * 0.36f}, 0.3f, 6, steel); // telaio
+    // impugnatura
+    tri({p.x - z * 0.82f, p.y + z * 0.05f}, {p.x - z * 0.5f, p.y + z * 0.08f}, {p.x - z * 0.98f, p.y + z * 0.75f}, wood);
+    tri({p.x - z * 0.5f, p.y + z * 0.08f}, {p.x - z * 0.7f, p.y + z * 0.78f}, {p.x - z * 0.98f, p.y + z * 0.75f}, wood);
+    DrawRing({p.x - z * 0.38f, p.y + z * 0.2f}, z * 0.1f, z * 0.14f, 0, 360, 20, dark); // ponticello
+    DrawLineEx({p.x - z * 0.38f, p.y + z * 0.1f}, {p.x - z * 0.42f, p.y + z * 0.24f}, 3, dark); // grilletto
+    // il cane: alzato (hammer = 1) o abbattuto (0)
+    float ang = (-20.f - 55.f * hammer) * DEG2RAD;
+    Vector2 piv{p.x - z * 0.72f, p.y - z * 0.22f};
+    Vector2 tip{piv.x + std::cos(ang + PI) * z * 0.28f, piv.y + std::sin(ang + PI) * z * 0.28f};
+    DrawLineEx(piv, tip, z * 0.07f, dark);
+    if (flash > 0) {
+        Vector2 m{p.x + z * 1.32f, p.y - z * 0.08f};
+        for (int i = 0; i < 8; ++i) {
+            float a = float(i) * PI / 4 + 0.3f;
+            tri(m, {m.x + std::cos(a - 0.2f) * z * 0.15f, m.y + std::sin(a - 0.2f) * z * 0.15f},
+                {m.x + std::cos(a) * z * 0.5f * flash, m.y + std::sin(a) * z * 0.5f * flash}, Color{255, 200, 80, 255});
+        }
+        DrawCircleV(m, z * 0.16f * flash, Color{255, 245, 200, 255});
+    }
+}
+
+void draw_roulette(Rectangle a, double now) {
+    Casino& c = cas();
+    RouletteAnim& ro = c.roul;
+    Run& r = app->game.run;
+    bool spinning = ro.spin_t0 >= 0 && now - ro.spin_t0 < 1.6;
+    bool pulling = ro.pull_t0 >= 0 && now - ro.pull_t0 < (ro.bang ? 1.2 : 0.45);
+    bool busy = spinning || pulling;
+    bool playing = r.mini == 3;
+
+    ui::text("ROULETTE RUSSA", a.x + 24, a.y + 18, 34, kCasino, true);
+    ui::text("Un colpo in sei camere. Più tiri, più vinci.", a.x + 300, a.y + 30, 16, col::dim);
+    back_to_lobby(a.x + a.width - 224, a.y + 16, !playing && !busy);
+
+    // Moltiplicatori
+    float cx0 = a.x + 24;
+    for (int k = 1; k < kRouletteChambers; ++k) {
+        bool next = playing && k == r.mini_lane + 1, passed = playing && k <= r.mini_lane;
+        Rectangle chip{cx0 + float(k - 1) * 96, a.y + 70, 88, 30};
+        DrawRectangleRounded(chip, 0.4f, 6, passed ? Color{60, 120, 70, 255} : next ? col::gold : col::panel_hi);
+        ui::text_center(fmt_x(roulette_multiplier(k)), chip.x + chip.width / 2, chip.y + 6, 16, next ? kInk : col::text, true);
+    }
+
+    // Rotazione del tamburo: giro iniziale, poi 60 gradi a ogni colpo a vuoto
+    float angle = ro.angle;
+    if (spinning) {
+        float t = float(now - ro.spin_t0) / 1.6f;
+        float e = 1 - (1 - t) * (1 - t) * (1 - t);
+        angle = ro.spin_from + (ro.spin_to - ro.spin_from) * e;
+    } else if (ro.spin_t0 >= 0) {
+        ro.angle = angle = ro.spin_to;
+        ro.spin_t0 = -1;
+    }
+    float hammer = playing && !pulling ? 1.f : 0.f, flash = 0;
+    bool bullet_up = false;
+    if (ro.pull_t0 >= 0) {
+        float t = float(now - ro.pull_t0);
+        hammer = t < 0.12f ? 1 - t / 0.12f : 0;
+        if (ro.bang) {
+            flash = t > 0.12f && t < 0.6f ? 1 - (t - 0.12f) / 0.48f : 0;
+            bullet_up = true;
+        } else if (t > 0.15f && t < 0.45f) {
+            angle = ro.angle - 60.f * (1 - (t - 0.15f) / 0.3f);
+        } else if (t >= 0.45f) {
+            hammer = playing ? 1.f : 0.f;
+        }
+        if (!pulling && !ro.bang) ro.pull_t0 = -1;
+    }
+    float shake = flash > 0 ? std::sin(float(now) * 90) * 8 * flash : 0;
+    Rectangle stage{a.x + 24, a.y + 112, a.width - 48, a.height - 112 - 150};
+    DrawRectangleRounded(stage, 0.04f, 6, Color{30, 18, 20, 255});
+    float R = std::min(stage.height * 0.36f, 120.f);
+    draw_cylinder({stage.x + stage.width * 0.27f + shake, stage.y + stage.height / 2 + 10}, R, angle, r.mini_lane, bullet_up, flash);
+    draw_revolver({stage.x + stage.width * 0.6f + shake, stage.y + stage.height * 0.38f},
+                  std::min({stage.width * 0.26f, stage.height * 0.6f, 200.f}), hammer, flash);
+    if (ro.bang && ro.pull_t0 >= 0) {
+        if (flash > 0) DrawRectangleRec(stage, Fade(col::red, 0.35f * flash));
+        ui::text_center("BANG!", stage.x + stage.width / 2, stage.y + 14, 48, col::red, true);
+    } else if (ro.pull_t0 >= 0 && !ro.bang && now - ro.pull_t0 < 0.6) {
+        ui::text_center("click", stage.x + stage.width * 0.62f, stage.y + 18, 26, col::dim, true);
+    }
+
+    // Comandi
+    float y = stage.y + stage.height + 22;
+    draw_bet_chips(a.x + 24, y, !playing && !busy);
+    float bx = a.x + 24 + 80 + 54 * 4 + 16;
+    if (!playing) {
+        bool can = !busy && r.coins >= c.bet;
+        if (btn({bx, y - 4, 300, 50}, "GIRA IL TAMBURO  ·  punta " + std::to_string(c.bet), can, col::green, 18) ||
+            (can && IsKeyPressed(KEY_SPACE))) {
+            if (roulette_start(app->game, c.bet)) {
+                float base = std::fmod(ro.angle, 360.f);
+                ro = RouletteAnim{};
+                ro.spin_t0 = now, ro.spin_from = base, ro.spin_to = 360.f * 4 + 60.f * float(GetRandomValue(0, 5));
+                ro.msg = "Il tamburo gira... nessuno sa dov'è il colpo.", ro.msg_col = col::dim;
+                PlaySound(app->snd.click);
+                save_all();
+            }
+        }
+    } else {
+        bool more = r.mini_lane < kRouletteChambers - 1;
+        if (btn({bx, y - 4, 200, 50}, more ? "TIRA  ·  " + fmt_x(roulette_multiplier(r.mini_lane + 1)) : "BASTA COSÌ", more && !busy,
+                col::red, 18) ||
+            (more && !busy && IsKeyPressed(KEY_SPACE))) {
+            std::vector<Event> events;
+            int bet = r.mini_bet;
+            int res = roulette_pull(app->game, &events);
+            ro.pull_t0 = now, ro.bang = res == 0;
+            if (res == 0) {
+                ro.msg = "BANG! Persi " + std::to_string(bet) + " coins e un cuore.", ro.msg_col = col::red;
+                bool died = false;
+                for (const auto& e : events) died = died || e.type == EventType::Death;
+                if (died) ro.msg = "BANG! Era l'ultimo cuore.";
+            } else {
+                ro.angle += 60;
+                ro.msg = "Click. Salvo: " + fmt_x(roulette_multiplier(r.mini_lane)), ro.msg_col = col::green;
+                PlaySound(app->snd.click);
+            }
+            handle_events(events);
+            save_all();
+        }
+        int value = int(std::floor(r.mini_bet * roulette_multiplier(r.mini_lane)));
+        if (btn({bx + 210, y - 4, 230, 50}, "INCASSA  " + std::to_string(value) + " coins", r.mini_lane > 0 && !busy, col::green, 18) ||
+            (r.mini_lane > 0 && !busy && enter_pressed())) {
+            int won = roulette_cashout(app->game, nullptr);
+            ro.msg = "Incassati " + std::to_string(won) + " coins. Meglio fermarsi.", ro.msg_col = col::gold;
+            ro.bang = false, ro.pull_t0 = -1;
+            PlaySound(app->snd.coin);
+            save_all();
+        }
+    }
+    if (!busy && ro.bang) ro.pull_t0 = -1;
+    if (!ro.msg.empty()) ui::text(ro.msg, a.x + 24, y + 56, 19, ro.msg_col, true);
+    ui::text_right("Con il BANG perdi anche un cuore intero: con l'ultimo si muore", a.x + a.width - 24, y + 60, 15, col::red);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// La roulette
+
+constexpr float kWheelSpin = 4.5f;
+constexpr Color kFelt{20, 95, 55, 255};
+constexpr Color kRed{200, 30, 40, 255};
+constexpr Color kBlack{25, 22, 26, 255};
+
+Color pocket_color(int n) { return n == 0 ? Color{30, 150, 70, 255} : wheel_red(n) ? kRed : kBlack; }
+
+float ease_cubic(float t) { return 1 - (1 - t) * (1 - t) * (1 - t); }
+
+void draw_wheel(Vector2 c, float R, float rot, float ball_ang, float ball_r, bool ball) {
+    float step = 2 * PI / 37;
+    DrawCircleV({c.x + 5, c.y + 7}, R + 14, Fade(BLACK, 0.4f));
+    DrawCircleV(c, R + 14, Color{110, 65, 35, 255}); // bordo di legno
+    DrawRing(c, R + 10, R + 14, 0, 360, 72, Color{80, 45, 25, 255});
+    for (int i = 0; i < 37; ++i) {
+        float a0 = rot + float(i) * step - step / 2, a1 = a0 + step;
+        DrawRing(c, R * 0.62f, R, a0 * RAD2DEG, a1 * RAD2DEG, 4, pocket_color(kWheelOrder[i]));
+        float am = (a0 + a1) / 2;
+        Vector2 tp{c.x + std::cos(am) * R * 0.86f, c.y + std::sin(am) * R * 0.86f};
+        std::string s = std::to_string(kWheelOrder[i]);
+        Vector2 m = ui::measure(s, 12, true);
+        ui::text(s, tp.x - m.x / 2, tp.y - m.y / 2, 12, WHITE, true);
+        DrawLineEx({c.x + std::cos(a0) * R * 0.62f, c.y + std::sin(a0) * R * 0.62f}, {c.x + std::cos(a0) * R, c.y + std::sin(a0) * R}, 1,
+                   Color{200, 170, 90, 255});
+    }
+    DrawCircleV(c, R * 0.62f, Color{120, 75, 40, 255});
+    DrawCircleV(c, R * 0.42f, Color{90, 55, 30, 255});
+    for (int k = 0; k < 4; ++k) { // la croce al centro
+        float a = rot + float(k) * PI / 2;
+        DrawLineEx(c, {c.x + std::cos(a) * R * 0.38f, c.y + std::sin(a) * R * 0.38f}, 5, Color{210, 180, 90, 255});
+    }
+    DrawCircleV(c, R * 0.1f, Color{230, 200, 110, 255});
+    if (ball) {
+        Vector2 b{c.x + std::cos(ball_ang) * ball_r, c.y + std::sin(ball_ang) * ball_r};
+        DrawCircleV({b.x + 2, b.y + 2}, 7, Fade(BLACK, 0.4f));
+        DrawCircleV(b, 7, Color{245, 245, 245, 255});
+        DrawCircleV({b.x - 2, b.y - 2}, 2.5f, WHITE);
+    }
+}
+
+// Il tavolo: celle cliccabili. Ritorna la puntata della cella cliccata (amount 0 se nessuna)
+struct Cell {
+    Rectangle r;
+    WheelBet bet;
+    std::string label;
+    Color c;
+};
+
+std::vector<Cell> table_cells(Rectangle t) {
+    std::vector<Cell> cells;
+    float cw = t.width / 13, ch = 34;
+    cells.push_back({{t.x, t.y, cw, ch * 3}, {WheelBetKind::Number, 0, 0}, "0", pocket_color(0)});
+    for (int n = 1; n <= 36; ++n) {
+        int col = (n - 1) / 3, row = 2 - (n - 1) % 3; // come sul tappeto vero: 3 in alto
+        cells.push_back({{t.x + cw * float(col + 1), t.y + ch * float(row), cw, ch}, {WheelBetKind::Number, n, 0}, std::to_string(n),
+                         pocket_color(n)});
+    }
+    float y = t.y + ch * 3, w4 = cw * 4;
+    const char* dz[] = {"1ª 12", "2ª 12", "3ª 12"};
+    WheelBetKind dk[] = {WheelBetKind::Dozen1, WheelBetKind::Dozen2, WheelBetKind::Dozen3};
+    for (int i = 0; i < 3; ++i) cells.push_back({{t.x + cw + w4 * float(i), y, w4, ch}, {dk[i], 0, 0}, dz[i], kFelt});
+    y += ch;
+    float w2 = cw * 2;
+    struct O { WheelBetKind k; const char* l; Color c; };
+    O outs[] = {{WheelBetKind::Low, "1-18", kFelt},  {WheelBetKind::Even, "PARI", kFelt},   {WheelBetKind::Red, "ROSSO", kRed},
+                {WheelBetKind::Black, "NERO", kBlack}, {WheelBetKind::Odd, "DISPARI", kFelt}, {WheelBetKind::High, "19-36", kFelt}};
+    for (int i = 0; i < 6; ++i) cells.push_back({{t.x + cw + w2 * float(i), y, w2, ch}, {outs[i].k, 0, 0}, outs[i].l, outs[i].c});
+    return cells;
+}
+
+bool same_spot(const WheelBet& a, const WheelBet& b) {
+    return a.kind == b.kind && (a.kind != WheelBetKind::Number || a.number == b.number);
+}
+
+int staked(const std::vector<WheelBet>& bets) {
+    int s = 0;
+    for (const auto& b : bets) s += b.amount;
+    return s;
+}
+
+void draw_chip(Vector2 p, int amount) {
+    Color c = amount >= 10 ? col::purple : amount >= 5 ? col::blue : amount >= 3 ? col::orange : col::text;
+    DrawCircleV({p.x + 1, p.y + 2}, 11, Fade(BLACK, 0.5f));
+    DrawCircleV(p, 11, c);
+    DrawRing(p, 7, 9, 0, 360, 20, WHITE);
+    std::string s = std::to_string(amount);
+    Vector2 m = ui::measure(s, 11, true);
+    ui::text(s, p.x - m.x / 2, p.y - m.y / 2, 11, kInk, true);
+}
+
+void wheel_go(double now) {
+    WheelAnim& wh = cas().wheel;
+    int n = 0, total = staked(wh.bets);
+    std::vector<Offer> loot;
+    int won = wheel_spin(app->game, wh.bets, &n, &loot);
+    if (won < 0) return;
+    wh.number = n, wh.won = won, wh.staked = total, wh.shown = false;
+    wh.last = wh.bets;
+    wh.bets.clear();
+    wh.t0 = now;
+    wh.wheel0 = std::fmod(wh.wheel1, 2 * PI);
+    wh.wheel1 = wh.wheel0 + 2 * PI * 2.5f + float(GetRandomValue(0, 360)) * DEG2RAD;
+    int idx = int(std::find(std::begin(kWheelOrder), std::end(kWheelOrder), n) - std::begin(kWheelOrder));
+    wh.ball1 = wh.wheel1 + float(idx) * 2 * PI / 37; // la pallina finisce nella casella del numero
+    PlaySound(app->snd.click);
+    save_all();
+}
+
+void draw_wheel_game(Rectangle a, double now) {
+    Casino& c = cas();
+    WheelAnim& wh = c.wheel;
+    Run& r = app->game.run;
+    bool spinning = wh.t0 >= 0 && now - wh.t0 < kWheelSpin;
+    if (wh.t0 >= 0 && !spinning && !wh.shown) {
+        wh.shown = true;
+        wh.history.push_front(wh.number);
+        if (wh.history.size() > 12) wh.history.pop_back();
+        PlaySound(wh.won > 0 ? app->snd.coin : app->snd.click);
+        if (wh.won >= 30) spawn_confetti(100);
+    }
+
+    ui::text("ROULETTE", a.x + 24, a.y + 18, 34, kCasino, true);
+    ui::text("Metti le fiches e gira: lo 0 batte le chance semplici.", a.x + 200, a.y + 30, 15, col::dim);
+    back_to_lobby(a.x + a.width - 224, a.y + 16, !spinning);
+
+    // Ultimi numeri usciti
+    float hx = a.x + 24;
+    for (int n : wh.history) {
+        DrawRectangleRounded({hx, a.y + 66, 30, 24}, 0.3f, 4, pocket_color(n));
+        ui::text_center(std::to_string(n), hx + 15, a.y + 70, 14, WHITE, true);
+        hx += 34;
+    }
+
+    // La ruota
+    float R = std::min(150.f, (a.height - 260) / 2);
+    Vector2 wc{a.x + 24 + R + 16, a.y + 104 + R + 16};
+    float rot = wh.wheel1, ball_ang = wh.ball1, ball_r = R * 0.72f;
+    bool ball = wh.t0 >= 0;
+    if (spinning) {
+        float t = float(now - wh.t0) / kWheelSpin, e = ease_cubic(t);
+        rot = wh.wheel0 + (wh.wheel1 - wh.wheel0) * e;
+        // La pallina gira al contrario sul bordo e scende nella casella solo alla fine, con qualche rimbalzo
+        ball_ang = wh.ball1 + (1 - ease_cubic(std::min(1.f, t * 1.08f))) * 2 * PI * 6;
+        float drop = std::clamp((t - 0.62f) / 0.3f, 0.f, 1.f);
+        ball_r = R * (0.95f - 0.23f * drop) + std::sin(t * 60) * 5 * drop * (1 - drop) * 4;
+    }
+    draw_wheel(wc, R, rot, ball_ang, ball_r, ball);
+
+    // Il tavolo
+    float tx = wc.x + R + 34;
+    Rectangle t{tx, a.y + 110, a.x + a.width - 24 - tx, 0};
+    auto cells = table_cells(t);
+    for (const Cell& cell : cells) {
+        DrawRectangleRec(cell.r, cell.c);
+        DrawRectangleLinesEx(cell.r, 1, Color{230, 220, 190, 160});
+        bool hover = ui::input_enabled() && !spinning && CheckCollisionPointRec(GetMousePosition(), cell.r);
+        if (hover) DrawRectangleRec(cell.r, Fade(WHITE, 0.18f));
+        bool hit = wh.shown && wh.number >= 0 && wheel_payout({cell.bet.kind, cell.bet.number, 1}, wh.number) > 0;
+        if (hit && !spinning) DrawRectangleLinesEx(cell.r, 3, col::gold);
+        Vector2 m = ui::measure(cell.label, 14, true);
+        ui::text(cell.label, cell.r.x + (cell.r.width - m.x) / 2, cell.r.y + (cell.r.height - m.y) / 2, 14, WHITE, true);
+        if (hover) {
+            ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+            bool add = IsMouseButtonReleased(MOUSE_BUTTON_LEFT), remove = IsMouseButtonReleased(MOUSE_BUTTON_RIGHT);
+            if (add && r.coins - staked(wh.bets) >= c.bet) {
+                auto it = std::find_if(wh.bets.begin(), wh.bets.end(), [&](const WheelBet& b) { return same_spot(b, cell.bet); });
+                if (it != wh.bets.end()) it->amount += c.bet;
+                else wh.bets.push_back({cell.bet.kind, cell.bet.number, c.bet});
+                PlaySound(app->snd.click);
+            }
+            if (remove)
+                wh.bets.erase(std::remove_if(wh.bets.begin(), wh.bets.end(), [&](const WheelBet& b) { return same_spot(b, cell.bet); }),
+                              wh.bets.end());
+        }
+    }
+    for (const auto& b : wh.bets)
+        for (const Cell& cell : cells)
+            if (same_spot(b, cell.bet)) draw_chip({cell.r.x + cell.r.width - 12, cell.r.y + cell.r.height / 2}, b.amount);
+    float ty = t.y + 34 * 5 + 12;
+    ui::text("Clic: metti una fiche  ·  clic destro: toglila  ·  numero 35 a 1, dozzina 2 a 1, il resto 1 a 1", t.x, ty, 13, col::dim);
+
+    // Risultato
+    if (wh.shown && wh.number >= 0 && !spinning) {
+        std::string s = "Uscito " + std::to_string(wh.number) + (wh.number == 0 ? " VERDE" : wheel_red(wh.number) ? " ROSSO" : " NERO");
+        s += wh.won > 0 ? "  ·  vinci " + std::to_string(wh.won) + " coins" : "  ·  persi " + std::to_string(wh.staked) + " coins";
+        ui::text(s, t.x, ty + 26, 20, wh.won > 0 ? col::gold : col::dim, true);
+    } else if (spinning) {
+        ui::text("Rien ne va plus...", t.x, ty + 26, 20, col::dim, true);
+    }
+
+    // Comandi
+    float y = a.y + a.height - 70;
+    draw_bet_chips(a.x + 24, y, !spinning);
+    float bx = a.x + 24 + 80 + 54 * 4 + 16;
+    int total = staked(wh.bets);
+    bool can = !spinning && total > 0 && r.coins >= total;
+    if (btn({bx, y - 4, 200, 50}, total ? "GIRA  ·  " + std::to_string(total) + " coins" : "GIRA", can, col::green, 18) ||
+        (can && IsKeyPressed(KEY_SPACE)))
+        wheel_go(now);
+    bool again = !spinning && wh.bets.empty() && !wh.last.empty() && r.coins >= staked(wh.last);
+    if (btn({bx + 210, y - 4, 120, 50}, "RIPUNTA", again, col::panel_hi, 16)) wh.bets = wh.last;
+    if (btn({bx + 340, y - 4, 100, 50}, "TOGLI", !spinning && !wh.bets.empty(), col::panel_hi, 16)) wh.bets.clear();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Ingresso
 
 void draw_lobby(Rectangle a) {
@@ -607,32 +1015,38 @@ void draw_lobby(Rectangle a) {
              col::dim);
     struct Game { const char* name; const char* desc; };
     Game games[] = {
-        {"Slot machine", "Tira la leva: tre simboli uguali e vinci coins, un sacchetto, una chiave o una bomba. 777 è una cassa."},
-        {"Il pollo", "Attraversa la strada corsia per corsia: il moltiplicatore sale finché non incassi... o passa una macchina."},
-        {"L'aereo", "Decolla e il moltiplicatore cresce. Incassa prima che l'aereo voli via, o perdi la puntata."},
+        {"Slot machine", "Tre simboli uguali vincono. 777 è una cassa."},
+        {"Il pollo", "Più corsie attraversi, più vinci."},
+        {"L'aereo", "Incassa prima che voli via."},
+        {"Roulette", "Rosso o nero, pari o dispari, numeri."},
+        {"Roulette russa", "Un colpo su sei: il BANG costa un cuore."},
     };
-    float gap = 16, cw = (a.width - 48 - gap * 2) / 3, chh = 190;
-    for (int i = 0; i < 3; ++i) {
+    float gap = 12, cw = (a.width - 48 - gap * 4) / 5, chh = 200;
+    for (int i = 0; i < 5; ++i) {
         Rectangle card{a.x + 24 + float(i) * (cw + gap), a.y + 96, cw, chh};
         draw_offer_card(card, games[i].name, games[i].desc, kCasino);
-        std::string label = i == 0 ? "GIOCA  ·  " + std::to_string(kSlotPrice) + " a giro" : "GIOCA";
+        std::string label = "GIOCA";
         if (btn({card.x + 14, card.y + card.height - 54, card.width - 28, 42}, label, true, col::green, 18)) {
-            c.view = i == 0 ? View::Slot : i == 1 ? View::Chicken : View::Aviator;
+            View views[] = {View::Slot, View::Chicken, View::Aviator, View::Wheel, View::Roulette};
+            c.view = views[i];
             c.chick = ChickenAnim{};
             PlaySound(app->snd.click);
         }
     }
     // I mendicanti
     struct Beggar { const char* name; const char* desc; std::string price; bool ok; Color accent; };
+    bool here1 = beggar_here(r, 1), here2 = beggar_here(r, 2);
     Beggar beggars[] = {
-        {"Mendicante", "Dagli qualche moneta: ogni tanto ricambia con un item.", "dona " + std::to_string(kBeggarPrice) + " coins",
-         r.coins >= kBeggarPrice, col::orange},
-        {"Mendicante del sangue", "Vuole mezzo cuore. In cambio coins, un sacchetto o una cassa.", "mezzo cuore", r.hearts > 1, col::red},
+        {"Mendicante", "Dagli qualche moneta: prima o poi ti regala un item e se ne va.",
+         here1 ? "dona " + std::to_string(kBeggarPrice) + " coins" : "se n'è andato", here1 && r.coins >= kBeggarPrice, col::orange},
+        {"Mendicante del sangue", "Mezzo cuore alla volta, anche l'ultimo: ti può uccidere. Coins o contenitori, poi un item.",
+         !here2 ? "se n'è andato" : r.hearts <= 1 ? "mezzo cuore: L'ULTIMO" : "mezzo cuore", here2, col::red},
     };
     float bw = (a.width - 48 - gap) / 2, bh = 150, by = a.y + 96 + chh + 16;
     for (int i = 0; i < 2; ++i) {
         Rectangle card{a.x + 24 + float(i) * (bw + gap), by, bw, bh};
         draw_offer_card(card, beggars[i].name, beggars[i].desc, beggars[i].accent);
+        if (!(i == 0 ? here1 : here2)) DrawRectangleRounded(card, 0.08f, 8, Fade(BLACK, 0.5f));
         if (btn({card.x + 14, card.y + card.height - 54, card.width - 28, 42}, beggars[i].price, beggars[i].ok, col::green, 18)) {
             std::vector<Offer> loot;
             std::vector<Event> events;
@@ -673,6 +1087,19 @@ void casino_demo(const std::string& what, double now) {
             c.chick.hit = true, c.chick.from = 3, c.chick.to = 4, c.chick.t0 = now;
             app->game.run.mini = 0;
         }
+    } else if (what == "wheel" || what == "wheelspin") {
+        c.view = View::Wheel;
+        c.wheel.bets = {{WheelBetKind::Red, 0, 5}, {WheelBetKind::Number, 17, 3}, {WheelBetKind::Dozen2, 0, 1}};
+        c.wheel.history = {17, 0, 32, 5};
+        if (what == "wheelspin") wheel_go(now - 6); // giro già finito: si vede il risultato
+    } else if (what == "roulette" || what == "roulettebang") {
+        c.view = View::Roulette;
+        c.bet = 5;
+        roulette_start(app->game, 5);
+        app->game.run.mini_lane = 2;
+        c.roul.angle = 120;
+        if (what == "roulettebang") c.roul.bang = true, c.roul.pull_t0 = now + 0.2, app->game.run.mini = 0,
+                                    c.roul.msg = "BANG! Persi 5 coins e un cuore.", c.roul.msg_col = col::red;
     } else if (what == "aviator" || what == "aviatorcrash") {
         c.view = View::Aviator;
         c.plane.history = {1.32, 4.1, 1.05, 2.7, 17.2};
@@ -686,6 +1113,7 @@ void draw_gamble_panel(Rectangle a, double now) {
     Run& r = app->game.run;
     // Una giocata ripresa da un salvataggio
     if (r.mini == 1 && c.view != View::Chicken) c.view = View::Chicken;
+    if (r.mini == 3 && c.view != View::Roulette) c.view = View::Roulette;
     if (r.mini == 2 && !c.plane.flying) {
         c.view = View::Aviator;
         c.plane.flying = true, c.plane.start = r.mini_start, c.plane.crash = r.mini_crash, c.plane.bet = r.mini_bet;
@@ -696,6 +1124,8 @@ void draw_gamble_panel(Rectangle a, double now) {
     case View::Slot: draw_slot(a, now); break;
     case View::Chicken: draw_chicken_game(a, now); break;
     case View::Aviator: draw_aviator(a, now); break;
+    case View::Roulette: draw_roulette(a, now); break;
+    case View::Wheel: draw_wheel_game(a, now); break;
     }
 }
 

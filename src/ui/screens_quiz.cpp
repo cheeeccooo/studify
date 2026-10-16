@@ -223,6 +223,13 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
 void draw_nav(QuizState& q, Rectangle area) {
     Run& r = app->game.run;
     int n = int(r.room.exercises.size());
+    // Tastiera: su e giù (W/S) scorrono l'esercizio, sinistra e destra (A/D) cambiano esercizio
+    if (ui::input_enabled() && !ui::typing()) {
+        if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) q.scroll = std::min(q.scroll + 14, std::max(0.f, q.content_h - area.height + 40));
+        if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) q.scroll = std::max(0.f, q.scroll - 14);
+    }
+    if (ui::key_prev() && q.current > 0) q.current--, q.scroll = 0;
+    if (ui::key_next() && q.current < n - 1) q.current++, q.scroll = 0;
     if (n <= 1) return;
     float y = area.y - 46;
     if (btn({area.x + area.width - 300, y, 140, 38}, "< precedente", q.current > 0, col::panel_hi, 16)) q.current--, q.scroll = 0;
@@ -249,9 +256,7 @@ void draw_quiz_room(double now) {
     q.current = std::clamp(q.current, 0, int(room.exercises.size()) - 1);
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
-
-    ui::text(room_title(room), x, top + 4, 18, room.boss ? col::purple : col::dim, true);
-    draw_hardcore_badge(x + ui::measure(room_title(room), 18, true).x + 12, top + 4);
+    float ct = draw_room_banner(sw + 16, W - sw - 32);
     ui::text(std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi"), x, top + 28, 30,
              room.boss ? col::purple : col::gold, true);
     float y = top + 70;
@@ -289,7 +294,7 @@ void draw_quiz_room(double now) {
     y += 78;
     draw_secondary_actions(now, y, true, x, w);
 
-    Rectangle area{sw + 16, top + 50, W - sw - 32, H - top - 66};
+    Rectangle area{sw + 16, ct + 46, W - sw - 32, H - ct - 62};
     draw_nav(q, area);
     if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, false);
 }
@@ -301,8 +306,9 @@ void draw_quiz_correction(double now) {
     q.current = std::clamp(q.current, 0, int(room.exercises.size()) - 1);
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
+    float ct = draw_room_banner(sw + 16, W - sw - 32, "AUTOCORREZIONE");
 
-    ui::text("CORREZIONE", x, top + 4, 18, col::dim, true);
+    ui::text(room_title(room), x, top + 4, 18, col::dim, true);
     ui::text("Com'è andata?", x, top + 28, 30, col::gold, true);
     float y = top + 70;
     y += draw_list(q, x, y, w, H - y - 310, true) + 12;
@@ -342,7 +348,7 @@ void draw_quiz_correction(double now) {
         return;
     }
 
-    Rectangle area{sw + 16, top + 50, W - sw - 32, H - top - 66};
+    Rectangle area{sw + 16, ct + 46, W - sw - 32, H - ct - 62};
     draw_nav(q, area);
     if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
 }

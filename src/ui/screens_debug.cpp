@@ -128,8 +128,28 @@ void run_test(const std::string& what, double now) {
         if (ok) r.event = what.substr(7), r.event_result.clear();
     } else if (what == "finale") {
         auto fb = ai::load_final_boss(app->world.dir);
+        if (!fb) {
+            // La prova vera non è ancora stata evocata: una prova finta con i quesiti d'esame del world (senza
+            // cartella: i testi e le soluzioni si compongono come in una stanza normale)
+            FinalBoss fake;
+            fake.title = "Prova di prova";
+            fake.enigmista = is_quick_dir(app->world.dir);
+            fake.minutes = 0;
+            for (const auto& e : app->world.exercises) {
+                if (e.kind != "quesito_esame") continue;
+                fake.labels.push_back(e.id);
+                fake.minutes += e.est_minutes;
+                if (fake.labels.size() >= 6) break;
+            }
+            for (size_t i = 0; i < fake.labels.size(); ++i) fake.points.push_back(int(30 / fake.labels.size()));
+            fake.minutes = std::max(20.0, fake.minutes);
+            if (!fake.labels.empty()) fb = fake;
+        }
         ok = fb.has_value();
-        if (ok) start_final_boss(app->game, 42, now, *fb);
+        if (ok) {
+            start_final_boss(app->game, 42, now, *fb);
+            if (fb->dir.empty()) show_toast("Prova finta, con i quesiti d'esame: quella vera non è ancora stata evocata", 6);
+        }
     } else if (what == "mappa") {
         // la mappa di un piano normale, con qualche stanza hardcore se richiesto
         if (s.hardcore)

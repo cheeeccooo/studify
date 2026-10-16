@@ -123,12 +123,15 @@ bool draw_room_reader(double now) {
 
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
-    ui::pdf_draw(app->room_view, {sw + 16, top, W - sw - 32, H - top - 16});
-
-    std::string kind = room_title(room);
-    if (room.calibration) kind += " · calibrazione";
-    ui::text(kind, x, top + 4, 18, col::dim, true);
-    draw_hardcore_badge(x + ui::measure(kind, 18, true).x + 12, top + 4);
+    float ct = draw_room_banner(sw + 16, W - sw - 32);
+    ui::pdf_draw(app->room_view, {sw + 16, ct, W - sw - 32, H - ct - 16});
+    // Tasti rapidi, in alto a destra nella barra del PDF: inizio e traguardo della stanza
+    {
+        float bx = W - 16 - 8 - 2 * 142;
+        if (btn({bx, ct + 6, 136, 34}, "< INIZIO", true, col::green, 15)) ui::pdf_goto(app->room_view, seg.first - 1);
+        if (btn({bx + 142, ct + 6, 136, 34}, "TRAGUARDO >", true, col::gold, 15)) ui::pdf_goto(app->room_view, seg.last - 1);
+    }
+    if (room.calibration) ui::text("calibrazione", x, top + 4, 18, col::dim, true);
     // Numeri come sono stampati sulle pagine (un capitolo estratto da un libro parte da più avanti)
     const Page& last = page_at(room.to_page - 1);
     const Page& first = page_at(room.from_page);
@@ -182,7 +185,7 @@ void prepare_exercise_pdfs() {
     std::string key = std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated) + (r.final_boss ? "_final" : "");
     if (app->ex_key == key) return;
     app->ex_key = key;
-    if (r.final_boss) { // la prova è già scritta e compilata
+    if (r.final_boss && !r.final_dir.empty()) { // la prova è già scritta e compilata
         app->ex_pdf = (fs::path(r.final_dir) / "prova.pdf").string();
         app->sol_pdf = (fs::path(r.final_dir) / "soluzioni.pdf").string();
         app->marks.assign(r.room.exercises.size(), -1);
@@ -219,7 +222,7 @@ void prepare_exercise_pdfs() {
 
 // Stato del PDF di una stanza: quelli del boss finale sono già pronti su disco.
 st::pdf::Composed composed_of(const std::string& pdf) {
-    if (app->game.run.final_boss) {
+    if (app->game.run.final_boss && !app->game.run.final_dir.empty()) {
         st::pdf::Composed c;
         c.done = true;
         c.ok = fs::exists(pdf);
@@ -236,7 +239,27 @@ std::string room_title(const Room& room) {
     std::string big = room.size == RoomSize::Big ? " · GRANDE" : "";
     if (room.kind == RoomKind::Lives) return "ESERCIZI A VITE" + big;
     if (room.kind == RoomKind::Exercises) return "ESERCIZI A TEMPO" + big;
-    return room.size == RoomSize::Big ? "STANZA GRANDE" : "STANZA";
+    return "TEORIA" + big;
+}
+
+float draw_room_banner(float x, float w, const std::string& title_in) {
+    const Run& r = app->game.run;
+    const Room& room = r.room;
+    std::string title = title_in.empty() ? room_title(room) : title_in;
+    int sym = room.kind == RoomKind::Theory ? 1 : room.kind == RoomKind::Exercises ? 2 : 3;
+    Color c = r.final_boss || room.boss ? col::purple : room.hardcore ? Color{235, 70, 60, 255} : col::gold;
+    float y = 112, h = 46;
+    Vector2 m = ui::measure(title, 30, true);
+    float hc = room.hardcore ? ui::measure("HARDCORE", 16, true).x + 30 : 0;
+    float bw = m.x + 112 + hc;
+    float bx = x + (w - bw) / 2;
+    DrawRectangleRounded({bx, y, bw, h}, 0.4f, 8, col::panel);
+    DrawRectangleRoundedLinesEx({bx, y, bw, h}, 0.4f, 8, 2, Fade(c, 0.7f));
+    draw_room_symbol(sym, {bx + 30, y + h / 2}, 10);
+    ui::text(title, bx + 56, y + (h - m.y) / 2, 30, c, true);
+    draw_room_symbol(sym, {bx + 56 + m.x + 28, y + h / 2}, 10);
+    if (room.hardcore) draw_hardcore_badge(bx + 56 + m.x + 56, y + 14);
+    return y + h + 10;
 }
 
 float draw_hardcore_badge(float x, float y) {
@@ -248,9 +271,9 @@ float draw_hardcore_badge(float x, float y) {
     DrawRectangleRoundedLinesEx(b, 0.35f, 6, 2, col::gold);
     ui::text("HARDCORE", x + 9, y, 16, col::text, true);
     if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), b))
-        ui::text(app->game.run.room.kind == RoomKind::Lives ? "ogni errore costa un cuore intero  ·  +50% score, +1 token"
-                                              : "30% di tempo in meno  ·  +50% score, +1 token",
-                 x, y + 26, 15, col::red);
+        ui::tooltip(app->game.run.room.kind == RoomKind::Lives ? "Hardcore: ogni errore costa un cuore intero  ·  +50% score, +1 token"
+                                                                : "Hardcore: 30% di tempo in meno  ·  +50% score, +1 token",
+                    x, y + 28, Color{255, 120, 110, 255});
     return b.width + 8;
 }
 
@@ -322,10 +345,8 @@ void draw_exercise_room(double now) {
     (void)pr;
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
-    draw_exercise_view({sw + 16, top, W - sw - 32, H - top - 16}, app->ex_pdf, c);
-
-    ui::text(room_title(room), x, top + 4, 18, room.boss ? col::purple : col::dim, true);
-    draw_hardcore_badge(x + ui::measure(room_title(room), 18, true).x + 12, top + 4);
+    float ct = draw_room_banner(sw + 16, W - sw - 32);
+    draw_exercise_view({sw + 16, ct, W - sw - 32, H - ct - 16}, app->ex_pdf, c);
     std::string head = std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi");
     if (r.final_boss) head = "voto minimo " + std::to_string(r.final_target) + "/30";
     ui::text(head, x, top + 28, 32, room.boss ? col::purple : col::gold, true);
@@ -398,9 +419,10 @@ void draw_correction(double now) {
     (void)pr;
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     float sw = 360, x = 24, top = 116, w = sw - 24;
-    draw_exercise_view({sw + 16, top, W - sw - 32, H - top - 16}, pdf, c);
+    float ct = draw_room_banner(sw + 16, W - sw - 32, "AUTOCORREZIONE");
+    draw_exercise_view({sw + 16, ct, W - sw - 32, H - ct - 16}, pdf, c);
 
-    ui::text("AUTOCORREZIONE", x, top + 4, 18, col::dim, true);
+    ui::text(room_title(room), x, top + 4, 18, col::dim, true);
     ui::text("Com'è andata?", x, top + 28, 30, col::gold, true);
     float y = top + 70;
     if (btn({x, y, w / 2 - 4, 36}, "SOLUZIONI", true, app->show_solutions ? col::gold : col::panel_hi, 16))
@@ -447,9 +469,8 @@ void draw_room(double now, float top) {
     Run& r = app->game.run;
     const Room& room = r.room;
     float W = float(GetScreenWidth()), cx = W / 2;
-    std::string kind = room.size == RoomSize::Big ? "STANZA GRANDE" : "STANZA";
-    if (room.calibration) kind += "  ·  calibrazione";
-    ui::text_center(kind, cx, top, 22, col::dim, true);
+    draw_room_banner(0, W);
+    if (room.calibration) ui::text_center("calibrazione", cx, top, 22, col::dim, true);
     const Page& last = page_at(room.to_page - 1);
     const Page& first = page_at(room.from_page);
     std::string pdf = app->world.resolve(first.source);

@@ -20,6 +20,8 @@ std::vector<RewardDef> load_meta_shop(const std::string& path) {
         d.name = r.value("name", d.id);
         d.kind = r.value("kind", "session");
         d.default_minutes = r.value("default_minutes", 20.0);
+        d.fixed = r.value("fixed", false);
+        d.min_minutes = r.value("min_minutes", 0.0);
         out.push_back(d);
     }
     return out;
@@ -27,11 +29,14 @@ std::vector<RewardDef> load_meta_shop(const std::string& path) {
 
 double average_minutes(const Profile& p, const RewardDef& r) {
     if (r.kind == "token") return kTokenMinutes;
+    if (r.fixed) return r.default_minutes;
     auto it = p.leisure_history.find(r.id);
-    if (it == p.leisure_history.end() || it->second.empty()) return r.default_minutes;
+    if (it == p.leisure_history.end() || it->second.empty()) return std::max(r.default_minutes, r.min_minutes);
     const auto& h = it->second;
     size_t n = std::min<size_t>(h.size(), 10);
-    return std::accumulate(h.end() - n, h.end(), 0.0) / double(n);
+    double sum = 0;
+    for (auto i = h.end() - long(n); i != h.end(); ++i) sum += std::max(*i, r.min_minutes);
+    return sum / double(n);
 }
 
 double price(const Profile& p, const RewardDef& r) {

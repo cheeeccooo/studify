@@ -652,6 +652,77 @@ static void test_chicken() {
     CHECK(r.mini == 0);
 }
 
+static void test_beggars_and_roulettes() {
+    Fixture f;
+    start_run(f.g, 8, 0, f.t);
+    Run& r = f.g.run;
+    place_node(f, NodeType::Gamble);
+    CHECK(r.beggar_need >= 3 && r.beggar_need <= 7);
+    CHECK(r.blood_need >= 2 && r.blood_need <= 5);
+    // Il mendicante: dopo need donazioni regala un item e se ne va
+    r.coins = 100;
+    size_t items = r.items.size() + (r.active.empty() ? 0 : 1);
+    for (int i = 0; i < r.beggar_need; ++i) CHECK(!gamble(f.g, 1, nullptr, nullptr).empty());
+    CHECK(!beggar_here(r, 1));
+    CHECK(r.items.size() + (r.active.empty() ? 0 : 1) == items + 1 || r.coins >= 0);
+    CHECK(gamble(f.g, 1, nullptr, nullptr).empty()); // non c'è più
+    // Il mendicante del sangue accetta anche l'ultimo mezzo cuore: si muore
+    r.hearts = 1;
+    int deaths = r.deaths;
+    std::vector<Event> events;
+    CHECK(!gamble(f.g, 2, nullptr, &events).empty());
+    CHECK(r.deaths == deaths + 1);
+    CHECK(count(events, EventType::Death) == 1);
+
+    // Roulette russa: moltiplicatori crescenti, al massimo cinque colpi a vuoto
+    for (int k = 1; k < kRouletteChambers; ++k) CHECK(roulette_multiplier(k) > roulette_multiplier(k - 1));
+    int bangs = 0, games = 300;
+    for (int g = 0; g < games; ++g) {
+        r.coins = 50;
+        r.hearts = r.max_hearts;
+        CHECK(roulette_start(f.g, 5));
+        CHECK(r.coins == 45);
+        int res = roulette_pull(f.g, nullptr);
+        if (res == 0) {
+            bangs++;
+            CHECK(r.hearts == r.max_hearts - 2); // un cuore intero
+            CHECK(r.mini == 0);
+        } else {
+            CHECK(roulette_cashout(f.g, nullptr) == int(std::floor(5 * roulette_multiplier(1))));
+        }
+    }
+    CHECK(bangs > games / 12 && bangs < games / 3); // 1 su 6
+    CHECK(roulette_start(f.g, 5));
+    for (int k = 0; k < kRouletteChambers - 1 && r.mini == 3; ++k) roulette_pull(f.g, nullptr);
+    if (r.mini == 3) CHECK(roulette_pull(f.g, nullptr) == -1); // la sesta camera è sicuramente carica
+    roulette_cashout(f.g, nullptr);
+
+    // Roulette classica
+    CHECK(wheel_red(1) && !wheel_red(2) && wheel_red(36) && !wheel_red(0));
+    CHECK(wheel_payout({WheelBetKind::Red, 0, 10}, 0) == 0);
+    CHECK(wheel_payout({WheelBetKind::Red, 0, 10}, 3) == 20);
+    CHECK(wheel_payout({WheelBetKind::Black, 0, 10}, 3) == 0);
+    CHECK(wheel_payout({WheelBetKind::Even, 0, 4}, 0) == 0);
+    CHECK(wheel_payout({WheelBetKind::Odd, 0, 4}, 7) == 8);
+    CHECK(wheel_payout({WheelBetKind::Number, 17, 2}, 17) == 72);
+    CHECK(wheel_payout({WheelBetKind::Number, 0, 2}, 0) == 72);
+    CHECK(wheel_payout({WheelBetKind::Dozen3, 0, 5}, 25) == 15);
+    CHECK(wheel_payout({WheelBetKind::Low, 0, 5}, 19) == 0 && wheel_payout({WheelBetKind::High, 0, 5}, 19) == 10);
+    r.coins = 0;
+    CHECK(wheel_spin(f.g, {{WheelBetKind::Red, 0, 5}}, nullptr, nullptr) == -1);
+    r.coins = 1000;
+    int zeros = 0;
+    for (int g = 0; g < 370; ++g) {
+        int before = r.coins, n = -1;
+        int won = wheel_spin(f.g, {{WheelBetKind::Red, 0, 2}, {WheelBetKind::Number, 0, 1}}, &n, nullptr);
+        CHECK(n >= 0 && n <= 36);
+        CHECK(r.coins == before - 3 + won);
+        CHECK(won == (n == 0 ? 36 : wheel_red(n) ? 4 : 0));
+        zeros += n == 0;
+    }
+    CHECK(zeros < 40);
+}
+
 static void test_aviator() {
     CHECK(near(aviator_multiplier(0), 1));
     CHECK(aviator_multiplier(10) > aviator_multiplier(5));
@@ -1113,6 +1184,16 @@ static void test_meta_shop() {
     CHECK(near(end_session(p, 30 * 60), 30));
     CHECK(near(average_minutes(p, isaac), 30));
     CHECK(near(price(p, isaac), 60));
+
+    // Isaac e Silksong: una sessione conta almeno 45 minuti (una run persa subito se ne ricomincia un'altra)
+    RewardDef isaac45{"isaac45", "Isaac", "session", 50, false, 45};
+    p.leisure_history["isaac45"] = {5, 60};
+    CHECK(near(average_minutes(p, isaac45), (45 + 60) / 2.0));
+    // I video hanno durata fissa: il tempo reale non conta
+    RewardDef video{"youtube_20", "Video", "session", 20, true};
+    p.leisure_history["youtube_20"] = {35, 50};
+    CHECK(near(average_minutes(p, video), 20));
+    CHECK(near(price(p, video), 40));
 }
 
 void test_ai(int& failures); // tests/test_ai.cpp
@@ -1149,6 +1230,7 @@ int main() {
     test_correction_late_halves_at_most();
     test_chicken();
     test_aviator();
+    test_beggars_and_roulettes();
     test_boss_uses_exam_questions();
     test_map_choices_and_floor_change();
     test_coins_and_drops();

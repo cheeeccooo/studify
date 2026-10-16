@@ -1,4 +1,4 @@
-// Schermate fuori dalla run: menu di start, worlds, creazione di un world, partita rapida, settings, meta shop.
+// Schermate fuori dalla run: menu di start, worlds, creazione di un world, partita rapida, settings, supermarket.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -96,7 +96,7 @@ void draw_start(double now) {
     y += gap;
     if (btn({x, y, w, h}, "PARTITA RAPIDA", true, col::orange, 26)) go(Screen::QuickPlay);
     y += gap;
-    if (btn({x, y, w, h}, "META SHOP", true, col::gold, 26)) go(Screen::Shop);
+    if (btn({x, y, w, h}, "SUPERMARKET", true, col::gold, 26)) go(Screen::Shop);
     y += gap;
     if (btn({x, y, w, h}, "SETTINGS", true, col::panel_hi, 26)) go(Screen::Settings);
     y += gap;
@@ -924,11 +924,11 @@ void draw_settings(double now) {
     (void)now;
 }
 
-// ---------------------------------------------------------------- meta shop
+// ---------------------------------------------------------------- supermarket (il meta shop)
 
 void draw_shop(double now) {
     float W = float(GetScreenWidth());
-    draw_title("META SHOP");
+    draw_title("SUPERMARKET");
     ui::text("Score disponibile: " + ui::fmt_num(app->profile.score), 44, 92, 24, col::text, true);
     const Pressure& p = app->pressure;
     std::string rate = "1 minuto di svago = " + ui::fmt_num(app->profile.exchange_rate, 2) + " minuti di studio";
@@ -949,6 +949,9 @@ void draw_shop(double now) {
         double p = price(app->profile, r);
         ui::text(r.name, row.x + 20, row.y + 10, 24, col::text, true);
         std::string info = r.kind == "token" ? "10 minuti di break, da spendere nelle break room"
+                         : r.fixed           ? "durata fissa: " + ui::fmt_num(r.default_minutes, 0) + " min"
+                         : r.min_minutes > 0 ? "durata media " + ui::fmt_num(average_minutes(app->profile, r), 0) +
+                                                   " min (almeno " + ui::fmt_num(r.min_minutes, 0) + ": se va male, ne inizi un'altra)"
                                              : "durata media " + ui::fmt_num(average_minutes(app->profile, r), 0) + " min";
         ui::text(info, row.x + 20, row.y + 38, 16, col::dim);
         ui::text_right(ui::fmt_num(p), row.x + row.width - 190, row.y + 16, 30, col::gold, true);

@@ -149,7 +149,34 @@ void begin_frame() {
     g_typing = false;
     g_cursor = MOUSE_CURSOR_DEFAULT;
 }
+static std::string g_tip;
+static Vector2 g_tip_at{};
+static Color g_tip_color{};
+static float g_tip_size = 16;
+
+void tooltip(const std::string& s, float x, float y, Color c, float size) {
+    g_tip = s, g_tip_at = {x, y}, g_tip_color = c, g_tip_size = size;
+}
+
+static bool nav(int key, int alt) {
+    if (typing() || !input_enabled()) return false;
+    return IsKeyPressed(key) || IsKeyPressedRepeat(key) || IsKeyPressed(alt) || IsKeyPressedRepeat(alt);
+}
+bool key_prev() { return nav(KEY_LEFT, KEY_A); }
+bool key_next() { return nav(KEY_RIGHT, KEY_D); }
+bool key_up() { return nav(KEY_UP, KEY_W); }
+bool key_down() { return nav(KEY_DOWN, KEY_S); }
+
 void end_frame() {
+    if (!g_tip.empty()) {
+        Vector2 m = measure(g_tip, g_tip_size);
+        float W = float(GetScreenWidth());
+        float x = std::min(g_tip_at.x, W - m.x - 32);
+        DrawRectangleRounded({x, g_tip_at.y, m.x + 24, m.y + 14}, 0.3f, 8, col::panel_hi);
+        DrawRectangleRoundedLinesEx({x, g_tip_at.y, m.x + 24, m.y + 14}, 0.3f, 8, 1.5f, g_tip_color);
+        text(g_tip, x + 12, g_tip_at.y + 7, g_tip_size, g_tip_color);
+        g_tip.clear();
+    }
     if (g_cursor != g_cursor_applied) {
         SetMouseCursor(g_cursor);
         g_cursor_applied = g_cursor;

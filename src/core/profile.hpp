@@ -15,6 +15,8 @@ struct RewardDef {
     std::string name;
     std::string kind; // "token" | "session"
     double default_minutes = 20;
+    bool fixed = false;     // durata fissa (un video): il prezzo non segue il tempo reale
+    double min_minutes = 0; // durata minima contata (una run di Isaac persa subito si ricomincia)
 };
 
 struct LeisureSession {

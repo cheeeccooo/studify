@@ -128,11 +128,15 @@ struct Run {
     bool angel = false;                // angel room in attesa, dopo un boss senza danni
     int plays = 0;                     // giocate in sala giochi (per estrazioni sempre diverse)
     bool sigil_used = false;           // Sigillo infernale: la prima morte non dimezza lo score
-    // Minigioco in corso in sala giochi (§11): 0 nessuno, 1 il pollo, 2 l'aereo
+    // Mendicanti della sala giochi in cui ci si trova: dopo un numero casuale di donazioni regalano un
+    // item e se ne vanno (need 0: nessuna sala giochi)
+    int beggar_paid = 0, beggar_need = 0;
+    int blood_paid = 0, blood_need = 0;
+    // Minigioco in corso in sala giochi (§11): 0 nessuno, 1 il pollo, 2 l'aereo, 3 la roulette russa
     int mini = 0;
     int mini_bet = 0;
-    int mini_lane = 0;       // pollo: corsie attraversate
-    double mini_crash = 0;   // aereo: moltiplicatore a cui vola via
+    int mini_lane = 0;       // pollo: corsie attraversate; roulette: colpi a vuoto
+    double mini_crash = 0;   // aereo: moltiplicatore a cui vola via; roulette: camera del proiettile (1-6)
     double mini_start = 0;   // aereo: decollo (orario assoluto)
     bool final_boss = false;           // run speciale: la sfida al Demiurgo o all'Enigmista
     std::string final_dir;
@@ -282,6 +286,28 @@ bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Eve
 // outcome (slot): 0 niente, 1 tre ciliegie, 2 tre campane, 3 chiave, 4 bomba, 5 jackpot.
 constexpr int kSlotPrice = 5, kBeggarPrice = 5;
 std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Event>* events, int* outcome = nullptr);
+// Mendicanti: false se se n'è già andato
+bool beggar_here(const Run& r, int which); // 1 mendicante, 2 mendicante del sangue
+// La roulette russa: un proiettile in sei camere, il tamburo gira una volta sola. Ogni colpo a vuoto alza il
+// moltiplicatore; BANG fa perdere la puntata e un cuore intero (si può morire).
+constexpr int kRouletteChambers = 6;
+double roulette_multiplier(int pulls);
+bool roulette_start(Game& g, int bet);
+int roulette_pull(Game& g, std::vector<Event>* events); // 1 a vuoto, 0 BANG, -1 non si può
+int roulette_cashout(Game& g, std::vector<Offer>* loot);
+// La roulette (europea, 0-36): si mettono fiches su numeri, colori, pari/dispari, metà e dozzine, poi si gira.
+enum class WheelBetKind { Number, Red, Black, Even, Odd, Low, High, Dozen1, Dozen2, Dozen3 };
+struct WheelBet {
+    WheelBetKind kind = WheelBetKind::Red;
+    int number = 0; // per Number
+    int amount = 0;
+};
+constexpr int kWheelOrder[37] = {0,  32, 15, 19, 4,  21, 2,  25, 17, 34, 6,  27, 13, 36, 11, 30, 8,  23, 10,
+                                 5,  24, 16, 33, 1,  20, 14, 31, 9,  22, 18, 29, 7,  28, 12, 35, 3,  26};
+bool wheel_red(int n);
+int wheel_payout(const WheelBet& b, int n); // coins restituiti (puntata compresa), 0 se persa
+// Gira: toglie le puntate, estrae il numero (in *number) e paga. Ritorna le coins vinte, -1 se non si può.
+int wheel_spin(Game& g, const std::vector<WheelBet>& bets, int* number, std::vector<Offer>* loot);
 // Il pollo (tipo Crossy Road): si punta, si attraversa una corsia alla volta e il moltiplicatore sale; si può
 // incassare quando si vuole, ma se passa una macchina si perde la puntata.
 constexpr int kChickenLanes = 8;

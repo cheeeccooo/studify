@@ -101,6 +101,12 @@ void draw_eye(Vector2 e, float r, int kind, Color hole, bool dim) {
     }
 }
 
+} // namespace
+
+void draw_room_symbol(int kind, Vector2 c, float r) { draw_eye(c, r, kind, Color{28, 20, 22, 255}, false); }
+
+namespace {
+
 // Teschio centrato in p, largo circa 2*s. horns: con le corna (boss). eyes: vedi NodeLook
 void draw_skull(Vector2 p, float s, Color bone, Color hole, bool horns, int eyes = 0, bool dim = false) {
     if (horns) {
@@ -451,7 +457,7 @@ std::string goods_desc(const Offer& o) {
     case Goods::Bomb: return "Fa saltare muri negli eventi: a volte c'è una stanza segreta.";
     case Goods::Battery: return "Ricarica del tutto l'item attivo.";
     case Goods::Token: return "10 minuti di break.";
-    case Goods::Score: return "Minuti per il meta shop, incassati a fine run.";
+    case Goods::Score: return "Minuti per il supermarket, incassati a fine run.";
     case Goods::Sack: return "Contiene qualche pickup.";
     case Goods::Chest: return "Più roba: pickup, token, score, a volte un item.";
     case Goods::Vault: return "Leggendario: un megatoken, un item raro e molto altro.";

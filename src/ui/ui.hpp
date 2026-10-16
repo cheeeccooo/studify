@@ -58,6 +58,13 @@ void begin_frame();
 // stesso frame (normale, poi dito) lo faceva sfarfallare.
 void set_cursor(int cursor);
 void end_frame();
+// Suggerimento disegnato sopra tutto il resto, a fine frame (se no le scritte dopo ci finiscono sopra)
+void tooltip(const std::string& s, float x, float y, Color c = col::text, float size = 16);
+// Navigazione da tastiera (frecce o WASD, con ripetizione tenendo premuto); mai mentre si scrive in un campo
+bool key_prev();  // sinistra, A
+bool key_next();  // destra, D
+bool key_up();    // su, W
+bool key_down();  // giù, S
 bool slider(Rectangle r, float& value); // 0..1, true se cambiato
 bool toggle(Rectangle r, bool& value);
 // Testo a capo dentro una larghezza; ritorna l'altezza usata. max_lines 0 = senza limite.

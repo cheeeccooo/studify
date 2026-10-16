@@ -814,6 +814,13 @@ bool choose_node(Game& g, int index, double now) {
     r.secret = false;
     r.devil.clear();
     uint64_t salt = uint64_t(r.floor) * 100 + uint64_t(index);
+    r.beggar_paid = r.blood_paid = 0;
+    r.beggar_need = r.blood_need = 0;
+    if (n.type == NodeType::Gamble) { // quante donazioni prima del regalo: non si sa
+        Rng brng(r.seed, kSaltEvent + 60000 + salt);
+        r.beggar_need = brng.irange(3, 7);
+        r.blood_need = brng.irange(2, 5);
+    }
     if (n.type == NodeType::Event && !event_defs().empty()) {
         // Un evento non ancora visto in questa run (finiti quelli nuovi, si ricomincia)
         std::vector<const EventDef*> fresh;
@@ -1066,34 +1073,57 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
             gain(g, {key ? Goods::Key : Goods::Bomb, "", 1}, loot);
         } else out = 5, text = "JACKPOT! Una cassa!", gain(g, {Goods::Chest, "", 1}, loot);
         if (outcome) *outcome = out;
-    } else if (game == 1) { // mendicante: dona coins, a volte ricambia con un item
-        if (r.coins < kBeggarPrice) return "";
+    } else if (game == 1) { // mendicante: dona coins; dopo un po' regala un item e se ne va
+        if (!beggar_here(r, 1) || r.coins < kBeggarPrice) return "";
         r.coins -= kBeggarPrice;
-        if (rng.chance(0.22)) {
+        r.beggar_paid++;
+        if (r.beggar_paid >= r.beggar_need) {
             std::vector<std::string> owned = r.items;
             if (!r.active.empty()) owned.push_back(r.active);
             auto pick = treasure_choice(rng.next(), owned);
-            if (!pick.empty()) {
-                gain(g, {Goods::Item, pick[0], 1}, loot);
-                text = "Il mendicante sorride e ti regala qualcosa.";
-            }
+            if (!pick.empty()) gain(g, {Goods::Item, pick[0], 1}, loot);
+            else gain(g, {Goods::Chest, "", 1}, loot);
+            text = "Il mendicante ti regala qualcosa e se ne va.";
+        } else if (rng.chance(0.25)) {
+            text = "Ti ringrazia e ti dà una moneta.";
+            gain(g, {Goods::Coins, "", 1}, loot);
+        } else {
+            text = "Ti ringrazia.";
         }
-        if (text.empty()) text = rng.chance(0.3) ? "Ti ringrazia e ti dà una moneta." : "Ti ringrazia.";
-        if (text == "Ti ringrazia e ti dà una moneta.") gain(g, {Goods::Coins, "", 1}, loot);
-    } else if (game == 2) { // mendicante del sangue: mezzo cuore in cambio di coins o casse
-        if (r.hearts <= 1) return "";
+    } else if (game == 2) { // mendicante del sangue: mezzo cuore alla volta, anche l'ultimo
+        if (!beggar_here(r, 2)) return "";
         std::vector<Event> local;
         lose_half(g, local);
         if (events) events->insert(events->end(), local.begin(), local.end());
+        r.blood_paid++;
         double x = rng.uniform();
-        if (x < 0.55) text = "Ti dà delle monete.", gain(g, {Goods::Coins, "", rng.irange(6, 12)}, loot);
+        if (x < 0.55) text = "Ti dà delle monete.", gain(g, {Goods::Coins, "", rng.irange(4, 9)}, loot);
         else if (x < 0.8) text = "Ti dà un sacchetto.", gain(g, {Goods::Sack, "", 1}, loot);
         else text = "Ti dà una cassa!", gain(g, {Goods::Chest, "", 1}, loot);
+        if (r.blood_paid >= r.blood_need) {
+            std::vector<std::string> owned = r.items;
+            if (!r.active.empty()) owned.push_back(r.active);
+            auto pick = treasure_choice(rng.next(), owned);
+            if (!pick.empty()) gain(g, {Goods::Item, pick[0], 1}, loot);
+            text += " Poi ti lascia un regalo e sparisce.";
+        }
+        for (const auto& e : local)
+            if (e.type == EventType::Death) text = "Il mendicante del sangue ha preso troppo: sei morto. " + text;
     } else {
         return "";
     }
     g.log("gamble", {{"game", game}, {"result", text}});
     return text;
+}
+
+bool beggar_here(const Run& r, int which) {
+    if (which == 1) return r.beggar_need > 0 && r.beggar_paid < r.beggar_need;
+    return r.blood_need > 0 && r.blood_paid < r.blood_need;
+}
+
+double roulette_multiplier(int pulls) {
+    if (pulls <= 0) return 1;
+    return 0.95 * kRouletteChambers / double(kRouletteChambers - pulls); // il banco tiene il 5%
 }
 
 double chicken_risk(int lane) { return 0.10 + 0.025 * lane; }
@@ -1140,6 +1170,84 @@ int chicken_cashout(Game& g, std::vector<Offer>* loot) {
     int won = int(std::floor(r.mini_bet * chicken_multiplier(r.mini_lane)));
     gain(g, {Goods::Coins, "", won}, loot);
     g.log("chicken_won", {{"bet", r.mini_bet}, {"lane", r.mini_lane}, {"won", won}});
+    r.mini = 0, r.mini_bet = 0, r.mini_lane = 0;
+    return won;
+}
+
+bool wheel_red(int n) {
+    static const int reds[] = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36};
+    return std::find(std::begin(reds), std::end(reds), n) != std::end(reds);
+}
+
+int wheel_payout(const WheelBet& b, int n) {
+    bool hit = false;
+    int mult = 2; // le chance semplici pagano 1 a 1
+    switch (b.kind) {
+    case WheelBetKind::Number: hit = n == b.number, mult = 36; break; // 35 a 1
+    case WheelBetKind::Red: hit = n > 0 && wheel_red(n); break;
+    case WheelBetKind::Black: hit = n > 0 && !wheel_red(n); break;
+    case WheelBetKind::Even: hit = n > 0 && n % 2 == 0; break;
+    case WheelBetKind::Odd: hit = n % 2 == 1; break;
+    case WheelBetKind::Low: hit = n >= 1 && n <= 18; break;
+    case WheelBetKind::High: hit = n >= 19; break;
+    case WheelBetKind::Dozen1: hit = n >= 1 && n <= 12, mult = 3; break; // 2 a 1
+    case WheelBetKind::Dozen2: hit = n >= 13 && n <= 24, mult = 3; break;
+    case WheelBetKind::Dozen3: hit = n >= 25, mult = 3; break;
+    }
+    return hit ? b.amount * mult : 0;
+}
+
+int wheel_spin(Game& g, const std::vector<WheelBet>& bets, int* number, std::vector<Offer>* loot) {
+    Run& r = g.run;
+    int total = 0;
+    for (const auto& b : bets) total += std::max(0, b.amount);
+    if (!in_gamble_room(r) || r.mini != 0 || total <= 0 || r.coins < total) return -1;
+    r.coins -= total;
+    r.plays++;
+    Rng rng(r.seed, kSaltEvent + 600000 + uint64_t(r.plays) * 7919);
+    int n = rng.irange(0, 36);
+    int won = 0;
+    for (const auto& b : bets) won += wheel_payout(b, n);
+    if (won > 0) gain(g, {Goods::Coins, "", won}, loot);
+    if (number) *number = n;
+    g.log("wheel", {{"bet", total}, {"number", n}, {"won", won}});
+    return won;
+}
+
+bool roulette_start(Game& g, int bet) {
+    Run& r = g.run;
+    if (!in_gamble_room(r) || r.mini != 0 || bet <= 0 || r.coins < bet) return false;
+    r.coins -= bet;
+    r.plays++;
+    Rng rng(r.seed, kSaltEvent + 500000 + uint64_t(r.plays) * 7919);
+    r.mini = 3, r.mini_bet = bet, r.mini_lane = 0;
+    r.mini_crash = rng.irange(1, kRouletteChambers);
+    g.log("roulette_start", {{"bet", bet}});
+    return true;
+}
+
+int roulette_pull(Game& g, std::vector<Event>* events) {
+    Run& r = g.run;
+    if (r.mini != 3 || r.mini_lane >= kRouletteChambers - 1) return -1;
+    if (r.mini_lane + 1 == int(r.mini_crash)) {
+        g.log("roulette_bang", {{"bet", r.mini_bet}, {"pulls", r.mini_lane}});
+        r.mini = 0, r.mini_bet = 0, r.mini_lane = 0;
+        std::vector<Event> local;
+        lose_half(g, local);
+        lose_half(g, local); // un cuore intero: con l'ultimo cuore si muore
+        if (events) events->insert(events->end(), local.begin(), local.end());
+        return 0;
+    }
+    r.mini_lane++;
+    return 1;
+}
+
+int roulette_cashout(Game& g, std::vector<Offer>* loot) {
+    Run& r = g.run;
+    if (r.mini != 3 || r.mini_lane == 0) return 0;
+    int won = int(std::floor(r.mini_bet * roulette_multiplier(r.mini_lane)));
+    gain(g, {Goods::Coins, "", won}, loot);
+    g.log("roulette_won", {{"bet", r.mini_bet}, {"pulls", r.mini_lane}, {"won", won}});
     r.mini = 0, r.mini_bet = 0, r.mini_lane = 0;
     return won;
 }

@@ -223,14 +223,15 @@ int pdf_draw(PdfView& v, Rectangle area) {
             v.scroll_x -= (IsKeyDown(KEY_LEFT_SHIFT) ? wheel.y : wheel.x) * 60;
         }
     }
-    if (input_enabled()) {
+    if (input_enabled() && !typing()) {
+        // Frecce o WASD: su e giù scorrono, sinistra e destra cambiano pagina
         float step = view.height * 0.9f;
         if (IsKeyPressed(KEY_PAGE_DOWN) || IsKeyPressedRepeat(KEY_PAGE_DOWN) || IsKeyPressed(KEY_SPACE)) v.scroll += step;
         if (IsKeyPressed(KEY_PAGE_UP) || IsKeyPressedRepeat(KEY_PAGE_UP)) v.scroll -= step;
-        if (IsKeyDown(KEY_DOWN)) v.scroll += 14;
-        if (IsKeyDown(KEY_UP)) v.scroll -= 14;
-        if (IsKeyPressed(KEY_RIGHT)) go_to(v.current + 1);
-        if (IsKeyPressed(KEY_LEFT)) go_to(v.current - 1);
+        if (IsKeyDown(KEY_DOWN) || (!mod && IsKeyDown(KEY_S))) v.scroll += 14;
+        if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) v.scroll -= 14;
+        if (key_next()) go_to(v.current + 1);
+        if (key_prev()) go_to(v.current - 1);
         if (IsKeyPressed(KEY_HOME)) go_to(0);
         if (IsKeyPressed(KEY_END)) go_to(n - 1);
         if (mod && (IsKeyPressed(KEY_EQUAL) || IsKeyPressed(KEY_KP_ADD))) set_zoom(v.zoom * 1.2f);

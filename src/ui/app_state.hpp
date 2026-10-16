@@ -201,7 +201,11 @@ void draw_run(double now);
 // Stanze di esercizi trascritti (screens_quiz.cpp)
 bool room_is_quiz();
 std::string room_title(const Room& room);
-float draw_hardcore_badge(float x, float y);
+float draw_hardcore_badge(float x, float y); // se la stanza è hardcore: etichetta pulsante, ritorna la larghezza
+// Titolo della stanza in alto, centrato sopra l'area [x, x+w], con il simbolo del tipo ai lati (come negli
+// occhi dei teschi sulla mappa). Ritorna la y da cui parte il contenuto sotto.
+float draw_room_banner(float x, float w, const std::string& title = "");
+void draw_room_symbol(int kind, Vector2 c, float r); // 1 libro, 2 orologio, 3 cuore
 float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza
 void draw_gamble_panel(Rectangle a, double now); // screens_casino.cpp
 void casino_demo(const std::string& what, double now); // per gli screenshot
