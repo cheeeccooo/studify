@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <future>
 #include <vector>
 
 #include "ai/process.hpp"
@@ -185,6 +186,11 @@ void prepare_exercise_pdfs() {
     std::string key = std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated) + (r.final_boss ? "_final" : "");
     if (app->ex_key == key) return;
     app->ex_key = key;
+    // Stanza nuova: niente elaborato o voto rimasti da quella prima
+    app->exam_files.clear();
+    app->grade.reset();
+    app->self_grade = false;
+    app->exam_view = 1;
     if (r.final_boss && !r.final_dir.empty()) { // la prova è già scritta e compilata
         app->ex_pdf = (fs::path(r.final_dir) / "prova.pdf").string();
         app->sol_pdf = (fs::path(r.final_dir) / "soluzioni.pdf").string();
@@ -354,7 +360,9 @@ void draw_exercise_room(double now) {
     y += draw_exercise_list(x, y, w, H - y - 420, false, c) + 10;
 
     double el = room_elapsed(r, now);
-    if (room.kind == RoomKind::Lives) {
+    if (r.final_boss) {
+        y += draw_exam_clock(x, y, w, el);
+    } else if (room.kind == RoomKind::Lives) {
         ui::text(ui::fmt_time(el), x, y, 60, col::text, true);
         y += 70;
         ui::text_wrapped("Nessun tempo da battere: ogni errore costa mezzo cuore.", x, y, w, 16, col::orange, 2);
@@ -405,7 +413,193 @@ float draw_correction_timer(float x, float y, float w, double now) {
     return 44;
 }
 
+float draw_exam_clock(float x, float y, float w, double el) {
+    const Room& room = app->game.run.room;
+    double left = room.hidden_seconds - el;
+    ui::text(ui::fmt_time(el), x, y, 60, left < 0 ? col::red : col::text, true);
+    if (left >= 0) {
+        ui::text("Durata della prova: " + ui::fmt_time(room.hidden_seconds), x, y + 70, 17, col::text, true);
+        ui::text("restano " + ui::fmt_time(left), x, y + 92, 16, left < 10 * 60 ? col::orange : col::dim);
+    } else {
+        double next = kFinalOvertimeStep - std::fmod(-left, kFinalOvertimeStep);
+        ui::text_wrapped("Tempo scaduto: mezzo cuore ogni 10 minuti (prossimo tra " + ui::fmt_time(next) + ")", x, y + 70, w, 16,
+                         col::red, 2);
+    }
+    return 116;
+}
+
+// Boss finale: si consegna l'elaborato e il Demiurgo (o l'Enigmista) lo corregge con un voto in trentesimi
+void draw_final_correction(double now) {
+    Run& r = app->game.run;
+    const Room& room = r.room;
+    prepare_exercise_pdfs();
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float sw = 360, x = 24, top = 116, w = sw - 24;
+    std::string who = r.final_enigmista ? "L'Enigmista" : "Il Demiurgo";
+    float ct = draw_room_banner(sw + 16, W - sw - 32, "CONSEGNA");
+
+    // L'elaborato: finestra di sistema o trascinamento
+    if (app->exam_picker.valid() && app->exam_picker.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        for (const auto& f : app->exam_picker.get()) app->exam_files.push_back(f);
+    if (IsFileDropped()) {
+        FilePathList dropped = LoadDroppedFiles();
+        for (unsigned i = 0; i < dropped.count; ++i) app->exam_files.push_back(dropped.paths[i]);
+        UnloadDroppedFiles(dropped);
+    }
+    bool grading = app->grade_job.valid();
+    if (grading && app->grade_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        app->grade = app->grade_job.get();
+        grading = false;
+        for (auto& e : app->grade->exercises)
+            if (e.contains("comment") && e["comment"].is_string()) e["comment"] = ui::plain_math(e["comment"].get<std::string>());
+        app->grade->feedback = ui::plain_math(app->grade->feedback);
+        app->exam_view = app->grade->ok ? 0 : 1;
+        PlaySound(app->grade->ok ? app->snd.fanfare : app->snd.click);
+    }
+    const ai::GradeResult* g = app->grade && app->grade->ok ? &*app->grade : nullptr;
+
+    // Colonna sinistra
+    double el = room.clock.elapsed(now);
+    ui::text("Tempo della prova: " + ui::fmt_time(el) + " / " + ui::fmt_time(room.hidden_seconds), x, top + 4, 16,
+             el > room.hidden_seconds ? col::orange : col::dim);
+    float y = top + 30;
+    if (g) {
+        Color c = g->grade >= r.final_target ? col::green : col::red;
+        ui::text(ui::fmt_num(g->grade, g->grade == std::floor(g->grade) ? 0 : 1) + "/30", x, y, 64, c, true);
+        ui::text(g->grade >= r.final_target ? "promosso" : "serviva " + std::to_string(r.final_target), x + 200, y + 30, 20, c, true);
+        y += 84;
+        int halves = final_grade_halves(g->grade);
+        std::string hearts = (halves / 2 ? std::to_string(halves / 2) + (halves / 2 == 1 ? " cuore" : " cuori") : std::string()) +
+                             (halves % 2 ? (halves / 2 ? " e mezzo" : "mezzo cuore") : "");
+        std::string cost = halves == 0 ? "Nessun cuore perso" : "Costa " + hearts;
+        if (halves >= r.hearts) cost += ": non ti bastano, " + who + " vince";
+        ui::text_wrapped(cost, x, y, w, 17, halves >= r.hearts ? col::red : col::orange, 2);
+        y += 46;
+        if (btn({x, y, w, 60}, "ACCETTA IL VOTO", true, col::green, 22) || enter_pressed()) {
+            std::vector<Event> events;
+            app->last_clear = submit_final_grade(app->game, now, g->grade, &events);
+            handle_events(events);
+            if (app->game.run.phase != Phase::Lost && app->overlay != Overlay::Death) {
+                app->overlay = Overlay::Clear;
+                app->overlay_t0 = now;
+                PlaySound(app->snd.fanfare);
+                spawn_confetti(app->last_clear.final_won ? 220 : 60);
+            }
+            app->grade.reset();
+            app->exam_files.clear();
+            app->room_view.path.clear();
+            save_all();
+            return;
+        }
+        y += 70;
+        if (btn({x, y, w, 40}, "RICARICA L'ELABORATO", true, col::panel_hi, 16)) app->grade.reset(), app->exam_view = 1;
+        y += 50;
+    } else {
+        ui::text("Consegna l'elaborato", x, y, 28, col::purple, true);
+        y += 40;
+        y += ui::text_wrapped("Fotografa o scansiona i fogli e caricali (foto o PDF, anche trascinandoli qui). " + who +
+                                  " corregge e ti dà un voto da 0 a 30: ogni 5 punti persi costano mezzo cuore.",
+                              x, y, w, 15, col::dim, 5) +
+             12;
+        bool picking = app->exam_picker.valid();
+        if (btn({x, y, w, 44}, picking ? "SCEGLI NELLA FINESTRA..." : "AGGIUNGI FOTO O PDF", !picking && !grading, col::blue, 17))
+            app->exam_picker = std::async(std::launch::async, [] { return proc::pick_paths(false, true); });
+        y += 54;
+        for (size_t i = 0; i < app->exam_files.size() && y < H - 260; ++i) {
+            std::string name = fs::path(app->exam_files[i]).filename().string();
+            BeginScissorMode(int(x), int(y), int(w - 44), 30);
+            ui::text(name, x + 4, y + 6, 16, col::text);
+            EndScissorMode();
+            if (btn({x + w - 36, y, 36, 30}, "x", !grading, col::panel_hi, 16)) {
+                app->exam_files.erase(app->exam_files.begin() + long(i));
+                break;
+            }
+            y += 34;
+        }
+        y += 8;
+        if (grading) {
+            int dots = int(now * 2) % 4;
+            ui::text(who + " sta correggendo" + std::string(size_t(dots), '.'), x, y, 19, col::purple, true);
+            ui::text("Può volerci qualche minuto.", x, y + 26, 15, col::dim);
+            y += 56;
+        } else {
+            bool claude = !app->claude_version.empty();
+            bool ok = claude && !app->exam_files.empty();
+            if (btn({x, y, w, 60}, "CONSEGNA", ok, col::purple, 22)) {
+                std::vector<std::string> labels;
+                for (const auto& id : room.exercises) { // prova vera: etichette; prova di prova: id degli esercizi
+                    std::string label = id;
+                    for (const auto& e : app->world.exercises)
+                        if (e.id == id && !e.label.empty()) label = e.label;
+                    labels.push_back(label);
+                }
+                app->grade.reset();
+                app->grade_job = std::async(std::launch::async,
+                                            [root = app->root, world = app->world.dir, settings = app->settings, quick = r.final_enigmista,
+                                             prova = app->ex_pdf, sol = app->sol_pdf, labels, points = room.points,
+                                             files = app->exam_files] {
+                                                return ai::grade_exam(root, world, settings, quick, prova, sol, labels, points, files);
+                                            });
+                save_all();
+            }
+            y += 70;
+            if (app->grade && !app->grade->ok) {
+                y += ui::text_wrapped("Errore: " + app->grade->error, x, y, w, 15, col::red, 3) + 8;
+            }
+            if (!claude) ui::text_wrapped("Claude Code non è installato: puoi correggerti da solo.", x, y, w, 15, col::orange, 2), y += 40;
+            if (btn({x, y, w, 36}, "CORREGGO DA SOLO", true, col::panel_hi, 15)) app->self_grade = true;
+            y += 46;
+        }
+    }
+    (void)y;
+
+    // A destra: la correzione, la prova o le soluzioni
+    Rectangle area{sw + 16, ct, W - sw - 32, H - ct - 16};
+    const char* tabs[] = {"CORREZIONE", "PROVA", "SOLUZIONI"};
+    for (int i = 0; i < 3; ++i) {
+        bool en = i != 0 || g;
+        if (btn({area.x + float(i) * 150, area.y, 140, 36}, tabs[i], en, app->exam_view == i ? col::purple : col::panel_hi, 15)) {
+            app->exam_view = i;
+            app->room_view.path.clear();
+        }
+    }
+    if (!g && app->exam_view == 0) app->exam_view = 1;
+    Rectangle body{area.x, area.y + 46, area.width, area.height - 46};
+    if (app->exam_view == 0 && g) {
+        ui::panel(body);
+        // Il resoconto scorre con la rotella
+        static float scroll = 0, content = 0;
+        if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), body)) scroll -= GetMouseWheelMove() * 40;
+        if (ui::key_down()) scroll += 40;
+        if (ui::key_up()) scroll -= 40;
+        scroll = std::clamp(scroll, 0.f, std::max(0.f, content - body.height + 30));
+        float yy = body.y + 18 - scroll, bx = body.x + 22, bw = body.width - 44, y0 = yy;
+        BeginScissorMode(int(body.x), int(body.y), int(body.width), int(body.height));
+        for (const auto& ex : g->exercises) {
+            double pts = ex.value("points", 0.0), mx = ex.value("max", 0.0);
+            Color c = pts >= mx - 1e-9 ? col::green : pts <= 0 ? col::red : col::orange;
+            ui::text(ex.value("label", std::string("Esercizio")), bx, yy, 20, col::text, true);
+            ui::text_right(ui::fmt_num(pts, pts == std::floor(pts) ? 0 : 1) + " / " + ui::fmt_num(mx, 0), bx + bw, yy, 20, c, true);
+            yy += 28;
+            yy += ui::text_wrapped(ex.value("comment", std::string()), bx, yy, bw, 16, col::dim) + 14;
+        }
+        yy += 6;
+        ui::text(who, bx, yy, 18, col::purple, true);
+        yy += 26;
+        yy += ui::text_wrapped(g->feedback, bx, yy, bw, 17, col::text);
+        EndScissorMode();
+        content = yy - y0;
+    } else {
+        const std::string& pdf = app->exam_view == 2 ? app->sol_pdf : app->ex_pdf;
+        draw_exercise_view(body, pdf, composed_of(pdf));
+    }
+}
+
 void draw_correction(double now) {
+    if (app->game.run.final_boss && !app->self_grade) {
+        draw_final_correction(now);
+        return;
+    }
     if (room_is_quiz()) {
         draw_quiz_correction(now);
         return;

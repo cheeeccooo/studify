@@ -40,6 +40,20 @@ FigureResult generate_figure(const std::string& root, const std::string& world_d
                              const std::string& exercise_id, const std::string& source_pdf, int page, const float bbox[4],
                              const std::string& description);
 
+// Corregge l'elaborato del boss finale (foto o PDF caricati dallo studente) e dà il voto in trentesimi.
+// Bloccante: va chiamata in un thread. I file vengono copiati in <world>/boss/consegne/<data>/.
+struct GradeResult {
+    bool ok = false;
+    double grade = 0;           // 0-30, dalla somma dei punti
+    nlohmann::json exercises;   // [{label, points, max, comment}]
+    std::string feedback;
+    std::string error;
+    bool limited = false;       // limite di utilizzo di Claude raggiunto
+};
+GradeResult grade_exam(const std::string& root, const std::string& world_dir, const Settings& settings, bool quick,
+                       const std::string& prova_pdf, const std::string& soluzioni_pdf, const std::vector<std::string>& labels,
+                       const std::vector<int>& points, const std::vector<std::string>& files);
+
 // Cosa forgiare: la prova del Demiurgo, quella dell'Enigmista, o un lotto di esercizi AGGIUNTI
 // per le lacune del world (in <world>/generated/, aggiunti a world.json).
 enum class ForgeMode { Demiurge, Enigmista, Gaps };

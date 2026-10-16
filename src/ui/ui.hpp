@@ -32,6 +32,8 @@ bool input_enabled();
 
 Vector2 measure(const std::string& s, float size, bool bold = false);
 void text(const std::string& s, float x, float y, float size, Color c, bool bold = false);
+// Sostituisce i simboli matematici che il font non ha (ℝ, ∀, ⇒, ...) con testo semplice
+std::string plain_math(std::string s);
 void text_center(const std::string& s, float cx, float y, float size, Color c, bool bold = false);
 void text_right(const std::string& s, float rx, float y, float size, Color c, bool bold = false);
 

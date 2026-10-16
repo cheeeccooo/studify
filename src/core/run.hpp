@@ -252,6 +252,11 @@ bool can_clear(const Game& g, double now);
 void debug_skip(Game& g, double now, double seconds);
 // Autocorrezione: tempo ragionevole (dipende da quanti quesiti e parti ci sono) e fattore sullo score della stanza
 double correction_budget(const Game& g, const Room& room);
+// Boss finale (§5.5): è un esame. Il tempo della prova si vede; oltre, mezzo cuore ogni 10 minuti. Il voto (0-30,
+// dato dal Demiurgo o dall'Enigmista sull'elaborato caricato) costa mezzo cuore ogni 5 punti persi.
+constexpr double kFinalOvertimeStep = 10 * 60;
+int final_grade_halves(double grade);
+RoomResult submit_final_grade(Game& g, double now, double grade, std::vector<Event>* events = nullptr);
 double correction_factor(const Run& r, double now);
 // Teoria: chiude la stanza e assegna i premi. Esercizi: ferma il tempo e passa all'autocorrezione
 // (Phase::Correction, needs_correction = true).

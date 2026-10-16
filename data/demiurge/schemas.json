@@ -663,5 +663,45 @@
     "type": "string"
    }
   }
+ },
+ "grade": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "exercises",
+   "feedback"
+  ],
+  "properties": {
+   "exercises": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "label",
+      "points",
+      "max",
+      "comment"
+     ],
+     "properties": {
+      "label": {
+       "type": "string"
+      },
+      "points": {
+       "type": "number"
+      },
+      "max": {
+       "type": "number"
+      },
+      "comment": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "feedback": {
+    "type": "string"
+   }
+  }
  }
 }

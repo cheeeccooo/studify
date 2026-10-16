@@ -263,7 +263,9 @@ void draw_quiz_room(double now) {
     y += draw_list(q, x, y, w, H - y - 420, false) + 10;
 
     double el = room_elapsed(r, now);
-    if (room.kind == RoomKind::Lives) {
+    if (r.final_boss) {
+        y += draw_exam_clock(x, y, w, el);
+    } else if (room.kind == RoomKind::Lives) {
         ui::text(ui::fmt_time(el), x, y, 56, col::text, true);
         y += 64;
         ui::text_wrapped("Nessun tempo da battere: ogni esercizio sbagliato costa mezzo cuore.", x, y, w, 16, col::orange, 2);

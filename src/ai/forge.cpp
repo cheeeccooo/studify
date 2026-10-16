@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -552,6 +553,74 @@ FigureResult generate_figure(const std::string& root, const std::string& world_d
             last_error = last_lines(read_text(dir / (exercise_id + ".log")), 30);
         }
         res.error = "Il disegno non compila";
+    } catch (const std::exception& e) {
+        res.error = e.what();
+    }
+    return res;
+}
+
+GradeResult grade_exam(const std::string& root, const std::string& world_dir, const Settings& settings, bool quick,
+                       const std::string& prova_pdf, const std::string& soluzioni_pdf, const std::vector<std::string>& labels,
+                       const std::vector<int>& points, const std::vector<std::string>& files) {
+    GradeResult res;
+    try {
+        // L'elaborato si copia dentro il world: gli agenti leggono solo lì
+        std::time_t t = std::time(nullptr);
+        char stamp[32];
+        std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", std::localtime(&t));
+        fs::path dir = fs::path(world_dir) / "boss" / "consegne" / stamp;
+        fs::create_directories(dir);
+        std::string list;
+        int k = 0;
+        for (const auto& f : files) {
+            fs::path src(f);
+            char pre[8];
+            std::snprintf(pre, sizeof pre, "%02d_", ++k);
+            fs::path dst = dir / (pre + src.filename().string());
+            fs::copy_file(src, dst, fs::copy_options::overwrite_existing);
+            list += "  - `" + dst.string() + "`\n";
+        }
+        std::string pts;
+        double total = 0;
+        for (size_t i = 0; i < labels.size(); ++i) {
+            int p = i < points.size() ? points[i] : 1;
+            total += p;
+            pts += (i ? "; " : "") + std::to_string(i + 1) + ". " + labels[i] + " (" + std::to_string(p) + " punti)";
+        }
+        auto schemas = json::parse(read_text(fs::path(root) / "data" / "demiurge" / "schemas.json"));
+        AgentCall call;
+        call.tag = std::string("correzione_") + stamp;
+        call.prompt = fill(read_text(fs::path(root) / "data" / "demiurge" / "grade.md"),
+                           {{"AGENT", quick ? "l'Enigmista" : "il Demiurgo"}, {"PROVA", prova_pdf}, {"SOLUZIONI", soluzioni_pdf},
+                            {"POINTS", pts}, {"FILES", list}});
+        call.schema = schemas.at("grade");
+        call.model = settings.model_think;
+        call.read_dirs = {world_dir};
+        call.work_dir = dir.string();
+        call.timeout_seconds = 20 * 60;
+        AgentResult r = run_agent(settings.claude_command, call, nullptr);
+        if (r.limited) {
+            res.limited = true;
+            res.error = "Limite di Claude raggiunto: riprova dopo il reset";
+            return res;
+        }
+        if (!r.ok) {
+            res.error = r.error.empty() ? "La correzione non è andata a buon fine" : r.error;
+            return res;
+        }
+        res.exercises = r.output.value("exercises", json::array());
+        res.feedback = r.output.value("feedback", std::string());
+        // Il voto si ricalcola dai punti, con i massimi della prova
+        double got = 0, all = 0;
+        for (size_t i = 0; i < res.exercises.size(); ++i) {
+            double mx = i < points.size() ? double(points[i]) : res.exercises[i].value("max", 0.0);
+            got += std::clamp(res.exercises[i].value("points", 0.0), 0.0, mx);
+            all += mx;
+        }
+        if (all < total) all = total; // esercizi saltati nella risposta: valgono 0
+        res.grade = all > 0 ? std::round(30.0 * got / all * 2) / 2 : 0;
+        res.ok = true;
+        write_text(dir / "voto.json", json{{"grade", res.grade}, {"exercises", res.exercises}, {"feedback", res.feedback}}.dump(1));
     } catch (const std::exception& e) {
         res.error = e.what();
     }

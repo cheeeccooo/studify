@@ -26,9 +26,9 @@ App personale di aiuto allo studio che trasforma lo studio in un roguelike alla 
 
 | Risorsa | Dove si ottiene | Dove si usa | Persistenza |
 |---|---|---|---|
-| **Score** | Stanze nemico e boss (minuti di studio) | Meta shop, fuori dalla run | Incassato solo a run finita |
+| **Score** | Stanze nemico e boss (minuti di studio) | Supermarket, fuori dalla run | Incassato solo a run finita |
 | **Coins** | Stanze, eventi, azzardo | Shop interno, mendicanti, azzardo | Solo dentro la run |
-| **Token** | Uno ogni 20 minuti di studio effettivo, uno per boss, uno per stanza hardcore, meta shop | Break room, patti col diavolo | Persistente |
+| **Token** | Uno ogni 20 minuti di studio effettivo, uno per boss, uno per stanza hardcore, supermarket | Break room, patti col diavolo | Persistente |
 | **Megatoken** | Forzieri, drop molto raro | Break da 30 minuti in qualsiasi momento | Persistente |
 | **Batterie** | Ricompense, shop interno | Ricaricano l'item attivo | Solo dentro la run |
 | **Cuori** | Inizio run, pickup, cure | Si perdono con ritardi ed errori | Solo dentro la run |
@@ -252,7 +252,11 @@ Il boss finale dell'intero world è **il Demiurgo di quella materia** (es. *il D
 - È la prova d'esame più difficile che il Demiurgo sa costruire, sull'intero programma, con quesiti originali, ibridi e generati.
 - Si sblocca con tutte le lezioni e ogni capacità allenata almeno una volta (§3.7).
 - **Evocazione**: dal dettaglio del world si evoca il Demiurgo, che scrive la sua prova in LaTeX (5 esercizi, 30 punti, 150 minuti) con le soluzioni complete, ispirandosi alle prove originali della libreria. L'app la compila con TeX Live; se non compila, il Demiurgo corregge il proprio LaTeX leggendo il log (fino a due volte). La prova resta in `worlds/<nome>/boss/`.
-- **Sfida**: una run speciale di una sola stanza. Il tempo da battere è la durata della prova; a fine prova si fa l'autocorrezione con le soluzioni, esercizio per esercizio. Il voto è in trentesimi, pesato sui punti.
+- **Sfida**: una run speciale di una sola stanza, che funziona **come un esame**, con tempo e vite insieme.
+  - **Tempo**: la durata della prova si vede, con il tempo che resta. Finito il tempo si perde mezzo cuore ogni 10 minuti.
+  - **Consegna**: lo studente svolge la prova sul quaderno, poi fotografa o scansiona i fogli e li carica (foto o PDF, anche trascinandoli). Il Demiurgo (o l'Enigmista) **corregge l'elaborato** come un docente severo ma giusto, con le sue soluzioni: punti per esercizio (anche mezzi), un commento per ognuno e un giudizio finale. Se l'elaborato non c'entra (per esempio sono le soluzioni stesse) vale 0. Il voto in trentesimi è la somma dei punti. Si può ricaricare l'elaborato se una foto era illeggibile. Gli elaborati restano in `boss/consegne/`.
+  - **Vite**: ogni 5 punti persi costano mezzo cuore (un 30 non costa niente, un 18 un cuore, uno 0 tre cuori).
+  - Senza Claude Code ci si può correggere da soli, esercizio per esercizio, come nelle altre stanze.
 - **Vittoria**: voto almeno pari al voto obiettivo del world (18 se non indicato) senza morire. Contro il Demiurgo non si risorge: a zero cuori la sfida è persa. In ogni caso i minuti di studio restano.
 - Vincerlo dà il **platino**, minuti raddoppiati, 5 token e un forziere. Si può riaffrontare.
 
@@ -492,27 +496,29 @@ La **stanza segreta** offre la scelta tra tre item e lascia una cassa.
 
 ### 11.3 Azzardo
 
-- **Mendicanti**: si donano coins o cuori per una probabilità di ottenere item o pickup.
+- **Mendicanti**: come in Isaac, si dona finché, dopo un numero di volte che non si conosce, regalano un item e se ne vanno.
 - **Sala giochi**: si gioca quante volte si vuole, mentre il timer tra le stanze corre. Gli esiti sono estratti dal seed della run; le animazioni sono solo spettacolo.
   - **Slot machine** (5 coins a giro): leva e tre rulli che girano davvero e si fermano uno dopo l'altro. Tre ciliegie 9 coins, tre campane un sacchetto, tre chiavi o tre bombe una chiave o una bomba, 777 (jackpot) una cassa.
   - **Il pollo** (tipo Crossy Road): si punta 1, 3, 5 o 10 coins e il pollo attraversa la strada una corsia alla volta. Il rischio di essere investiti sale a ogni corsia (dal 10% al 27,5%) e con lui il moltiplicatore (da 1,06x a 5,10x su otto corsie, con il 5% al banco). Si incassa quando si vuole; se passa una macchina la puntata è persa.
   - **L'aereo** (tipo Aviator): si punta e l'aereo decolla; il moltiplicatore cresce col tempo (×2 dopo circa 8 secondi) finché l'aereo non vola via, in un punto estratto con il 4% al banco (P(oltre x) = 0,96/x). Bisogna incassare prima. Si vedono gli ultimi voli.
-  - **Mendicante** (dona 5 coins, ogni tanto ricambia con un item) e **mendicante del sangue** (mezzo cuore in cambio di coins o contenitori).
+  - **Roulette** (europea, 0-36): ruota e pallina animate, tavolo con le fiches da 1, 3, 5 o 10 coins su numeri (35 a 1), dozzine (2 a 1), rosso/nero, pari/dispari, 1-18/19-36 (1 a 1). Lo 0 fa perdere le chance semplici. Si può ripuntare quanto il giro prima.
+  - **Roulette russa**: un colpo in sei camere, il tamburo gira una volta sola. Ogni colpo a vuoto alza il moltiplicatore (da 1,14x a 5,70x, con il 5% al banco); si incassa quando si vuole. Il BANG fa perdere la puntata e **un cuore intero**: con l'ultimo si muore.
+  - **Mendicante** (dona 5 coins; tra la 3ª e la 7ª donazione regala un item e se ne va) e **mendicante del sangue** (mezzo cuore alla volta, anche l'ultimo: può uccidere; dà coins o contenitori e tra la 2ª e la 5ª volta un item, poi sparisce).
   - Uscire a metà di una giocata la fa perdere.
 - Si possono puntare **solo coins, pickup e cuori**. Mai lo score, mai i token.
 
 ---
 
-## 12. Meta shop
+## 12. Supermarket
 
-Si usa **fuori dalle run** e si paga in score.
+Il meta shop si chiama **Supermarket**. Si usa **fuori dalle run** e si paga in score.
 
 | Premio | Note |
 |---|---|
 | Token | 1 token = 10 minuti di break |
-| 1 run di Isaac | Durata libera |
-| 1 boss di Silksong | Durata libera |
-| Video YouTube | Fasce da 10, 20, 30 minuti e oltre |
+| 1 run di Isaac | Durata libera; per il prezzo conta almeno 45 minuti (una run persa subito se ne ricomincia un'altra) |
+| 1 boss di Silksong | Come Isaac: almeno 45 minuti |
+| Video YouTube | Fasce da 10, 20, 30 minuti e un'ora: **durata fissa**, il prezzo non segue il tempo reale |
 
 ### 12.1 Sessioni senza durata fissa
 
@@ -535,7 +541,7 @@ L'inflazione adatta l'economia agli impegni reali. I valori cambiano **solo tra 
 
 ### 13.1 Cosa modifica
 
-- Tasso di cambio del meta shop
+- Tasso di cambio del supermarket
 - Dimensione degli obiettivi delle stanze
 - Probabilità dei tipi di stanza (teoria, esercizi a tempo, a vite)
 - Quantità di coins e frequenza dei drop
@@ -558,7 +564,7 @@ Implementazione attuale (deterministica, senza AI):
 - **Materiale che manca**: minuti stimati della teoria non fatta (corretti con la velocità personale), degli esercizi e quesiti non ancora giusti, più 150 minuti per il Demiurgo se non è battuto.
 - **Ritmo necessario**: materiale che manca diviso i giorni all'esame. **Ritmo reale**: minuti di studio degli ultimi 7 giorni diviso 7, mai meno di 20 (chi parte da zero non viene schiacciato).
 - **Pressione**: il rapporto, limitato tra 0,5 e 4. Conta il world più in ritardo; senza data d'esame vale 1.
-- **Tasso di cambio** del meta shop: 2 × pressione^0,7, tra 1,25 e 5.
+- **Tasso di cambio** del supermarket: 2 × pressione^0,7, tra 1,25 e 5.
 - **Coins in run**: moltiplicate per la pressione, fino a ×1,5.
 - Si può spegnere nei Settings e regolare il tasso a mano.
 
@@ -668,16 +674,18 @@ Fino alla V1 beta compresa il gioco si avvia con gli script `play`. La release v
 
 ### 15.4 Navigazione
 
-- **Start**: Riprendi run (se ce n'è una aperta), Worlds, Partita rapida, Meta shop, Settings, Esci. Accanto, il profilo: cronometro totale, valute, sessione di svago in corso. In basso, cosa sta facendo il Demiurgo.
+- **Start**: Riprendi run (se ce n'è una aperta), Worlds, Partita rapida, Supermarket, Settings, Esci. Accanto, il profilo: cronometro totale, valute, sessione di svago in corso. In basso, cosa sta facendo il Demiurgo.
 - **Worlds**: la lista dei world con il platinamento, e *Crea nuovo world* (nome della materia, cartella del materiale trascinata sulla finestra, data d'esame, voto obiettivo, CFU).
 - **Dettaglio di un world**: platinamento per argomento, il riepilogo del Demiurgo, *Inizia run*, *Apri libreria*. Se il world è in costruzione: le fasi del Demiurgo, i sub-agenti al lavoro, il log, *Ferma* e *Riprendi*.
 - **Partita rapida**: carica materiale per una run unica con checkpoint.
-- **Settings**: volume, schermo intero, comando di Claude Code con verifica, modelli e parallelismo del Demiurgo, tasso di cambio del meta shop.
+- **Settings**: volume, schermo intero, comando di Claude Code con verifica, modelli e parallelismo del Demiurgo, tasso di cambio del supermarket.
 - Durante una run, *Menu* torna allo start senza fermare i tempi.
 - **Materiale**: nella creazione di world e partite rapide si sceglie una cartella o dei singoli file con la finestra di sistema (*Cartella...*, *File...*), oppure li si trascina sulla finestra.
 - **Modalità debug** (Settings): *Cleared room* subito disponibile e tasti per far passare 1, 5 o 30 minuti della fase in corso, per provare il gioco senza aspettare.
 - **Resetta progressi** (dettaglio di un world o di una partita rapida, doppio clic per confermare): si riparte dalla prima pagina senza ricostruire niente. Si azzerano pagine fatte, esiti degli esercizi, platino e la partita rapida salvata a un checkpoint; restano il materiale, tutto quello che il Demiurgo o l'Enigmista hanno scritto e la velocità personale (niente nuova calibrazione). Con una run in corso su quel world va prima abbandonata.
-- **Test delle stanze** (Settings, con la modalità debug): un menu che apre da solo ogni stanza e ogni nodo sul world aperto (teoria, stanza grande, esercizi a tempo e a vite, autocorrezione, boss a tempo e a vite, boss finale, mappa, shop, tesoro aperto e chiuso, stanza segreta, sala giochi, diavolo, angel room, break room, schermate di stanza superata e di morte, e ogni evento), con le opzioni hardcore, Mappa e risorse abbondanti. Il test lavora su una copia: profilo, progresso e run non cambiano e non si salva niente; FINE TEST riporta tutto com'era.
+- **Titolo delle stanze**: in alto al centro, grande, con ai lati il simbolo del tipo (libri per la teoria, orologi per gli esercizi a tempo, cuori per quelli a vite) e l'etichetta HARDCORE se serve. Nella teoria, sopra il PDF, i tasti INIZIO e TRAGUARDO portano alla prima e all'ultima pagina della stanza.
+- **Tastiera**: frecce o WASD. Negli esercizi sinistra/destra (A/D) cambiano esercizio e su/giù (W/S) scorrono; nei PDF sinistra/destra cambiano pagina e su/giù scorrono. Mai mentre si scrive in un campo.
+- **Test delle stanze** (Settings, con la modalità debug): un menu che apre da solo ogni stanza e ogni nodo sul world aperto (teoria, stanza grande, esercizi a tempo e a vite, autocorrezione, boss a tempo e a vite, boss finale e la sua consegna (con una prova finta fatta dai quesiti d'esame se quella vera non è ancora stata evocata), mappa, shop, tesoro aperto e chiuso, stanza segreta, sala giochi, diavolo, angel room, break room, schermate di stanza superata e di morte, e ogni evento), con le opzioni hardcore, Mappa e risorse abbondanti. Il test lavora su una copia: profilo, progresso e run non cambiano e non si salva niente; FINE TEST riporta tutto com'era.
 - **Stanza di teoria**: a sinistra obiettivo, timer, *Cleared room*, emergenza e megatoken; a destra il PDF aperto alla prima pagina della stanza, con le pagine dell'obiettivo evidenziate e il *traguardo* sull'ultima. Scorrimento con rotella e tastiera (Pag su/giù, frecce, spazio), zoom con Ctrl/Cmd e rotella.
 - **Libreria**: dal dettaglio del world, tutti i file della libreria ordinata per ruolo, ognuno leggibile nell'app (*Apri fuori* lo apre con il lettore di sistema).
 
@@ -687,7 +695,7 @@ Fino alla V1 beta compresa il gioco si avvia con gli script `play`. La release v
 
 La prima tappa deve essere già usabile per studiare. La **V1 beta** contiene tutte le tappe in una prima versione giocabile, ed è quella che verrà provata su Windows tramite una repo GitHub privata.
 
-1. ✅ **Usabile subito** (fatta, con le semplificazioni elencate nel README): stanze di teoria su un world con mappa delle pagine, cronometri, tempo nascosto, cuori e morte, score, fine run e abbandono, uscita di emergenza, timer tra le stanze, token e break con regola del break sforato, meta shop con sessioni cronometrate.
+1. ✅ **Usabile subito** (fatta, con le semplificazioni elencate nel README): stanze di teoria su un world con mappa delle pagine, cronometri, tempo nascosto, cuori e morte, score, fine run e abbandono, uscita di emergenza, timer tra le stanze, token e break con regola del break sforato, supermarket con sessioni cronometrate.
 2. ✅ **Portabilità**: macOS, Windows, Linux, installer per sistema, dipendenze scaricate da CMake, font incluso, CI.
 3. ✅ **Il Demiurgo**: orchestratore con sub-agenti paralleli, costruzione del world dai PDF, capacità, libreria ordinata, menu di start, worlds e settings. Primo world: Analisi Vettoriale.
 4. ✅ **Partita rapida** con checkpoint.

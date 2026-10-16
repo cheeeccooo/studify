@@ -1098,6 +1098,31 @@ static void test_final_boss() {
     dead.g.run.hearts = 1;
     dead.tick(7200 + 1);
     CHECK(dead.g.run.phase == Phase::Lost);
+
+    // È un esame: il tempo si vede, oltre si perde mezzo cuore ogni 10 minuti
+    Fixture late;
+    start_final_boss(late.g, 1, late.t, fb);
+    CHECK(late.g.run.room.revealed);
+    int hearts = late.g.run.hearts;
+    late.tick(7200 - 1);
+    CHECK(late.g.run.hearts == hearts);
+    late.tick(2 + 10 * 60);
+    CHECK(late.g.run.hearts == hearts - 2);
+    // Il voto costa mezzo cuore ogni 5 punti persi
+    CHECK(final_grade_halves(30) == 0 && final_grade_halves(25) == 1 && final_grade_halves(18) == 2 && final_grade_halves(0) == 6);
+    Fixture graded;
+    start_final_boss(graded.g, 1, graded.t, fb);
+    graded.tick(60 * 60);
+    clear_room(graded.g, graded.t);
+    hearts = graded.g.run.hearts;
+    r = submit_final_grade(graded.g, graded.t, 24);
+    CHECK(r.final_won && near(r.grade, 24));
+    CHECK(graded.g.run.hearts == hearts - 1 || graded.g.run.phase == Phase::Completed);
+    Fixture zero;
+    start_final_boss(zero.g, 1, zero.t, fb);
+    clear_room(zero.g, zero.t + 60);
+    submit_final_grade(zero.g, zero.t + 60, 0);
+    CHECK(zero.g.run.phase == Phase::Lost); // tre cuori persi: il Demiurgo vince
 }
 
 static void test_inflation() {

@@ -1,6 +1,8 @@
 // Menu di debug (Settings, modalità debug attiva): prova una stanza o un nodo alla volta, su una copia del profilo,
 // del progresso e della run. Durante il test non si salva niente; alla fine si torna esattamente a prima.
 #include <algorithm>
+#include <cstdlib>
+#include <fstream>
 
 #include "ui/app_state.hpp"
 
@@ -126,7 +128,7 @@ void run_test(const std::string& what, double now) {
     } else if (what.rfind("evento:", 0) == 0) {
         ok = place(NodeType::Event, now);
         if (ok) r.event = what.substr(7), r.event_result.clear();
-    } else if (what == "finale") {
+    } else if (what == "finale" || what == "consegna") {
         auto fb = ai::load_final_boss(app->world.dir);
         if (!fb) {
             // La prova vera non è ancora stata evocata: una prova finta con i quesiti d'esame del world (senza
@@ -149,6 +151,26 @@ void run_test(const std::string& what, double now) {
         if (ok) {
             start_final_boss(app->game, 42, now, *fb);
             if (fb->dir.empty()) show_toast("Prova finta, con i quesiti d'esame: quella vera non è ancora stata evocata", 6);
+            if (what == "consegna") { // prova già finita: si va dritti alla consegna
+                r.room.clock.accumulated += 90 * 60;
+                clear_room(app->game, now);
+                // STUDIFY_GRADE=voto.json: una correzione già fatta, per vedere la schermata del voto
+                if (const char* vf = std::getenv("STUDIFY_GRADE")) {
+                    std::ifstream in(vf);
+                    if (in) {
+                        auto j = nlohmann::json::parse(in, nullptr, false);
+                        ai::GradeResult g;
+                        g.ok = true;
+                        g.grade = j.value("grade", 0.0);
+                        g.exercises = j.value("exercises", nlohmann::json::array());
+                        g.feedback = ui::plain_math(j.value("feedback", std::string()));
+                        for (auto& e : g.exercises) e["comment"] = ui::plain_math(e.value("comment", std::string()));
+                        prepare_exercise_pdfs();
+                        app->grade = g;
+                        app->exam_view = 0;
+                    }
+                }
+            }
         }
     } else if (what == "mappa") {
         // la mappa di un piano normale, con qualche stanza hardcore se richiesto
@@ -269,7 +291,8 @@ void draw_debug_rooms(double now) {
                     {"Autocorrezione", "correzione", col::green},
                     {"Boss a tempo", "boss_tempo", col::purple},
                     {"Boss a vite", "boss_vite", col::purple},
-                    {"Boss finale", "finale", col::purple}});
+                    {"Boss finale", "finale", col::purple},
+                    {"Consegna del boss finale", "consegna", col::purple}});
     grid("Nodi", {{"Mappa del piano", "mappa", col::panel_hi},
                   {"Shop", "shop", col::panel_hi},
                   {"Tesoro", "tesoro", col::panel_hi},

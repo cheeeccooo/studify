@@ -222,8 +222,9 @@ Result run(const std::vector<std::string>& argv, const std::string& cwd, const s
 
 namespace st::proc {
 
-std::vector<std::string> pick_paths(bool folder) {
+std::vector<std::string> pick_paths(bool folder, bool exam) {
     std::vector<std::string> argv;
+    std::string title = exam ? "Foto o PDF dello svolgimento" : "File del materiale";
 #if defined(_WIN32)
     std::string ps =
         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; ";
@@ -231,22 +232,23 @@ std::vector<std::string> pick_paths(bool folder) {
         ps += "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Cartella del materiale'; "
               "if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }";
     else
-        ps += "$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; "
-              "$d.Title = 'File del materiale'; $d.Filter = 'Materiale (PDF, LaTeX, testo)|*.pdf;*.tex;*.md;*.txt|Tutti i file|*.*'; "
-              "if ($d.ShowDialog() -eq 'OK') { $d.FileNames -join \"`n\" }";
+        ps += std::string("$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; ") + "$d.Title = '" + title +
+              "'; $d.Filter = '" +
+              (exam ? "Svolgimento (foto, PDF)|*.pdf;*.jpg;*.jpeg;*.png;*.webp" : "Materiale (PDF, LaTeX, testo)|*.pdf;*.tex;*.md;*.txt") +
+              "|Tutti i file|*.*'; if ($d.ShowDialog() -eq 'OK') { $d.FileNames -join \"`n\" }";
     argv = {find_executable("powershell"), "-NoProfile", "-STA", "-Command", ps};
 #elif defined(__APPLE__)
     if (folder)
         argv = {"/usr/bin/osascript", "-e", "POSIX path of (choose folder with prompt \"Cartella del materiale\")"};
     else
-        argv = {"/usr/bin/osascript", "-e", "set fs to choose file with prompt \"File del materiale\" with multiple selections allowed",
+        argv = {"/usr/bin/osascript", "-e", "set fs to choose file with prompt \"" + title + "\" with multiple selections allowed",
                 "-e", "set out to \"\"", "-e", "repeat with f in fs", "-e", "set out to out & POSIX path of f & linefeed",
                 "-e", "end repeat", "-e", "return out"};
 #else
     std::string zenity = find_executable("zenity"), kdialog = find_executable("kdialog");
     if (!zenity.empty())
         argv = folder ? std::vector<std::string>{zenity, "--file-selection", "--directory", "--title=Cartella del materiale"}
-                      : std::vector<std::string>{zenity, "--file-selection", "--multiple", "--separator=\n", "--title=File del materiale"};
+                      : std::vector<std::string>{zenity, "--file-selection", "--multiple", "--separator=\n", "--title=" + title};
     else if (!kdialog.empty())
         argv = folder ? std::vector<std::string>{kdialog, "--getexistingdirectory", "."}
                       : std::vector<std::string>{kdialog, "--getopenfilename", ".", "--multiple", "--separate-output"};

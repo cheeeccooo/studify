@@ -12,7 +12,7 @@ Studio trasformato in un roguelike. Le regole complete sono in [DESIGN.md](DESIG
    l'app, riprende da solo. Se il limite di utilizzo di Claude finisce, aspetta il reset e riparte.
 4. **Gioca**: dal world, *Inizia run*. Sulla mappa scegli il percorso; le stanze nemico possono essere teoria
    (leggi fino alla pagina indicata, il PDF è nell'app), esercizi a tempo o a vite (con autocorrezione); a volte una stanza è hardcore: più difficile, ma paga di più. A fine piano c'è il
-   boss. Lo score si incassa solo finendo la run; nel *Meta shop* lo spendi in svago.
+   boss. Lo score si incassa solo finendo la run; nel *Supermarket* lo spendi in svago.
 5. **Il traguardo**: con tutte le lezioni fatte e ogni capacità allenata, nel world compare *Evoca il Demiurgo*: scrive
    la sua prova d'esame, e batterlo vale il **platino**. Il **Dead God** è fare ogni singola cosa.
 
@@ -50,7 +50,7 @@ precompilato (versione fissata in `CMakeLists.txt`) e la sua libreria viene copi
 |---|---|
 | `worlds/<nome>/world.json` | Il world: esame, argomenti, mappa delle pagine |
 | `worlds/<nome>/progress.json` | Progresso e velocità personale (creato dall'app) |
-| `data/meta_shop.json` | Premi del meta shop e durata di partenza |
+| `data/meta_shop.json` | Premi del supermarket, durata di partenza, fissa o minima |
 | `save/profile.json` | Score, token, cronometro totale, durate reali dei premi |
 | `save/run.json` | La run in corso |
 | `save/log.jsonl` | Ogni evento con timestamp: il dataset per tarare l'inflazione |

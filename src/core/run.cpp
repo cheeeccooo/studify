@@ -421,6 +421,7 @@ void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb) {
     room.points = fb.points;
     room.est_minutes = fb.minutes;
     room.hidden_seconds = fb.minutes * 60; // il tempo da battere è la durata della prova
+    room.revealed = true;                  // e si vede, come all'esame
     room.clock.start(now);
     r.room = room;
     r.in_room = true;
@@ -446,6 +447,15 @@ std::vector<Event> update(Game& g, double now) {
     case Phase::Room: {
         if (r.room.hidden_seconds <= 0) break; // a vite: nessun tempo da battere
         double elapsed = r.room.clock.elapsed(now);
+        if (r.final_boss) { // come all'esame: finito il tempo, mezzo cuore ogni 10 minuti
+            double over = elapsed - r.room.hidden_seconds;
+            int halves = over < 0 ? 0 : 1 + int(std::floor(over / kFinalOvertimeStep));
+            while (r.room.halves_lost < halves && r.phase == Phase::Room) {
+                r.room.halves_lost++;
+                lose_half(g, events);
+            }
+            break;
+        }
         int intervals = int(std::floor(elapsed / r.room.hidden_seconds));
         while (r.room.halves_lost < intervals) {
             r.room.halves_lost++;
@@ -670,6 +680,42 @@ double correction_budget(const Game& g, const Room& room) {
     return s;
 }
 
+int final_grade_halves(double grade) { return int(std::floor((30 - std::clamp(grade, 0.0, 30.0)) / 5 + 1e-9)); }
+
+RoomResult submit_final_grade(Game& g, double now, double grade, std::vector<Event>* events) {
+    RoomResult res;
+    Run& r = g.run;
+    if (r.phase != Phase::Correction || !r.final_boss) return res;
+    Room& room = r.room;
+    res.kind = room.kind;
+    res.boss = true;
+    res.actual_seconds = room.clock.elapsed(now);
+    res.hidden_seconds = room.hidden_seconds;
+    res.beaten = res.actual_seconds <= room.hidden_seconds;
+    res.questions = int(room.exercises.size());
+    res.grade = std::clamp(grade, 0.0, 30.0);
+    // Ogni 5 punti persi costano mezzo cuore: con un voto troppo basso il boss ti sconfigge
+    std::vector<Event> local;
+    for (int i = 0; i < final_grade_halves(res.grade) && r.phase == Phase::Correction; ++i) {
+        room.halves_lost++;
+        lose_half(g, local);
+    }
+    if (events) events->insert(events->end(), local.begin(), local.end());
+    g.log("final_boss", {{"grade", res.grade}, {"enigmista", r.final_enigmista}, {"alive", r.phase == Phase::Correction}});
+    if (r.phase != Phase::Correction) return res; // sconfitto
+    res.final_won = res.grade >= r.final_target - 1e-9;
+    double minutes = res.actual_seconds / 60.0;
+    res.score_gain = minutes;
+    if (res.final_won) {
+        res.bonus = minutes; // vincere raddoppia i minuti della prova
+        res.score_gain += res.bonus;
+        g.progress->demiurge_defeated = true;
+        gain(g, {Goods::Vault, "", 1}, &res.loot);
+    }
+    finish_room(g, now, res);
+    return res;
+}
+
 double correction_factor(const Run& r, double now) {
     double budget = r.room.correction_seconds;
     if (budget <= 0) return 1;
@@ -721,28 +767,15 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     res.beaten = room.kind == RoomKind::Lives || res.actual_seconds <= room.hidden_seconds;
     res.questions = int(room.exercises.size());
     if (r.final_boss) {
-        // Il voto in trentesimi, pesato sui punti di ogni quesito
+        // Autocorrezione (senza Claude): il voto in trentesimi, pesato sui punti di ogni quesito
         int got = 0, all = 0;
         for (size_t i = 0; i < room.exercises.size(); ++i) {
             int p = i < room.points.size() ? room.points[i] : 1;
             bool ok = i < correct.size() && correct[i];
             all += p;
             got += ok ? p : 0;
-            res.correct += ok;
         }
-        res.grade = all ? 30.0 * got / all : 0;
-        res.final_won = res.grade >= r.final_target - 1e-9;
-        double minutes = res.actual_seconds / 60.0;
-        res.score_gain = minutes;
-        if (res.final_won) {
-            res.bonus = minutes; // vincere raddoppia i minuti della prova
-            res.score_gain += res.bonus;
-            g.progress->demiurge_defeated = true;
-            gain(g, {Goods::Vault, "", 1}, &res.loot);
-        }
-        g.log("final_boss", {{"grade", res.grade}, {"won", res.final_won}, {"enigmista", r.final_enigmista}});
-        finish_room(g, now, res);
-        return res;
+        return submit_final_grade(g, now, all ? 30.0 * got / all : 0, events);
     }
     for (size_t i = 0; i < room.exercises.size(); ++i) {
         bool ok = i < correct.size() && correct[i];

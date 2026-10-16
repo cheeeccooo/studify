@@ -4,6 +4,7 @@
 //   studify_demiurge quick <cartella_materiale> "<Nome>"   partita rapida, preparata dall'Enigmista
 //   studify_demiurge run <cartella_world>
 //   studify_demiurge boss <cartella_world> [enigmista|lacune]   prova del boss finale, o esercizi per le lacune
+//   studify_demiurge grade <cartella_world> <foto o pdf>...   corregge un elaborato della prova del boss finale
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -83,6 +84,27 @@ int main(int argc, char** argv) {
                 return s.ready ? 0 : 1;
             }
         }
+    }
+    if (argc >= 4 && std::string(argv[1]) == "grade") {
+        std::string world = fs::absolute(argv[2]).string();
+        auto fb = ai::load_final_boss(world);
+        if (!fb) {
+            std::fprintf(stderr, "questo world non ha ancora la prova del boss finale\n");
+            return 1;
+        }
+        std::vector<std::string> files;
+        for (int i = 3; i < argc; ++i) files.push_back(fs::absolute(argv[i]).string());
+        auto g = ai::grade_exam(STUDIFY_ROOT, world, Settings{}, fb->enigmista, (fs::path(fb->dir) / "prova.pdf").string(),
+                                (fs::path(fb->dir) / "soluzioni.pdf").string(), fb->labels, fb->points, files);
+        if (!g.ok) {
+            std::fprintf(stderr, "ERRORE: %s\n", g.error.c_str());
+            return 1;
+        }
+        for (const auto& e : g.exercises)
+            std::printf("%-14s %4.1f / %2.0f  %s\n", e.value("label", std::string()).c_str(), e.value("points", 0.0),
+                        e.value("max", 0.0), e.value("comment", std::string()).c_str());
+        std::printf("\nVOTO %.1f/30\n%s\n", g.grade, g.feedback.c_str());
+        return 0;
     }
     std::fprintf(stderr, "uso:\n  %s new <cartella_materiale> \"<Nome materia>\" [AAAA-MM-GG]\n  %s run <cartella_world>\n",
                  argv[0], argv[0]);

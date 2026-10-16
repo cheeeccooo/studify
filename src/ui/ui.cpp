@@ -1,6 +1,7 @@
 #include "ui/ui.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
@@ -23,11 +24,27 @@ Font load(const char* path, int size) {
     std::vector<int> cps;
     for (int c = 32; c <= 126; ++c) cps.push_back(c);
     for (int c = 160; c <= 255; ++c) cps.push_back(c);
-    for (int c : {0x2019, 0x201C, 0x201D, 0x2026, 0x2013, 0x2014, 0x2022, 0x00D7, 0x2192}) cps.push_back(c);
+    for (int c : {0x2019, 0x201C, 0x201D, 0x2026, 0x2013, 0x2014, 0x2022, 0x00D7}) cps.push_back(c);
+    // Greco e i simboli matematici che Fira Sans ha (per le correzioni del Demiurgo); gli altri si sostituiscono
+    for (int c = 0x391; c <= 0x3C9; ++c)
+        if (c != 0x3A2) cps.push_back(c);
+    for (int c : {0x2016, 0x2070, 0x2074, 0x2075, 0x2076, 0x2077, 0x2078, 0x2079, 0x207A, 0x207B, 0x207F, 0x2080, 0x2081, 0x2082,
+                  0x2083, 0x2084, 0x2085, 0x2086, 0x2087, 0x2088, 0x2089, 0x2113, 0x2190, 0x2191, 0x2192, 0x2193, 0x2202, 0x2205,
+                  0x2206, 0x220F, 0x2211, 0x2212, 0x221A, 0x221E, 0x222B, 0x2248, 0x2260, 0x2264, 0x2265, 0x22C5, 0x00B2, 0x00B3})
+        cps.push_back(c);
+    std::sort(cps.begin(), cps.end());
+    cps.erase(std::unique(cps.begin(), cps.end()), cps.end());
     Font f = FileExists(path) ? LoadFontEx(path, size, cps.data(), int(cps.size())) : GetFontDefault();
     SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
     return f;
 }
+
+// Simboli che il font non ha: si scrivono come si farebbe a mano
+const std::pair<const char*, const char*> kMathFallback[] = {
+    {"≡", "="}, {"↔", "<->"}, {"⇒", "=>"}, {"⇔", "<=>"}, {"∈", " in "}, {"∉", " non in "}, {"∀", "per ogni "},
+    {"∃", "esiste "}, {"∇", "grad "}, {"∘", "o"}, {"⊆", " sottoins. "}, {"⊂", " sottoins. "}, {"∪", " U "}, {"∩", " inters. "},
+    {"ℝ", "R"}, {"ℕ", "N"}, {"ℤ", "Z"}, {"ℚ", "Q"}, {"ℂ", "C"}, {"∥", "‖"}, {"⟨", "<"}, {"⟩", ">"}, {"↦", "->"},
+    {"≅", "~"}, {"≃", "~"}, {"∼", "~"}, {"≪", "<<"}, {"≫", ">>"}};
 
 const Font& pick(float size, bool bold) {
     if (bold) return size > kSmallBase ? bold_big : bold_small;
@@ -67,6 +84,13 @@ bool input_enabled() { return input_on; }
 
 Vector2 measure(const std::string& s, float size, bool bold) {
     return MeasureTextEx(pick(size, bold), s.c_str(), size, spacing(size));
+}
+
+std::string plain_math(std::string s) {
+    for (const auto& [from, to] : kMathFallback)
+        for (size_t p = s.find(from); p != std::string::npos; p = s.find(from, p + std::strlen(to)))
+            s.replace(p, std::strlen(from), to);
+    return s;
 }
 
 void text(const std::string& s, float x, float y, float size, Color c, bool bold) {

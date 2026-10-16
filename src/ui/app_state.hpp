@@ -116,6 +116,13 @@ struct App {
     std::string figure_job_ex;
     std::map<std::string, ai::FigureResult> figures;
     float ex_scroll = 0;
+    // Consegna del boss finale: l'elaborato (foto o PDF) e la correzione del Demiurgo o dell'Enigmista
+    std::vector<std::string> exam_files;
+    std::future<ai::GradeResult> grade_job;
+    std::optional<ai::GradeResult> grade;
+    bool self_grade = false; // senza Claude: autocorrezione come nelle altre stanze
+    int exam_view = 0;       // a destra: 0 correzione, 1 prova, 2 soluzioni
+    std::future<std::vector<std::string>> exam_picker;
     std::string node_text; // esito dell'ultima azione in un evento o in sala giochi
     std::string node_loot;
     ui::PdfView lib_view;      // libreria del world
@@ -206,6 +213,8 @@ float draw_hardcore_badge(float x, float y); // se la stanza è hardcore: etiche
 // occhi dei teschi sulla mappa). Ritorna la y da cui parte il contenuto sotto.
 float draw_room_banner(float x, float w, const std::string& title = "");
 void draw_room_symbol(int kind, Vector2 c, float r); // 1 libro, 2 orologio, 3 cuore
+void prepare_exercise_pdfs(); // testi e soluzioni della stanza in corso
+float draw_exam_clock(float x, float y, float w, double elapsed); // boss finale: il tempo dell'esame, ritorna l'altezza
 float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza
 void draw_gamble_panel(Rectangle a, double now); // screens_casino.cpp
 void casino_demo(const std::string& what, double now); // per gli screenshot
