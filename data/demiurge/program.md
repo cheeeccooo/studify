@@ -21,6 +21,8 @@ Leggi tu stesso ciò che serve per capire il programma: l'indice delle fonti di 
 - `pages`: indicizzare un intervallo di pagine di un file di teoria. Massimo 20 pagine per task, possibilmente allineate a capitoli o paragrafi. Tutte le pagine di tutti i file in `theory_order` devono essere coperte.
 - `exercises`: indicizzare esercizi e quesiti d'esame. Raggruppa più file piccoli nello stesso task, fino a circa 25 pagine in tutto; metti nello stesso task il testo e il file con le sue soluzioni. Tutti i file con ruolo `esercizi` o `esame` devono essere coperti: sarà il sub-agente a scartare i quesiti fuori scope.
 
+- `paper`: per ogni libro di carta (`teoria_cartacea`) la mappa delle pagine si ricava dalle foto dell'indice. Leggi tu l'indice per capire da che pagina stampata a che pagina va il contenuto, poi fai task di al massimo 60 pagine stampate, allineati ai capitoli. Negli `items` metti l'id del file dell'indice e le pagine **stampate** del libro (non le pagine del PDF dell'indice). Tutto il contenuto del libro in scope deve essere coperto.
+
 Per ogni task: `id` (`k001`, ...), `kind`, `items` (lista di `{file, from, to}`, con id file e pagine incluse), `focus` (una frase di istruzioni specifiche per il sub-agente, es. "le soluzioni sono da pagina 5", "le pagine 1-2 sono indice").
 
 ## Libreria

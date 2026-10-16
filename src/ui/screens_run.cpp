@@ -670,11 +670,14 @@ void draw_room(double now, float top) {
     const Page& last = page_at(room.to_page - 1);
     const Page& first = page_at(room.from_page);
     std::string pdf = app->world.resolve(first.source);
-    ui::text_center("Arriva a pagina " + std::to_string(ui::pdf_printed_page(pdf, last.page)), cx, top + 30, 50, col::gold,
-                    true);
+    // Libro di carta: si legge sul libro, con i numeri di pagina stampati
+    bool paper = first.source.rfind("cartaceo:", 0) == 0;
+    ui::text_center((paper ? "Leggi sul libro fino a pagina " : "Arriva a pagina ") +
+                        std::to_string(ui::pdf_printed_page(pdf, last.page)),
+                    cx, top + 30, 50, col::gold, true);
     std::string sub = "da pagina " + std::to_string(ui::pdf_printed_page(pdf, first.page)) + "  ·  " +
                       std::to_string(room.to_page - room.from_page) + " pagine  ·  " +
-                      std::filesystem::path(first.source).filename().string();
+                      (paper ? "«" + first.source.substr(9) + "»" : std::filesystem::path(first.source).filename().string());
     ui::text_center(sub, cx, top + 88, 20, col::dim);
     if (!pdf.empty() && btn({W - 210, top + 26, 180, 46}, "APRI FILE", true, col::blue, 20)) proc::open_with_system(pdf);
     if (const Topic* tp = app->world.topic(last.topic)) ui::text_center(tp->title, cx, top + 114, 20, col::text);
@@ -836,7 +839,7 @@ void draw_run(double now) {
     // Il menu non mette in pausa: i tempi della run continuano a scorrere.
     // Modalità debug: far passare il tempo della fase corrente
     if (app->game.debug && run_active()) {
-        float bx = W - 420, by = H - 48;
+        float bx = reader ? W - 420 : W - 620, by = H - 48; // a sinistra del tasto Menu, se è in basso a destra
         DrawRectangleRounded({bx - 10, by - 6, 412, 42}, 0.3f, 6, Fade(col::orange, 0.25f));
         ui::text("DEBUG", bx, by + 6, 15, col::orange, true);
         if (btn({bx + 60, by, 100, 30}, "+1 min", true, col::panel_hi, 15)) debug_skip(app->game, now, 60), save_all();

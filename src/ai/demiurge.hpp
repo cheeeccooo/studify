@@ -42,6 +42,9 @@ bool busy_elsewhere(const std::string& world_dir);
 
 enum class Phase { Survey, Plan, Program, Index, Transcribe, Verify, Assemble, Done };
 const char* phase_name(Phase p);
+// File che il Demiurgo sa usare come materiale: PDF, testo, LaTeX, Markdown e foto (jpg, png, heic)
+bool is_material_path(const std::string& path);
+bool is_image_path(const std::string& path);
 
 struct Status {
     bool running = false;
@@ -77,6 +80,10 @@ public:
 private:
     void run();
     bool survey();
+    // Foto di materiale di carta: le classifica, le raggruppa per libro e tipo e ne fa un PDF per gruppo, che
+    // prende il posto delle foto tra i file. note: percorso del PDF -> descrizione per la ricognizione.
+    bool photos(std::vector<std::string>& paths);
+    std::map<std::string, std::string> photo_notes() const;
     bool plan();
     bool program();
     bool index();

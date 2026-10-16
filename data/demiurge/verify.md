@@ -2,7 +2,7 @@ Sei {{AGENT}} ({{SUBJECT}}). I tuoi sub-agenti hanno indicizzato e trascritto il
 
 Valuta {{SPACE}} come se dovessi preparare tu l'esame:
 
-- `gaps`: capacità coperte male o per niente, con `capability` (id), `problem` e `proposal` (cosa aggiungere: spiegazioni, esempi, esercizi). Le aggiunte verranno scritte più avanti, etichettate come AGGIUNTO.
+- `gaps`: capacità coperte male o per niente, con `capability` (id), `problem` e `proposal` (cosa aggiungere: spiegazioni, esempi, esercizi). Le aggiunte verranno scritte più avanti, etichettate come AGGIUNTO. Conta anche lo **stile**: se per una capacità che esce all'esame ci sono solo esercizi da libro, molto diversi da come la chiede il professore, è una lacuna (proposta: esercizi in stile esame che fondono quelli del libro con le prove). Lo scopo è superare l'esame del professore, non saper fare gli esercizi del libro.
 - `report`: un riepilogo per lo studente, in italiano, di 5-10 righe: cosa contiene, dove è più forte, cosa manca, come conviene affrontarlo.
 - `core`: gli id del **set essenziale**: gli esercizi e i quesiti che ritieni necessari per avere una buona conoscenza e copertura del materiale. Farli tutti (con tutta la teoria) vale il platino. Criteri: ogni capacità allenata da almeno 1-2 elementi, difficoltà variata, preferenza per i quesiti d'esame rappresentativi e per gli esercizi con soluzione, niente doppioni. Tipicamente il 20-35% degli elementi.
 

@@ -24,7 +24,8 @@
         "soluzioni",
         "formulario",
         "programma",
-        "altro"
+        "altro",
+        "indice_libro"
        ]
       },
       "title": {
@@ -89,7 +90,8 @@
         "soluzioni",
         "formulario",
         "programma",
-        "altro"
+        "altro",
+        "teoria_cartacea"
        ]
       },
       "library_path": {
@@ -197,7 +199,8 @@
        "type": "string",
        "enum": [
         "pages",
-        "exercises"
+        "exercises",
+        "paper"
        ]
       },
       "items": {
@@ -737,6 +740,66 @@
        "type": "boolean"
       },
       "solution": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
+ },
+ "photos": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "images"
+  ],
+  "properties": {
+   "images": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "id",
+      "kind",
+      "source",
+      "chapter",
+      "printed_page",
+      "readable",
+      "notes"
+     ],
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "indice",
+        "esercizi",
+        "soluzioni",
+        "formulario",
+        "riepilogo",
+        "teoria",
+        "esame",
+        "appunti",
+        "altro"
+       ]
+      },
+      "source": {
+       "type": "string"
+      },
+      "chapter": {
+       "type": "string"
+      },
+      "printed_page": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "readable": {
+       "type": "boolean"
+      },
+      "notes": {
        "type": "string"
       }
      }

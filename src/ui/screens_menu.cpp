@@ -69,9 +69,7 @@ int count_material(const std::string& dir) {
     for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
          it != fs::recursive_directory_iterator(); it.increment(ec)) {
         if (ec) break;
-        std::string ext = it->path().extension().string();
-        for (auto& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
-        if (it->is_regular_file(ec) && (ext == ".pdf" || ext == ".tex" || ext == ".md" || ext == ".txt")) n++;
+        if (it->is_regular_file(ec) && ai::is_material_path(it->path().string())) n++;
     }
     return n;
 }
@@ -406,7 +404,9 @@ void draw_world_detail(double now) {
         const Page& next = page_at(done);
         BeginScissorMode(int(x), int(y), int(left.width - 48), 24);
         ui::text("pagine " + std::to_string(done) + " / " + std::to_string(total) + "   ·   prossima: p. " +
-                     std::to_string(next.page) + " di " + fs::path(next.source).stem().string(),
+                     std::to_string(next.page) + " di " +
+                     (next.source.rfind("cartaceo:", 0) == 0 ? "«" + next.source.substr(9) + "» (sul libro)"
+                                                              : fs::path(next.source).stem().string()),
                  x, y, 17, col::dim);
         EndScissorMode();
     }
@@ -559,6 +559,7 @@ void draw_world_detail(double now) {
 
 static const char* role_title(const std::string& role) {
     if (role == "teoria") return "Teoria";
+    if (role == "teoria_cartacea") return "Libri di carta (indice)";
     if (role == "esercizi") return "Esercizi";
     if (role == "esame") return "Prove d'esame";
     if (role == "soluzioni") return "Soluzioni";
@@ -583,13 +584,15 @@ void draw_library(double now) {
     }
 
     // Elenco per ruolo, nell'ordine dello studio
-    static const char* order[] = {"teoria", "formulario", "programma", "esercizi", "esame", "soluzioni", "altro"};
+    static const char* order[] = {"teoria", "teoria_cartacea", "formulario", "programma", "esercizi", "esame", "soluzioni", "altro"};
+    constexpr int kRoles = int(sizeof order / sizeof order[0]);
     std::vector<int> items; // -1 - k = intestazione del ruolo k
-    for (int k = 0; k < 7; ++k) {
+    for (int k = 0; k < kRoles; ++k) {
         bool any = false;
         for (int i = 0; i < int(w.library.size()); ++i) {
             const std::string& role = w.library[size_t(i)].role;
-            bool match = role == order[k] || (k == 6 && std::find(std::begin(order), std::end(order) - 1, role) == std::end(order) - 1);
+            bool match = role == order[k] ||
+                         (k == kRoles - 1 && std::find(std::begin(order), std::end(order) - 1, role) == std::end(order) - 1);
             if (!match) continue;
             if (!any) items.push_back(-1 - k), any = true;
             items.push_back(i);
@@ -674,7 +677,11 @@ void draw_new_world(double now) {
             f.files.clear();
             for (unsigned i = 0; i < dropped.count; ++i)
                 if (fs::is_regular_file(dropped.paths[i])) f.files.push_back(dropped.paths[i]);
-            f.material.text = fs::path(dropped.paths[0]).parent_path().string();
+            // La cartella comune a tutti i file: il Demiurgo legge solo lì dentro
+            fs::path common = fs::path(dropped.paths[0]).parent_path();
+            for (const auto& file : f.files)
+                while (!common.empty() && fs::relative(file, common).string().rfind("..", 0) == 0) common = common.parent_path();
+            f.material.text = common.string();
         }
         if (dropped.count > 0 && f.name.text.empty()) f.name.text = fs::path(f.material.text).filename().string();
         UnloadDroppedFiles(dropped);
@@ -729,7 +736,7 @@ void draw_new_world(double now) {
         ui::text(std::to_string(f.files.size()) + " file scelti: " + list, fx + 4, y + 54, 16, col::green);
     } else if (!f.material.text.empty()) {
         std::string info = app->material_files < 0 ? "Cartella non trovata"
-                                                   : std::to_string(app->material_files) + " file utilizzabili (PDF, .tex, .md, .txt)";
+                                                   : std::to_string(app->material_files) + " file utilizzabili (PDF, .tex, .md, .txt, foto)";
         ui::text(info, fx + 4, y + 54, 16, app->material_files > 0 ? col::green : col::orange);
     }
     y += row + 14;

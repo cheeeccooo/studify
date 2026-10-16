@@ -14,7 +14,7 @@ Non leggere file diversi da questi. Rispondi solo con il JSON richiesto.
 ## Per ogni file
 
 - `id`: l'identificativo dato sopra (es. `f003`)
-- `kind`: `libro`, `dispensa`, `slide`, `appunti`, `scheda_esercizi`, `eserciziario`, `esame`, `esame_con_soluzioni`, `soluzioni`, `formulario`, `programma`, `altro`
+- `kind`: `libro`, `dispensa`, `slide`, `appunti`, `scheda_esercizi`, `eserciziario`, `esame`, `esame_con_soluzioni`, `soluzioni`, `formulario`, `programma`, `indice_libro`, `altro`. Alcuni file sono **foto di materiale di carta** raccolte in un PDF (lo dice la nota accanto al file): `indice_libro` è l'indice di un libro cartaceo, che lo studente legge sulla carta.
 - `title`: titolo leggibile
 - `date`: data del documento se si riconosce (`AAAA-MM-GG`, `AAAA-MM` o `AAAA`), altrimenti stringa vuota
 - `exam_type`: per gli esami `scritto`, `esonero`, `orale`, `straordinario`; altrimenti stringa vuota

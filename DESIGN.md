@@ -50,6 +50,8 @@ Un world è un corso/esame. Lo costruisce il Demiurgo (§14) una volta, a partir
 - Prove d'esame passate
 - Dati dell'esame: data, CFU, voto obiettivo, tipo di prova
 
+Il materiale si dà **tutto insieme**, digitale o di carta, e il Demiurgo lo organizza da sé (§3.9).
+
 ### 3.2 Cosa produce l'AI
 
 - **Mappa delle pagine**: per ogni pagina, argomento, difficoltà e minuti stimati.
@@ -120,6 +122,40 @@ Un world (o una partita rapida) ha due traguardi distinti, come in Isaac, con **
 Il materiale fuori scope non conta mai: viene escluso alla costruzione (§14.1). Il materiale AGGIUNTO dall'AI non conta per nessuna delle due barre.
 
 Il dettaglio mostra anche il progresso **per argomento** e le **capacità** allenate (una capacità è allenata quando si risolve giusto un esercizio che la allena; se nessun esercizio la allena, basta averne studiato la teoria). Nei world costruiti prima del set essenziale, il boss si sblocca con tutte le lezioni e ogni capacità allenata.
+
+Per la teoria del platino contano le pagine lette nelle stanze e gli argomenti **verificati** col test d'ingresso (§3.8); quelli solo segnati come già studiati no.
+
+### 3.8 Il modello delle conoscenze
+
+Il Demiurgo sa, argomento per argomento e capacità per capacità, cosa lo studente sa, quanto bene e da quando, e adatta di conseguenza tutto quello che viene dopo.
+
+- **Argomenti**: ogni pagina di teoria appartiene a un argomento; ogni esercizio richiede degli argomenti e allena delle capacità. Un esercizio si sblocca quando i suoi argomenti sono studiati.
+- **Stato di un argomento**:
+  - *studiato* nelle stanze di teoria;
+  - *già studiato* (dichiarato dallo studente, dal dettaglio del world, anche "questo e i precedenti"): sblocca subito gli esercizi e le sue pagine escono dalle stanze di teoria, ma non vale per il platino; la barra è tratteggiata;
+  - *verificato* col **test d'ingresso**: vale anche per il platino;
+  - *da ripassare*: la rete di sicurezza (sotto).
+- **Test d'ingresso**: si fa in qualsiasi momento da un argomento del dettaglio, anche dopo averlo segnato. Il Demiurgo prepara (una volta, poi resta in `tests/`) 5-7 domande brevi, vero/falso e aperte, sulle capacità che contano all'esame. I vero/falso si correggono da soli, le aperte lo studente le valuta sulla soluzione. Esito: almeno l'80% verificato; tra 50 e 80% *ripasso veloce* (niente lettura completa, una stanza di ripasso su ciò che si è sbagliato); sotto il 50% resta da studiare, e il segno di "già studiato" si toglie. Il tempo del test conta come studio (score e cronometro totale). Le risposte aggiornano la padronanza delle capacità.
+- **Padronanza** di ogni capacità: media mobile degli esiti di esercizi e test (parte da 0,5, quindi "non si sa"). **Storico** di ogni esercizio: tentativi, giusti di fila, ultima volta.
+- **Scelta degli esercizi** per una stanza, in ordine di priorità:
+  - *ripasso a intervalli*: uno sbagliato torna dopo un giorno (e prima dei nuovi), uno giusto dopo 3, 7, 21, 60 giorni;
+  - *peso d'esame*: quanto le sue capacità escono nelle prove del professore;
+  - *debolezza*: prima le capacità dove si va peggio;
+  - *difficoltà adatta*: dopo un argomento appena studiato esercizi più semplici, poi più difficili man mano che la padronanza cresce;
+  - lo *stile d'esame* (quesiti d'esame ed esercizi AGGIUNTI) pesa un po' di più.
+- **Rete di sicurezza**: se gli esercizi di un argomento già studiato (o dichiarato) vanno male (almeno 3 tentativi, padronanza sotto 0,4), l'argomento diventa *da ripassare* e lo studente viene avvisato. La prossima stanza di teoria è un **RIPASSO** più corto, sulle pagine delle capacità deboli; finito il ripasso le capacità dell'argomento ripartono da capo.
+- **Lacune automatiche**: se una capacità che esce all'esame resta debole e non ha più esercizi nuovi, il Demiurgo ne scrive di nuovi in stile esame, da solo (al più una volta al giorno), e lo dice con un avviso.
+
+### 3.9 Materiale di carta
+
+Lo scopo è avvicinarsi il più possibile a quello che il Demiurgo sa fare con il materiale digitale.
+
+- **Cosa fotografare**: l'indice del libro; tutte le pagine di esercizi, e delle soluzioni se ci sono; formulari e riepiloghi di fine capitolo se ci sono. Il resto (PDF, appunti, prove d'esame) si dà come sempre, tutto insieme. Niente foto di "pagine campione": la densità di una pagina non segue nessuna regola.
+- **Foto**: il form accetta jpg, png e heic (convertite con sips su macOS), anche trascinate. Il Demiurgo le guarda tutte e le classifica (indice, esercizi, soluzioni, formulario, riepilogo, teoria, esame, appunti), riconosce il libro da cui vengono e il numero di pagina stampato; poi l'app le raggruppa per libro e tipo, in ordine di pagina, e ne fa un PDF per gruppo (con TeX Live, raddrizzando le foto con l'orientamento EXIF). Da lì in avanti sono materiale come gli altri.
+- **Teoria sul libro**: dalle foto dell'indice il Demiurgo ricava la mappa delle pagine stampate (argomento, difficoltà, capacità, minuti stimati dall'argomento della sezione). Le stanze di teoria dicono "Leggi sul libro fino a pagina N", con i numeri stampati; il resto (cronometro, tempo nascosto, CLEARED) non cambia. I primi tempi vengono dal numero di pagine e dalla difficoltà dell'argomento, poi la calibrazione li adatta.
+- **Esercizi dalle foto**: si trascrivono come quelli dei PDF; dove mancano le soluzioni (e la loro spiegazione) le scrive il Demiurgo. Riepiloghi e formulari vanno in libreria, da consultare.
+- **Esercizi per l'esame, non per il libro**: in verifica il Demiurgo segnala come lacuna anche lo *stile* (capacità d'esame allenate solo da esercizi da libro molto diversi da come le chiede il professore); gli esercizi AGGIUNTI fondono quelli del libro con le prove d'esame.
+- Il modello delle conoscenze (§3.8) vale uguale: lo stato degli argomenti viene dall'indice, la padronanza dagli esercizi e dai test.
 
 ---
 

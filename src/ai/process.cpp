@@ -234,7 +234,8 @@ std::vector<std::string> pick_paths(bool folder, bool exam) {
     else
         ps += std::string("$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; ") + "$d.Title = '" + title +
               "'; $d.Filter = '" +
-              (exam ? "Svolgimento (foto, PDF)|*.pdf;*.jpg;*.jpeg;*.png;*.webp" : "Materiale (PDF, LaTeX, testo)|*.pdf;*.tex;*.md;*.txt") +
+              (exam ? "Svolgimento (foto, PDF)|*.pdf;*.jpg;*.jpeg;*.png;*.webp"
+                    : "Materiale (PDF, LaTeX, testo, foto)|*.pdf;*.tex;*.md;*.txt;*.jpg;*.jpeg;*.png;*.heic") +
               "|Tutti i file|*.*'; if ($d.ShowDialog() -eq 'OK') { $d.FileNames -join \"`n\" }";
     argv = {find_executable("powershell"), "-NoProfile", "-STA", "-Command", ps};
 #elif defined(__APPLE__)

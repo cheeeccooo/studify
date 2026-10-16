@@ -8,10 +8,12 @@ Studio trasformato in un roguelike. Le regole complete sono in [DESIGN.md](DESIG
 2. **Avvia** con `play.sh` (Mac, Linux) o `play.bat` (Windows).
 3. **Crea un world**: *Worlds* → *Crea nuovo world*. Dai un nome alla materia, trascina sulla finestra la cartella con
    tutto il materiale del corso (libri, dispense, schede, esami, soluzioni) e, se la sai, la data dell'esame.
+   Il materiale di carta va fotografato: l'indice del libro, le pagine di esercizi (e di soluzioni, se ci sono),
+   formulari e riepiloghi. Le foto (jpg, png, heic) vanno insieme al resto; la teoria la leggerai sul libro.
    *Evoca il Demiurgo*: legge tutto e costruisce il world. Per un corso intero servono 20-40 minuti; puoi chiudere
    l'app, riprende da solo. Se il limite di utilizzo di Claude finisce, aspetta il reset e riparte.
 4. **Gioca**: dal world, *Inizia run*. Sulla mappa scegli il percorso; le stanze nemico possono essere teoria
-   (leggi fino alla pagina indicata, il PDF è nell'app), esercizi a tempo o a vite (con autocorrezione); a volte una stanza è hardcore: più difficile, ma paga di più. A fine piano c'è il
+   (leggi fino alla pagina indicata, nel PDF dell'app o sul libro di carta), esercizi a tempo o a vite (con autocorrezione); a volte una stanza è hardcore: più difficile, ma paga di più. A fine piano c'è il
    boss. Lo score si incassa solo finendo la run; nel *Supermarket* lo spendi in svago.
 5. **Il traguardo**: con tutte le lezioni fatte e ogni capacità allenata, nel world compare *Evoca il Demiurgo*: scrive
    la sua prova d'esame, e batterlo vale il **platino**. Il **Dead God** è fare ogni singola cosa.

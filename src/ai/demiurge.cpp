@@ -75,9 +75,51 @@ std::string lower(std::string s) {
     return s;
 }
 
+bool is_image(const fs::path& p) {
+    std::string ext = lower(p.extension().string());
+    return ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".heic";
+}
+
 bool is_material(const fs::path& p) {
     std::string ext = lower(p.extension().string());
-    return ext == ".pdf" || ext == ".tex" || ext == ".md" || ext == ".txt";
+    return ext == ".pdf" || ext == ".tex" || ext == ".md" || ext == ".txt" || is_image(p);
+}
+
+// Orientamento EXIF di un JPEG (1 normale, 3 capovolto, 6 ruotato di 90° in senso orario, 8 antiorario): le foto
+// del telefono sono spesso salvate di lato con questo tag, che pdflatex ignora.
+int exif_orientation(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    std::vector<unsigned char> b(size_t(128 * 1024));
+    in.read(reinterpret_cast<char*>(b.data()), std::streamsize(b.size()));
+    size_t n = size_t(in.gcount());
+    if (n < 4 || b[0] != 0xFF || b[1] != 0xD8) return 1;
+    for (size_t i = 2; i + 4 < n;) {
+        if (b[i] != 0xFF) return 1;
+        int marker = b[i + 1];
+        size_t len = (size_t(b[i + 2]) << 8) | b[i + 3];
+        if (marker == 0xE1 && i + 10 < n && std::equal(b.begin() + long(i) + 4, b.begin() + long(i) + 10, "Exif\0\0")) {
+            size_t t = i + 10; // intestazione TIFF
+            if (t + 8 > n) return 1;
+            bool le = b[t] == 'I';
+            auto u16 = [&](size_t o) { return le ? int(b[o] | (b[o + 1] << 8)) : int((b[o] << 8) | b[o + 1]); };
+            auto u32 = [&](size_t o) {
+                return le ? size_t(b[o]) | (size_t(b[o + 1]) << 8) | (size_t(b[o + 2]) << 16) | (size_t(b[o + 3]) << 24)
+                          : (size_t(b[o]) << 24) | (size_t(b[o + 1]) << 16) | (size_t(b[o + 2]) << 8) | size_t(b[o + 3]);
+            };
+            size_t ifd = t + u32(t + 4);
+            if (ifd + 2 > n) return 1;
+            int entries = u16(ifd);
+            for (int e = 0; e < entries; ++e) {
+                size_t en = ifd + 2 + size_t(e) * 12;
+                if (en + 12 > n) return 1;
+                if (u16(en) == 0x0112) return u16(en + 8);
+            }
+            return 1;
+        }
+        if (marker == 0xDA) return 1; // inizio dei dati dell'immagine: niente EXIF
+        i += 2 + len;
+    }
+    return 1;
 }
 
 // Il percorso viene dal modello: lo si accetta solo se resta dentro la libreria.
@@ -182,6 +224,9 @@ std::string agent_name(bool quick, bool capital) {
     if (quick) return capital ? "L'Enigmista" : "l'Enigmista";
     return capital ? "Il Demiurgo" : "il Demiurgo";
 }
+
+bool is_material_path(const std::string& path) { return is_material(path); }
+bool is_image_path(const std::string& path) { return is_image(path); }
 
 const char* phase_name(Phase p) {
     switch (p) {
@@ -469,6 +514,144 @@ void Demiurge::run() {
 
 // ------------------------------------------------------------------ fasi
 
+bool Demiurge::photos(std::vector<std::string>& paths) {
+    std::vector<std::string> images, others;
+    for (const auto& p : paths) (is_image(p) ? images : others).push_back(p);
+    if (images.empty()) return true;
+    fs::path pdir = fs::path(dir_) / "photos";
+    fs::path groups_path = pdir / "groups.json";
+    json groups;
+    if (auto saved = read_json(groups_path)) {
+        groups = *saved;
+    } else {
+        // Copie con nomi semplici; le HEIC dell'iPhone diventano JPEG (con sips, su macOS)
+        fs::create_directories(pdir / "img");
+        std::vector<std::pair<std::string, fs::path>> imgs; // id, copia
+        char id[16];
+        for (size_t i = 0; i < images.size(); ++i) {
+            std::snprintf(id, sizeof id, "p%03zu", i + 1);
+            fs::path src = images[i];
+            std::string ext = lower(src.extension().string());
+            fs::path dst = pdir / "img" / (std::string(id) + (ext == ".heic" ? ".jpg" : ext == ".jpeg" ? ".jpg" : ext));
+            std::error_code ec;
+            if (ext == ".heic") {
+                auto r = proc::run({"/usr/bin/sips", "-s", "format", "jpeg", src.string(), "--out", dst.string()}, "", "",
+                                   (pdir / "sips.txt").string(), (pdir / "sips.txt").string(), &cancel_, 60);
+                if (!r.started || r.exit_code != 0 || !fs::exists(dst)) {
+                    log("Foto saltata (HEIC non convertibile qui): " + src.filename().string());
+                    continue;
+                }
+            } else {
+                fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+                if (ec) continue;
+            }
+            imgs.emplace_back(id, dst);
+        }
+        // Classificazione a lotti
+        constexpr size_t kBatch = 12;
+        int batches = int((imgs.size() + kBatch - 1) / kBatch);
+        set_phase(Phase::Survey, batches);
+        log("Foto: " + std::to_string(imgs.size()) + " da riconoscere");
+        std::vector<std::function<bool()>> jobs;
+        for (int bi = 0; bi < batches; ++bi) {
+            jobs.push_back([this, bi, &imgs, pdir] {
+                std::string list;
+                for (size_t i = size_t(bi) * kBatch; i < std::min(imgs.size(), size_t(bi + 1) * kBatch); ++i)
+                    list += "- `" + imgs[i].first + "`: `" + imgs[i].second.string() + "`\n";
+                char tag[32];
+                std::snprintf(tag, sizeof tag, "foto_%02d", bi + 1);
+                bool ok = call(tag, "photos", "photos", vars({{"FILES", list}}), settings_.model_bulk,
+                               (pdir / "sort" / (std::string(tag) + ".json")).string());
+                progress();
+                return ok;
+            });
+        }
+        if (!parallel(jobs)) return false;
+        std::map<std::string, json> info;
+        for (const auto& e : fs::directory_iterator(pdir / "sort"))
+            if (auto j = read_json(e.path()))
+                for (const auto& im : j->value("images", json::array())) info[str(im, "id")] = im;
+        // Gruppi: stesso libro e stesso tipo, in ordine di pagina stampata
+        std::map<std::pair<std::string, std::string>, std::vector<std::pair<std::string, fs::path>>> by;
+        int unreadable = 0;
+        for (const auto& [pid, path] : imgs) {
+            json im = info.count(pid) ? info[pid] : json{{"kind", "altro"}, {"source", "Foto"}};
+            if (!im.value("readable", true)) unreadable++;
+            std::string kind = str(im, "kind");
+            if (kind == "riepilogo") kind = "formulario"; // si consultano insieme
+            by[{str(im, "source").empty() ? "Foto" : str(im, "source"), kind.empty() ? "altro" : kind}].emplace_back(pid, path);
+        }
+        auto page_of = [&](const std::string& pid) {
+            int p = info.count(pid) ? num(info[pid], "printed_page") : 0;
+            return p > 0 ? p : 1 << 20;
+        };
+        std::string pdflatex = find_tex("pdflatex");
+        if (pdflatex.empty()) {
+            fail("Per usare le foto serve TeX Live (pdflatex)");
+            return false;
+        }
+        groups = json::array();
+        int g = 0;
+        for (auto& [key, list] : by) {
+            std::stable_sort(list.begin(), list.end(), [&](const auto& a, const auto& b) { return page_of(a.first) < page_of(b.first); });
+            char name[32];
+            std::snprintf(name, sizeof name, "gruppo_%02d", ++g);
+            std::string tex = "\\documentclass{article}\n\\usepackage[a4paper,margin=6mm]{geometry}\n\\usepackage{graphicx}\n"
+                              "\\pagestyle{empty}\n\\begin{document}\n\\centering\n";
+            for (const auto& [pid, path] : list) {
+                int o = exif_orientation(path);
+                int angle = o == 3 ? 180 : o == 6 ? -90 : o == 8 ? 90 : 0;
+                tex += "\\includegraphics[angle=" + std::to_string(angle) +
+                       ",width=\\textwidth,height=\\textheight,keepaspectratio]{img/" + path.filename().string() + "}\n\\newpage\n";
+            }
+            tex += "\\end{document}\n";
+            {
+                std::ofstream out(pdir / (std::string(name) + ".tex"));
+                out << tex;
+            }
+            auto r = proc::run({pdflatex, "-interaction=nonstopmode", "-halt-on-error", std::string(name) + ".tex"}, pdir.string(), "",
+                               (pdir / (std::string(name) + ".out.txt")).string(), (pdir / (std::string(name) + ".out.txt")).string(),
+                               &cancel_, 300);
+            fs::path pdf = pdir / (std::string(name) + ".pdf");
+            if (!r.started || r.exit_code != 0 || !fs::exists(pdf)) {
+                log("Foto: il gruppo \"" + key.first + "\" (" + key.second + ") non si compila");
+                continue;
+            }
+            // Un nome che dica alla ricognizione cosa contiene
+            std::string slug;
+            for (char c : key.first + "_" + key.second) {
+                unsigned char u = static_cast<unsigned char>(c);
+                slug += std::isalnum(u) ? char(std::tolower(u)) : '_';
+            }
+            fs::path named = pdir / (std::string(name) + "_" + slug.substr(0, 60) + ".pdf");
+            fs::rename(pdf, named);
+            json ids = json::array();
+            for (const auto& [pid, path] : list) ids.push_back(pid);
+            groups.push_back({{"pdf", named.string()}, {"source", key.first}, {"kind", key.second}, {"images", ids}});
+        }
+        write_json(groups_path, groups);
+        log("Foto: " + std::to_string(groups.size()) + " documenti" +
+            (unreadable ? " (" + std::to_string(unreadable) + " foto poco leggibili)" : ""));
+    }
+    paths = others;
+    for (const auto& gr : groups) paths.push_back(str(gr, "pdf"));
+    return true;
+}
+
+std::map<std::string, std::string> Demiurge::photo_notes() const {
+    std::map<std::string, std::string> out;
+    if (auto groups = read_json(fs::path(dir_) / "photos" / "groups.json"))
+        for (const auto& g : *groups) {
+            std::string kind = str(g, "kind");
+            std::string what = kind == "indice" ? "indice del libro cartaceo" : kind == "esercizi" ? "pagine di esercizi"
+                             : kind == "soluzioni" ? "soluzioni degli esercizi" : kind == "formulario" ? "formulari e riepiloghi"
+                                                                                                       : kind;
+            out[str(g, "pdf")] = "foto di carta raccolte in PDF: " + what + " di «" + str(g, "source") + "», " +
+                                 std::to_string(g.value("images", json::array()).size()) + " foto";
+        }
+    return out;
+}
+
 bool Demiurge::survey() {
     fs::path files_path = fs::path(dir_) / "files.json";
     if (auto saved = read_json(files_path)) {
@@ -487,6 +670,7 @@ bool Demiurge::survey() {
             if (!hidden) paths.push_back(e.path().string());
         }
         std::sort(paths.begin(), paths.end());
+        if (!photos(paths)) return false;
         json arr = json::array();
         char id[16];
         for (size_t i = 0; i < paths.size(); ++i) {
@@ -497,7 +681,7 @@ bool Demiurge::survey() {
         write_json(files_path, arr);
     }
     if (files_.empty()) {
-        fail("Nessun file utilizzabile nella cartella (PDF, .tex, .md, .txt)");
+        fail("Nessun file utilizzabile nella cartella (PDF, .tex, .md, .txt, foto)");
         return false;
     }
     bool any_pdf = std::any_of(files_.begin(), files_.end(), [](const auto& f) {
@@ -516,11 +700,15 @@ bool Demiurge::survey() {
     int batches = int((files_.size() + kSurveyBatch - 1) / kSurveyBatch);
     set_phase(Phase::Survey, batches);
     std::vector<std::function<bool()>> jobs;
+    auto notes = photo_notes();
     for (int b = 0; b < batches; ++b) {
-        jobs.push_back([this, b] {
+        jobs.push_back([this, b, notes] {
             std::string list;
-            for (size_t i = size_t(b) * kSurveyBatch; i < std::min(files_.size(), size_t(b + 1) * kSurveyBatch); ++i)
-                list += "- `" + files_[i].first + "`: `" + files_[i].second + "`\n";
+            for (size_t i = size_t(b) * kSurveyBatch; i < std::min(files_.size(), size_t(b + 1) * kSurveyBatch); ++i) {
+                auto note = notes.find(files_[i].second);
+                list += "- `" + files_[i].first + "`: `" + files_[i].second + "`" +
+                        (note != notes.end() ? " (" + note->second + ")" : "") + "\n";
+            }
             char tag[32];
             std::snprintf(tag, sizeof tag, "ricognizione_%02d", b + 1);
             return call(tag, "inventory", "inventory", vars({{"FILES", list}}), settings_.model_fast,
@@ -594,7 +782,9 @@ bool Demiurge::program() {
     std::vector<std::string> theory;
     for (const auto& j : lib["theory_order"]) {
         std::string id = j.is_string() ? j.get<std::string>() : "";
-        if (role.count(id) && std::find(theory.begin(), theory.end(), id) == theory.end()) theory.push_back(id);
+        // L'indice di un libro di carta non è teoria da leggere pagina per pagina: lo coprono i task "paper"
+        if (role.count(id) && role[id] != "teoria_cartacea" && std::find(theory.begin(), theory.end(), id) == theory.end())
+            theory.push_back(id);
     }
     for (const auto& [id, r] : role)
         if (r == "teoria" && std::find(theory.begin(), theory.end(), id) == theory.end()) theory.push_back(id);
@@ -608,11 +798,14 @@ bool Demiurge::program() {
         for (const auto& it : t.value("items", json::array())) {
             std::string id = str(it, "file");
             if (!role.count(id)) continue;
+            bool paper = str(t, "kind") == "paper"; // pagine stampate del libro di carta, non del PDF dell'indice
             int pages = pages_of(id), from = std::max(1, num(it, "from")), to = num(it, "to");
-            if (pages > 0) to = std::min(to, pages);
+            if (pages > 0 && !paper) to = std::min(to, pages);
             if (to < from) continue;
             items.push_back({{"file", id}, {"from", from}, {"to", to}});
-            if (str(t, "kind") == "pages") {
+            if (paper) {
+                // niente da coprire nel PDF dell'indice
+            } else if (str(t, "kind") == "pages") {
                 auto& c = covered[id];
                 if (int(c.size()) < to + 1) c.resize(size_t(to + 1), false);
                 for (int p = from; p <= to; ++p) c[size_t(p)] = true;
@@ -695,9 +888,16 @@ bool Demiurge::index() {
             for (const auto& it : t["items"])
                 items += "- file `" + str(it, "file") + "` (`" + path_of[str(it, "file")] + "`): pagine " +
                          std::to_string(num(it, "from")) + "-" + std::to_string(num(it, "to")) + "\n";
-            bool pages = str(t, "kind") == "pages";
-            std::string tag = (pages ? "pagine_" : "esercizi_") + str(t, "id");
-            return call(tag, pages ? "pages" : "exercises", pages ? "pages" : "exercises",
+            bool paper = str(t, "kind") == "paper";
+            bool pages = str(t, "kind") == "pages" || paper;
+            if (paper) { // le pagine sono quelle stampate sul libro
+                items.clear();
+                for (const auto& it : t["items"])
+                    items += "- indice nel file `" + str(it, "file") + "` (`" + path_of[str(it, "file")] + "`): pagine stampate " +
+                             std::to_string(num(it, "from")) + "-" + std::to_string(num(it, "to")) + " del libro\n";
+            }
+            std::string tag = (paper ? "libro_" : pages ? "pagine_" : "esercizi_") + str(t, "id");
+            return call(tag, paper ? "paper_pages" : pages ? "pages" : "exercises", pages ? "pages" : "exercises",
                         vars({{"ITEMS", items}, {"FOCUS", str(t, "focus")}, {"TOPICS", topics}, {"CAPABILITIES", caps}}),
                         settings_.model_bulk, (fs::path(dir_) / "index" / (str(t, "id") + ".json")).string());
         });
@@ -1006,6 +1206,19 @@ bool Demiurge::assemble() {
     for (const auto& id : plan.value("theory_order", json::array()))
         if (id.is_string()) order.emplace(id.get<std::string>(), k++);
 
+    // Libri di carta: le loro pagine non si aprono nell'app, si leggono sul libro ("cartaceo:<titolo>")
+    std::map<std::string, std::string> paper_title; // id del file dell'indice -> titolo del libro
+    {
+        std::map<std::string, std::string> source_of_pdf;
+        if (auto groups = read_json(fs::path(dir_) / "photos" / "groups.json"))
+            for (const auto& g : *groups) source_of_pdf[str(g, "pdf")] = str(g, "source");
+        for (const auto& p : plan.value("files", json::array()))
+            if (str(p, "role") == "teoria_cartacea") {
+                std::string id = str(p, "id"), path = inv.count(id) ? str(inv[id], "path") : "";
+                paper_title[id] = source_of_pdf.count(path) ? source_of_pdf[path] : str(inv[id], "title");
+            }
+    }
+
     // Pagine di teoria, nell'ordine di studio
     std::vector<json> pages;
     std::vector<json> exercises;
@@ -1018,7 +1231,7 @@ bool Demiurge::assemble() {
             if (!lib_path.count(file) || str(p, "kind") != "contenuto" || p.value("est_minutes", 0.0) <= 0) continue;
             if (!seen.insert({file, num(p, "page")}).second) continue;
             pages.push_back({{"file", file},
-                             {"source", lib_path[file]},
+                             {"source", paper_title.count(file) ? "cartaceo:" + paper_title[file] : lib_path[file]},
                              {"page", num(p, "page")},
                              {"topic", topic_ids.count(str(p, "topic")) ? str(p, "topic") : ""},
                              {"difficulty", std::clamp(num(p, "difficulty"), 1, 5)},
