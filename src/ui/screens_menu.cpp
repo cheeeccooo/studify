@@ -930,6 +930,19 @@ void draw_shop(double now) {
     float W = float(GetScreenWidth());
     draw_title("SUPERMARKET");
     ui::text("Score disponibile: " + ui::fmt_num(app->profile.score), 44, 92, 24, col::text, true);
+    // Modalità debug: score per provare il supermarket
+    if (app->game.debug) {
+        float dx = 420;
+        ui::text("DEBUG", dx, 98, 15, col::orange, true);
+        for (int i = 0; i < 2; ++i) {
+            int amount = i == 0 ? 100 : 1000;
+            if (btn({dx + 60 + float(i) * 130, 90, 120, 34}, "+" + std::to_string(amount) + " score", true, col::gold, 15)) {
+                app->profile.score += amount;
+                PlaySound(app->snd.coin);
+                save_all();
+            }
+        }
+    }
     const Pressure& p = app->pressure;
     std::string rate = "1 minuto di svago = " + ui::fmt_num(app->profile.exchange_rate, 2) + " minuti di studio";
     if (app->settings.auto_rate && p.days_left >= 0)

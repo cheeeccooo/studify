@@ -840,6 +840,17 @@ void draw_run(double now) {
         if (btn({bx + 60, by, 100, 30}, "+1 min", true, col::panel_hi, 15)) debug_skip(app->game, now, 60), save_all();
         if (btn({bx + 168, by, 100, 30}, "+5 min", true, col::panel_hi, 15)) debug_skip(app->game, now, 300), save_all();
         if (btn({bx + 276, by, 120, 30}, "+30 min", true, col::panel_hi, 15)) debug_skip(app->game, now, 1800), save_all();
+        // Soldi della run
+        DrawRectangleRounded({bx - 10, by - 48, 412, 42}, 0.3f, 6, Fade(col::orange, 0.25f));
+        ui::text("SOLDI", bx, by - 36, 15, col::orange, true);
+        for (int i = 0; i < 3; ++i) {
+            int amount = i == 0 ? 10 : i == 1 ? 50 : 200;
+            if (btn({bx + 60 + float(i) * 112, by - 42, 104, 30}, "+" + std::to_string(amount) + " coins", true, col::gold, 15)) {
+                r.coins += amount;
+                PlaySound(app->snd.coin);
+                save_all();
+            }
+        }
     }
     Rectangle menu = reader ? Rectangle{24, H - 116, 160, 44} : Rectangle{W - 184, H - 64, 160, 44};
     if (btn(menu, "Menu", true, col::panel_hi, 18)) go(Screen::Start);
