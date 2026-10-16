@@ -5,6 +5,7 @@
 //   studify_demiurge run <cartella_world>
 //   studify_demiurge boss <cartella_world> [enigmista|lacune]   prova del boss finale, o esercizi per le lacune
 //   studify_demiurge grade <cartella_world> <foto o pdf>...   corregge un elaborato della prova del boss finale
+//   studify_demiurge test <cartella_world> <argomento>   prepara il test d'ingresso di un argomento
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -84,6 +85,18 @@ int main(int argc, char** argv) {
                 return s.ready ? 0 : 1;
             }
         }
+    }
+    if (argc >= 4 && std::string(argv[1]) == "test") {
+        World w = load_world(fs::absolute(argv[2]).string());
+        auto t = ai::generate_placement(STUDIFY_ROOT, w, Settings{}, argv[3]);
+        if (!t.ok) {
+            std::fprintf(stderr, "ERRORE: %s\n", t.error.c_str());
+            return 1;
+        }
+        for (const auto& q : t.questions)
+            std::printf("[%s] %s%s\n    -> %s\n", q.capability.c_str(), q.vf ? (q.answer ? "(V) " : "(F) ") : "", q.text.c_str(),
+                        q.solution.c_str());
+        return 0;
     }
     if (argc >= 4 && std::string(argv[1]) == "grade") {
         std::string world = fs::absolute(argv[2]).string();

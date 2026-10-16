@@ -154,12 +154,15 @@ void update_speed(const World& w, WorldProgress& p, int from, int to, double act
 }
 
 std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p) {
-    std::map<std::string, bool> pages_done; // argomento -> tutte le sue pagine fatte
+    std::map<std::string, bool> pages_done; // argomento -> tutte le sue pagine fatte (o saltate perché già studiato)
     for (int i = 0; i < int(w.pages.size()); ++i) {
         auto [it, inserted] = pages_done.emplace(w.pages[size_t(i)].topic, true);
-        if (i >= p.next_page) it->second = false;
+        if (i >= p.next_page && !page_skipped(w, p, i)) it->second = false;
     }
     std::set<std::string> out;
+    // Un argomento già studiato è sbloccato anche se i prerequisiti non lo sono (chi lo sa, sa anche quelli)
+    for (const auto& t : w.topics)
+        if (topic_mark(p, t.id) != kMarkNone) out.insert(t.id);
     // Punto fisso: i prerequisiti possono riferirsi ad argomenti che vengono dopo nell'elenco
     for (bool changed = true; changed;) {
         changed = false;
@@ -191,7 +194,7 @@ std::vector<int> available_exercises(const World& w, const WorldProgress& p, con
 }
 
 bool world_exhausted(const World& w, const WorldProgress& p) {
-    if (p.next_page < int(w.pages.size())) return false;
+    if (theory_left(w, p)) return false;
     for (int i : available_exercises(w, p)) {
         auto it = p.exercises.find(w.exercises[size_t(i)].id);
         if (it == p.exercises.end() || !it->second) return false;
@@ -215,7 +218,7 @@ double Platinum::total() const {
 Platinum platinum(const World& w, const WorldProgress& p) {
     Platinum pl;
     pl.pages_total = int(w.pages.size());
-    pl.pages_done = std::min(p.next_page, pl.pages_total);
+    for (int i = 0; i < pl.pages_total; ++i) pl.pages_done += page_counts(w, p, i);
     for (const auto& e : w.exercises) {
         if (e.generated) continue;
         auto it = p.exercises.find(e.id);
@@ -255,12 +258,26 @@ std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p
         auto it = index.find(page.topic);
         if (it == index.end()) {
             const Topic* t = w.topic(page.topic);
-            out.push_back({t ? t->title : (page.topic.empty() ? "Senza argomento" : page.topic), 0, 0});
+            TopicProgress tp;
+            tp.id = page.topic;
+            tp.title = t ? t->title : (page.topic.empty() ? "Senza argomento" : page.topic);
+            tp.mark = topic_mark(p, page.topic);
+            tp.review = p.review.count(page.topic) > 0;
+            out.push_back(tp);
             it = index.emplace(page.topic, out.size() - 1).first;
         }
         auto& tp = out[it->second];
         tp.total++;
-        if (i < p.next_page) tp.done++;
+        if ((i < p.next_page && !page_skipped(w, p, i)) || tp.mark != kMarkNone) tp.done++;
+    }
+    for (auto& tp : out) {
+        double sum = 0;
+        int n = 0;
+        for (const auto& c : w.capabilities) {
+            auto m = p.mastery.find(c.id);
+            if (c.topic == tp.id && m != p.mastery.end() && m->second.attempts > 0) sum += m->second.score, n++;
+        }
+        if (n) tp.mastery = sum / n;
     }
     return out;
 }

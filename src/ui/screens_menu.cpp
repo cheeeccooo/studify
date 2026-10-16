@@ -411,16 +411,10 @@ void draw_world_detail(double now) {
         EndScissorMode();
     }
     y += 36;
+    // Argomenti: clic per segnarli come già studiati o fare il test d'ingresso
     for (const auto& tp : topic_progress(w, app->progress)) {
         if (y > left.y + left.height - 34) break;
-        float t = tp.total ? float(tp.done) / float(tp.total) : 0;
-        float bw = 140;
-        float bx = left.x + left.width - 24 - bw;
-        BeginScissorMode(int(x), int(y), int(bx - x - 56), 30);
-        ui::text(tp.title, x, y, 18, t >= 1 ? col::green : col::text);
-        EndScissorMode();
-        ui::progress_bar({bx, y + 5, bw, 10}, t, t >= 1 ? col::green : col::orange);
-        ui::text_right(std::to_string(int(t * 100)) + "%", bx - 10, y, 17, col::dim);
+        draw_topic_row({x, y, left.width - 48, 28}, tp);
         y += 28;
     }
 

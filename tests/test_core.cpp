@@ -428,6 +428,134 @@ static bool reach_kind(Fixture& f, RoomKind kind, bool boss) {
     return false;
 }
 
+// Capacità: c1 per l'argomento t1, c2 per t2; anche le pagine le portano
+static void add_capabilities(World& w) {
+    w.capabilities = {{"c1", "t1", "Uno"}, {"c2", "t2", "Due"}};
+    for (auto& pg : w.pages) pg.capabilities = {pg.topic == "t1" ? "c1" : "c2"};
+    for (auto& e : w.exercises) e.capabilities = {e.requires_[0] == "t1" ? "c1" : "c2"};
+}
+
+static void test_knowledge_marks() {
+    Fixture f;
+    add_exercises(f.world);
+    add_capabilities(f.world);
+    int half = int(f.world.pages.size()) / 2;
+    CHECK(available_exercises(f.world, f.progress).empty());
+    // Dichiaro t1 già studiato: le sue pagine si saltano, i suoi esercizi si sbloccano, il platino no
+    mark_topic(f.progress, "t1", kMarkDeclared);
+    CHECK(next_theory_page(f.world, f.progress) == half);
+    CHECK(!available_exercises(f.world, f.progress).empty());
+    for (int i : available_exercises(f.world, f.progress)) CHECK(f.world.exercises[size_t(i)].requires_[0] == "t1");
+    CHECK(platinum(f.world, f.progress).pages_done == 0);
+    // Verificato col test: vale anche per il platino
+    mark_topic(f.progress, "t1", kMarkVerified);
+    CHECK(platinum(f.world, f.progress).pages_done == half);
+    mark_topic(f.progress, "t1", kMarkDeclared); // verificato non torna indietro
+    CHECK(topic_mark(f.progress, "t1") == kMarkVerified);
+    // Le stanze di teoria partono dal primo argomento non studiato
+    start_run(f.g, 3, 0, f.t);
+    bool theory = false;
+    for (int k = 0; k < 10 && !theory; ++k) {
+        if (!f.enter()) break;
+        if (f.g.run.room.kind == RoomKind::Theory) {
+            theory = true;
+            CHECK(f.g.run.room.from_page >= half);
+        } else {
+            clear_room(f.g, f.t + 600);
+            submit_correction(f.g, f.t + 600, std::vector<bool>(f.g.run.room.exercises.size(), true));
+        }
+    }
+    CHECK(theory);
+}
+
+static void test_knowledge_review() {
+    Fixture f;
+    add_exercises(f.world);
+    add_capabilities(f.world);
+    int half = int(f.world.pages.size()) / 2;
+    f.progress.next_page = half; // t1 studiato in stanza
+    const Exercise& e = f.world.exercises[0]; // c1, t1
+    double now = 1e9;
+    // La padronanza scende con gli errori; dopo tre tentativi andati male t1 torna da ripassare
+    CHECK(record_exercise(f.world, f.progress, e, false, now).empty());
+    CHECK(mastery_of(f.progress, "c1") < 0.5);
+    CHECK(record_exercise(f.world, f.progress, f.world.exercises[1], true, now).empty());
+    auto flagged = record_exercise(f.world, f.progress, f.world.exercises[2], false, now);
+    CHECK(flagged.size() == 1 && flagged[0] == "t1");
+    CHECK(f.progress.review.count("t1") == 1);
+    CHECK(f.progress.ex_stats[e.id].attempts == 1);
+    CHECK(theory_left(f.world, f.progress));
+    // La prossima stanza di teoria è un ripasso di t1, e non sposta il segno di lettura
+    f.progress.next_page = int(f.world.pages.size());
+    start_run(f.g, 5, 0, f.t);
+    bool review = false;
+    for (int k = 0; k < 12 && !review; ++k) {
+        if (!f.enter()) break;
+        if (f.g.run.room.kind == RoomKind::Theory) {
+            review = true;
+            CHECK(f.g.run.room.review_topic == "t1");
+            CHECK(f.g.run.room.to_page <= half);
+            clear_room(f.g, f.t + 20 * 60);
+        } else {
+            clear_room(f.g, f.t + 600);
+            submit_correction(f.g, f.t + 600, std::vector<bool>(f.g.run.room.exercises.size(), true));
+        }
+    }
+    CHECK(review);
+    CHECK(f.progress.review.empty());
+    CHECK(f.progress.next_page == int(f.world.pages.size()));
+    CHECK(f.progress.mastery.count("c1") == 0); // dopo il ripasso si riparte da capo
+}
+
+static void test_knowledge_pick() {
+    Fixture f;
+    add_exercises(f.world);
+    add_capabilities(f.world);
+    f.progress.next_page = int(f.world.pages.size());
+    double now = 1e9;
+    // Le prove d'esame usano soprattutto c2: gli esercizi su c2 vengono prima
+    for (auto& e : f.world.exercises)
+        if (e.kind == "quesito_esame") e.capabilities = {"c2"};
+    auto av = available_exercises(f.world, f.progress, "esercizio");
+    auto pick = pick_exercises(f.world, f.progress, av, 16, 1, now);
+    int c2 = 0;
+    for (int i : pick) c2 += f.world.exercises[size_t(i)].capabilities[0] == "c2";
+    CHECK(c2 * 2 >= int(pick.size()));
+    // Un esercizio giusto ieri non torna prima di uno mai provato; uno sbagliato due giorni fa sì
+    const Exercise& right = f.world.exercises[16];
+    const Exercise& wrong = f.world.exercises[17];
+    record_exercise(f.world, f.progress, right, true, now - 86400);
+    record_exercise(f.world, f.progress, wrong, false, now - 2 * 86400);
+    const Exercise& fresh = f.world.exercises[19];
+    CHECK(exercise_priority(f.world, f.progress, right, now) < exercise_priority(f.world, f.progress, fresh, now));
+    CHECK(exercise_priority(f.world, f.progress, wrong, now) > exercise_priority(f.world, f.progress, right, now));
+    // Uno giusto torna dopo qualche giorno
+    CHECK(exercise_priority(f.world, f.progress, right, now + 5 * 86400) > exercise_priority(f.world, f.progress, right, now));
+}
+
+static void test_auto_gaps() {
+    Fixture f;
+    add_exercises(f.world);
+    add_capabilities(f.world);
+    f.progress.next_page = int(f.world.pages.size());
+    for (auto& e : f.world.exercises)
+        if (e.kind == "quesito_esame") e.capabilities = {"c2"}; // all'esame esce solo c2
+    CHECK(weak_exam_capabilities(f.world, f.progress).empty());
+    // Sbaglio tutti gli esercizi di c2: finché ne restano di mai provati non servono esercizi nuovi
+    std::vector<const Exercise*> c2;
+    for (const auto& e : f.world.exercises)
+        if (e.capabilities[0] == "c2") c2.push_back(&e);
+    for (size_t i = 0; i + 1 < c2.size(); ++i) record_exercise(f.world, f.progress, *c2[i], false, 1e9);
+    CHECK(weak_exam_capabilities(f.world, f.progress).empty());
+    record_exercise(f.world, f.progress, *c2.back(), false, 1e9);
+    auto weak = weak_exam_capabilities(f.world, f.progress);
+    CHECK(weak.size() == 1 && weak[0] == "c2");
+    // c1 non esce all'esame: anche se va male non chiede esercizi nuovi
+    for (const auto& e : f.world.exercises)
+        if (e.capabilities[0] == "c1") record_exercise(f.world, f.progress, e, false, 1e9);
+    CHECK(weak_exam_capabilities(f.world, f.progress).size() == 1);
+}
+
 static void test_exercise_room_correction() {
     Fixture f;
     add_exercises(f.world);
@@ -1246,6 +1374,10 @@ int main() {
     test_quick_run_goes_on_until_material_ends();
     test_unlocking();
     test_pick_prefers_new_then_wrong();
+    test_knowledge_marks();
+    test_knowledge_review();
+    test_knowledge_pick();
+    test_auto_gaps();
     test_exercise_room_correction();
     test_lives_errors_cost_hearts();
     test_hardcore_rooms();

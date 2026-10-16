@@ -23,7 +23,22 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, NewWorld, QuickPlay, Settings, Shop, Run, Library, DebugRooms };
+enum class Screen { Start, Worlds, WorldDetail, NewWorld, QuickPlay, Settings, Shop, Run, Library, DebugRooms, Placement };
+
+// Test d'ingresso in corso (screens_knowledge.cpp)
+struct PlacementState {
+    std::string topic;
+    ai::PlacementTest test;
+    std::vector<int> answers;           // vero/falso: -1, 0, 1
+    std::vector<int> marks;             // esito: -1 da valutare, 0 sbagliata, 1 giusta
+    std::vector<ui::TextField> notes;   // appunti per le domande aperte
+    bool checked = false, done = false;
+    float scroll = 0;
+    double t0 = 0;
+    std::string result, error;
+    std::string job_topic;              // argomento di cui il Demiurgo sta preparando il test
+    std::string offer_test;             // appena segnato: si propone il test
+};
 enum class Overlay { None, Clear, Death };
 
 struct Particle {
@@ -100,6 +115,9 @@ struct App {
     Game game;
     bool has_run = false;
     bool sandbox = false; // test di una stanza dal menu debug: non si salva niente (screens_debug.cpp)
+    std::string topic_panel; // argomento aperto nel dettaglio del world
+    std::future<ai::PlacementTest> placement_job;
+    PlacementState placement;
 
     ui::PdfView room_view;     // il PDF della stanza in corso
     std::string room_view_key; // stanza a cui si riferisce
@@ -214,11 +232,16 @@ float draw_hardcore_badge(float x, float y); // se la stanza è hardcore: etiche
 float draw_room_banner(float x, float w, const std::string& title = "");
 void draw_room_symbol(int kind, Vector2 c, float r); // 1 libro, 2 orologio, 3 cuore
 void prepare_exercise_pdfs(); // testi e soluzioni della stanza in corso
+void announce_review(const RoomResult& res); // avvisa degli argomenti tornati da ripassare
 float draw_exam_clock(float x, float y, float w, double elapsed); // boss finale: il tempo dell'esame, ritorna l'altezza
 float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza
 void draw_gamble_panel(Rectangle a, double now); // screens_casino.cpp
 void casino_demo(const std::string& what, double now); // per gli screenshot
 void draw_debug_rooms(double now);    // screens_debug.cpp
+void draw_topic_row(Rectangle row, const TopicProgress& tp); // screens_knowledge.cpp
+void draw_topic_panel(double now);
+void draw_placement(double now);
+void placement_demo(const std::string& topic, bool checked, double now);
 void draw_sandbox_banner(double now);
 void sandbox_end();                   // fine del test: tornano profilo, progresso e run veri
 void debug_test(const std::string& what, double now); // avvia un test (per gli screenshot)

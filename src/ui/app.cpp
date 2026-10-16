@@ -154,6 +154,34 @@ void go(Screen s) {
     if (s == Screen::Shop || s == Screen::Start) refresh_inflation();
 }
 
+// Lacune automatiche: capacità d'esame che sbagli e senza esercizi nuovi, il Demiurgo ne scrive (una volta al giorno)
+void maybe_auto_gaps(double now) {
+    if (app->sandbox || app->claude_version.empty() || !app->has_world || !app->world.by_demiurge) return;
+    if (app->forge && app->forge->status().running) return;
+    if (now - app->progress.auto_gaps_at < 86400) return;
+    auto weak = weak_exam_capabilities(app->world, app->progress);
+    if (weak.empty()) return;
+    app->progress.auto_gaps_at = now;
+    app->forge = std::make_unique<ai::BossForge>(app->root, app->world.dir, app->settings, ai::ForgeMode::Gaps);
+    app->forge->set_focus(weak);
+    app->forge->start();
+    append_log(app->log_path, now, "auto_gaps", {{"capabilities", weak}});
+    show_toast(std::string(app->world.quick ? "L'Enigmista" : "Il Demiurgo") +
+                   " ha visto dove sbagli: sta scrivendo esercizi nuovi in stile esame su quei punti.",
+               7);
+}
+
+void announce_review(const RoomResult& res) {
+    maybe_auto_gaps(now_s());
+    if (res.review.empty()) return;
+    std::string names;
+    for (const auto& t : res.review) {
+        const Topic* tp = app->world.topic(t);
+        names += (names.empty() ? "" : ", ") + (tp ? tp->title : t);
+    }
+    show_toast("Da ripassare: " + names + ". Torna presto in una stanza di teoria, più corta.", 7);
+}
+
 void show_toast(const std::string& s, double seconds) {
     app->toast = s;
     app->toast_until = now_s() + seconds;
@@ -569,6 +597,14 @@ int main() {
         } else if (d.rfind("detail:", 0) == 0) {
             app->detail_dir = app->root + "/worlds/" + d.substr(7);
             app->screen = Screen::WorldDetail;
+            // STUDIFY_TOPIC=<id>: il pannello dell'argomento; STUDIFY_PLACEMENT=<id>[:corretto]: il test d'ingresso
+            if (const char* t = std::getenv("STUDIFY_TOPIC")) open_world(app->detail_dir), app->topic_panel = t;
+            if (const char* t = std::getenv("STUDIFY_PLACEMENT")) {
+                std::string id = t;
+                bool checked = id.find(':') != std::string::npos;
+                open_world(app->detail_dir);
+                placement_demo(id.substr(0, id.find(':')), checked, now);
+            }
         } else {
             if (d.rfind("library:", 0) == 0) {
                 open_world(app->root + "/worlds/" + d.substr(8));
@@ -624,7 +660,8 @@ int main() {
 
         BeginDrawing();
         ClearBackground(col::bg);
-        ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty());
+        bool topic_modal = app->screen == Screen::WorldDetail && !app->topic_panel.empty();
+        ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty() && !topic_modal);
         // L'overlay consuma Invio prima delle schermate sotto.
         if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
         switch (app->screen) {
@@ -638,6 +675,11 @@ int main() {
         case Screen::Run: draw_run(now); break;
         case Screen::Library: draw_library(now); break;
         case Screen::DebugRooms: draw_debug_rooms(now); break;
+        case Screen::Placement: draw_placement(now); break;
+        }
+        if (topic_modal) {
+            ui::set_input_enabled(true);
+            draw_topic_panel(now);
         }
         draw_hurt_flash(now);
         ui::set_input_enabled(true);

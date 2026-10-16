@@ -71,6 +71,7 @@ struct Room {
     int damage = 0;        // mezzi cuori persi davvero (l'angel room richiede zero nel boss)
     bool hardcore = false; // meno tempo (o un cuore intero per errore), più premi
     std::vector<int> points; // boss finale: punti di ogni quesito
+    std::string review_topic;      // teoria: stanza di ripasso di questo argomento (non sposta il segno di lettura)
     double correction_start = 0;   // inizio dell'autocorrezione (orario assoluto)
     double correction_seconds = 0; // tempo ragionevole per correggere (0: senza limite)
 };
@@ -195,6 +196,7 @@ struct RoomResult {
     int questions = 0, correct = 0;
     double bonus = 0;              // score in più per le risposte giuste o per l'hardcore senza errori
     double correction_factor = 1;  // autocorrezione oltre il tempo: lo score della stanza cala (fino a 0,5)
+    std::vector<std::string> review; // argomenti diventati da ripassare con questa correzione
     bool flawless = false;         // hardcore senza errori
     double actual_seconds = 0;
     double hidden_seconds = 0;
@@ -264,10 +266,12 @@ RoomResult clear_room(Game& g, double now);
 // Esito dell'autocorrezione, un valore per esercizio nell'ordine di room.exercises.
 RoomResult submit_correction(Game& g, double now, const std::vector<bool>& correct, std::vector<Event>* events = nullptr);
 
-// Esercizi scelti per una stanza (indici in world.exercises): prima quelli mai provati, poi quelli
-// sbagliati, fino a coprire target_minutes. Esposta per i test.
+// Esercizi scelti per una stanza (indici in world.exercises), fino a coprire target_minutes (DESIGN.md §3.8):
+// pesano quanto le capacità escono all'esame, quanto sono deboli, il ripasso a intervalli (uno sbagliato torna
+// dopo un giorno, uno giusto sempre più tardi) e una difficoltà adatta alla padronanza. Esposta per i test.
+double exercise_priority(const World& w, const WorldProgress& p, const Exercise& e, double now);
 std::vector<int> pick_exercises(const World& w, const WorldProgress& p, const std::vector<int>& available,
-                                double target_minutes, uint64_t seed);
+                                double target_minutes, uint64_t seed, double now = 0);
 
 int available_tokens(const Game& g);
 int available_megatokens(const Game& g);

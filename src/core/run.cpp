@@ -495,7 +495,7 @@ std::vector<Event> update(Game& g, double now) {
 
 namespace {
 
-bool theory_left(const Game& g) { return g.progress->next_page < int(g.world->pages.size()); }
+bool theory_left(const Game& g) { return st::theory_left(*g.world, *g.progress); }
 
 // Esercizi di un tipo non ancora risolti (mai provati o sbagliati)
 bool has_open_exercises(const Game& g, const std::string& kind) {
@@ -514,14 +514,42 @@ const Exercise* find_exercise(const World& w, const std::string& id) {
 
 } // namespace
 
+double exercise_priority(const World& w, const WorldProgress& p, const Exercise& e, double now) {
+    // Ripasso a intervalli: mai provato, sbagliato (torna dopo un giorno), giusto (dopo 3, 7, 21, 60 giorni)
+    constexpr double kDay = 86400;
+    auto it = p.exercises.find(e.id);
+    auto st = p.ex_stats.find(e.id);
+    double last = st == p.ex_stats.end() ? 0 : st->second.last;
+    int streak = st == p.ex_stats.end() ? (it != p.exercises.end() && it->second ? 1 : 0) : st->second.streak;
+    double status;
+    if (it == p.exercises.end()) status = 2.0;
+    else if (!it->second) status = now - last >= kDay ? 2.2 : 0.4;
+    else {
+        static const double gaps[] = {3, 7, 21, 60};
+        double gap = gaps[std::min(3, std::max(0, streak - 1))] * kDay;
+        status = now - last >= gap ? 0.9 : 0.05;
+    }
+    // Capacità: quanto escono all'esame e quanto sono deboli
+    double weight = 0, weak = 0;
+    for (const auto& c : e.capabilities) weight += exam_weight(w, c), weak += 1 - mastery_of(p, c);
+    size_t n = e.capabilities.size();
+    weight = n ? weight / double(n) : 0.5;
+    weak = n ? weak / double(n) : 0.5;
+    double mastery = 1 - weak;
+    // Difficoltà adatta: si sale man mano che la padronanza cresce
+    double want = 1.5 + 3.0 * mastery; // da 1,5 (appena studiato) a 4,5
+    double fit = 1 - std::min(1.0, std::abs(double(e.difficulty) - want) / 4.0) * 0.5;
+    double style = e.kind == "quesito_esame" || e.generated ? 1.2 : 1.0; // lo stile dell'esame conta di più
+    return status * (0.4 + 0.6 * weight) * (0.5 + weak) * fit * style;
+}
+
 std::vector<int> pick_exercises(const World& w, const WorldProgress& p, const std::vector<int>& available,
-                                double target_minutes, uint64_t seed) {
-    // Tre gruppi: mai provati, sbagliati, già giusti. Dentro ogni gruppo ordine casuale dal seed.
-    std::vector<std::pair<uint64_t, int>> ranked;
+                                double target_minutes, uint64_t seed, double now) {
+    // Dal più importante al meno importante, con un po' di variazione dal seed
+    std::vector<std::pair<double, int>> ranked;
     for (int i : available) {
-        auto it = p.exercises.find(w.exercises[size_t(i)].id);
-        uint64_t group = it == p.exercises.end() ? 0 : (it->second ? 2 : 1);
-        ranked.emplace_back((group << 60) | (mix64(seed ^ uint64_t(i)) >> 4), i);
+        double jitter = 0.85 + 0.3 * double(mix64(seed ^ uint64_t(i)) >> 11) / double(1ull << 53);
+        ranked.emplace_back(-exercise_priority(w, p, w.exercises[size_t(i)], now) * jitter, i);
     }
     std::sort(ranked.begin(), ranked.end());
     std::vector<int> out;
@@ -563,7 +591,7 @@ RoomKind decide_kind(const Game& g, const Node& n, bool& boss) {
 }
 
 // Contenuto della stanza (obiettivo di teoria o esercizi), tempo nascosto compreso.
-void build_room(Game& g, Room& room, Rng& rng) {
+void build_room(Game& g, Room& room, Rng& rng, double now) {
     Run& r = g.run;
     double lap_scale = 1.0 + 0.15 * r.lap;
     double random_factor = rng.range(0.85, 1.30) * std::max(0.8, 1.0 - 0.05 * r.lap);
@@ -577,9 +605,26 @@ void build_room(Game& g, Room& room, Rng& rng) {
     if (room.kind == RoomKind::Theory) {
         // Obiettivo page-wise: si avanza dalla prima pagina non fatta finché non si copre il target.
         double target = (room.size == RoomSize::Big ? rng.range(30, 45) : rng.range(15, 25)) * lap_scale;
-        int from = g.progress->next_page, to = from, total = int(g.world->pages.size());
-        while (to < total && est < target) {
-            est += adjusted_minutes(*g.world, *g.progress, to, to + 1);
+        const World& w = *g.world;
+        int from = next_theory_page(w, *g.progress), to = from, total = int(w.pages.size());
+        room.review_topic.clear();
+        if (!g.progress->review.empty()) {
+            // Prima il ripasso: l'argomento segnalato da più tempo, dalle pagine delle sue capacità deboli
+            auto oldest = std::min_element(g.progress->review.begin(), g.progress->review.end(),
+                                           [](const auto& a, const auto& b) { return a.second < b.second; });
+            auto pages = review_pages(w, *g.progress, oldest->first);
+            if (pages.empty()) {
+                g.progress->review.erase(oldest);
+            } else {
+                room.review_topic = oldest->first;
+                from = to = pages.front();
+                total = pages.back() + 1;
+                target *= 0.7; // il ripasso è più corto
+            }
+        }
+        // Le pagine di un argomento già studiato non si leggono: la stanza si ferma lì
+        while (to < total && est < target && (!room.review_topic.empty() || !page_skipped(w, *g.progress, to))) {
+            est += adjusted_minutes(w, *g.progress, to, to + 1);
             to++;
         }
         room.from_page = from;
@@ -591,7 +636,7 @@ void build_room(Game& g, Room& room, Rng& rng) {
         double target = (room.boss ? rng.range(45, 60) : room.size == RoomSize::Big ? rng.range(30, 45) : rng.range(15, 25)) * lap_scale;
         // Il boss usa i quesiti d'esame; le altre stanze gli esercizi. Se un tipo manca si usa l'altro.
         const std::vector<int>& pool = room.boss ? (exams.empty() ? any : exams) : (exercises.empty() ? any : exercises);
-        for (int i : pick_exercises(*g.world, *g.progress, pool, target, rng.next())) {
+        for (int i : pick_exercises(*g.world, *g.progress, pool, target, rng.next(), now)) {
             room.exercises.push_back(g.world->exercises[size_t(i)].id);
             est += g.world->exercises[size_t(i)].est_minutes;
         }
@@ -633,7 +678,7 @@ bool enter_room(Game& g, double now) {
     room.hardcore = n->hardcore;
     room.kind = decide_kind(g, *n, room.boss);
     if (n->type == NodeType::Boss && !room.boss) room.size = RoomSize::Big;
-    build_room(g, room, rng);
+    build_room(g, room, rng, now);
     double est = room.est_minutes;
     bool calibration = room.calibration;
     room.clock.start(now);
@@ -751,7 +796,8 @@ RoomResult clear_room(Game& g, double now) {
 
     res.score_gain = res.actual_seconds / 60.0;
     update_speed(*g.world, *g.progress, room.from_page, room.to_page, res.actual_seconds / 60.0);
-    g.progress->next_page = room.to_page;
+    if (!room.review_topic.empty()) review_done(*g.world, *g.progress, room.review_topic); // il segno di lettura resta
+    else g.progress->next_page = room.to_page;
     g.progress->rooms_cleared++;
     finish_room(g, now, res);
     return res;
@@ -780,8 +826,11 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     for (size_t i = 0; i < room.exercises.size(); ++i) {
         bool ok = i < correct.size() && correct[i];
         res.correct += ok;
-        g.progress->exercises[room.exercises[i]] = ok;
+        if (const Exercise* e = find_exercise(*g.world, room.exercises[i]))
+            for (const auto& t : record_exercise(*g.world, *g.progress, *e, ok, now)) res.review.push_back(t);
+        else g.progress->exercises[room.exercises[i]] = ok;
     }
+    if (!res.review.empty()) g.log("topics_to_review", {{"topics", res.review}});
     double minutes = res.actual_seconds / 60.0;
     int n = std::max(1, res.questions);
 
@@ -1388,7 +1437,7 @@ bool use_active(Game& g, double now) {
     } else if (r.active == "dado") {
         // Stessa stanza, contenuto nuovo; il tempo riparte
         Rng rng(r.seed, kSaltRoom + 50000 + uint64_t(r.rooms_generated++));
-        build_room(g, room, rng);
+        build_room(g, room, rng, now);
         room.clock.reset();
         room.clock.start(now);
         room.halves_lost = 0;

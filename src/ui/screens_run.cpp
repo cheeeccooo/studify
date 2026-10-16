@@ -245,6 +245,7 @@ std::string room_title(const Room& room) {
     std::string big = room.size == RoomSize::Big ? " · GRANDE" : "";
     if (room.kind == RoomKind::Lives) return "ESERCIZI A VITE" + big;
     if (room.kind == RoomKind::Exercises) return "ESERCIZI A TEMPO" + big;
+    if (!room.review_topic.empty()) return "RIPASSO";
     return "TEORIA" + big;
 }
 
@@ -642,6 +643,7 @@ void draw_correction(double now) {
         for (int m : app->marks) ok.push_back(m == 1);
         std::vector<Event> events;
         app->last_clear = submit_correction(app->game, now, ok, &events);
+        announce_review(app->last_clear);
         handle_events(events);
         if (app->overlay != Overlay::Death) {
             app->overlay = Overlay::Clear;

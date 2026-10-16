@@ -111,6 +111,9 @@ Settings load_settings(const std::string& path) {
 }
 
 void save_progress(const std::string& world_dir, const WorldProgress& p) {
+    json mastery = json::object(), stats = json::object();
+    for (const auto& [id, m] : p.mastery) mastery[id] = {{"score", m.score}, {"attempts", m.attempts}, {"last", m.last}};
+    for (const auto& [id, s] : p.ex_stats) stats[id] = {{"attempts", s.attempts}, {"streak", s.streak}, {"last", s.last}};
     write_atomic((fs::path(world_dir) / "progress.json").string(),
                  {{"next_page", p.next_page},
                   {"rooms_cleared", p.rooms_cleared},
@@ -118,7 +121,12 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"exercises", p.exercises},
                   {"ex_speed", p.ex_speed},
                   {"ex_rooms", p.ex_rooms},
-                  {"demiurge_defeated", p.demiurge_defeated}});
+                  {"demiurge_defeated", p.demiurge_defeated},
+                  {"topic_marks", p.topic_marks},
+                  {"review", p.review},
+                  {"mastery", mastery},
+                  {"ex_stats", stats},
+                  {"auto_gaps_at", p.auto_gaps_at}});
 }
 
 WorldProgress load_progress(const std::string& world_dir) {
@@ -132,6 +140,13 @@ WorldProgress load_progress(const std::string& world_dir) {
     p.ex_speed = j->value("ex_speed", 1.0);
     p.ex_rooms = j->value("ex_rooms", 0);
     p.demiurge_defeated = j->value("demiurge_defeated", false);
+    p.topic_marks = j->value("topic_marks", std::map<std::string, int>{});
+    p.review = j->value("review", std::map<std::string, double>{});
+    for (const auto& [id, m] : j->value("mastery", json::object()).items())
+        p.mastery[id] = {m.value("score", 0.5), m.value("attempts", 0), m.value("last", 0.0)};
+    p.auto_gaps_at = j->value("auto_gaps_at", 0.0);
+    for (const auto& [id, s] : j->value("ex_stats", json::object()).items())
+        p.ex_stats[id] = {s.value("attempts", 0), s.value("streak", 0), s.value("last", 0.0)};
     return p;
 }
 
@@ -156,7 +171,7 @@ void save_run(const std::string& path, const Run& r) {
         {"est_minutes", r.room.est_minutes}, {"hidden_seconds", r.room.hidden_seconds},
         {"calibration", r.room.calibration}, {"clock", timer_to_json(r.room.clock)},
         {"halves_lost", r.room.halves_lost}, {"revealed", r.room.revealed}, {"damage", r.room.damage},
-        {"points", r.room.points}, {"hardcore", r.room.hardcore},
+        {"points", r.room.points}, {"hardcore", r.room.hardcore}, {"review_topic", r.room.review_topic},
         {"correction_start", r.room.correction_start}, {"correction_seconds", r.room.correction_seconds},
     };
     json j = {
@@ -331,6 +346,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.room.damage = room.value("damage", 0);
     r.room.points = room.value("points", std::vector<int>{});
     r.room.hardcore = room.value("hardcore", false);
+    r.room.review_topic = room.value("review_topic", std::string());
     r.room.correction_start = room.value("correction_start", 0.0);
     r.room.correction_seconds = room.value("correction_seconds", 0.0);
     r.in_room = j.value("in_room", false);

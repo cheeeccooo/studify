@@ -21,7 +21,7 @@ Leggi un paio di schede di esercizi e una prova d'esame per prendere notazione, 
 ## Cosa scrivere
 
 - {{N}} esercizi in tutto, distribuiti sulle lacune (almeno uno per lacuna, fino a due per le più importanti).
-- Livello da esame, con sottopunti se servono. Ogni esercizio deve allenare davvero la capacità indicata.
+- Livello e stile **da esame del professore** (guarda le prove d'esame), non da libro di testo: lo scopo è superare quell'esame. Con sottopunti se servono. Ogni esercizio deve allenare davvero la capacità indicata.
 - Per ognuno una soluzione completa e motivata, passo per passo.
 - In italiano.
 

@@ -370,7 +370,18 @@ void BossForge::run_gaps() {
                 for (const auto& c : e.capabilities) covered[c]++;
         std::string gaps;
         int n_gaps = 0;
-        for (const auto& g : wj.value("gaps", json::array())) {
+        // Lacune dello studente: capacità d'esame che sbaglia e su cui non restano esercizi
+        for (const auto& cap : focus_) {
+            if (n_gaps >= 6) break;
+            std::string text = cap;
+            for (const auto& c : w.capabilities)
+                if (c.id == cap) text = c.text;
+            gaps += "- `" + cap + "` " + text +
+                    "\n  Problema: lo studente sbaglia gli esercizi su questa capacità, che esce spesso all'esame, e non ne restano "
+                    "di nuovi.\n  Proposta: esercizi in stile esame del professore, dal più guidato al più completo.\n";
+            n_gaps++;
+        }
+        for (const auto& g : focus_.empty() ? wj.value("gaps", json::array()) : json::array()) {
             std::string cap = g.value("capability", "");
             if (covered[cap] >= 2 || n_gaps >= 6) continue;
             std::string text = cap;
@@ -408,7 +419,7 @@ void BossForge::run_gaps() {
         call.work_dir = dir_;
         call.timeout_seconds = 30 * 60;
 
-        set_step("Il Demiurgo scrive esercizi per le lacune");
+        set_step(focus_.empty() ? "Il Demiurgo scrive esercizi per le lacune" : "Il Demiurgo scrive esercizi sui tuoi punti deboli");
         auto out = ask(call);
         if (!out) {
             if (!cancel_ && !status().failed) fail("Claude non ha prodotto gli esercizi");
@@ -553,6 +564,81 @@ FigureResult generate_figure(const std::string& root, const std::string& world_d
             last_error = last_lines(read_text(dir / (exercise_id + ".log")), 30);
         }
         res.error = "Il disegno non compila";
+    } catch (const std::exception& e) {
+        res.error = e.what();
+    }
+    return res;
+}
+
+namespace {
+PlacementTest placement_from_json(const json& j) {
+    PlacementTest t;
+    for (const auto& q : j.value("questions", json::array())) {
+        PlacementQuestion pq;
+        pq.text = q.value("text", std::string());
+        pq.capability = q.value("capability", std::string());
+        pq.solution = q.value("solution", std::string());
+        pq.vf = q.value("vf", false);
+        pq.answer = q.value("answer", false);
+        if (!pq.text.empty()) t.questions.push_back(pq);
+    }
+    t.ok = !t.questions.empty();
+    return t;
+}
+} // namespace
+
+std::optional<PlacementTest> load_placement(const std::string& world_dir, const std::string& topic) {
+    fs::path p = fs::path(world_dir) / "tests" / (topic + ".json");
+    if (!fs::exists(p)) return std::nullopt;
+    try {
+        PlacementTest t = placement_from_json(json::parse(read_text(p)));
+        if (t.ok) return t;
+    } catch (const std::exception&) {
+    }
+    return std::nullopt;
+}
+
+PlacementTest generate_placement(const std::string& root, const World& world, const Settings& settings, const std::string& topic) {
+    PlacementTest res;
+    try {
+        fs::path dir = fs::path(world.dir) / "tests";
+        fs::create_directories(dir);
+        const Topic* t = world.topic(topic);
+        std::string caps, pages;
+        for (const auto& c : world.capabilities)
+            if (c.topic == topic) caps += "- " + c.id + ": " + c.text + "\n";
+        std::map<std::string, std::pair<int, int>> ranges; // file -> prima e ultima pagina dell'argomento
+        for (const auto& pg : world.pages) {
+            if (pg.topic != topic) continue;
+            auto [it, fresh] = ranges.emplace(pg.source, std::make_pair(pg.page, pg.page));
+            if (!fresh) it->second.first = std::min(it->second.first, pg.page), it->second.second = std::max(it->second.second, pg.page);
+        }
+        for (const auto& [src, r] : ranges)
+            pages += "- `" + src + "`, pagine " + std::to_string(r.first) + "-" + std::to_string(r.second) + "\n";
+        auto schemas = json::parse(read_text(fs::path(root) / "data" / "demiurge" / "schemas.json"));
+        AgentCall call;
+        call.tag = "test_" + topic;
+        call.prompt = fill(read_text(fs::path(root) / "data" / "demiurge" / "placement.md"),
+                           {{"AGENT", world.quick ? "l'Enigmista" : "il Demiurgo"}, {"TOPIC", t ? t->title : topic},
+                            {"CAPABILITIES", caps.empty() ? "(nessuna)" : caps}, {"PAGES", pages.empty() ? "(nessuna)" : pages}});
+        call.schema = schemas.at("placement");
+        call.model = settings.model_think;
+        call.read_dirs = {world.dir};
+        call.work_dir = dir.string();
+        call.timeout_seconds = 15 * 60;
+        AgentResult r = run_agent(settings.claude_command, call, nullptr);
+        if (r.limited) {
+            res.limited = true;
+            res.error = "Limite di Claude raggiunto: riprova dopo il reset";
+            return res;
+        }
+        if (!r.ok) {
+            res.error = r.error.empty() ? "Il test non è stato preparato" : r.error;
+            return res;
+        }
+        res = placement_from_json(r.output);
+        if (!res.ok) res.error = "Il test è vuoto";
+        else write_text(dir / (topic + ".json"), r.output.dump(1));
     } catch (const std::exception& e) {
         res.error = e.what();
     }

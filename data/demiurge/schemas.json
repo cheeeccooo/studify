@@ -703,5 +703,45 @@
     "type": "string"
    }
   }
+ },
+ "placement": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "questions"
+  ],
+  "properties": {
+   "questions": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "text",
+      "capability",
+      "vf",
+      "answer",
+      "solution"
+     ],
+     "properties": {
+      "text": {
+       "type": "string"
+      },
+      "capability": {
+       "type": "string"
+      },
+      "vf": {
+       "type": "boolean"
+      },
+      "answer": {
+       "type": "boolean"
+      },
+      "solution": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
  }
 }

@@ -100,7 +100,25 @@ struct World {
     const Topic* topic(const std::string& id) const;
 };
 
-// Progresso del giocatore su un world. La teoria è lineare: next_page è il primo indice non completato.
+// Padronanza di una capacità (DESIGN.md §3.8): media mobile degli esiti, 0.5 finché non si sa niente.
+struct CapMastery {
+    double score = 0.5;
+    int attempts = 0;
+    double last = 0; // ultimo tentativo (secondi Unix)
+};
+
+// Storico di un esercizio, per il ripasso a intervalli.
+struct ExStat {
+    int attempts = 0;
+    int streak = 0;  // giusti di fila (0 se l'ultimo è sbagliato)
+    double last = 0;
+};
+
+// Un argomento si può segnare come già studiato (dichiarato) o verificarlo col test d'ingresso.
+enum TopicMark { kMarkNone = 0, kMarkDeclared = 1, kMarkVerified = 2 };
+
+// Progresso del giocatore su un world. La teoria si legge in ordine (next_page è il segno di lettura), ma gli
+// argomenti già studiati si saltano e quelli deboli tornano come ripasso.
 struct WorldProgress {
     int next_page = 0;
     int rooms_cleared = 0;
@@ -110,6 +128,12 @@ struct WorldProgress {
     double ex_speed = 1.0; // come speed, per gli esercizi
     int ex_rooms = 0;      // stanze di esercizi completate (le prime sono di calibrazione)
     bool demiurge_defeated = false; // platino
+    // Modello delle conoscenze
+    std::map<std::string, int> topic_marks;      // argomento -> TopicMark
+    std::map<std::string, double> review;        // argomenti da ripassare -> da quando
+    std::map<std::string, CapMastery> mastery;   // capacità -> padronanza
+    std::map<std::string, ExStat> ex_stats;      // esercizio -> storico
+    double auto_gaps_at = 0;                     // ultima volta che il Demiurgo ha scritto esercizi da solo
 };
 
 constexpr int kCalibrationRooms = 3;
@@ -124,9 +148,13 @@ double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to
 void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes);
 
 struct TopicProgress {
+    std::string id;
     std::string title;
     int done = 0;
     int total = 0;
+    int mark = kMarkNone; // dichiarato o verificato
+    bool review = false;  // da ripassare
+    double mastery = -1;  // media delle sue capacità provate (-1: nessuna)
 };
 // Platinamento delle lezioni (solo pagine, per ora): totale e per argomento.
 std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p);
@@ -137,6 +165,36 @@ std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p);
 // Esercizi (indici in w.exercises) i cui argomenti richiesti sono tutti sbloccati.
 // kind: "esercizio", "quesito_esame" o vuoto per entrambi.
 std::vector<int> available_exercises(const World& w, const WorldProgress& p, const std::string& kind = "");
+// --- Modello delle conoscenze (knowledge.cpp) ---
+int topic_mark(const WorldProgress& p, const std::string& topic);
+// La pagina i si salta nella lettura: il suo argomento è già studiato (dichiarato o verificato)
+bool page_skipped(const World& w, const WorldProgress& p, int i);
+// Prima pagina da leggere (pages.size() se la teoria è finita)
+int next_theory_page(const World& w, const WorldProgress& p);
+// Resta teoria da leggere o da ripassare
+bool theory_left(const World& w, const WorldProgress& p);
+// Pagina letta per il platino: letta in una stanza, oppure argomento verificato col test
+bool page_counts(const World& w, const WorldProgress& p, int i);
+// Argomenti a cui appartiene un esercizio (dalle sue capacità, o dai prerequisiti)
+std::vector<std::string> exercise_topics(const World& w, const Exercise& e);
+double mastery_of(const WorldProgress& p, const std::string& capability);
+// Quanto una capacità esce nelle prove d'esame (0..1, rispetto alla più frequente; 0.5 se non ci sono esami)
+double exam_weight(const World& w, const std::string& capability);
+// Registra l'esito di un esercizio: progresso, storico, padronanza delle capacità e rete di sicurezza (un
+// argomento che va male diventa da ripassare). Ritorna gli argomenti appena diventati da ripassare.
+std::vector<std::string> record_exercise(const World& w, WorldProgress& p, const Exercise& e, bool ok, double now);
+// Esito di una domanda del test d'ingresso (solo padronanza)
+void record_capability(WorldProgress& p, const std::string& capability, bool ok, double now);
+// Segna un argomento (kMarkNone toglie il segno). Verificato vale anche per il platino.
+void mark_topic(WorldProgress& p, const std::string& topic, int mark);
+// Pagine da rileggere per un argomento da ripassare: quelle delle sue capacità deboli, o tutte
+std::vector<int> review_pages(const World& w, const WorldProgress& p, const std::string& topic);
+// Capacità che escono all'esame, che lo studente sbaglia (almeno 3 tentativi, padronanza sotto 0,4) e su cui
+// non resta nessun esercizio disponibile mai provato: servono esercizi nuovi (lacune automatiche).
+std::vector<std::string> weak_exam_capabilities(const World& w, const WorldProgress& p);
+// Fine di un ripasso: l'argomento non è più da ripassare e le sue capacità ripartono da capo
+void review_done(const World& w, WorldProgress& p, const std::string& topic);
+
 // Non resta niente da fare: teoria finita ed esercizi disponibili tutti giusti.
 bool world_exhausted(const World& w, const WorldProgress& p);
 

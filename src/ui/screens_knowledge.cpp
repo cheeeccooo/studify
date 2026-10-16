@@ -1,0 +1,284 @@
+// Il modello delle conoscenze nell'interfaccia (DESIGN.md §3.8): gli argomenti nel dettaglio del world, il
+// pannello "già studiato" e il test d'ingresso preparato dal Demiurgo.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <future>
+
+#include "save/save.hpp"
+#include "ui/app_state.hpp"
+
+namespace sapp {
+
+namespace {
+
+PlacementState& pl() { return app->placement; }
+
+void start_test(const std::string& topic, const ai::PlacementTest& t, double now) {
+    PlacementState& s = pl();
+    s.topic = topic;
+    s.test = t;
+    s.answers.assign(t.questions.size(), -1);
+    s.marks.assign(t.questions.size(), -1);
+    s.notes.assign(t.questions.size(), ui::TextField{});
+    s.checked = false;
+    s.done = false;
+    s.scroll = 0;
+    s.t0 = now;
+    s.result.clear();
+    app->topic_panel.clear();
+    go(Screen::Placement);
+}
+
+std::string topic_title(const std::string& id) {
+    const Topic* t = app->world.topic(id);
+    return t ? t->title : id;
+}
+
+} // namespace
+
+void placement_demo(const std::string& topic, bool checked, double now) {
+    if (auto t = ai::load_placement(app->world.dir, topic)) {
+        start_test(topic, *t, now - 300);
+        if (checked) {
+            PlacementState& s = pl();
+            for (size_t i = 0; i < s.answers.size(); ++i) s.answers[i] = int(i % 2);
+            s.checked = true;
+            for (size_t i = 0; i < s.test.questions.size(); ++i)
+                if (s.test.questions[i].vf) s.marks[i] = s.answers[i] == (s.test.questions[i].answer ? 1 : 0) ? 1 : 0;
+        }
+    }
+}
+
+// Riga di un argomento nel dettaglio del world: titolo, barra (tratteggiata se dichiarato), stato; clic = pannello
+void draw_topic_row(Rectangle row, const TopicProgress& tp) {
+    float t = tp.total ? float(tp.done) / float(tp.total) : 0;
+    float bw = 140, bx = row.x + row.width - bw;
+    bool hover = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), row);
+    if (hover) {
+        DrawRectangleRounded({row.x - 6, row.y - 3, row.width + 12, row.height}, 0.3f, 6, col::panel_hi);
+        ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) app->topic_panel = tp.id, PlaySound(app->snd.click);
+    }
+    Color tc = tp.review ? col::orange : t >= 1 ? col::green : col::text;
+    BeginScissorMode(int(row.x), int(row.y), int(bx - row.x - 70), 30);
+    ui::text(tp.title, row.x, row.y, 18, tc);
+    EndScissorMode();
+    Rectangle bar{bx, row.y + 5, bw, 10};
+    if (tp.mark == kMarkDeclared) { // dichiarato: tratteggiato
+        DrawRectangleRounded(bar, 0.5f, 6, col::bg);
+        for (float sx = bar.x; sx < bar.x + bar.width; sx += 10)
+            DrawRectangleRec({sx, bar.y + 2, 6, bar.height - 4}, Fade(col::green, 0.7f));
+    } else {
+        ui::progress_bar(bar, t, t >= 1 ? col::green : col::orange);
+    }
+    std::string right = tp.review ? "ripasso" : tp.mark == kMarkVerified ? "verificato" : tp.mark == kMarkDeclared ? "segnato"
+                                                                                                                  : std::to_string(int(t * 100)) + "%";
+    ui::text_right(right, bx - 10, row.y, 16, tp.review ? col::orange : tp.mark ? col::green : col::dim);
+    if (tp.mastery >= 0) { // padronanza delle sue capacità
+        Color mc = tp.mastery >= 0.7 ? col::green : tp.mastery >= 0.4 ? col::gold : col::red;
+        DrawCircleV({bx - 70 - 8, row.y + 10}, 5, mc);
+    }
+}
+
+// Pannello di un argomento: già studiato, test d'ingresso, togli il segno
+void draw_topic_panel(double now) {
+    std::string id = app->topic_panel;
+    if (id.empty()) return;
+    PlacementState& s = pl();
+    WorldProgress& p = app->progress;
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.6f));
+    Rectangle a{W / 2 - 330, H / 2 - 230, 660, 460};
+    ui::panel(a, col::panel);
+    DrawRectangleRoundedLinesEx(a, 0.06f, 8, 2, col::purple);
+    float x = a.x + 28, w = a.width - 56, y = a.y + 22;
+    y += ui::text_wrapped(topic_title(id), x, y, w, 26, col::text, 2) + 10;
+
+    // Stato
+    int mark = topic_mark(p, id);
+    TopicProgress tp;
+    for (const auto& t : topic_progress(app->world, p))
+        if (t.id == id) tp = t;
+    std::string state = mark == kMarkVerified ? "Verificato col test d'ingresso: vale anche per il platino."
+                      : mark == kMarkDeclared ? "Segnato come già studiato: sblocca gli esercizi, ma per il platino serve il test."
+                      : tp.done >= tp.total && tp.total ? "Studiato nelle stanze di teoria."
+                                                        : "Pagine lette: " + std::to_string(tp.done) + " su " + std::to_string(tp.total) + ".";
+    y += ui::text_wrapped(state, x, y, w, 17, mark ? col::green : col::dim, 3) + 6;
+    if (p.review.count(id)) y += ui::text_wrapped("Da ripassare: gli esercizi su questo argomento sono andati male.", x, y, w, 17, col::orange, 2) + 6;
+    if (tp.mastery >= 0)
+        y += ui::text_wrapped("Padronanza delle sue capacità: " + std::to_string(int(std::lround(tp.mastery * 100))) + "%", x, y, w, 17,
+                              col::text, 1) + 6;
+    y += 14;
+
+    // Già studiato
+    bool can_mark = mark == kMarkNone && !(tp.done >= tp.total && tp.total);
+    if (can_mark) {
+        ui::text("Lo sai già?", x, y, 18, col::gold, true);
+        y += 30;
+        if (btn({x, y, 290, 46}, "GIÀ STUDIATO", true, col::green, 18)) {
+            mark_topic(p, id, kMarkDeclared);
+            s.offer_test = id;
+            save_all();
+        }
+        if (btn({x + 302, y, w - 302, 46}, "QUESTO E I PRECEDENTI", true, col::panel_hi, 16)) {
+            for (const auto& t : topic_progress(app->world, p)) {
+                if (!(t.done >= t.total && t.total) && topic_mark(p, t.id) == kMarkNone) mark_topic(p, t.id, kMarkDeclared);
+                if (t.id == id) break;
+            }
+            s.offer_test = id;
+            save_all();
+        }
+        y += 58;
+    }
+    if (s.offer_test == id && mark == kMarkDeclared)
+        y += ui::text_wrapped("Segnato. Vuoi verificarlo con un test di 5-10 minuti? Serve per il platino, e dice al Demiurgo da dove "
+                              "partire con gli esercizi.",
+                              x, y, w, 16, col::purple, 3) + 8;
+
+    // Test d'ingresso
+    bool preparing = app->placement_job.valid() && s.job_topic == id;
+    if (app->placement_job.valid() && app->placement_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        ai::PlacementTest t = app->placement_job.get();
+        std::string topic = s.job_topic;
+        s.job_topic.clear();
+        preparing = false;
+        if (t.ok && topic == id) {
+            start_test(topic, t, now);
+            return;
+        }
+        s.error = t.ok ? "" : t.error;
+    }
+    if (mark != kMarkVerified) {
+        auto cached = ai::load_placement(app->world.dir, id);
+        std::string label = preparing ? "IL DEMIURGO PREPARA IL TEST..." : "TEST D'INGRESSO";
+        bool ok = !preparing && (cached || !app->claude_version.empty()) && !app->placement_job.valid();
+        if (btn({x, y, w, 50}, label, ok, col::purple, 19)) {
+            if (cached) {
+                start_test(id, *cached, now);
+                return;
+            }
+            s.error.clear();
+            s.job_topic = id;
+            app->placement_job = std::async(std::launch::async, [root = app->root, world = app->world, settings = app->settings, id] {
+                return ai::generate_placement(root, world, settings, id);
+            });
+        }
+        y += 58;
+        if (!s.error.empty()) y += ui::text_wrapped("Errore: " + s.error, x, y, w, 15, col::red, 2) + 6;
+        else if (!cached && app->claude_version.empty()) y += ui::text_wrapped("Serve Claude Code per preparare il test.", x, y, w, 15, col::orange, 1) + 6;
+    }
+    if (mark != kMarkNone && btn({x, a.y + a.height - 64, 240, 44}, "TOGLI IL SEGNO", true, col::panel_hi, 16)) {
+        mark_topic(p, id, kMarkNone);
+        save_all();
+    }
+    if (btn({a.x + a.width - 28 - 180, a.y + a.height - 64, 180, 44}, "CHIUDI", true, col::panel_hi, 17) || back_pressed()) {
+        app->topic_panel.clear();
+        s.offer_test.clear();
+    }
+    (void)y;
+}
+
+// Il test d'ingresso: vero/falso che si correggono da soli, domande aperte che si valutano sulla soluzione
+void draw_placement(double now) {
+    PlacementState& s = pl();
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    draw_title("TEST D'INGRESSO", topic_title(s.topic));
+    size_t n = s.test.questions.size();
+    if (n == 0) {
+        go(Screen::WorldDetail);
+        return;
+    }
+    double el = now - s.t0;
+    ui::text_right("tempo " + ui::fmt_time(el) + "  ·  5-10 minuti, senza fretta", W - 40, 100, 17, col::dim);
+
+    Rectangle area{40, 136, W - 80, H - 136 - 110};
+    ui::panel(area);
+    static float content = 0;
+    if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area)) s.scroll -= GetMouseWheelMove() * 50;
+    s.scroll = std::clamp(s.scroll, 0.f, std::max(0.f, content - area.height + 30));
+    BeginScissorMode(int(area.x), int(area.y), int(area.width), int(area.height));
+    float x = area.x + 24, w = area.width - 48, y = area.y + 18 - s.scroll, y0 = y;
+    for (size_t i = 0; i < n; ++i) {
+        const auto& q = s.test.questions[i];
+        ui::text(std::to_string(i + 1) + (q.vf ? ".  Vero o falso?" : ".  Rispondi"), x, y, 16, col::purple, true);
+        y += 24;
+        y += ui::text_wrapped(q.text, x, y, w, 18, col::text) + 10;
+        if (q.vf) {
+            bool vt = s.answers[i] == 1, vf = s.answers[i] == 0;
+            if (btn({x, y, 130, 40}, "VERO", !s.checked, vt ? col::blue : col::panel_hi, 17)) s.answers[i] = 1;
+            if (btn({x + 140, y, 130, 40}, "FALSO", !s.checked, vf ? col::blue : col::panel_hi, 17)) s.answers[i] = 0;
+            if (s.checked) {
+                bool ok = s.answers[i] == (q.answer ? 1 : 0);
+                ui::text(s.answers[i] < 0 ? "NESSUNA RISPOSTA" : ok ? "GIUSTO" : "SBAGLIATO", x + 290, y + 10, 17, ok ? col::green : col::red, true);
+            }
+            y += 50;
+        } else {
+            y += ui::text_area({x, y, w, 44}, s.notes[i], "Rispondi sul quaderno; qui, se vuoi, un appunto", 16) + 10;
+            if (s.checked) {
+                bool g = s.marks[i] == 1, b = s.marks[i] == 0;
+                if (btn({x, y, 160, 38}, "L'HO SAPUTA", true, g ? col::green : col::panel_hi, 15)) s.marks[i] = 1;
+                if (btn({x + 170, y, 160, 38}, "NON LA SAPEVO", true, b ? col::red : col::panel_hi, 15)) s.marks[i] = 0;
+                y += 48;
+            }
+        }
+        if (s.checked) {
+            y += ui::text_wrapped("SOLUZIONE  ·  " + ui::plain_math(q.solution), x, y, w, 16, Color{120, 170, 235, 255}) + 8;
+        }
+        y += 18;
+        DrawLineEx({x, y - 9}, {x + w, y - 9}, 1, col::line);
+    }
+    EndScissorMode();
+    content = y - y0;
+
+    // Comandi
+    float by = H - 92;
+    if (!s.checked) {
+        if (btn({40, by, 300, 60}, "CORREGGI", true, col::purple, 22)) {
+            s.checked = true;
+            for (size_t i = 0; i < n; ++i)
+                if (s.test.questions[i].vf) s.marks[i] = s.answers[i] == (s.test.questions[i].answer ? 1 : 0) ? 1 : 0;
+        }
+        if (btn({W - 260, by, 220, 60}, "LASCIA STARE", true, col::panel_hi, 18)) go(Screen::WorldDetail);
+        return;
+    }
+    int pending = int(std::count(s.marks.begin(), s.marks.end(), -1));
+    int right = int(std::count(s.marks.begin(), s.marks.end(), 1));
+    double pct = double(right) / double(n);
+    if (!s.done) {
+        std::string info = pending ? std::to_string(pending) + " domande aperte da valutare"
+                                   : std::to_string(right) + " su " + std::to_string(n) + " (" + std::to_string(int(std::lround(pct * 100))) + "%)";
+        ui::text(info, 360, by + 18, 20, pending ? col::orange : col::text, true);
+        if (btn({40, by, 300, 60}, "CONCLUDI", pending == 0, col::green, 22) || (pending == 0 && enter_pressed())) {
+            s.done = true;
+            WorldProgress& p = app->progress;
+            for (size_t i = 0; i < n; ++i) record_capability(p, s.test.questions[i].capability, s.marks[i] == 1, now);
+            if (pct >= 0.8) {
+                mark_topic(p, s.topic, kMarkVerified);
+                p.review.erase(s.topic);
+                s.result = "Verificato! L'argomento conta come studiato, anche per il platino.";
+            } else if (pct >= 0.5) {
+                // Ripasso veloce: non si rilegge tutto, solo le pagine delle capacità sbagliate
+                mark_topic(p, s.topic, kMarkDeclared);
+                p.review[s.topic] = now;
+                s.result = "Quasi: niente lettura completa, ma un ripasso veloce su quello che hai sbagliato.";
+            } else {
+                if (topic_mark(p, s.topic) == kMarkDeclared) mark_topic(p, s.topic, kMarkNone);
+                s.result = "Meglio studiarlo: l'argomento resta da fare nelle stanze di teoria. Nessun problema.";
+            }
+            // Il tempo del test è studio vero
+            app->profile.total_study_seconds += el;
+            app->profile.score += el / 60.0;
+            append_log(app->log_path, now, "placement_test",
+                       {{"topic", s.topic}, {"right", right}, {"questions", n}, {"seconds", el}});
+            PlaySound(pct >= 0.8 ? app->snd.fanfare : app->snd.click);
+            if (pct >= 0.8) spawn_confetti(150);
+            save_all();
+        }
+        return;
+    }
+    ui::text(s.result, 360, by + 18, 19, pct >= 0.8 ? col::green : pct >= 0.5 ? col::gold : col::text, true);
+    if (btn({40, by, 300, 60}, "TORNA AL WORLD", true, col::panel_hi, 20) || enter_pressed()) go(Screen::WorldDetail);
+}
+
+} // namespace sapp

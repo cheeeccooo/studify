@@ -339,6 +339,7 @@ void draw_quiz_correction(double now) {
         }
         std::vector<Event> events;
         app->last_clear = submit_correction(app->game, now, ok, &events);
+        announce_review(app->last_clear);
         handle_events(events);
         if (app->overlay != Overlay::Death) {
             app->overlay = Overlay::Clear;

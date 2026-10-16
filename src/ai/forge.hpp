@@ -54,6 +54,22 @@ GradeResult grade_exam(const std::string& root, const std::string& world_dir, co
                        const std::string& prova_pdf, const std::string& soluzioni_pdf, const std::vector<std::string>& labels,
                        const std::vector<int>& points, const std::vector<std::string>& files);
 
+// Test d'ingresso su un argomento (DESIGN.md §3.8): poche domande del Demiurgo per verificare che lo studente
+// lo sappia già. Si scrive una volta e resta in <world>/tests/<argomento>.json.
+struct PlacementQuestion {
+    std::string text, capability, solution;
+    bool vf = false, answer = false;
+};
+struct PlacementTest {
+    bool ok = false;
+    std::vector<PlacementQuestion> questions;
+    std::string error;
+    bool limited = false;
+};
+std::optional<PlacementTest> load_placement(const std::string& world_dir, const std::string& topic);
+// Bloccante: va chiamata in un thread.
+PlacementTest generate_placement(const std::string& root, const World& world, const Settings& settings, const std::string& topic);
+
 // Cosa forgiare: la prova del Demiurgo, quella dell'Enigmista, o un lotto di esercizi AGGIUNTI
 // per le lacune del world (in <world>/generated/, aggiunti a world.json).
 enum class ForgeMode { Demiurge, Enigmista, Gaps };
@@ -68,6 +84,8 @@ public:
 
     void start();
     void stop();
+    // Lacune: capacità su cui concentrarsi (quelle che lo studente sbaglia), al posto delle lacune del materiale
+    void set_focus(std::vector<std::string> capabilities) { focus_ = std::move(capabilities); }
     ForgeStatus status() const;
     const std::string& world_dir() const { return world_dir_; }
 
@@ -84,6 +102,7 @@ private:
     Settings settings_;
     ForgeMode mode_;
     bool enigmista_;
+    std::vector<std::string> focus_;
     mutable std::mutex mu_;
     ForgeStatus st_;
     std::atomic<bool> cancel_{false};
