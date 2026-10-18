@@ -134,6 +134,8 @@ struct WorldProgress {
     std::map<std::string, CapMastery> mastery;   // capacità -> padronanza
     std::map<std::string, ExStat> ex_stats;      // esercizio -> storico
     double auto_gaps_at = 0;                     // ultima volta che il Demiurgo ha scritto esercizi da solo
+    // La prossima pagina come "file#pagina": se il Demiurgo aggiunge teoria, l'indice next_page si ritrova da qui
+    std::string next_key;
 };
 
 constexpr int kCalibrationRooms = 3;

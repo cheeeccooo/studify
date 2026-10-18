@@ -806,5 +806,176 @@
     }
    }
   }
+ },
+ "integrate": {
+  "type": "object",
+  "properties": {
+   "files": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "role": {
+       "type": "string",
+       "enum": [
+        "teoria",
+        "esercizi",
+        "esame",
+        "soluzioni",
+        "formulario",
+        "programma",
+        "altro",
+        "teoria_cartacea"
+       ]
+      },
+      "library_path": {
+       "type": "string"
+      },
+      "solutions_of": {
+       "type": "string"
+      },
+      "duplicate_of": {
+       "type": "string"
+      },
+      "exclude_reason": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "role",
+      "library_path",
+      "solutions_of",
+      "duplicate_of",
+      "exclude_reason"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "theory_order": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   },
+   "topics": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      },
+      "requires": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "id",
+      "title",
+      "requires"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "capabilities": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "topic": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "topic",
+      "text"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "tasks": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "pages",
+        "exercises",
+        "paper"
+       ]
+      },
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "file": {
+          "type": "string"
+         },
+         "from": {
+          "type": "integer",
+          "minimum": 1
+         },
+         "to": {
+          "type": "integer",
+          "minimum": 1
+         }
+        },
+        "required": [
+         "file",
+         "from",
+         "to"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "focus": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "kind",
+      "items",
+      "focus"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "notes": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "files",
+   "theory_order",
+   "topics",
+   "capabilities",
+   "tasks",
+   "notes"
+  ],
+  "additionalProperties": false
  }
 }

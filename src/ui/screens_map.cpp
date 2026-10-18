@@ -640,10 +640,10 @@ void draw_map_screen(double now) {
 void draw_offer_card(Rectangle c, const std::string& title, const std::string& desc, Color accent) {
     ui::panel(c, col::panel_hi);
     DrawRectangleRounded({c.x, c.y, c.width, 6}, 1, 4, accent);
-    BeginScissorMode(int(c.x + 10), int(c.y + 10), int(c.width - 20), int(c.height - 20));
+    ui::clip_begin(int(c.x + 10), int(c.y + 10), int(c.width - 20), int(c.height - 20));
     ui::text(title, c.x + 14, c.y + 16, 20, col::text, true);
     ui::text_wrapped(desc, c.x + 14, c.y + 46, c.width - 28, 15, col::dim, 3);
-    EndScissorMode();
+    ui::clip_end();
 }
 
 } // namespace sapp

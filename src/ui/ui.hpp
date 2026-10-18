@@ -37,6 +37,14 @@ std::string plain_math(std::string s);
 void text_center(const std::string& s, float cx, float y, float size, Color c, bool bold = false);
 void text_right(const std::string& s, float rx, float y, float size, Color c, bool bold = false);
 
+// Ritaglio del disegno, annidabile: quello interno si interseca con l'esterno e alla chiusura torna l'esterno.
+// I widget non reagiscono al mouse fuori dal ritaglio (righe scorse fuori da un riquadro).
+void clip_begin(int x, int y, int w, int h);
+void clip_end();
+bool mouse_in_clip();
+// Accorcia il testo con "..." finché sta nella larghezza
+std::string ellipsize(const std::string& s, float width, float size, bool bold = false);
+
 void panel(Rectangle r, Color c = col::panel);
 bool button(Rectangle r, const std::string& label, bool enabled = true, Color base = col::red, float size = 22);
 void progress_bar(Rectangle r, float t, Color fill, Color back = col::panel_hi);

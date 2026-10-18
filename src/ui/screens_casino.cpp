@@ -243,7 +243,7 @@ void draw_slot(Rectangle a, double now) {
         DrawRectangleRec(w, Color{250, 246, 236, 255});
         float pos = reel_pos(i, now);
         float cy = w.y + wh / 2;
-        BeginScissorMode(int(w.x), int(w.y), int(w.width), int(w.height));
+        ui::clip_begin(int(w.x), int(w.y), int(w.width), int(w.height));
         int k0 = int(std::floor(pos));
         bool blur = s.t0 >= 0 && now - s.t0 < reel_time(i) * 0.75;
         for (int k = k0 - 2; k <= k0 + 2; ++k) {
@@ -254,7 +254,7 @@ void draw_slot(Rectangle a, double now) {
         // Ombre in alto e in basso: il rullo è un cilindro
         DrawRectangleGradientV(int(w.x), int(w.y), int(w.width), 40, Fade(BLACK, 0.45f), Fade(BLACK, 0));
         DrawRectangleGradientV(int(w.x), int(w.y + wh - 40), int(w.width), 40, Fade(BLACK, 0), Fade(BLACK, 0.45f));
-        EndScissorMode();
+        ui::clip_end();
         DrawRectangleLinesEx(w, 3, kInk);
     }
     // Linea di vincita
@@ -390,7 +390,7 @@ void draw_chicken_game(Rectangle a, double now) {
 
     // Macchine: due per corsia, metà scendono e metà salgono; dove sta il pollo c'è la sbarra e si fermano
     float cw = std::min(lw * 0.62f, 46.f), chh = cw * 1.7f, span = road.height + chh;
-    BeginScissorMode(int(road.x + side), int(road.y), int(road.width - 2 * side), int(road.height));
+    ui::clip_begin(int(road.x + side), int(road.y), int(road.width - 2 * side), int(road.height));
     for (int i = 0; i < kChickenLanes; ++i) {
         bool down = i % 2 == 0;
         float x = road.x + side + (float(i) + 0.5f) * lw;
@@ -421,7 +421,7 @@ void draw_chicken_game(Rectangle a, double now) {
             draw_car({x, y}, cw, chh, Color{230, 50, 50, 255}, down);
         }
     }
-    EndScissorMode();
+    ui::clip_end();
 
     // Il pollo
     float px = lane_x(at), py = cy;
@@ -572,9 +572,9 @@ void draw_aviator(Rectangle a, double now) {
             tip = add(tip, {k * k * 500, -k * k * 380});
             ang = -0.65f;
         }
-        BeginScissorMode(int(g.x), int(g.y), int(g.width), int(g.height));
+        ui::clip_begin(int(g.x), int(g.y), int(g.width), int(g.height));
         draw_plane(tip, ang, 30);
-        EndScissorMode();
+        ui::clip_end();
     }
     // Il moltiplicatore grande al centro
     Color mc = !pl.flying ? col::dim : pl.ended >= 0 ? col::red : pl.cashed ? col::green : col::text;

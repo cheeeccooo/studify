@@ -126,7 +126,8 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"review", p.review},
                   {"mastery", mastery},
                   {"ex_stats", stats},
-                  {"auto_gaps_at", p.auto_gaps_at}});
+                  {"auto_gaps_at", p.auto_gaps_at},
+                  {"next_key", p.next_key}});
 }
 
 WorldProgress load_progress(const std::string& world_dir) {
@@ -145,6 +146,7 @@ WorldProgress load_progress(const std::string& world_dir) {
     for (const auto& [id, m] : j->value("mastery", json::object()).items())
         p.mastery[id] = {m.value("score", 0.5), m.value("attempts", 0), m.value("last", 0.0)};
     p.auto_gaps_at = j->value("auto_gaps_at", 0.0);
+    p.next_key = j->value("next_key", std::string());
     for (const auto& [id, s] : j->value("ex_stats", json::object()).items())
         p.ex_stats[id] = {s.value("attempts", 0), s.value("streak", 0), s.value("last", 0.0)};
     return p;

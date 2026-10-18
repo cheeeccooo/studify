@@ -265,7 +265,7 @@ int pdf_draw(PdfView& v, Rectangle area) {
     for (int p = last; p >= first; --p) // l'ultima richiesta ha la precedenza: prima le pagine in alto
         if (!v.textures.count(p) || v.textures[p].width != want_w) renderer->request(v.path, p, want_w);
 
-    BeginScissorMode(int(view.x), int(view.y), int(view.width), int(view.height));
+    ui::clip_begin(int(view.x), int(view.y), int(view.width), int(view.height));
     float x0 = view.x + std::max(kMargin, (view.width - page_w) / 2) - v.scroll_x;
     for (int p = first; p <= last; ++p) {
         auto [w, h] = info.page_sizes[size_t(p)];
@@ -302,7 +302,7 @@ int pdf_draw(PdfView& v, Rectangle area) {
             }
         }
     }
-    EndScissorMode();
+    ui::clip_end();
     evict(v, first - 1, last + 1);
 
     // Barra degli strumenti

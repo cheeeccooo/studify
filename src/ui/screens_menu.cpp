@@ -1,6 +1,8 @@
 // Schermate fuori dalla run: menu di start, worlds, creazione di un world, partita rapida, settings, supermarket.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 
 #include "ai/agent.hpp"
@@ -20,6 +22,22 @@ std::string world_name(const std::string& dir) {
     for (const auto& w : app->worlds)
         if (w.dir == dir) return w.name;
     return fs::path(dir).filename().string();
+}
+
+// Riquadro che scorre con la rotella: ritaglia il contenuto e, se non ci sta, disegna la barra sul bordo destro
+void scroll_begin(Rectangle area, float& scroll, float content_h) {
+    if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area)) scroll -= GetMouseWheelMove() * 40;
+    scroll = std::clamp(scroll, 0.f, std::max(0.f, content_h - area.height));
+    ui::clip_begin(int(area.x), int(area.y), int(area.width), int(area.height));
+}
+
+void scroll_end(Rectangle area, float scroll, float content_h) {
+    ui::clip_end();
+    if (content_h <= area.height) return;
+    float thumb = std::max(30.f, area.height * area.height / content_h);
+    float ty = area.y + (area.height - thumb) * scroll / (content_h - area.height);
+    DrawRectangleRounded({area.x + area.width - 2, area.y, 4, area.height}, 1, 4, col::panel_hi);
+    DrawRectangleRounded({area.x + area.width - 2, ty, 4, thumb}, 1, 4, col::line);
 }
 
 void draw_back(float W) {
@@ -157,7 +175,7 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
     float card_h = 112, gap = 16;
     float content = float(list.size()) * (card_h + gap);
     app->scroll = std::clamp(app->scroll - GetMouseWheelMove() * 40, 0.f, std::max(0.f, content - (H - top - 30)));
-    BeginScissorMode(0, int(top), int(W), int(H - top));
+    ui::clip_begin(0, int(top), int(W), int(H - top));
     float y = top - app->scroll;
     double now = now_s();
     std::string to_delete, to_delete_name; // si elimina dopo il ciclo: la lista punta dentro app->worlds
@@ -167,9 +185,13 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
         // x in alto a destra: il primo clic chiede conferma, il secondo elimina
         bool confirming = app->confirm_dir == w.dir && now < app->confirm_until;
         Rectangle xr = confirming ? Rectangle{r.x + r.width - 238, r.y + 10, 228, 36} : Rectangle{r.x + r.width - 46, r.y + 10, 36, 36};
+        // MODIFICA accanto alla x: le impostazioni del world (esame, materiale da aggiungere)
+        bool editable = !w.quick && w.built && !confirming;
+        Rectangle er{r.x + r.width - 176, r.y + 10, 120, 36};
         bool mouse_in = ui::input_enabled() && GetMousePosition().y > top;
         bool hover_x = mouse_in && CheckCollisionPointRec(GetMousePosition(), xr);
-        bool hover = mouse_in && CheckCollisionPointRec(GetMousePosition(), r) && !hover_x;
+        bool hover_e = editable && mouse_in && CheckCollisionPointRec(GetMousePosition(), er);
+        bool hover = mouse_in && CheckCollisionPointRec(GetMousePosition(), r) && !hover_x && !hover_e;
         ui::panel(r, hover ? col::panel_hi : col::panel);
         if (confirming) {
             if (btn(xr, "SICURO? ELIMINA", true, col::red, 18)) to_delete = w.dir, to_delete_name = w.name;
@@ -185,7 +207,12 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
                 }
             }
         }
-        float rx = r.x + r.width - (confirming ? 252 : 60); // margine destro libero dalla x
+        if (editable && btn(er, "MODIFICA", true, col::panel_hi, 16)) {
+            app->edit = WorldEditForm{};
+            app->detail_dir = w.dir;
+            go(Screen::WorldEdit);
+        }
+        float rx = r.x + r.width - (confirming ? 252 : editable ? 190 : 60); // margine destro libero dai tasti
         ui::text(w.name, r.x + 24, r.y + 16, 30, col::text, true);
         if (w.built) {
             float pct = float(w.plat_progress);
@@ -210,7 +237,10 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
                                   std::to_string(s.done) + "/" + std::to_string(s.total) + ")";
             else if (s.failed) info = ai::agent_name(w.quick) + " si è fermato per un errore", c = col::red;
             else info = "In costruzione, in pausa", c = col::orange;
-            ui::text(info, r.x + 24, r.y + 60, 20, c);
+            ui::text(info, r.x + 24, r.y + 56, 18, c);
+            float pct = float(ai::build_progress(s));
+            ui::progress_bar({r.x + 24, r.y + 86, r.width - 300, 12}, pct, s.failed ? col::red : col::purple);
+            ui::text_right("costruito al " + ui::fmt_num(pct * 100, 0) + "%", r.x + r.width - 24, r.y + 80, 18, col::text, true);
         }
         if (!w.error.empty()) ui::text(w.error, r.x + 24, r.y + 86, 16, col::red);
         if (hover) {
@@ -223,7 +253,7 @@ void draw_world_cards(const std::vector<const WorldEntry*>& list, float top, flo
         }
         y += card_h + gap;
     }
-    EndScissorMode();
+    ui::clip_end();
     if (!to_delete.empty()) {
         app->confirm_dir.clear();
         app->confirm_until = 0;
@@ -242,21 +272,33 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
     float x = r.x + 28, y = r.y + 22;
     bool q = is_quick_dir(dir);
     ui::text(q ? "L'Enigmista sta preparando la run" : "Il Demiurgo sta plasmando il world", x, y, 28, col::purple, true);
-    y += 50;
-    const ai::Phase phases[] = {ai::Phase::Survey, ai::Phase::Plan, ai::Phase::Program,
-                                ai::Phase::Index,  ai::Phase::Verify, ai::Phase::Assemble};
+    // Avanzamento complessivo, come nella scheda dell'elenco
+    float total = float(ai::build_progress(s));
+    ui::text_right(ui::fmt_num(total * 100, 0) + "%", r.x + r.width - 28, y, 28, col::purple, true);
+    y += 44;
+    ui::progress_bar({x, y, r.width - 56, 13}, total, s.failed ? col::red : col::purple);
+    y += 30;
+    // Cosa ha prodotto ogni fase finita: si rilegge dai file del Demiurgo ogni tanto, non a ogni frame
+    static std::map<std::string, std::pair<double, std::map<ai::Phase, std::string>>> results;
+    auto& cached = results[dir];
+    if (GetTime() - cached.first > 3 || cached.first == 0) cached = {GetTime(), ai::phase_results(dir)};
+    const ai::Phase phases[] = {ai::Phase::Survey,     ai::Phase::Plan,   ai::Phase::Program, ai::Phase::Index,
+                                ai::Phase::Transcribe, ai::Phase::Verify, ai::Phase::Assemble};
+    float bx = x + 380, bw = std::min(320.f, r.x + r.width - bx - 120);
     for (ai::Phase p : phases) {
         bool done = int(p) < int(s.phase) || s.finished;
         bool current = p == s.phase && !s.finished;
         Color c = done ? col::green : (current ? (s.failed ? col::red : col::gold) : col::dim);
         DrawCircleV({x + 8, y + 11}, 7, c);
         ui::text(ai::phase_name(p), x + 28, y, 22, c, current);
+        auto res = cached.second.find(p);
         if (current && s.total > 0) {
-            float bx = x + 380;
-            ui::progress_bar({bx, y + 6, 260, 12}, float(s.done) / float(s.total), col::gold);
-            ui::text(std::to_string(s.done) + "/" + std::to_string(s.total), bx + 274, y, 20, col::text);
+            ui::progress_bar({bx, y + 6, bw, 12}, float(s.done) / float(s.total), col::gold);
+            ui::text(std::to_string(s.done) + "/" + std::to_string(s.total), bx + bw + 14, y, 20, col::text);
+        } else if (done && res != cached.second.end()) {
+            ui::text(ui::ellipsize(res->second, r.x + r.width - 28 - bx, 18), bx, y + 2, 18, col::dim);
         }
-        y += 36;
+        y += 34;
     }
     y += 8;
     std::string info = "Sub-agenti al lavoro: " + std::to_string(s.active) + "   ·   costo indicativo (prezzi API): $" +
@@ -358,10 +400,13 @@ void draw_world_detail(double now) {
     }
     draw_title(w.name, sub);
 
-    // Platinamento
-    Rectangle left{40, 140, W * 0.5f - 52, H - 260};
+    // Platinamento. I due riquadri scorrono con la rotella; sotto restano le scritte e i tasti delle azioni.
+    Rectangle left{40, 140, W * 0.5f - 52, H - 280};
     ui::panel(left);
-    float x = left.x + 24, y = left.y + 20;
+    static float left_h = 0, right_h = 0; // altezza del contenuto, misurata nel frame precedente
+    Rectangle larea{left.x + 12, left.y + 10, left.width - 24, left.height - 20};
+    scroll_begin(larea, app->detail_scroll[0], left_h);
+    float x = left.x + 24, y = left.y + 20 - app->detail_scroll[0];
     int total = int(w.pages.size()), done = std::min(total, app->progress.next_page);
     Platinum pl = platinum(w, app->progress);
     bool quick_world = is_quick_dir(dir);
@@ -402,37 +447,71 @@ void draw_world_detail(double now) {
     y += 10;
     if (total) {
         const Page& next = page_at(done);
-        BeginScissorMode(int(x), int(y), int(left.width - 48), 24);
-        ui::text("pagine " + std::to_string(done) + " / " + std::to_string(total) + "   ·   prossima: p. " +
-                     std::to_string(next.page) + " di " +
-                     (next.source.rfind("cartaceo:", 0) == 0 ? "«" + next.source.substr(9) + "» (sul libro)"
-                                                              : fs::path(next.source).stem().string()),
+        std::string where = next.source.rfind("cartaceo:", 0) == 0 ? "«" + next.source.substr(9) + "» (sul libro)"
+                                                                   : fs::path(next.source).stem().string();
+        ui::text(ui::ellipsize("pagine " + std::to_string(done) + " / " + std::to_string(total) + "   ·   prossima: p. " +
+                                   std::to_string(next.page) + " di " + where,
+                               bw, 17),
                  x, y, 17, col::dim);
-        EndScissorMode();
     }
     y += 36;
     // Argomenti: clic per segnarli come già studiati o fare il test d'ingresso
     for (const auto& tp : topic_progress(w, app->progress)) {
-        if (y > left.y + left.height - 34) break;
-        draw_topic_row({x, y, left.width - 48, 28}, tp);
+        if (y + 28 > larea.y && y < larea.y + larea.height) draw_topic_row({x, y, bw, 28}, tp);
         y += 28;
     }
+    left_h = y + app->detail_scroll[0] - larea.y + 6;
+    scroll_end(larea, app->detail_scroll[0], left_h);
 
     // Il Demiurgo
-    Rectangle right{W * 0.5f + 12, 140, W * 0.5f - 52, H - 260};
+    Rectangle right{W * 0.5f + 12, 140, W * 0.5f - 52, H - 280};
     ui::panel(right);
     x = right.x + 24;
     y = right.y + 20;
+    float rw = right.width - 48;
+    std::string forge_line; // a che punto è la scrittura degli esercizi per le lacune (o l'aggiornamento del world)
+    Color forge_color = col::purple;
+    // Modifiche dalle impostazioni del world: il Demiurgo le sta applicando
+    auto pending = w.by_demiurge ? ai::pending_update(dir) : std::nullopt;
+    if (pending) {
+        Rectangle gb{right.x + right.width - 196, right.y + 14, 180, 36};
+        ai::Status ds = demiurge_status(dir);
+        if (ds.running) {
+            btn(gb, "AGGIORNA...", false, col::purple, 16);
+            forge_line = ds.waiting_until > 0 ? "Limite di Claude: il Demiurgo riprende " + fmt_when(ds.waiting_until)
+                                              : "Il Demiurgo applica le modifiche: " + std::string(ai::phase_name(ds.phase)) +
+                                                    (ds.total > 0 ? " (" + std::to_string(ds.done) + "/" + std::to_string(ds.total) + ")" : "");
+        } else {
+            if (btn(gb, "RIPRENDI", !app->claude_version.empty(), col::purple, 16)) start_demiurge(dir, true);
+            // Un giro che non va a buon fine non deve bloccare il world: si può lasciar perdere
+            std::string key = "undo:" + dir;
+            bool confirming = app->confirm_dir == key && now < app->confirm_until;
+            if (btn({gb.x - 190, gb.y, 180, 36}, confirming ? "SICURO?" : "ANNULLA MODIFICHE", true, confirming ? col::red : col::panel_hi, 15)) {
+                if (confirming) {
+                    if (auto m = ai::load_meta(dir)) {
+                        for (auto& u : m->updates) u.done = true;
+                        std::string error;
+                        if (!ai::save_meta(dir, *m, &error)) show_toast(error, 5);
+                    }
+                    app->confirm_dir.clear();
+                } else {
+                    app->confirm_dir = key;
+                    app->confirm_until = now + 3;
+                }
+            }
+            forge_line = ds.failed ? "Modifiche non applicate: " + ds.error : "Modifiche in attesa del Demiurgo";
+            forge_color = ds.failed ? col::red : col::orange;
+        }
+    }
     // Lacune: il Demiurgo scrive esercizi AGGIUNTI per le capacità scoperte
-    if (w.by_demiurge) {
+    if (w.by_demiurge && !pending) {
         Rectangle gb{right.x + right.width - 196, right.y + 14, 180, 36};
         bool forging = app->forge && app->forge->world_dir() == dir && app->forge->status().running;
         bool gaps_mode = app->forge && app->forge->mode() == ai::ForgeMode::Gaps;
         if (forging && gaps_mode) {
             ai::ForgeStatus fs_ = app->forge->status();
             btn(gb, "SCRIVE...", false, col::purple, 16);
-            ui::text_right(fs_.waiting_until > 0 ? "limite di Claude: riprende " + fmt_when(fs_.waiting_until) : fs_.step,
-                           right.x + right.width - 16, right.y + 54, 14, col::purple);
+            forge_line = fs_.waiting_until > 0 ? "limite di Claude: riprende " + fmt_when(fs_.waiting_until) : fs_.step;
         } else if (btn(gb, "COLMA LE LACUNE", !forging && !app->claude_version.empty(), col::purple, 16)) {
             app->forge = std::make_unique<ai::BossForge>(app->root, dir, app->settings, ai::ForgeMode::Gaps);
             app->forge->start();
@@ -447,21 +526,31 @@ void draw_world_detail(double now) {
                 show_toast(fs_.step, 5);
                 app->forge.reset();
             } else if (fs_.failed) {
-                ui::text_right(fs_.error, right.x + right.width - 16, right.y + 54, 14, col::red);
+                forge_line = fs_.error;
+                forge_color = col::red;
             }
         }
     }
-    ui::text(!w.by_demiurge ? "Scritto a mano" : is_quick_dir(dir) ? "L'Enigmista" : "Il Demiurgo di " + w.name, x, y, 24, col::purple, true);
+    std::string head = !w.by_demiurge ? "Scritto a mano" : is_quick_dir(dir) ? "L'Enigmista" : "Il Demiurgo di " + w.name;
+    ui::text(ui::ellipsize(head, !w.by_demiurge ? rw : pending && !demiurge_status(dir).running ? rw - 390 : rw - 196, 24, true), x, y, 24,
+             col::purple, true);
     y += 40;
     int added = int(std::count_if(w.exercises.begin(), w.exercises.end(), [](const Exercise& e) { return e.generated; }));
     std::string stats = std::to_string(w.pages.size()) + " pagine  ·  " + std::to_string(w.exercises.size() - size_t(added)) +
                         " esercizi e quesiti" + (added ? " (+" + std::to_string(added) + " aggiunti)" : "") + "  ·  " +
                         std::to_string(w.capabilities.size()) + " capacità";
-    ui::text(stats, x, y, 18, col::dim);
-    y += 34;
+    ui::text(ui::ellipsize(stats, rw, 18), x, y, 18, col::dim);
+    y += 30;
+    if (!forge_line.empty()) {
+        ui::text(ui::ellipsize(forge_line, rw, 16), x, y, 16, forge_color);
+        y += 26;
+    }
+    y += 4;
     if (!w.report.empty()) {
-        int max_lines = int((right.y + right.height - y - 20) / (17 * 1.3f));
-        ui::text_wrapped(w.report, x, y, right.width - 48, 17, col::text, std::max(1, max_lines));
+        Rectangle rarea{right.x + 12, y - 4, right.width - 24, right.y + right.height - 10 - (y - 4)};
+        scroll_begin(rarea, app->detail_scroll[1], right_h);
+        right_h = ui::text_wrapped(w.report, x, y - app->detail_scroll[1], rw, 17, col::text) + 12;
+        scroll_end(rarea, app->detail_scroll[1], right_h);
     }
 
     // Azioni
@@ -485,31 +574,47 @@ void draw_world_detail(double now) {
                                                  : "";
         if (!why.empty()) ui::text(why, 44, by - 26, 16, col::dim);
     } else {
-        bool ok = !other_run && !session && !world_exhausted(w, app->progress);
+        bool ok = !other_run && !session && !pending && !world_exhausted(w, app->progress);
         if (app->floors_for == dir && ok) {
-            // Quanti piani: li sceglie il giocatore (circa 5 stanze e un boss ciascuno)
-            ui::text("Quanti piani?", 44, by - 30, 18, col::text, true);
+            // Quanti piani: li sceglie il giocatore (circa 5 stanze e un boss ciascuno). La scelta si colora
+            // da facile (verde) a estremo (rosso), poi START.
+            static const Color level[] = {col::green, col::gold, col::orange, col::red};
+            int& pick = app->floors_pick;
+            if (ui::key_prev() && pick > 1) pick--, app->floors_pick_t = now;
+            if (ui::key_next() && pick < 4) pick++, app->floors_pick_t = now;
+            ui::text("Quanti piani?", 44, by - 28, 18, col::text, true);
             for (int n = 1; n <= 4; ++n) {
                 int hours10 = int(std::lround(n * 2.6 * 10)); // ~2 ore e mezza di studio a piano
                 std::string label = std::to_string(n) + (n == 1 ? " piano" : " piani");
                 std::string est = "~" + std::to_string(hours10 / 10) + (hours10 % 10 ? "," + std::to_string(hours10 % 10) : "") + " h";
-                Rectangle b{40 + float(n - 1) * 150, by, 140, 64};
-                if (btn(b, label, true, n == 2 ? col::red : col::panel_hi, 20)) start_new_run(0, false, nullptr, n);
-                ui::text_center(est, b.x + b.width / 2, by + 68, 14, col::dim);
+                Rectangle b{40 + float(n - 1) * 120, by, 110, 64};
+                Color c = col::panel_hi;
+                if (n == pick) { // il colore arriva in un quarto di secondo
+                    float t = std::clamp(float(now - app->floors_pick_t) / 0.25f, 0.f, 1.f);
+                    Color to = level[n - 1];
+                    c = {(unsigned char)(c.r + (to.r - c.r) * t), (unsigned char)(c.g + (to.g - c.g) * t),
+                         (unsigned char)(c.b + (to.b - c.b) * t), 255};
+                }
+                if (btn(b, label, true, c, 20) && pick != n) pick = n, app->floors_pick_t = now;
+                ui::text_center(est, b.x + b.width / 2, by + 68, 14, n == pick ? level[n - 1] : col::dim);
             }
+            if (btn({40 + 4 * 120 + 10, by, 150, 64}, "START", true, col::text, 26) || enter_pressed())
+                start_new_run(0, false, nullptr, pick);
             if (back_pressed()) app->floors_for.clear();
         } else {
-            if (btn({40, by, 300, 64}, "INIZIA RUN", ok, col::red, 28) || (ok && enter_pressed())) app->floors_for = dir;
+            if (btn({40, by, 300, 64}, "INIZIA RUN", ok, col::red, 28) || (ok && enter_pressed()))
+                app->floors_for = dir, app->floors_pick_t = now;
         }
         std::string why = other_run ? "C'è già una run in corso su un altro world"
                         : session  ? "Termina prima la sessione di svago"
+                        : pending  ? "Il Demiurgo sta applicando le modifiche al world"
                         : world_exhausted(w, app->progress) ? "Hai fatto tutto il materiale disponibile"
                         : !pages_left ? "Teoria finita: ora le run sono di esercizi"
                                       : "";
         if (!why.empty() && app->floors_for != dir) ui::text(why, 44, by - 26, 16, col::dim);
     }
     // Il boss finale: si evoca (il Demiurgo scrive la prova) e poi si affronta
-    if (unlocked && !this_run) {
+    if (unlocked && !this_run && app->floors_for != dir) { // nascosto mentre si scelgono i piani
         Rectangle fb{W / 2 - 170, by, 340, 64};
         std::string who = quick_world ? "L'ENIGMISTA" : "IL DEMIURGO";
         bool forging = app->forge && app->forge->world_dir() == dir && app->forge->status().running;
@@ -543,9 +648,9 @@ void draw_world_detail(double now) {
             std::string hint = app->forge && app->forge->world_dir() == dir && app->forge->status().failed
                                    ? "Errore: " + app->forge->status().error
                                    : quick_world ? "L'Enigmista scriverà i suoi enigmi" : "Il Demiurgo scriverà la sua prova d'esame";
-            BeginScissorMode(int(fb.x - 200), int(by - 30), int(fb.width + 400), 24);
+            ui::clip_begin(int(fb.x - 200), int(by - 30), int(fb.width + 400), 24);
             ui::text_center(hint, fb.x + fb.width / 2, by - 26, 16, col::purple);
-            EndScissorMode();
+            ui::clip_end();
         }
     }
     if (!w.library.empty() && btn({W - 300, by, 260, 64}, "LIBRERIA", true, col::blue, 24)) {
@@ -611,7 +716,7 @@ void draw_library(double now) {
     bool hover_list = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), list);
     if (hover_list) app->lib_scroll -= GetMouseWheelMove() * 40;
     app->lib_scroll = std::clamp(app->lib_scroll, 0.f, std::max(0.f, content - list.height));
-    BeginScissorMode(int(list.x), int(list.y + 4), int(list.width), int(list.height - 8));
+    ui::clip_begin(int(list.x), int(list.y + 4), int(list.width), int(list.height - 8));
     float y = list.y + 8 - app->lib_scroll;
     for (int it : items) {
         if (y > list.y + list.height) break;
@@ -631,15 +736,15 @@ void draw_library(double now) {
         }
         y += row;
     }
-    EndScissorMode();
+    ui::clip_end();
 
     Rectangle area{list.x + list.width + 12, 70, W - list.width - 44, H - 86};
     if (app->lib_selected < 0) return;
     const LibraryFile& f = w.library[size_t(app->lib_selected)];
     std::string path = w.resolve(f.path);
-    BeginScissorMode(int(area.x), 40, int(W - 380 - area.x), 26);
+    ui::clip_begin(int(area.x), 40, int(W - 380 - area.x), 26);
     ui::text(f.title, area.x, 46, 16, col::dim);
-    EndScissorMode();
+    ui::clip_end();
     if (!path.empty() && btn({W - 360, 14, 160, 44}, "APRI FUORI", true, col::blue, 18)) proc::open_with_system(path);
     if (path.empty()) {
         ui::text_center("File non trovato nella libreria", area.x + area.width / 2, area.y + 60, 20, col::red);
@@ -792,6 +897,172 @@ void draw_new_world(double now) {
     (void)now;
 }
 
+// ---------------------------------------------------------------- impostazioni di un world
+
+static std::string trimmed(std::string t) {
+    while (!t.empty() && std::isspace(static_cast<unsigned char>(t.back()))) t.pop_back();
+    size_t i = 0;
+    while (i < t.size() && std::isspace(static_cast<unsigned char>(t[i]))) ++i;
+    return t.substr(i);
+}
+
+static bool valid_date(const std::string& t) {
+    int y, m, d;
+    return t.size() == 10 && std::sscanf(t.c_str(), "%4d-%2d-%2d", &y, &m, &d) == 3 && y >= 2000 && m >= 1 && m <= 12 && d >= 1 && d <= 31;
+}
+
+void draw_world_edit(double now) {
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    const std::string dir = app->detail_dir;
+    WorldEditForm& f = app->edit;
+    if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
+        app->edit = WorldEditForm{};
+        go(Screen::Worlds);
+        return;
+    }
+    auto meta = ai::load_meta(dir);
+    if (!meta) {
+        draw_title("MODIFICA WORLD", world_name(dir));
+        ui::text("Questo world è scritto a mano: si modifica nel suo world.json.", 44, 160, 20, col::orange);
+        return;
+    }
+    if (f.dir != dir) { // si apre: i campi partono da com'è adesso
+        f = WorldEditForm{};
+        f.dir = dir;
+        f.name.text = meta->name;
+        f.exam_date.text = meta->exam_date;
+        f.exam_type.text = meta->exam_type;
+        f.target_grade.text = meta->target_grade ? std::to_string(meta->target_grade) : "";
+        f.cfu.text = meta->cfu ? std::to_string(meta->cfu) : "";
+    }
+    draw_title("MODIFICA WORLD", meta->name);
+
+    // Materiale da aggiungere: trascinato sulla finestra o scelto con i tasti
+    auto add = [&](const std::string& path) {
+        std::string abs = fs::absolute(path).string();
+        if (std::find(f.material.begin(), f.material.end(), abs) == f.material.end()) f.material.push_back(abs);
+    };
+    if (IsFileDropped()) {
+        FilePathList dropped = LoadDroppedFiles();
+        for (unsigned i = 0; i < dropped.count; ++i) add(dropped.paths[i]);
+        UnloadDroppedFiles(dropped);
+    }
+    bool picking = app->picker.valid();
+    if (picking && app->picker.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        for (const auto& path : app->picker.get()) add(path);
+
+    float x = 40, lw = 300, fx = x + lw, fw = std::min(700.f, W - fx - 60), y = 140, row = 72;
+    auto label = [&](const std::string& l, const std::string& hint) {
+        ui::text(l, x, y + 6, 22, col::text, true);
+        if (!hint.empty()) ui::text(hint, x, y + 34, 15, col::dim);
+    };
+    label("Materia", "il nome che vedi nell'app");
+    ui::text_field({fx, y, fw, 50}, f.name, "Nome della materia");
+    y += row;
+    label("Data dell'esame", "AAAA-MM-GG");
+    ui::text_field({fx, y, 220, 50}, f.exam_date, "2027-01-20");
+    if (!f.exam_date.text.empty() && !valid_date(trimmed(f.exam_date.text))) ui::text("scrivila come AAAA-MM-GG", fx + 236, y + 14, 17, col::orange);
+    else if (int days = days_until(trimmed(f.exam_date.text)); days >= 0) ui::text("tra " + std::to_string(days) + " giorni", fx + 236, y + 14, 17, col::dim);
+    y += row;
+    label("Tipo d'esame", "decide cosa conta nel set essenziale");
+    ui::text_field({fx, y, 300, 50}, f.exam_type, "scritto, orale, scritto e orale");
+    y += row;
+    label("Voto obiettivo", "da 18 a 30");
+    ui::text_field({fx, y, 120, 50}, f.target_grade, "27");
+    ui::text("CFU", fx + 160, y + 12, 22, col::text, true);
+    ui::text_field({fx + 220, y, 120, 50}, f.cfu, "9");
+    y += row;
+    label("Aggiungi materiale", "trascina qui file o cartelle");
+    if (btn({fx, y + 3, 130, 44}, "Cartella...", !picking, col::blue, 17)) {
+        app->picker_folder = true;
+        app->picker = std::async(std::launch::async, [] { return proc::pick_paths(true); });
+    }
+    if (btn({fx + 140, y + 3, 130, 44}, "File...", !picking, col::blue, 17)) {
+        app->picker_folder = false;
+        app->picker = std::async(std::launch::async, [] { return proc::pick_paths(false); });
+    }
+    if (picking) ui::text("Scegli nella finestra che si è aperta...", fx + 290, y + 14, 16, col::dim);
+    else if (f.material.empty()) ui::text("libri, dispense, esami, soluzioni, foto di pagine di carta", fx + 290, y + 14, 16, col::dim);
+    y += 58;
+    // Elenco di ciò che si aggiunge, con la x per toglierlo
+    int shown = 0, remove = -1;
+    float list_bottom = H - 210;
+    for (size_t i = 0; i < f.material.size(); ++i) {
+        if (y + 30 > list_bottom) {
+            ui::text("e altri " + std::to_string(f.material.size() - i), fx + 4, y + 4, 16, col::dim);
+            y += 30;
+            break;
+        }
+        bool folder = fs::is_directory(f.material[i]);
+        std::string what = (folder ? "cartella  " : "") + f.material[i];
+        ui::text(ui::ellipsize(what, fw - 50, 16), fx + 4, y + 4, 16, folder ? col::gold : col::green);
+        if (btn({fx + fw - 34, y, 30, 26}, "x", true, col::panel_hi, 16)) remove = int(i);
+        y += 30;
+        shown++;
+    }
+    if (remove >= 0) f.material.erase(f.material.begin() + remove);
+
+    auto pending = ai::pending_update(dir);
+    bool busy = pending || (app->demiurge && app->demiurge->status().running) || ai::busy_elsewhere(dir) ||
+                (app->forge && app->forge->status().running); // anche gli esercizi per le lacune scrivono world.json
+    float by = H - 100;
+    std::string info = pending ? "Il Demiurgo sta ancora applicando le modifiche precedenti: segui il lavoro nel world."
+                               : "Nome ed esame valgono subito. Se cambi l'esame o aggiungi materiale, il Demiurgo fa un nuovo controllo "
+                                 "generale: integra i file nuovi (argomenti, capacità, esercizi) senza toccare ciò che c'è e i tuoi "
+                                 "progressi, poi rifà la verifica del world (set essenziale, lacune, consigli) in base all'esame.";
+    ui::text_wrapped(info, 40, by - 74, W - 80, 16, pending ? col::orange : col::dim, 3);
+    if (btn({40, by, 380, 64}, "CONFERMA MODIFICHE", !pending, col::purple, 24)) {
+        std::string name = trimmed(f.name.text), date = trimmed(f.exam_date.text), type = trimmed(f.exam_type.text);
+        std::string grade_s = trimmed(f.target_grade.text), cfu_s = trimmed(f.cfu.text);
+        int grade = std::atoi(grade_s.c_str()), cfu = std::atoi(cfu_s.c_str());
+        bool exam_changed = date != meta->exam_date || type != meta->exam_type || grade != meta->target_grade || cfu != meta->cfu;
+        bool material = !f.material.empty();
+        bool needs_demiurge = exam_changed || material;
+        bool this_run = run_active() && app->game.run.world_dir == dir;
+        f.error.clear();
+        if (name.empty()) f.error = "Il nome non può essere vuoto";
+        else if (!date.empty() && !valid_date(date)) f.error = "Data non valida: scrivila come AAAA-MM-GG";
+        else if (!grade_s.empty() && (grade < 18 || grade > 30)) f.error = "Il voto obiettivo va da 18 a 30";
+        else if (!cfu_s.empty() && (cfu < 1 || cfu > 30)) f.error = "CFU non validi";
+        else if (!exam_changed && !material && name == meta->name) f.error = "Nessuna modifica";
+        else if (needs_demiurge && app->claude_version.empty()) f.error = "Claude Code non trovato: serve al Demiurgo (Settings)";
+        else if (material && this_run) f.error = "C'è una run in corso su questo world: finiscila o abbandonala prima di aggiungere materiale";
+        else if (needs_demiurge && busy)
+            f.error = app->demiurge && app->demiurge->world_dir() != dir ? "Il Demiurgo sta costruendo un altro world: aspetta che finisca"
+                                                                          : "Il Demiurgo sta già lavorando su questo world";
+        if (f.error.empty()) {
+            meta->name = name;
+            meta->exam_date = date;
+            meta->exam_type = type;
+            meta->target_grade = grade;
+            meta->cfu = cfu;
+            if (needs_demiurge) {
+                ai::WorldUpdate u;
+                for (const auto& old : meta->updates) u.round = std::max(u.round, old.round);
+                u.round++;
+                u.material = f.material;
+                u.at = now;
+                meta->updates.push_back(u);
+            }
+            if (app->has_world && app->world.dir == dir) save_all(); // i progressi, prima di ricaricare il world
+            if (ai::save_meta(dir, *meta, &f.error)) {
+                append_log(app->log_path, now, "world_edited", {{"dir", dir}, {"exam_changed", exam_changed}, {"material", f.material.size()}});
+                app->world_cache.erase(dir);
+                if (app->has_world && app->world.dir == dir) app->has_world = false, open_world(dir);
+                refresh_worlds(true);
+                refresh_inflation();
+                if (needs_demiurge) start_demiurge(dir);
+                show_toast(needs_demiurge ? "Il Demiurgo applica le modifiche: lo vedi lavorare qui" : "Modifiche salvate", 5);
+                app->edit = WorldEditForm{};
+                go(Screen::WorldDetail);
+                return;
+            }
+        }
+    }
+    if (!f.error.empty()) ui::text(f.error, 440, by + 22, 18, col::red);
+    (void)shown;
+}
+
 // ---------------------------------------------------------------- partita rapida
 
 void draw_quick_play(double now) {
@@ -835,7 +1106,7 @@ void draw_settings(double now) {
     float H = float(GetScreenHeight()), top = 120;
     static float content_h = 900;
     app->scroll = std::clamp(app->scroll - GetMouseWheelMove() * 40, 0.f, std::max(0.f, content_h - (H - top)));
-    BeginScissorMode(0, int(top), int(W), int(H - top));
+    ui::clip_begin(0, int(top), int(W), int(H - top));
     float x = 40, cx = 460, y = 140 - app->scroll, row = 64;
     float y0 = y;
     auto label = [&](const std::string& l, const std::string& hint = "") {
@@ -920,9 +1191,32 @@ void draw_settings(double now) {
     if (btn({cx, y, 44, 44}, "-", manual && rate > 0.5, col::panel_hi)) rate = std::max(0.5, rate - 0.25), save_all();
     ui::text_center(ui::fmt_num(rate, 2), cx + 80, y + 8, 26, col::text, true);
     if (btn({cx + 116, y, 44, 44}, "+", manual && rate < 10, col::panel_hi)) rate = std::min(10.0, rate + 0.25), save_all();
+    y += row + 10;
+
+    ui::text("Dati", x, y, 26, col::red, true);
+    y += 44;
+    // Doppio clic, come l'eliminazione di un world
+    label("Resetta tutto", "score, token, statistiche, progressi di ogni world, run");
+    {
+        bool confirming = app->confirm_dir == "reset:all" && now < app->confirm_until;
+        if (btn({cx, y, confirming ? 360.f : 240.f, 44}, confirming ? "SICURO? SI RIPARTE DA ZERO" : "RESETTA TUTTO", true,
+                confirming ? col::red : col::panel_hi, confirming ? 16 : 18)) {
+            if (confirming) {
+                app->confirm_dir.clear();
+                app->confirm_until = 0;
+                std::string error;
+                if (reset_everything(&error)) show_toast("Tutto azzerato. Copia di sicurezza in save/backup", 5);
+                else show_toast(error, 5);
+            } else {
+                app->confirm_dir = "reset:all";
+                app->confirm_until = now + 3;
+            }
+        }
+        if (confirming)
+            ui::text("restano settings e materiale dei world; prima copia tutto in save/backup", cx, y + 52, 14, col::red);
+    }
     content_h = y + 80 - y0 + 20;
-    EndScissorMode();
-    (void)now;
+    ui::clip_end();
 }
 
 // ---------------------------------------------------------------- supermarket (il meta shop)

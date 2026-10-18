@@ -12,6 +12,8 @@ Studio trasformato in un roguelike. Le regole complete sono in [DESIGN.md](DESIG
    formulari e riepiloghi. Le foto (jpg, png, heic) vanno insieme al resto; la teoria la leggerai sul libro.
    *Evoca il Demiurgo*: legge tutto e costruisce il world. Per un corso intero servono 20-40 minuti; puoi chiudere
    l'app, riprende da solo. Se il limite di utilizzo di Claude finisce, aspetta il reset e riparte.
+   Dopo puoi cambiare tutto con *MODIFICA* sulla scheda del world: data, tipo d'esame, voto obiettivo, materiale da
+   aggiungere. Il Demiurgo integra i file nuovi senza toccare ciò che c'è e i tuoi progressi, poi rifà la verifica del world.
 4. **Gioca**: dal world, *Inizia run*. Sulla mappa scegli il percorso; le stanze nemico possono essere teoria
    (leggi fino alla pagina indicata, nel PDF dell'app o sul libro di carta), esercizi a tempo o a vite (con autocorrezione); a volte una stanza è hardcore: più difficile, ma paga di più. A fine piano c'è il
    boss. Lo score si incassa solo finendo la run; nel *Supermarket* lo spendi in svago.
@@ -30,9 +32,12 @@ Clona o copia la cartella, poi:
 | Linux (apt, dnf, pacman) | `./install.sh` | `./play.sh` |
 | Windows | doppio clic su `install.bat` | doppio clic su `play.bat` |
 
-L'installer aggiunge solo ciò che manca: compilatore C++, CMake, TeX Live, Poppler (`pdftoppm`, con cui Claude Code
-legge le pagine dei PDF), Claude Code. Poi compila il gioco
-(la prima volta scarica raylib, nlohmann/json e PDFium, circa un minuto) e lancia i test. Si può rilanciare quando si vuole.
+L'installer aggiunge solo ciò che manca: compilatore C++, CMake 3.21+, TeX (TeX Live, MacTeX, BasicTeX o MiKTeX, più i
+pochi pacchetti LaTeX che servono), Poppler (`pdftoppm`, con cui Claude Code legge le pagine dei PDF), Claude Code.
+Riconosce anche ciò che è stato installato a mano o con un altro gestore (npm, MacPorts, la CMake di Visual Studio).
+Poi compila il gioco (la prima volta scarica raylib, nlohmann/json e PDFium, circa un minuto) e lancia i test.
+Prima di fare qualsiasi cosa dice cosa ha trovato, cosa installerebbe e dove, e chiede conferma. Si può rilanciare
+quando si vuole.
 Dopo l'installazione, lancia `claude` una volta in un terminale per fare il login.
 
 A mano, con compilatore e CMake già presenti:
@@ -107,5 +112,6 @@ Ogni chiamata ai sub-agenti è registrata in `worlds/<nome>/demiurge/calls/` (pr
 
 - `STUDIFY_SAVE_DIR=<dir>` usa un'altra cartella di salvataggio.
 - `STUDIFY_SHOT=<file.png>` salva uno screenshot dopo 2 secondi ed esce.
-- `STUDIFY_DEMO=clear|death|shop|worlds|settings|run|detail:<world>|library:<world>` apre direttamente una schermata.
+- `STUDIFY_DEMO=clear|death|shop|worlds|settings|run|resetall|detail:<world>|edit:<world>|library:<world>` apre direttamente una schermata
+  (con `detail:`, `STUDIFY_FLOORS=1-4` apre la scelta dei piani).
 - `STUDIFY_ROOT=<dir>` indica la cartella del gioco se l'eseguibile è stato spostato.

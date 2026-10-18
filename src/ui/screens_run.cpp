@@ -292,7 +292,7 @@ float draw_exercise_list(float x, float y, float w, float max_h, bool correction
     bool hover_area = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area);
     if (hover_area) app->ex_scroll -= GetMouseWheelMove() * 30;
     app->ex_scroll = std::clamp(app->ex_scroll, 0.f, std::max(0.f, row * float(r.room.exercises.size()) - h));
-    BeginScissorMode(int(x), int(y), int(w), int(h));
+    ui::clip_begin(int(x), int(y), int(w), int(h));
     for (size_t i = 0; i < r.room.exercises.size(); ++i) {
         float ry = y + float(i) * row - app->ex_scroll;
         if (ry + row < y || ry > y + h) continue;
@@ -302,14 +302,12 @@ float draw_exercise_list(float x, float y, float w, float max_h, bool correction
         DrawRectangleRounded(rr, 0.15f, 6, hover ? col::panel_hi : col::panel);
         float bw = correction ? 92 : 0;
         std::string label = e ? (e->label.empty() ? "Esercizio" : e->label) : r.room.exercises[i];
-        // Ritaglio del testo dentro la riga e dentro l'elenco (raylib non annida i ritagli)
-        float cy0 = std::max(ry, y), cy1 = std::min(ry + row, y + h);
-        BeginScissorMode(int(x + 10), int(cy0), int(w - 20 - bw), int(std::max(0.f, cy1 - cy0)));
+        // Ritaglio del testo dentro la riga (e dentro l'elenco, che lo contiene)
+        ui::clip_begin(int(x + 10), int(ry), int(w - 20 - bw), int(row));
         ui::text(std::to_string(i + 1) + ". " + label, x + 10, ry + 6, 17, col::text, true);
         if (e) ui::text(fs::path(e->source).stem().string(), x + 10, ry + 28, 14, col::dim);
         else if (i < r.room.points.size()) ui::text(std::to_string(r.room.points[i]) + " punti", x + 10, ry + 28, 14, col::dim);
-        EndScissorMode();
-        BeginScissorMode(int(x), int(y), int(w), int(h));
+        ui::clip_end();
         if (correction) {
             int& m = app->marks[i];
             if (btn({x + w - 92, ry + 10, 40, 38}, "V", true, m == 1 ? col::green : col::panel_hi, 18)) m = 1;
@@ -320,7 +318,7 @@ float draw_exercise_list(float x, float y, float w, float max_h, bool correction
         if (hover && IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && GetMousePosition().x < x + w - bw - 4 && c.done && i < c.starts.size())
             ui::pdf_goto(app->room_view, c.starts[i]);
     }
-    EndScissorMode();
+    ui::clip_end();
     return h;
 }
 
@@ -508,9 +506,9 @@ void draw_final_correction(double now) {
         y += 54;
         for (size_t i = 0; i < app->exam_files.size() && y < H - 260; ++i) {
             std::string name = fs::path(app->exam_files[i]).filename().string();
-            BeginScissorMode(int(x), int(y), int(w - 44), 30);
+            ui::clip_begin(int(x), int(y), int(w - 44), 30);
             ui::text(name, x + 4, y + 6, 16, col::text);
-            EndScissorMode();
+            ui::clip_end();
             if (btn({x + w - 36, y, 36, 30}, "x", !grading, col::panel_hi, 16)) {
                 app->exam_files.erase(app->exam_files.begin() + long(i));
                 break;
@@ -575,7 +573,7 @@ void draw_final_correction(double now) {
         if (ui::key_up()) scroll -= 40;
         scroll = std::clamp(scroll, 0.f, std::max(0.f, content - body.height + 30));
         float yy = body.y + 18 - scroll, bx = body.x + 22, bw = body.width - 44, y0 = yy;
-        BeginScissorMode(int(body.x), int(body.y), int(body.width), int(body.height));
+        ui::clip_begin(int(body.x), int(body.y), int(body.width), int(body.height));
         for (const auto& ex : g->exercises) {
             double pts = ex.value("points", 0.0), mx = ex.value("max", 0.0);
             Color c = pts >= mx - 1e-9 ? col::green : pts <= 0 ? col::red : col::orange;
@@ -588,7 +586,7 @@ void draw_final_correction(double now) {
         ui::text(who, bx, yy, 18, col::purple, true);
         yy += 26;
         yy += ui::text_wrapped(g->feedback, bx, yy, bw, 17, col::text);
-        EndScissorMode();
+        ui::clip_end();
         content = yy - y0;
     } else {
         const std::string& pdf = app->exam_view == 2 ? app->sol_pdf : app->ex_pdf;

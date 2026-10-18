@@ -54,16 +54,16 @@ void placement_demo(const std::string& topic, bool checked, double now) {
 void draw_topic_row(Rectangle row, const TopicProgress& tp) {
     float t = tp.total ? float(tp.done) / float(tp.total) : 0;
     float bw = 140, bx = row.x + row.width - bw;
-    bool hover = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), row);
+    bool hover = ui::input_enabled() && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), row);
     if (hover) {
         DrawRectangleRounded({row.x - 6, row.y - 3, row.width + 12, row.height}, 0.3f, 6, col::panel_hi);
         ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
         if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) app->topic_panel = tp.id, PlaySound(app->snd.click);
     }
     Color tc = tp.review ? col::orange : t >= 1 ? col::green : col::text;
-    BeginScissorMode(int(row.x), int(row.y), int(bx - row.x - 70), 30);
-    ui::text(tp.title, row.x, row.y, 18, tc);
-    EndScissorMode();
+    std::string title = ui::ellipsize(tp.title, bx - row.x - 70, 18);
+    ui::text(title, row.x, row.y, 18, tc);
+    if (hover && title != tp.title) ui::tooltip(tp.title, row.x, row.y + row.height, tc);
     Rectangle bar{bx, row.y + 5, bw, 10};
     if (tp.mark == kMarkDeclared) { // dichiarato: tratteggiato
         DrawRectangleRounded(bar, 0.5f, 6, col::bg);
@@ -197,7 +197,7 @@ void draw_placement(double now) {
     static float content = 0;
     if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area)) s.scroll -= GetMouseWheelMove() * 50;
     s.scroll = std::clamp(s.scroll, 0.f, std::max(0.f, content - area.height + 30));
-    BeginScissorMode(int(area.x), int(area.y), int(area.width), int(area.height));
+    ui::clip_begin(int(area.x), int(area.y), int(area.width), int(area.height));
     float x = area.x + 24, w = area.width - 48, y = area.y + 18 - s.scroll, y0 = y;
     for (size_t i = 0; i < n; ++i) {
         const auto& q = s.test.questions[i];
@@ -228,7 +228,7 @@ void draw_placement(double now) {
         y += 18;
         DrawLineEx({x, y - 9}, {x + w, y - 9}, 1, col::line);
     }
-    EndScissorMode();
+    ui::clip_end();
     content = y - y0;
 
     // Comandi

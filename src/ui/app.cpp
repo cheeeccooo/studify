@@ -40,7 +40,12 @@ static std::string find_root() {
 void save_all() {
     if (app->sandbox) return; // durante i test delle stanze non si tocca niente su disco
     save_profile(app->profile_path, app->profile);
-    if (app->has_world) save_progress(app->world.dir, app->progress);
+    if (app->has_world) {
+        const auto& pages = app->world.pages;
+        int i = app->progress.next_page;
+        app->progress.next_key = i >= 0 && i < int(pages.size()) ? pages[size_t(i)].source + "#" + std::to_string(pages[size_t(i)].page) : "";
+        save_progress(app->world.dir, app->progress);
+    }
     if (app->has_run) save_run(app->run_path, app->game.run);
     app->last_save = now_s();
 }
@@ -52,6 +57,13 @@ bool open_world(const std::string& dir) {
     try {
         app->world = load_world(dir);
         app->progress = load_progress(dir);
+        // Il Demiurgo ha aggiunto teoria: la prossima pagina si ritrova per file e pagina, non per posizione
+        WorldProgress& p = app->progress;
+        const auto& pages = app->world.pages;
+        auto key = [&](int i) { return pages[size_t(i)].source + "#" + std::to_string(pages[size_t(i)].page); };
+        if (!p.next_key.empty() && (p.next_page >= int(pages.size()) || key(p.next_page) != p.next_key))
+            for (int i = 0; i < int(pages.size()); ++i)
+                if (key(i) == p.next_key) p.next_page = i;
         app->has_world = true;
         app->world_error.clear();
         app->profile.selected_world = dir;
@@ -149,6 +161,7 @@ void go(Screen s) {
     if (app->sandbox && s != Screen::Run && s != Screen::DebugRooms) sandbox_end();
     app->screen = s;
     app->scroll = 0;
+    app->detail_scroll[0] = app->detail_scroll[1] = 0;
     app->confirm_until = 0;
     if (s == Screen::Worlds) refresh_worlds(true);
     if (s == Screen::Shop || s == Screen::Start) refresh_inflation();
@@ -300,6 +313,7 @@ void start_demiurge(const std::string& world_dir, bool ignore_wait) {
     }
     app->demiurge = std::make_unique<ai::Demiurge>(app->root, world_dir, app->settings);
     app->demiurge->start(ignore_wait);
+    app->demiurge_reload = ai::world_built(world_dir); // un giro di aggiornamento
 }
 
 bool reset_world_progress(const std::string& dir, std::string* error) {
@@ -325,6 +339,66 @@ bool reset_world_progress(const std::string& dir, std::string* error) {
     app->world_cache.erase(dir);
     refresh_worlds(true);
     append_log(app->log_path, now_s(), "world_reset", {{"dir", dir}, {"pages", old.next_page}, {"exercises", old.exercises.size()}});
+    save_all();
+    return true;
+}
+
+bool reset_everything(std::string* error) {
+    if (app->sandbox) {
+        *error = "Chiudi prima il test della stanza";
+        return false;
+    }
+    // Copia di sicurezza di tutto ciò che si azzera: save/backup/<data>/
+    std::time_t tt = std::time(nullptr);
+    char stamp[32];
+    std::strftime(stamp, sizeof stamp, "%Y-%m-%d_%H%M%S", std::localtime(&tt));
+    fs::path backup = fs::path(app->save_dir) / "backup" / stamp;
+    std::error_code ec;
+    fs::create_directories(backup, ec);
+    auto keep = [&](const fs::path& from, const fs::path& to) {
+        if (!fs::exists(from)) return true;
+        fs::create_directories(to.parent_path(), ec);
+        fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+        return !ec;
+    };
+    bool ok = !ec;
+    for (const char* f : {"profile.json", "run.json", "log.jsonl"})
+        ok = ok && keep(fs::path(app->save_dir) / f, backup / f);
+    std::vector<fs::path> dirs;
+    for (const char* sub : {"worlds", "quick"}) {
+        fs::path root = fs::path(app->root) / sub;
+        if (!fs::exists(root)) continue;
+        for (const auto& e : fs::directory_iterator(root))
+            if (e.is_directory() && fs::exists(e.path() / "progress.json")) dirs.push_back(e.path());
+    }
+    for (const auto& d : dirs) {
+        fs::path to = backup / d.parent_path().filename() / d.filename();
+        ok = ok && keep(d / "progress.json", to / "progress.json") && keep(d / "run.json", to / "run.json");
+    }
+    if (!ok) {
+        *error = "Copia di sicurezza non riuscita, non ho toccato niente: " + ec.message();
+        return false;
+    }
+
+    // Run in corso (anche a metà stanza), partite rapide salvate e svago aperto: via
+    ui::pdf_close(app->room_view);
+    app->room_view_key.clear();
+    delete_run(app->run_path);
+    app->has_run = false;
+    for (const auto& d : dirs) {
+        fs::remove(d / "run.json", ec);
+        save_progress(d.string(), WorldProgress{}); // anche la velocità: si ricalibra
+    }
+    if (app->has_world) app->progress = WorldProgress{};
+    Profile fresh;
+    fresh.selected_world = app->profile.selected_world;
+    fresh.exchange_rate = app->profile.exchange_rate; // se è manuale è un'impostazione; se no lo ricalcola l'inflazione
+    app->profile = fresh;
+    fs::remove(app->log_path, ec); // il log alimenta l'inflazione: si riparte senza storico
+    app->world_cache.clear();
+    refresh_worlds(true);
+    refresh_inflation();
+    append_log(app->log_path, now_s(), "full_reset", {{"backup", backup.string()}, {"worlds", dirs.size()}});
     save_all();
     return true;
 }
@@ -496,8 +570,9 @@ int main() {
     if (app->has_run) handle_events(update(app->game, now));
 
     // Un world rimasto a metà riprende da solo (se non è fallito o già in mano a un altro processo).
+    // Lo stesso per le modifiche a un world già costruito.
     for (const auto& w : app->worlds) {
-        if (w.built || std::getenv("STUDIFY_SHOT")) continue;
+        if (std::getenv("STUDIFY_SHOT") || (w.built && !ai::pending_update(w.dir))) continue;
         ai::Status s = ai::load_status(w.dir);
         if (!s.failed && !ai::busy_elsewhere(w.dir)) {
             start_demiurge(w.dir);
@@ -588,16 +663,29 @@ int main() {
             if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
         } else if (d == "run" && app->has_run) {
             app->screen = Screen::Run;
+        } else if (d == "resetall") {
+            // resetall: azzera tutto (provare solo su una copia) e mostra i settings
+            std::string error;
+            if (!reset_everything(&error)) std::fprintf(stderr, "%s\n", error.c_str());
+            app->screen = Screen::Settings;
         } else if (d.rfind("reset:", 0) == 0) {
             // reset:<world>: azzera i progressi (provare solo su una copia) e mostra il dettaglio
             std::string dir = app->root + "/worlds/" + d.substr(6), error;
             if (!reset_world_progress(dir, &error)) std::fprintf(stderr, "%s\n", error.c_str());
             app->detail_dir = dir;
             app->screen = Screen::WorldDetail;
+        } else if (d.rfind("edit:", 0) == 0) {
+            // edit:<world>: le impostazioni del world
+            app->edit = WorldEditForm{};
+            app->detail_dir = app->root + "/worlds/" + d.substr(5);
+            app->screen = Screen::WorldEdit;
         } else if (d.rfind("detail:", 0) == 0) {
             app->detail_dir = app->root + "/worlds/" + d.substr(7);
             app->screen = Screen::WorldDetail;
             // STUDIFY_TOPIC=<id>: il pannello dell'argomento; STUDIFY_PLACEMENT=<id>[:corretto]: il test d'ingresso
+            // STUDIFY_FLOORS=<1-4>: la scelta dei piani aperta, con quella scelta
+            if (const char* f = std::getenv("STUDIFY_FLOORS"))
+                app->floors_for = app->detail_dir, app->floors_pick = std::clamp(std::atoi(f), 1, 4);
             if (const char* t = std::getenv("STUDIFY_TOPIC")) open_world(app->detail_dir), app->topic_panel = t;
             if (const char* t = std::getenv("STUDIFY_PLACEMENT")) {
                 std::string id = t;
@@ -651,6 +739,20 @@ int main() {
         }
         if (now - app->last_save > 15) save_all();
 
+        // Il Demiurgo ha finito di applicare le modifiche a un world: si ricarica
+        if (app->demiurge_reload && app->demiurge && !app->demiurge->status().running) {
+            app->demiurge_reload = false;
+            std::string d = app->demiurge->world_dir();
+            app->world_cache.erase(d);
+            if (app->has_world && app->world.dir == d && !run_active()) {
+                save_all();
+                app->has_world = false;
+                open_world(d);
+            }
+            refresh_worlds(true);
+            if (!app->demiurge->status().failed) show_toast("Il Demiurgo ha applicato le modifiche al world", 5);
+        }
+
         bool alarm = app->has_run && app->game.run.phase == Phase::Break && break_remaining(app->game.run, now) <= 0;
         if (alarm && !IsSoundPlaying(app->snd.alarm)) PlaySound(app->snd.alarm);
         if (!alarm && IsSoundPlaying(app->snd.alarm)) StopSound(app->snd.alarm);
@@ -668,6 +770,7 @@ int main() {
         case Screen::Start: draw_start(now); break;
         case Screen::Worlds: draw_worlds(now); break;
         case Screen::WorldDetail: draw_world_detail(now); break;
+        case Screen::WorldEdit: draw_world_edit(now); break;
         case Screen::NewWorld: draw_new_world(now); break;
         case Screen::QuickPlay: draw_quick_play(now); break;
         case Screen::Settings: draw_settings(now); break;

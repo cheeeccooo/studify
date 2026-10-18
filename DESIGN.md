@@ -662,7 +662,7 @@ Se il Demiurgo non risponde, l'app usa gli ultimi parametri validi e il material
 - **nlohmann/json** per stato, world e file dati.
 - Le dipendenze C++ vengono scaricate da CMake a versione fissa (raylib 6.0, nlohmann/json 3.12.0): nessun gestore di pacchetti necessario.
 - **Font** incluso nel progetto (Fira Sans, licenza OFL): stesso aspetto su ogni sistema.
-- **TeX Live** per i PDF (`latexmk` + `pdflatex`).
+- **TeX** per i PDF: TeX Live, MacTeX, BasicTeX o MiKTeX, con `pdflatex` e i pacchetti standalone, varwidth, amsmath, amsfonts, amscls, enumitem, geometry, graphics, pgf, ec. `latexmk` si usa se c'è e funziona (quello di MiKTeX senza Perl no), altrimenti `pdflatex`.
 - **Visualizzazione PDF dentro l'app** con PDFium (il motore PDF di Chrome, licenza BSD), in binari precompilati scaricati da CMake per i sei sistemi supportati (macOS, Windows, Linux, x64 e ARM). Il rendering gira su un thread dedicato; le pagine sono nitide anche su schermi ad alta densità.
 - **Tempo**: timestamp di sistema, non conteggio dei frame.
 - **Stile**: interfaccia minimale all'inizio; pixel art in un secondo momento.
@@ -700,11 +700,11 @@ Studify/
 
 | Sistema | Installer | Avvio |
 |---|---|---|
-| macOS | `./install.sh` (Xcode CLT, Homebrew, CMake, MacTeX, Claude Code) | `./play.sh` |
-| Linux | `./install.sh` (apt, dnf o pacman: compilatore, CMake, librerie X11/OpenGL/ALSA, TeX Live, Claude Code) | `./play.sh` |
-| Windows | `install.bat` (winget: Git, CMake, Visual Studio Build Tools, Claude Code; TeX Live dall'installer ufficiale) | `play.bat` |
+| macOS | `./install.sh` (Xcode CLT, CMake, Poppler, BasicTeX e pacchetti con tlmgr, Claude Code; Homebrew solo se serve) | `./play.sh` |
+| Linux | `./install.sh` (apt, dnf o pacman: compilatore, CMake, header X11/OpenGL/ALSA, Poppler, TeX, Claude Code) | `./play.sh` |
+| Windows | `install.bat` (winget: Git, CMake, Visual Studio Build Tools, Poppler, Claude Code; TeX Live dall'installer ufficiale o pacchetti di MiKTeX) | `play.bat` |
 
-Gli installer saltano ciò che è già presente, compilano il gioco e lanciano i test. Una CI su GitHub compila e testa sui tre sistemi a ogni push.
+Gli installer controllano ogni requisito per quello che fa, non per come è stato installato: comandi nel PATH (più le cartelle standard di Homebrew, TeX Live, MiKTeX, npm e Claude Code), versione di CMake, header di sviluppo, file LaTeX trovati da `kpsewhich`, `pdftoppm` con JPEG. Installano solo ciò che manca (i pacchetti LaTeX uno per uno, con tlmgr, MiKTeX o il gestore della distribuzione), compilano il gioco e lanciano i test. Prima di toccare qualsiasi cosa mostrano cosa hanno trovato, cosa installerebbero e dove, e chiedono conferma. Una CI su GitHub compila e testa sui tre sistemi a ogni push.
 
 Fino alla V1 beta compresa il gioco si avvia con gli script `play`. La release vera avrà un'app installabile per ogni sistema (`.app` su macOS, installer su Windows, pacchetto su Linux).
 

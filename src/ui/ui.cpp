@@ -110,8 +110,28 @@ void panel(Rectangle r, Color c) {
     DrawRectangleRoundedLinesEx(r, 0.08f, 8, 2, col::line);
 }
 
+// Ritagli annidati. BeginScissorMode/EndScissorMode di raylib non si annidano: chiudere un ritaglio interno (un campo
+// di testo dentro una pagina che scorre) toglieva anche quello esterno, e il contenuto finiva sopra il titolo.
+static std::vector<Rectangle> g_clips;
+static void apply_clip() {
+    if (g_clips.empty()) EndScissorMode();
+    else BeginScissorMode(int(g_clips.back().x), int(g_clips.back().y), int(g_clips.back().width), int(g_clips.back().height));
+}
+void clip_begin(int x, int y, int w, int h) {
+    Rectangle r{float(x), float(y), float(std::max(0, w)), float(std::max(0, h))};
+    if (!g_clips.empty()) r = GetCollisionRec(r, g_clips.back()); // fuori dal ritaglio esterno: vuoto
+    g_clips.push_back(r);
+    apply_clip();
+}
+void clip_end() {
+    if (!g_clips.empty()) g_clips.pop_back();
+    apply_clip();
+}
+bool mouse_in_clip() { return g_clips.empty() || CheckCollisionPointRec(GetMousePosition(), g_clips.back()); }
+static bool hot(Rectangle r) { return input_on && mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), r); }
+
 bool button(Rectangle r, const std::string& label, bool enabled, Color base, float size) {
-    bool hover = enabled && input_on && CheckCollisionPointRec(GetMousePosition(), r);
+    bool hover = enabled && hot(r);
     bool down = hover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
     Color fill = enabled ? (hover ? ColorBrightness(base, 0.15f) : base) : col::panel_hi;
     Rectangle shadow{r.x, r.y + 4, r.width, r.height};
@@ -169,6 +189,7 @@ bool typing() { return g_typing || g_typing_prev; }
 static int g_cursor = MOUSE_CURSOR_DEFAULT, g_cursor_applied = -1;
 void set_cursor(int cursor) { g_cursor = cursor; }
 void begin_frame() {
+    if (!g_clips.empty()) g_clips.clear(), EndScissorMode(); // un ritaglio rimasto aperto da un return anticipato
     g_typing_prev = g_typing;
     g_typing = false;
     g_cursor = MOUSE_CURSOR_DEFAULT;
@@ -192,6 +213,7 @@ bool key_up() { return nav(KEY_UP, KEY_W); }
 bool key_down() { return nav(KEY_DOWN, KEY_S); }
 
 void end_frame() {
+    if (!g_clips.empty()) g_clips.clear(), EndScissorMode();
     if (!g_tip.empty()) {
         Vector2 m = measure(g_tip, g_tip_size);
         float W = float(GetScreenWidth());
@@ -235,7 +257,7 @@ static bool edit_text(TextField& f, bool multiline) {
 }
 
 float text_area(Rectangle r, TextField& f, const std::string& placeholder, float size) {
-    bool hover = input_on && CheckCollisionPointRec(GetMousePosition(), r);
+    bool hover = hot(r);
     if (input_on && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) f.active = hover;
     if (hover) set_cursor(MOUSE_CURSOR_IBEAM);
     if (f.active && input_on) {
@@ -274,7 +296,7 @@ float text_area(Rectangle r, TextField& f, const std::string& placeholder, float
 }
 
 bool text_field(Rectangle r, TextField& f, const std::string& placeholder, float size) {
-    bool hover = input_on && CheckCollisionPointRec(GetMousePosition(), r);
+    bool hover = hot(r);
     if (input_on && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) f.active = hover;
     if (hover) set_cursor(MOUSE_CURSOR_IBEAM);
     bool changed = false;
@@ -307,7 +329,7 @@ bool text_field(Rectangle r, TextField& f, const std::string& placeholder, float
     DrawRectangleRounded(r, 0.2f, 8, col::panel_hi);
     DrawRectangleRoundedLinesEx(r, 0.2f, 8, 2, f.active ? col::gold : col::line);
     float pad = 12, ty = r.y + (r.height - size) / 2;
-    BeginScissorMode(int(r.x + 4), int(r.y), int(r.width - 8), int(r.height));
+    clip_begin(int(r.x + 4), int(r.y), int(r.width - 8), int(r.height));
     if (f.text.empty() && !f.active) {
         text(placeholder, r.x + pad, ty, size, col::dim);
     } else {
@@ -316,12 +338,12 @@ bool text_field(Rectangle r, TextField& f, const std::string& placeholder, float
         text(f.text, x, ty, size, col::text);
         if (f.active && std::fmod(GetTime(), 1.0) < 0.55) DrawRectangle(int(x + w + 2), int(ty), 2, int(size), col::gold);
     }
-    EndScissorMode();
+    clip_end();
     return changed;
 }
 
 bool slider(Rectangle r, float& value) {
-    bool hover = input_on && CheckCollisionPointRec(GetMousePosition(), {r.x - 8, r.y - 10, r.width + 16, r.height + 20});
+    bool hover = hot({r.x - 8, r.y - 10, r.width + 16, r.height + 20});
     bool changed = false;
     if (hover && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
         float v = std::clamp((GetMousePosition().x - r.x) / r.width, 0.f, 1.f);
@@ -335,7 +357,7 @@ bool slider(Rectangle r, float& value) {
 }
 
 bool toggle(Rectangle r, bool& value) {
-    bool hover = input_on && CheckCollisionPointRec(GetMousePosition(), r);
+    bool hover = hot(r);
     bool clicked = hover && IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
     if (clicked) value = !value;
     DrawRectangleRounded(r, 1.f, 12, value ? col::green : col::panel_hi);
@@ -371,6 +393,19 @@ float text_wrapped(const std::string& s, float x, float y, float width, float si
         if (!line.empty() || para.empty()) flush();
     }
     return lines * line_h;
+}
+
+std::string ellipsize(const std::string& s, float width, float size, bool bold) {
+    if (measure(s, size, bold).x <= width) return s;
+    std::string t = s;
+    while (!t.empty()) {
+        size_t n = t.size(); // toglie un carattere UTF-8 intero
+        while (n > 0 && (static_cast<unsigned char>(t[n - 1]) & 0xC0) == 0x80) --n;
+        t.resize(n > 0 ? n - 1 : 0);
+        while (!t.empty() && t.back() == ' ') t.pop_back();
+        if (measure(t + "...", size, bold).x <= width) return t + "...";
+    }
+    return "";
 }
 
 std::string fmt_time(double seconds) {

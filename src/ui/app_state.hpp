@@ -23,7 +23,7 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, NewWorld, QuickPlay, Settings, Shop, Run, Library, DebugRooms, Placement };
+enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, DebugRooms, Placement };
 
 // Test d'ingresso in corso (screens_knowledge.cpp)
 struct PlacementState {
@@ -83,6 +83,14 @@ struct NewWorldForm {
     bool quick = false;
 };
 
+// Impostazioni di un world già costruito: esame, nome, materiale da aggiungere (screens_menu.cpp)
+struct WorldEditForm {
+    std::string dir; // world aperto nel form (vuoto: da caricare)
+    ui::TextField name, exam_date, exam_type, target_grade, cfu;
+    std::vector<std::string> material; // file e cartelle da aggiungere
+    std::string error;
+};
+
 struct App {
     std::string root;
     std::string save_dir;
@@ -110,6 +118,8 @@ struct App {
     std::unique_ptr<ai::Demiurge> demiurge;
     std::unique_ptr<ai::BossForge> forge; // prova del boss finale in preparazione
     NewWorldForm form;
+    WorldEditForm edit;
+    bool demiurge_reload = false; // il Demiurgo sta aggiornando un world già costruito: a fine lavoro si ricarica
     ui::TextField claude_field;
 
     Game game;
@@ -163,6 +173,9 @@ struct App {
     float scroll = 0;
     bool quit = false;
     std::string floors_for; // world per cui si sta scegliendo quanti piani fare
+    int floors_pick = 2;        // piani scelti (1 facile ... 4 estremo)
+    double floors_pick_t = 0;   // quando è cambiata la scelta (il colore arriva sfumando)
+    float detail_scroll[2] = {0, 0}; // riquadri del dettaglio del world: progresso e Demiurgo
     // Per annunciare oggetti nuovi e cambi dei cuori massimi, da qualunque parte arrivino
     std::vector<std::string> known_items;
     int known_max_hearts = -1;
@@ -201,6 +214,9 @@ bool delete_world(const std::string& dir, std::string* error);
 // Riparte da zero su un world o una partita rapida, senza ricostruirli: pagine, esercizi, platino e run salvata.
 // Restano la velocità personale (niente nuova calibrazione) e tutto quello che il Demiurgo ha scritto.
 bool reset_world_progress(const std::string& dir, std::string* error);
+// Riparte da zero su tutto: profilo (score, token, statistiche), progressi e velocità di ogni world e partita
+// rapida, run e partite salvate, log. Restano settings e materiale; prima copia tutto in save/backup/<data>/.
+bool reset_everything(std::string* error);
 ai::Status demiurge_status(const std::string& world_dir);
 
 // "il 14/10 alle 19:01" per un istante futuro (stringa vuota se è passato)
@@ -218,6 +234,7 @@ void draw_start(double now);
 void draw_worlds(double now);
 void draw_world_detail(double now);
 void draw_new_world(double now);
+void draw_world_edit(double now);
 void draw_quick_play(double now);
 void draw_settings(double now);
 void draw_shop(double now);

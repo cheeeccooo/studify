@@ -81,10 +81,10 @@ float draw_list(QuizState& q, float x, float y, float w, float max_h, bool corre
         bool hover = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), rr);
         DrawRectangleRounded(rr, 0.2f, 6, sel ? col::panel_hi : hover ? Fade(col::panel_hi, 0.6f) : col::panel);
         if (sel) DrawRectangleRounded({rr.x, rr.y, 4, rr.height}, 1, 4, col::gold);
-        BeginScissorMode(int(x + 12), int(ry), int(w - 60), int(row));
+        ui::clip_begin(int(x + 12), int(ry), int(w - 60), int(row));
         std::string label = std::to_string(i + 1) + ". " + (e->label.empty() ? "Esercizio" : e->label);
         ui::text(label, x + 14, ry + 11, 17, col::text, sel);
-        EndScissorMode();
+        ui::clip_end();
         // A destra: risposte date, o l'esito dopo la correzione
         std::string badge;
         Color bc = col::dim;
@@ -129,7 +129,7 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     float hover_scroll = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area) ? GetMouseWheelMove() : 0;
     q.scroll = std::clamp(q.scroll - hover_scroll * 50, 0.f, std::max(0.f, q.content_h - area.height + 40));
 
-    BeginScissorMode(int(area.x), int(area.y + 2), int(area.width), int(area.height - 4));
+    ui::clip_begin(int(area.x), int(area.y + 2), int(area.width), int(area.height - 4));
     float y0 = area.y + 18 - q.scroll, y = y0;
     std::string title = e.label.empty() ? "Esercizio" : e.label;
     ui::text(title, x, y, 24, col::gold, true);
@@ -211,7 +211,7 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
         y += 64;
     }
     q.content_h = y - y0 + 20;
-    EndScissorMode();
+    ui::clip_end();
     // Barra di scorrimento
     if (q.content_h > area.height) {
         float th = std::max(30.f, area.height * area.height / q.content_h);
