@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <vector>
@@ -66,6 +68,9 @@ std::string find_tex(const std::string& name) {
     std::vector<fs::path> dirs = {"/Library/TeX/texbin", "/usr/local/texlive", "/usr/texbin"};
 #ifdef _WIN32
     dirs.push_back("C:/texlive");
+    // MiKTeX, per tutti gli utenti o solo per questo
+    dirs.push_back("C:/Program Files/MiKTeX/miktex/bin/x64");
+    if (const char* local = std::getenv("LOCALAPPDATA")) dirs.push_back(fs::path(local) / "Programs" / "MiKTeX" / "miktex" / "bin" / "x64");
 #endif
     std::error_code ec;
     for (const auto& d : dirs) {
@@ -84,6 +89,21 @@ std::string find_tex(const std::string& name) {
         }
     }
     return "";
+}
+
+std::string find_latexmk() {
+    static std::mutex mu;
+    static std::optional<std::string> cached;
+    std::lock_guard lk(mu);
+    if (!cached) {
+        cached = find_tex("latexmk");
+        if (!cached->empty()) {
+            fs::path out = fs::temp_directory_path() / "studify_latexmk.txt";
+            auto r = proc::run({*cached, "-v"}, "", "", out.string(), out.string(), nullptr, 60);
+            if (!r.started || r.exit_code != 0) cached = "";
+        }
+    }
+    return *cached;
 }
 
 std::optional<FinalBoss> load_final_boss(const std::string& world_dir) {
@@ -182,7 +202,7 @@ void BossForge::set_step(const std::string& s) {
 }
 
 bool BossForge::compile(const std::string& name, std::string* log_tail) {
-    std::string latexmk = find_tex("latexmk"), pdflatex = find_tex("pdflatex");
+    std::string latexmk = find_latexmk(), pdflatex = find_tex("pdflatex");
     fs::path out = fs::path(dir_) / (name + ".out.txt");
     bool ok = false;
     if (!latexmk.empty()) {
@@ -543,7 +563,7 @@ FigureResult generate_figure(const std::string& root, const std::string& world_d
                               "\\usepackage{amsmath,amssymb}\n\\usetikzlibrary{arrows.meta,calc,patterns,decorations.markings}\n"
                               "\\begin{document}\n" + r.output.value("tikz", std::string()) + "\n\\end{document}\n";
             write_text(dir / (exercise_id + ".tex"), tex);
-            std::string latexmk = find_tex("latexmk"), pdflatex = find_tex("pdflatex");
+            std::string latexmk = find_latexmk(), pdflatex = find_tex("pdflatex");
             std::string exe = !latexmk.empty() ? latexmk : pdflatex;
             if (exe.empty()) {
                 res.error = "TeX Live non trovato";

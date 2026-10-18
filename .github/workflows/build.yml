@@ -12,6 +12,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Controllo dell'installer (mostra il piano e risponde no)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then echo n | pwsh -NoProfile -File install.ps1; else echo n | ./install.sh; fi
       - name: Librerie di sistema (Linux)
         if: runner.os == 'Linux'
         run: |

@@ -29,6 +29,8 @@ std::optional<FinalBoss> load_final_boss(const std::string& world_dir);
 void discard_final_boss(const std::string& world_dir);
 // Percorso di latexmk o pdflatex, cercando anche nelle cartelle standard di TeX Live.
 std::string find_tex(const std::string& name);
+// latexmk solo se funziona davvero: quello di MiKTeX senza Perl c'è ma non parte (allora si usa pdflatex)
+std::string find_latexmk();
 
 // Ridisegna in TikZ la figura di un esercizio (tasto "genera grafico"). Bloccante: va chiamata in un thread.
 // Il risultato resta in <world>/figures/<id>.pdf e le volte dopo viene solo riletto.
