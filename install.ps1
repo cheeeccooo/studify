@@ -1,4 +1,4 @@
-﻿﻿# Installer di Studify per Windows. Controlla cosa c'è già (anche installato a mano, con MiKTeX invece di
+﻿# Installer di Studify per Windows. Controlla cosa c'è già (anche installato a mano, con MiKTeX invece di
 # TeX Live, con npm invece di winget), dice cosa installerebbe e dove, e solo dopo la conferma installa ciò
 # che manca, compila il gioco e lancia i test. Si può rilanciare quante volte si vuole.
 $ErrorActionPreference = 'Stop'
@@ -31,8 +31,9 @@ function VS-Path {
 }
 # Il PATH aggiornato, più gli strumenti installati ma fuori dal PATH di questa sessione
 function Refresh-Path {
-    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
-                [Environment]::GetEnvironmentVariable('Path', 'User')
+    $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    $user = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $env:Path = "$machine;$user"
     $extra = @("$env:USERPROFILE\.local\bin", "$env:APPDATA\npm",
                "$env:ProgramFiles\MiKTeX\miktex\bin\x64", "$env:LOCALAPPDATA\Programs\MiKTeX\miktex\bin\x64")
     $tl = Get-ChildItem 'C:\texlive\*\bin\windows', 'C:\texlive\*\bin\win64', 'C:\texlive\*\bin\win32' -Directory -ErrorAction SilentlyContinue |
