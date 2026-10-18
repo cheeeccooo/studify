@@ -16,6 +16,16 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Windows ]; then echo n | pwsh -NoProfile -File install.ps1; else echo n | ./install.sh; fi
+      - name: Controllo di aggiornamento e disinstallazione (rispondono no)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            pwsh -NoProfile -File update.ps1 </dev/null
+            pwsh -NoProfile -File uninstall.ps1 </dev/null
+          else
+            ./update.sh </dev/null
+            ./uninstall.sh </dev/null
+          fi
       - name: Librerie di sistema (Linux)
         if: runner.os == 'Linux'
         run: |

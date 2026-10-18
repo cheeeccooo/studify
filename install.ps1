@@ -7,16 +7,23 @@ Set-Location $PSScriptRoot
 function Say($msg) { Write-Host "`n==> $msg" -ForegroundColor Yellow }
 function Have($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 # Due giri sugli stessi passi: nel primo ($Plan) si descrivono, cosa e dove; dopo la conferma si eseguono.
+# Ciò che installa Studify si annota in .installati ($record, "tipo<TAB>argomenti"): uninstall.bat propone
+# di togliere solo quello, mai ciò che c'era già.
 $Plan = $true
 $Steps = 0
-function Step([string]$what, [string]$where, [scriptblock]$action) {
+$Manifest = Join-Path $PSScriptRoot '.installati'
+function Record([string]$kind, [string]$args_) { Add-Content -Path $script:Manifest -Value "$kind`t$args_" -Encoding utf8 }
+function Step([string]$what, [string]$where, [scriptblock]$action, [string]$record = '') {
     if ($script:Plan) {
         $script:Steps++
         Write-Host "  $($script:Steps). $what"
         Write-Host "     in: $where" -ForegroundColor DarkGray
     } else {
         Say $what
+        $global:LASTEXITCODE = 0
         & $action
+        if ($LASTEXITCODE) { Write-Host "Non riuscito: $what" -ForegroundColor Red; exit 1 }
+        if ($record) { $kind, $rest = $record -split ' ', 2; Record $kind $rest }
     }
 }
 
@@ -87,9 +94,9 @@ function Add-TeX-Packages([string[]]$pkgs) {
             foreach ($p in $pkgs) {
                 if (Have miktex) { miktex packages install $p } else { mpm --install=$p }
             }
-        }
+        } "miktex $($pkgs -join ' ')"
     } else {
-        Step $what "$(Tex-Root)\texmf-dist (con tlmgr)" { tlmgr install @pkgs }
+        Step $what "$(Tex-Root)\texmf-dist (con tlmgr)" { tlmgr install @pkgs } "tlmgr $($pkgs -join ' ')"
     }
 }
 
@@ -112,7 +119,7 @@ Status 'Claude Code' (Have claude)
 $NeedsWinget = $false
 function Winget-Install([string]$what, [string]$where, [string]$id, [string[]]$extra = @()) {
     $script:NeedsWinget = $true
-    Step $what $where { winget install --id $id -e --silent --accept-source-agreements --accept-package-agreements @extra }
+    Step $what $where { winget install --id $id -e --silent --accept-source-agreements --accept-package-agreements @extra } "winget $id"
 }
 
 function Install-All {
@@ -137,6 +144,7 @@ function Install-All {
             $dir = Get-ChildItem $tmp -Directory -Filter 'install-tl-*' | Select-Object -First 1
             & "$($dir.FullName)\install-tl-windows.bat" -no-gui -no-interaction -scheme scheme-basic
             Refresh-Path
+            Record 'texlive' (Tex-Root)
         }
     }
     $texPkgs = @(Tex-Missing)
@@ -155,6 +163,7 @@ function Install-All {
                 $parts = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';' |
                     Where-Object { $_ -and ($_.TrimEnd('\') -ne $pop.TrimEnd('\')) }
                 [Environment]::SetEnvironmentVariable('Path', ((@($pop) + $parts) -join ';'), 'User')
+                Record 'path' $pop
             }
         }
         if (-not $script:Plan) { Refresh-Path }

@@ -11,8 +11,11 @@ SUDO=""
 [ "$(id -u)" -ne 0 ] && SUDO="sudo"
 
 # Due giri sugli stessi passi: nel primo (plan=1) si descrivono, cosa e dove; dopo la conferma si eseguono.
+# Ciò che installa Studify si annota in .installati (REC="tipo argomenti"): uninstall.sh propone di togliere
+# solo quello, mai ciò che c'era già.
 plan=1
 steps=0
+MANIFEST="$PWD/.installati"
 step() { # $1 cosa, $2 dove, poi il comando
     local what=$1 where=$2
     shift 2
@@ -21,8 +24,10 @@ step() { # $1 cosa, $2 dove, poi il comando
         printf '  %d. %s\n     \033[2min: %s\033[0m\n' "$steps" "$what" "$where"
     else
         say "$what"
-        "$@"
+        "$@" || { echo "Non riuscito: $what"; exit 1; }
+        if [ -n "${REC:-}" ]; then printf '%s\t%s\n' "${REC%% *}" "${REC#* }" >>"$MANIFEST"; fi
     fi
+    return 0
 }
 
 # Strumenti già installati ma fuori dal PATH di questo terminale (Homebrew, TeX Live, Claude Code, npm)
@@ -75,7 +80,8 @@ tlmgr_add() { # $1: dove sta TeX Live (se non è ancora installato), poi i pacch
     if [ -n "$root" ] && [ ! -w "$root" ]; then s="$SUDO"; fi
     [ -z "$root" ] && s="$SUDO"
     # shellcheck disable=SC2086
-    step "Pacchetti LaTeX che mancano: $*" "${root:-$fallback}/texmf-dist (con tlmgr${s:+, serve la password})" $s tlmgr install "$@"
+    REC="tlmgr $*" step "Pacchetti LaTeX che mancano: $*" "${root:-$fallback}/texmf-dist (con tlmgr${s:+, serve la password})" \
+        $s tlmgr install "$@"
 }
 
 status() { if "$@" >/dev/null 2>&1; then printf '  \033[32mc'"'"'è\033[0m     %s\n' "$label"; else printf '  \033[31mmanca\033[0m   %s\n' "$label"; fi; }
@@ -109,15 +115,15 @@ install_macos() {
     fi
     if [ -n "$brew_pkgs" ] || [ "$need_tex" = 1 ]; then
         if ! have brew; then
-            step "Homebrew (serve per installare il resto)" "$prefix" \
+            REC="homebrew $prefix" step "Homebrew (serve per installare il resto)" "$prefix" \
                 bash -c '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
             [ "$plan" = 0 ] && for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$b" ] && eval "$("$b" shellenv)" && break; done
         fi
         # shellcheck disable=SC2086
-        [ -n "$brew_pkgs" ] && step "Con Homebrew:$brew_pkgs" "$prefix/bin" brew install $brew_pkgs
+        [ -n "$brew_pkgs" ] && REC="brew${brew_pkgs}" step "Con Homebrew:$brew_pkgs" "$prefix/bin" brew install $brew_pkgs
         if [ "$need_tex" = 1 ]; then
             # BasicTeX (circa 100 MB) più i pacchetti che servono, invece dei 5 GB di MacTeX
-            step "TeX Live in versione BasicTeX (circa 100 MB, serve la password)" \
+            REC="cask basictex" step "TeX Live in versione BasicTeX (circa 100 MB, serve la password)" \
                 "/usr/local/texlive/<anno>basic, comandi in /Library/TeX/texbin" \
                 bash -c "brew install --cask basictex && $SUDO /Library/TeX/texbin/tlmgr update --self"
             add_path /Library/TeX/texbin
@@ -200,9 +206,9 @@ install_linux() {
             exit 1
         fi
         case $mgr in
-            apt) step "Pacchetti di sistema (apt): $pkgs" "/usr (con sudo)" bash -c "$SUDO apt-get update && $SUDO apt-get install -y $pkgs" ;;
-            dnf) step "Pacchetti di sistema (dnf): $pkgs" "/usr (con sudo)" bash -c "$SUDO dnf install -y $pkgs" ;;
-            pacman) step "Pacchetti di sistema (pacman): $pkgs" "/usr (con sudo)" bash -c "$SUDO pacman -S --needed --noconfirm $pkgs" ;;
+            apt) REC="apt $pkgs" step "Pacchetti di sistema (apt): $pkgs" "/usr (con sudo)" bash -c "$SUDO apt-get update && $SUDO apt-get install -y $pkgs" ;;
+            dnf) REC="dnf $pkgs" step "Pacchetti di sistema (dnf): $pkgs" "/usr (con sudo)" bash -c "$SUDO dnf install -y $pkgs" ;;
+            pacman) REC="pacman $pkgs" step "Pacchetti di sistema (pacman): $pkgs" "/usr (con sudo)" bash -c "$SUDO pacman -S --needed --noconfirm $pkgs" ;;
         esac
     fi
     # shellcheck disable=SC2086
@@ -222,7 +228,7 @@ install_all() {
         *) echo "Sistema non supportato da questo script: su Windows usa install.bat"; exit 1 ;;
     esac
     if ! have claude; then
-        step "Claude Code (installer ufficiale)" "$HOME/.local/bin/claude" bash -c 'curl -fsSL https://claude.ai/install.sh | bash'
+        REC="claude $HOME/.local/bin/claude" step "Claude Code (installer ufficiale)" "$HOME/.local/bin/claude" bash -c 'curl -fsSL https://claude.ai/install.sh | bash'
         add_path "$HOME/.local/bin"
     fi
 }

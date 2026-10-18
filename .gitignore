@@ -8,3 +8,5 @@
 .DS_Store
 .cache/
 /quick/
+# Ciò che l'installer ha installato su questo computer (per uninstall)
+/.installati

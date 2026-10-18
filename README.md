@@ -40,6 +40,22 @@ Prima di fare qualsiasi cosa dice cosa ha trovato, cosa installerebbe e dove, e 
 quando si vuole.
 Dopo l'installazione, lancia `claude` una volta in un terminale per fare il login.
 
+### Aggiornare e disinstallare
+
+| Sistema | Aggiorna | Disinstalla |
+|---|---|---|
+| macOS, Linux | `./update.sh` | `./uninstall.sh` |
+| Windows | doppio clic su `update.bat` | doppio clic su `uninstall.bat` |
+
+L'aggiornamento controlla su GitHub se c'è una versione nuova e dice cosa cambia. Se confermi, la scarica e passa
+all'installer, che controlla anche i requisiti nuovi prima di ricompilare. I tuoi dati (`worlds/`, `quick/`, `save/`)
+non vengono toccati; eventuali modifiche tue ai file del gioco vengono messe da parte con `git stash`.
+
+La disinstallazione chiede pezzo per pezzo cosa togliere e cosa tenere: la cartella intera (con la possibilità di
+mettere da parte world e profilo in `~/Studify-dati-<data>`), oppure il gioco compilato, i world e il profilo separatamente.
+Dei programmi esterni propone di togliere solo quelli installati da Studify, che l'installer annota in `.installati`:
+ciò che c'era già non viene mai toccato. Prima di eseguire riepiloga e chiede conferma.
+
 A mano, con compilatore e CMake già presenti:
 
 ```sh
