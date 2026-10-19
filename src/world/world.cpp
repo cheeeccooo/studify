@@ -74,6 +74,7 @@ World load_world(const std::string& dir) {
         e.difficulty = std::clamp(x.value("difficulty", 3), 1, 5);
         e.est_minutes = x.value("est_minutes", 10.0);
         e.generated = x.value("generated", false);
+        e.crafted = x.value("crafted", false);
         e.core = x.value("core", false);
         if (x.contains("ui")) {
             const auto& ui = x["ui"];

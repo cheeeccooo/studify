@@ -56,7 +56,8 @@ bool world_built(const std::string& world_dir); // world.json presente
 // Un altro processo (un'altra finestra, il comando da terminale) sta già costruendo questo world.
 bool busy_elsewhere(const std::string& world_dir);
 
-enum class Phase { Survey, Plan, Program, Index, Transcribe, Verify, Assemble, Done };
+// Shape: nelle partite rapide di sola teoria l'Enigmista plasma esercizi e domande di comprensione sulle pagine
+enum class Phase { Survey, Plan, Program, Index, Transcribe, Shape, Verify, Assemble, Done };
 const char* phase_name(Phase p);
 // File che il Demiurgo sa usare come materiale: PDF, testo, LaTeX, Markdown e foto (jpg, png, heic)
 bool is_material_path(const std::string& path);
@@ -75,6 +76,11 @@ struct Status {
     std::string error;
     std::vector<std::string> log; // ultime righe
 };
+
+// Blocchi di pagine per la plasmatura: pages = (file, argomento) di ogni pagina di teoria, in ordine di lettura.
+// Argomenti interi finché ci stanno in max_pages pagine; un argomento più lungo si spezza in parti uguali; un
+// cambio di file chiude il blocco. Ritorna gli indici delle pagine di ogni blocco.
+std::vector<std::vector<int>> shape_units(const std::vector<std::pair<std::string, std::string>>& pages, int max_pages);
 
 // Stato salvato su disco, leggibile anche senza un Demiurgo in esecuzione.
 Status load_status(const std::string& world_dir);
@@ -116,6 +122,9 @@ private:
     bool collect();
     // Sub-agenti: esercizi riscritti in parti per l'interfaccia (only: solo questi id)
     bool transcribe(const std::set<std::string>* only = nullptr, const std::string& prefix = "");
+    // Partita rapida di sola teoria: l'Enigmista plasma esercizi e domande di comprensione sulle pagine non ancora
+    // plasmate (demiurge/shape/), a blocchi; un secondo sub-agente li risolve da capo e corregge gli errori.
+    bool shape(const std::string& prefix = "");
     bool verify();
     bool assemble();
     // Giro di aggiornamento: integra il materiale nuovo (ricognizione, piano, indici, trascrizioni dei soli file

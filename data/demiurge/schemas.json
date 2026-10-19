@@ -977,5 +977,123 @@
    "notes"
   ],
   "additionalProperties": false
+ },
+ "shape": {
+  "type": "object",
+  "properties": {
+   "exercises": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "file": {
+       "type": "string"
+      },
+      "from": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "to": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "label": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "comprensione",
+        "applicazione",
+        "ricostruzione",
+        "collegamento"
+       ]
+      },
+      "topics": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "capabilities": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "difficulty": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 5
+      },
+      "est_minutes": {
+       "type": "number",
+       "minimum": 1,
+       "maximum": 120
+      },
+      "intro_tex": {
+       "type": "string"
+      },
+      "parts": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "vf",
+           "open"
+          ]
+         },
+         "text_tex": {
+          "type": "string"
+         },
+         "answer": {
+          "type": "boolean"
+         },
+         "solution_tex": {
+          "type": "string"
+         },
+         "explanation_tex": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "text_tex",
+         "answer",
+         "solution_tex",
+         "explanation_tex"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "file",
+      "from",
+      "to",
+      "label",
+      "kind",
+      "topics",
+      "capabilities",
+      "difficulty",
+      "est_minutes",
+      "intro_tex",
+      "parts"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "notes": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "exercises",
+   "notes"
+  ],
+  "additionalProperties": false
  }
 }

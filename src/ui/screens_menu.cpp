@@ -282,10 +282,11 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
     static std::map<std::string, std::pair<double, std::map<ai::Phase, std::string>>> results;
     auto& cached = results[dir];
     if (GetTime() - cached.first > 3 || cached.first == 0) cached = {GetTime(), ai::phase_results(dir)};
-    const ai::Phase phases[] = {ai::Phase::Survey,     ai::Phase::Plan,   ai::Phase::Program, ai::Phase::Index,
-                                ai::Phase::Transcribe, ai::Phase::Verify, ai::Phase::Assemble};
+    const ai::Phase phases[] = {ai::Phase::Survey,     ai::Phase::Plan,  ai::Phase::Program, ai::Phase::Index,
+                                ai::Phase::Transcribe, ai::Phase::Shape, ai::Phase::Verify,  ai::Phase::Assemble};
     float bx = x + 380, bw = std::min(320.f, r.x + r.width - bx - 120);
     for (ai::Phase p : phases) {
+        if (p == ai::Phase::Shape && !q) continue; // la plasmatura c'è solo nelle partite rapide
         bool done = int(p) < int(s.phase) || s.finished;
         bool current = p == s.phase && !s.finished;
         Color c = done ? col::green : (current ? (s.failed ? col::red : col::gold) : col::dim);

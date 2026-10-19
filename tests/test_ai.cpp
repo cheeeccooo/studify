@@ -1,9 +1,11 @@
-// Test del Demiurgo che non richiedono Claude: lettura dell'ora di reset del limite di utilizzo.
+// Test del Demiurgo che non richiedono Claude: lettura dell'ora di reset del limite di utilizzo, blocchi della
+// plasmatura.
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 
 #include "ai/agent.hpp"
+#include "ai/demiurge.hpp"
 
 using st::ai::parse_reset_time;
 
@@ -32,4 +34,15 @@ void test_ai(int& failures) {
     check(parse_reset_time("Weekly limit reached · resets Oct 20 at 12am", now) == local_time(2026, 10, 20, 0, 0) + 60,
           "mezzanotte");
     check(std::fabs(parse_reset_time("limit reached", now) - (now + 1800)) < 1, "senza orario: mezz'ora");
+
+    // Blocchi della plasmatura: argomenti interi finché ci stanno, quelli lunghi spezzati in parti uguali
+    using P = std::pair<std::string, std::string>;
+    using U = std::vector<std::vector<int>>;
+    std::vector<P> pages = {{"f1", "t1"}, {"f1", "t1"}, {"f1", "t2"}, {"f1", "t2"}, {"f1", "t2"}, {"f1", "t3"}};
+    check(st::ai::shape_units(pages, 5) == U{{0, 1, 2, 3, 4}, {5}}, "argomenti interi");
+    check(st::ai::shape_units(pages, 4) == U{{0, 1}, {2, 3, 4, 5}}, "un argomento non si divide se ci sta");
+    std::vector<P> long_topic(8, P{"f1", "t1"});
+    check(st::ai::shape_units(long_topic, 5) == U{{0, 1, 2, 3}, {4, 5, 6, 7}}, "argomento lungo in parti uguali");
+    check(st::ai::shape_units({{"f1", "t1"}, {"f2", "t1"}}, 5) == U{{0}, {1}}, "il cambio di file chiude il blocco");
+    check(st::ai::shape_units({}, 5).empty(), "niente pagine, niente blocchi");
 }

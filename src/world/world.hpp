@@ -49,6 +49,7 @@ struct Exercise {
     int solution_page = 0;
     int solution_end_page = 0; // 0: sconosciuta
     bool generated = false; // AGGIUNTO dal Demiurgo: non conta per platino e Dead God
+    bool crafted = false;   // plasmato dall'Enigmista su una partita rapida di sola teoria: conta come gli altri
     bool core = false;      // nel set essenziale scelto dal Demiurgo o dall'Enigmista: serve per il platino
     // Trascrizione per l'interfaccia (vuota: si fa sul PDF originale)
     int intro = -1;

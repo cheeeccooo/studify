@@ -143,6 +143,7 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     if (e.kind == "quesito_esame") tag("ESAME", col::purple);
     if (e.core) tag("ESSENZIALE", col::gold);
     if (e.generated) tag("AGGIUNTO", col::orange);
+    if (e.crafted) tag("ENIGMISTA", col::blue);
     if (e.figure_page > 0 && btn({area.x + area.width - pad - 200, y, 200, 34}, "GENERA GRAFICO", true, col::blue, 16)) start_figure(e);
     y += 46;
     if (e.intro >= 0) y += ui::draw_pdf_page(qpdf, e.intro, x, y, kPageScale, w) + 16;

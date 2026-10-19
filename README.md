@@ -21,6 +21,8 @@ Studio trasformato in un roguelike. Le regole complete sono in [DESIGN.md](DESIG
    la sua prova d'esame, e batterlo vale il **platino**. Il **Dead God** è fare ogni singola cosa.
 
 Per poco materiale o un capitolo solo c'è la *Partita rapida*: una run unica con checkpoint, chiusa dall'Enigmista.
+Se carichi solo teoria (dispense, appunti, un capitolo), gli esercizi e le domande di comprensione li plasma l'Enigmista,
+su misura per quelle pagine, e un revisore li ricontrolla prima che arrivino nelle stanze.
 
 ## Installazione
 

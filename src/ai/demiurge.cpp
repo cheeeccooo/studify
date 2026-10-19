@@ -30,6 +30,7 @@ constexpr int kSurveyBatch = 8;     // file per sub-agente di ricognizione
 constexpr int kMaxPagesPerTask = 20;
 constexpr int kMaxExercisePages = 25;
 constexpr int kMaxExerciseFiles = 4;
+constexpr int kShapePages = 5;      // pagine di teoria per blocco della plasmatura
 
 double now_s() {
     return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -146,7 +147,99 @@ std::string sanitize_rel(const std::string& in) {
 std::string str(const json& j, const char* key) { return j.contains(key) && j[key].is_string() ? j[key].get<std::string>() : ""; }
 int num(const json& j, const char* key) { return j.contains(key) && j[key].is_number() ? j[key].get<int>() : 0; }
 
+// Pagine di teoria indicizzate (contenuto, file in libreria come teoria digitale), nell'ordine di lettura del piano
+std::vector<json> theory_pages(const fs::path& dir) {
+    json plan = read_json(dir / "plan.json").value_or(json::object());
+    std::set<std::string> theory;
+    for (const auto& p : plan.value("files", json::array()))
+        if (str(p, "role") == "teoria" && str(p, "exclude_reason").empty() && str(p, "duplicate_of").empty())
+            theory.insert(str(p, "id"));
+    std::map<std::string, int> order;
+    int k = 0;
+    for (const auto& id : plan.value("theory_order", json::array()))
+        if (id.is_string()) order.emplace(id.get<std::string>(), k++);
+    std::vector<json> pages;
+    std::set<std::pair<std::string, int>> seen;
+    std::error_code ec;
+    if (!fs::exists(dir / "index", ec)) return pages;
+    for (const auto& e : fs::directory_iterator(dir / "index"))
+        if (auto j = read_json(e.path()))
+            for (const auto& p : j->value("pages", json::array()))
+                if (theory.count(str(p, "file")) && str(p, "kind") == "contenuto" && p.value("est_minutes", 0.0) > 0 &&
+                    seen.insert({str(p, "file"), num(p, "page")}).second)
+                    pages.push_back(p);
+    auto rank = [&](const json& p) {
+        auto it = order.find(str(p, "file"));
+        return std::make_pair(it == order.end() ? 1 << 20 : it->second, num(p, "page"));
+    };
+    std::sort(pages.begin(), pages.end(), [&](const json& a, const json& b) { return rank(a) < rank(b); });
+    return pages;
+}
+
+// Esercizi plasmati dall'Enigmista (demiurge/shape/): quelli rivisti, o quelli scritti se la revisione manca.
+// Ogni esercizio ha l'id del suo blocco ("pu003_02") e resta sulle pagine del blocco.
+json load_crafted(const fs::path& dir) {
+    json out = json::array();
+    fs::path sdir = dir / "shape";
+    auto units = read_json(sdir / "units.json");
+    if (!units) return out;
+    for (const auto& u : *units) {
+        std::string uid = str(u, "id");
+        auto j = read_json(sdir / (uid + "_rev.json"));
+        if (!j) j = read_json(sdir / (uid + ".json"));
+        if (!j || u.value("pages", json::array()).empty()) continue;
+        std::string file = str(u["pages"][0], "file");
+        int lo = 1 << 20, hi = 0;
+        for (const auto& p : u["pages"]) lo = std::min(lo, num(p, "page")), hi = std::max(hi, num(p, "page"));
+        int n = 0;
+        for (auto x : j->value("exercises", json::array())) {
+            if (x.value("parts", json::array()).empty()) continue;
+            char id[64];
+            std::snprintf(id, sizeof id, "p%s_%02d", uid.c_str(), ++n);
+            int from = std::clamp(num(x, "from"), lo, hi), to = std::clamp(num(x, "to"), lo, hi);
+            if (str(x, "file") != file) from = lo, to = hi;
+            x["id"] = id;
+            x["file"] = file;
+            x["from"] = from;
+            x["to"] = std::max(from, to);
+            out.push_back(x);
+        }
+    }
+    return out;
+}
+
 } // namespace
+
+std::vector<std::vector<int>> shape_units(const std::vector<std::pair<std::string, std::string>>& pages, int max_pages) {
+    max_pages = std::max(1, max_pages);
+    std::vector<std::vector<int>> units;
+    std::vector<int> cur;
+    auto flush = [&] {
+        if (!cur.empty()) units.push_back(cur);
+        cur.clear();
+    };
+    for (size_t i = 0; i < pages.size();) {
+        // Le pagine consecutive dello stesso argomento, nello stesso file
+        size_t j = i;
+        while (j < pages.size() && pages[j] == pages[i]) ++j;
+        int n = int(j - i);
+        if (!cur.empty() && pages[size_t(cur.back())].first != pages[i].first) flush();
+        if (n > max_pages) {
+            flush();
+            int parts = (n + max_pages - 1) / max_pages;
+            for (int k = 0; k < parts; ++k) {
+                for (int p = int(i) + n * k / parts; p < int(i) + n * (k + 1) / parts; ++p) cur.push_back(p);
+                flush();
+            }
+        } else {
+            if (int(cur.size()) + n > max_pages) flush();
+            for (size_t p = i; p < j; ++p) cur.push_back(int(p));
+        }
+        i = j;
+    }
+    flush();
+    return units;
+}
 
 // ------------------------------------------------------------------ world e metadati
 
@@ -281,6 +374,7 @@ const char* phase_name(Phase p) {
     case Phase::Program: return "Programma e capacità";
     case Phase::Index: return "Indicizzazione e cernita";
     case Phase::Transcribe: return "Trascrizione degli esercizi";
+    case Phase::Shape: return "Plasmatura degli esercizi";
     case Phase::Verify: return "Verifica e set essenziale";
     case Phase::Assemble: return "Assemblaggio";
     case Phase::Done: return "Completato";
@@ -292,7 +386,8 @@ double build_progress(const Status& s) {
     if (s.finished) return 1;
     // Indicizzazione e trascrizione sono il grosso del lavoro
     const std::pair<Phase, double> weights[] = {{Phase::Survey, 5},     {Phase::Plan, 3},   {Phase::Program, 4}, {Phase::Index, 35},
-                                                {Phase::Transcribe, 43}, {Phase::Verify, 3}, {Phase::Assemble, 7}};
+                                                {Phase::Transcribe, 43}, {Phase::Shape, 30}, {Phase::Verify, 3},
+                                                {Phase::Assemble, 7}};
     double total = 0, done = 0;
     for (const auto& [p, w] : weights) {
         total += w;
@@ -325,6 +420,12 @@ std::map<Phase, std::string> phase_results(const std::string& world_dir) {
         for (const auto& e : fs::directory_iterator(d / "transcribe", ec))
             if (auto j = read_json(e.path())) n += j->value("items", json::array()).size();
         if (n) out[Phase::Transcribe] = std::to_string(n) + " esercizi trascritti per l'app";
+    }
+    json crafted = load_crafted(d);
+    if (!crafted.empty()) {
+        size_t parts = 0;
+        for (const auto& x : crafted) parts += x.value("parts", json::array()).size();
+        out[Phase::Shape] = std::to_string(crafted.size()) + " esercizi plasmati, " + std::to_string(parts) + " domande";
     }
     if (auto v = read_json(d / "verify.json"))
         out[Phase::Verify] = std::to_string(v->value("core", json::array()).size()) + " nel set essenziale, " +
@@ -589,7 +690,7 @@ void Demiurge::run() {
             ok = update(*up);
         } else {
             log(meta_.quick ? "L'Enigmista prepara la partita rapida " + meta_.name : "Il Demiurgo di " + meta_.name + " si è risvegliato");
-            ok = survey() && plan() && program() && index() && collect() && transcribe() && verify() && assemble();
+            ok = survey() && plan() && program() && index() && collect() && transcribe() && shape() && verify() && assemble();
         }
     } catch (const std::exception& e) {
         fail(e.what());
@@ -1119,6 +1220,103 @@ bool Demiurge::transcribe(const std::set<std::string>* only, const std::string& 
     return parallel(jobs);
 }
 
+bool Demiurge::shape(const std::string& prefix) {
+    if (!meta_.quick) return true;
+    // La plasmatura è per la sola teoria: se il materiale ha esercizi in scope si usano quelli
+    if (!read_json(fs::path(dir_) / "items.json").value_or(json::array()).empty()) return true;
+    fs::path sdir = fs::path(dir_) / "shape", units_path = sdir / "units.json";
+    std::vector<json> all = theory_pages(dir_);
+    // Blocchi nuovi solo per le pagine non ancora plasmate (la teoria aggiunta dopo): gli altri restano
+    json units = read_json(units_path).value_or(json::array());
+    std::set<std::pair<std::string, int>> shaped;
+    for (const auto& u : units)
+        for (const auto& p : u.value("pages", json::array())) shaped.insert({str(p, "file"), num(p, "page")});
+    std::vector<json> fresh;
+    for (const auto& p : all)
+        if (!shaped.count({str(p, "file"), num(p, "page")})) fresh.push_back(p);
+    if (!fresh.empty()) {
+        std::vector<std::pair<std::string, std::string>> keys;
+        for (const auto& p : fresh) keys.emplace_back(str(p, "file"), str(p, "topic"));
+        char id[48];
+        for (const auto& group : shape_units(keys, kShapePages)) {
+            json pages = json::array();
+            for (int i : group) pages.push_back(fresh[size_t(i)]);
+            std::snprintf(id, sizeof id, "%su%03zu", prefix.c_str(), units.size() + 1);
+            units.push_back({{"id", id}, {"pages", pages}});
+        }
+        write_json(units_path, units);
+    }
+    if (units.empty()) return true;
+
+    json inventory = *read_json(fs::path(dir_) / "inventory.json");
+    json prog = *read_json(fs::path(dir_) / "program.json");
+    std::map<std::string, std::string> path_of, title_of;
+    for (const auto& f : inventory) path_of[str(f, "id")] = str(f, "path");
+    std::string topics, caps;
+    for (const auto& t : prog.value("topics", json::array())) {
+        topics += "- `" + str(t, "id") + "`: " + str(t, "title") + "\n";
+        title_of[str(t, "id")] = str(t, "title");
+    }
+    for (const auto& c : prog.value("capabilities", json::array()))
+        caps += "- `" + str(c, "id") + "` (" + str(c, "topic") + "): " + str(c, "text") + "\n";
+    // Posizione di ogni pagina nella lettura: cosa lo studente ha già letto quando arrivano gli esercizi di un blocco
+    std::map<std::pair<std::string, int>, size_t> pos;
+    for (size_t i = 0; i < all.size(); ++i) pos[{str(all[i], "file"), num(all[i], "page")}] = i;
+
+    set_phase(Phase::Shape, int(units.size()));
+    log(agent_name(true) + " plasma esercizi e domande su " + std::to_string(all.size()) + " pagine di teoria, in " +
+        std::to_string(units.size()) + " blocchi");
+    std::vector<std::function<bool()>> jobs;
+    for (const auto& u : units) {
+        std::string uid = str(u, "id"), file = str(u["pages"][0], "file");
+        int lo = 1 << 20, hi = 0;
+        double minutes = 0;
+        size_t first = all.size();
+        std::string pages_txt;
+        std::set<std::string> unit_topics;
+        for (const auto& p : u["pages"]) {
+            int n = num(p, "page");
+            lo = std::min(lo, n), hi = std::max(hi, n);
+            minutes += p.value("est_minutes", 5.0);
+            if (auto it = pos.find({file, n}); it != pos.end()) first = std::min(first, it->second);
+            std::string pc;
+            for (const auto& c : p.value("capabilities", json::array())) pc += (pc.empty() ? "" : ", ") + c.get<std::string>();
+            pages_txt += "- pagina " + std::to_string(n) + ": argomento `" + str(p, "topic") + "` (" + title_of[str(p, "topic")] +
+                         "); capacità " + (pc.empty() ? "nessuna" : pc) + "; " + str(p, "summary") + "\n";
+            unit_topics.insert(str(p, "topic"));
+        }
+        std::string before;
+        std::set<std::string> listed;
+        for (size_t i = 0; i < std::min(first, all.size()); ++i)
+            if (listed.insert(str(all[i], "topic")).second)
+                before += "- `" + str(all[i], "topic") + "` " + title_of[str(all[i], "topic")] + "\n";
+        if (before.empty()) before = "Niente: questo è l'inizio della teoria.\n";
+        int npages = int(u["pages"].size());
+        int parts = std::clamp(int(std::lround(minutes / 3.0)), 2 * npages, 4 * npages);
+        int exercises = std::max(2, int(std::lround(parts / 3.0)));
+        std::string items = "- file `" + file + "` (`" + path_of[file] + "`): pagine " + std::to_string(lo) + "-" + std::to_string(hi) + "\n";
+        auto v = vars({{"ITEMS", items}, {"PAGES", pages_txt}, {"BEFORE", before}, {"TOPICS", topics}, {"CAPABILITIES", caps},
+                       {"N_PARTS", std::to_string(parts)}, {"N_EXERCISES", std::to_string(exercises)}});
+        jobs.push_back([this, uid, v, sdir]() mutable {
+            fs::path written = sdir / (uid + ".json"), reviewed = sdir / (uid + "_rev.json");
+            if (!call("plasma_" + uid, "shape", "shape", v, settings_.model_think, written.string())) return false;
+            // Il revisore risolve tutto da capo: un vero/falso con la risposta sbagliata costerebbe cuori allo studente
+            json x = *read_json(written);
+            v.push_back({"EXERCISES", json{{"exercises", x.value("exercises", json::array())}}.dump(1)});
+            if (!call("revisione_" + uid, "shape_review", "shape", v, settings_.model_bulk, reviewed.string())) return false;
+            std::string notes = str(*read_json(reviewed), "notes");
+            if (!notes.empty()) log("Revisione " + uid + ": " + notes.substr(0, 160));
+            return true;
+        });
+    }
+    if (!parallel(jobs)) return false;
+    json crafted = load_crafted(dir_);
+    size_t nparts = 0;
+    for (const auto& x : crafted) nparts += x.value("parts", json::array()).size();
+    log("Plasmatura: " + std::to_string(crafted.size()) + " esercizi, " + std::to_string(nparts) + " domande");
+    return true;
+}
+
 bool Demiurge::verify() {
     set_phase(Phase::Verify, 1);
     json prog = *read_json(fs::path(dir_) / "program.json");
@@ -1148,7 +1346,16 @@ bool Demiurge::verify() {
                 std::to_string(num(x, "difficulty")) + " " + std::to_string(num(x, "est_minutes")) + "' " + str(x, "statement") + "\n";
         for (const auto& c : x.value("capabilities", json::array())) cov[c.get<std::string>()].second++;
     }
-    json summary = {{"pagine_di_teoria", pages}, {"esercizi_e_quesiti_in_scope", items.size()},
+    json crafted = load_crafted(dir_);
+    for (const auto& x : crafted) {
+        std::string caps;
+        for (const auto& c : x.value("capabilities", json::array())) caps += (caps.empty() ? "" : ",") + c.get<std::string>();
+        list += "- `" + str(x, "id") + "` esercizio plasmato (" + str(x, "kind") + ", " +
+                std::to_string(x.value("parts", json::array()).size()) + " domande) [" + caps + "] d" + std::to_string(num(x, "difficulty")) +
+                " " + std::to_string(num(x, "est_minutes")) + "' " + str(x, "label") + "\n";
+        for (const auto& c : x.value("capabilities", json::array())) cov[c.get<std::string>()].second++;
+    }
+    json summary = {{"pagine_di_teoria", pages}, {"esercizi_e_quesiti_in_scope", items.size() + crafted.size()},
                     {"pagine_con_argomento_sconosciuto", unknown_topics}, {"capacita", json::array()},
                     {"pagine_per_argomento", topic_pages}};
     for (const auto& c : prog.value("capabilities", json::array())) {
@@ -1215,9 +1422,30 @@ const char* kStandalone = "\\documentclass[multi=blk,varwidth=15cm,border=12pt]{
                           "\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n"
                           "\\usepackage{amsmath,amssymb,enumitem}\n\\newenvironment{blk}{}{}\n\\begin{document}\n";
 
+// Simboli Unicode che i modelli scrivono spesso e pdflatex non conosce: i comandi equivalenti, validi
+// sia nel testo sia dentro una formula
+std::string tex_symbols(std::string t) {
+    static const std::pair<const char*, const char*> map[] = {
+        {"✓", "\\ensuremath{\\checkmark}"}, {"✔", "\\ensuremath{\\checkmark}"}, {"✗", "\\ensuremath{\\times}"},
+        {"→", "\\ensuremath{\\to}"},        {"⇒", "\\ensuremath{\\Rightarrow}"}, {"⇔", "\\ensuremath{\\Leftrightarrow}"},
+        {"≤", "\\ensuremath{\\le}"},        {"≥", "\\ensuremath{\\ge}"},         {"≈", "\\ensuremath{\\approx}"},
+        {"≃", "\\ensuremath{\\simeq}"},     {"≠", "\\ensuremath{\\neq}"},        {"±", "\\ensuremath{\\pm}"},
+        {"×", "\\ensuremath{\\times}"},     {"·", "\\ensuremath{\\cdot}"},       {"−", "-"},
+        {"∞", "\\ensuremath{\\infty}"},     {"°", "\\ensuremath{^\\circ}"},      {"…", "\\ensuremath{\\dots}"},
+        {"Ω", "\\ensuremath{\\Omega}"},     {"μ", "\\ensuremath{\\mu}"},         {"π", "\\ensuremath{\\pi}"},
+        {"ω", "\\ensuremath{\\omega}"},     {"τ", "\\ensuremath{\\tau}"},        {"δ", "\\ensuremath{\\delta}"},
+        {"Δ", "\\ensuremath{\\Delta}"},     {"√", "\\ensuremath{\\surd}"}};
+    for (const auto& [from, to] : map) {
+        std::string f = from, r = to;
+        for (size_t pos = t.find(f); pos != std::string::npos; pos = t.find(f, pos + r.size())) t.replace(pos, f.size(), r);
+    }
+    return t;
+}
+
 // Un documento di blocchi, uno per pagina: se un blocco non compila lo si sostituisce con un avviso
 bool compile_blocks(const fs::path& dir, const std::string& name, std::vector<std::string>& blocks) {
     const std::string fallback = "\\textit{Trascrizione non riuscita: apri il PDF originale dalla libreria.}";
+    for (auto& b : blocks) b = tex_symbols(b);
     for (int attempt = 0; attempt < 60; ++attempt) {
         std::string tex = kStandalone;
         std::vector<int> start(blocks.size());
@@ -1431,6 +1659,41 @@ bool Demiurge::assemble() {
             exercises.push_back(ex);
         }
     }
+    // Esercizi plasmati dall'Enigmista sulle pagine di teoria: contano come gli altri, e si fanno solo nell'app
+    std::set<std::string> crafted_ids;
+    for (const auto& x : load_crafted(dir_)) {
+        std::string file = str(x, "file"), id = str(x, "id");
+        if (!lib_path.count(file)) continue;
+        json req = json::array();
+        for (const auto& t : x.value("topics", json::array()))
+            if (t.is_string() && topic_ids.count(t.get<std::string>())) req.push_back(t);
+        // Senza argomenti validi uscirebbe prima della lettura: prende quelli delle sue pagine
+        if (req.empty())
+            for (const auto& p : pages)
+                if (str(p, "file") == file && num(p, "page") >= num(x, "from") && num(p, "page") <= num(x, "to") &&
+                    !str(p, "topic").empty() && std::find(req.begin(), req.end(), p["topic"]) == req.end())
+                    req.push_back(p["topic"]);
+        exercises.push_back({{"id", id},
+                             {"source", lib_path[file]},
+                             {"page", num(x, "from")},
+                             {"end_page", num(x, "to")},
+                             {"label", str(x, "label")},
+                             {"kind", "esercizio"},
+                             {"statement", str(x, "label")},
+                             {"requires", req},
+                             {"capabilities", x.value("capabilities", json::array())},
+                             {"difficulty", std::clamp(num(x, "difficulty"), 1, 5)},
+                             {"est_minutes", std::clamp(x.value("est_minutes", 10.0), 1.0, 120.0)},
+                             {"crafted", true},
+                             {"core", core.count(id) > 0}});
+        json parts = json::array();
+        for (auto p : x.value("parts", json::array())) {
+            p["solution_generated"] = false; // l'esercizio intero è dell'Enigmista: lo dice l'etichetta
+            parts.push_back(p);
+        }
+        transcriptions[id] = {{"intro_tex", str(x, "intro_tex")}, {"parts", parts}, {"figure", {{"has", false}}}};
+        crafted_ids.insert(id);
+    }
     auto rank = [&](const json& p) {
         auto it = order.find(str(p, "file"));
         return it == order.end() ? 1 << 20 : it->second;
@@ -1457,6 +1720,10 @@ bool Demiurge::assemble() {
     log("Compilo le trascrizioni con LaTeX");
     json ex_json = exercises;
     compile_items(ex_json, transcriptions);
+    // Un esercizio plasmato senza trascrizione compilata non ha un originale su cui farlo
+    ex_json.erase(std::remove_if(ex_json.begin(), ex_json.end(),
+                                 [&](const json& e) { return crafted_ids.count(str(e, "id")) && !e.contains("ui"); }),
+                  ex_json.end());
     int transcribed = 0;
     for (const auto& e : ex_json) transcribed += e.contains("ui");
     // Gli esercizi AGGIUNTI per le lacune non vengono dagli indici: si tengono dal world di prima
@@ -1547,7 +1814,7 @@ bool Demiurge::update(const WorldUpdate& u) {
         std::ofstream(udir / "avviato") << std::to_string(now_s());
     }
     if (!u.material.empty() && !add_material(u, udir, prefix)) return false;
-    if (!verify() || !assemble()) return false;
+    if (!shape(prefix) || !verify() || !assemble()) return false;
 
     // Giro applicato
     fs::path mpath = fs::path(dir_) / "meta.json";
