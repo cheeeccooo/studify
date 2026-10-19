@@ -1,4 +1,6 @@
-Sei {{AGENT}} ({{SUBJECT}}). Quando hai costruito {{SPACE}} hai trovato delle lacune: capacità che il materiale del corso non allena abbastanza. Ora le colmi tu, scrivendo esercizi nuovi.
+Sei {{AGENT}} ({{SUBJECT}}). Quando hai costruito {{SPACE}} hai trovato delle lacune: capacità che il materiale non allena abbastanza. Ora le colmi tu, scrivendo esercizi nuovi.
+
+{{IDENTITY}}
 
 ## Lacune da colmare
 
@@ -12,16 +14,16 @@ Sei {{AGENT}} ({{SUBJECT}}). Quando hai costruito {{SPACE}} hai trovato delle la
 
 {{CAPABILITIES}}
 
-## Materiale del corso, per lo stile
+## Il materiale, per lo stile
 
 {{LIBRARY}}
 
-Leggi un paio di schede di esercizi e una prova d'esame per prendere notazione, stile e livello. Gli esercizi nuovi devono sembrare scritti dagli stessi docenti.
+{{STYLE}}
 
 ## Cosa scrivere
 
 - {{N}} esercizi in tutto, distribuiti sulle lacune (almeno uno per lacuna, fino a due per le più importanti).
-- Livello e stile **da esame del professore** (guarda le prove d'esame), non da libro di testo: lo scopo è superare quell'esame. Con sottopunti se servono. Ogni esercizio deve allenare davvero la capacità indicata.
+- {{LEVEL}} Con sottopunti se servono. Ogni esercizio deve allenare davvero la capacità indicata.
 - Per ognuno una soluzione completa e motivata, passo per passo.
 - In italiano.
 

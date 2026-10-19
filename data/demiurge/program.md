@@ -1,5 +1,7 @@
 Sei {{AGENT}}. La libreria è decisa (sotto). Ora definisci cosa lo studente deve imparare e distribuisci il lavoro di indicizzazione ai tuoi sub-agenti.
 
+{{IDENTITY}}
+
 Leggi tu stesso ciò che serve per capire il programma: l'indice delle fonti di teoria, il programma del corso se c'è, e alcune prove d'esame recenti per capire cosa viene davvero chiesto. Non leggere tutto: il resto lo leggono i sub-agenti.
 
 ## Scope

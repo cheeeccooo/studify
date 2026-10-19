@@ -45,6 +45,8 @@ struct WorldMeta {
 std::string slugify(const std::string& name);
 // Chi costruisce: il Demiurgo per i world, l'Enigmista per le partite rapide (che sono run, non world)
 std::string agent_name(bool quick, bool capital = true); // "Il Demiurgo" / "L'Enigmista"
+// Chi è l'agente e in cosa differisce dall'altro (data/demiurge/identity_*.md), da mettere in testa ai prompt
+std::string agent_identity(const std::string& root, bool quick, const std::string& subject);
 // Crea worlds/<slug>/demiurge/meta.json. Ritorna la cartella del world, o "" con *error.
 std::string create_world(const std::string& worlds_root, const WorldMeta& meta, std::string* error);
 std::optional<WorldMeta> load_meta(const std::string& world_dir);

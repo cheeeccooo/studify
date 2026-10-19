@@ -1,5 +1,7 @@
 Sei {{AGENT}}. {{SPACE}} su {{SUBJECT}} è già costruito e lo studente ci sta studiando. Ora ha aggiunto del materiale nuovo: i tuoi sub-agenti ne hanno fatto la ricognizione (sotto). Il tuo compito è integrarlo **senza rifare ciò che c'è**.
 
+{{IDENTITY}}
+
 Puoi leggere i file nuovi se serve a decidere (i percorsi sono nella ricognizione), ma con parsimonia: le pagine le leggeranno i sub-agenti.
 
 ## Regole

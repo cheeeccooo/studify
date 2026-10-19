@@ -364,6 +364,11 @@ std::string agent_name(bool quick, bool capital) {
     return capital ? "Il Demiurgo" : "il Demiurgo";
 }
 
+std::string agent_identity(const std::string& root, bool quick, const std::string& subject) {
+    return fill(read_text(fs::path(root) / "data" / "demiurge" / (quick ? "identity_enigmista.md" : "identity_demiurge.md")),
+                {{"SUBJECT", subject}});
+}
+
 bool is_material_path(const std::string& path) { return is_material(path); }
 bool is_image_path(const std::string& path) { return is_image(path); }
 
@@ -604,10 +609,13 @@ std::vector<std::pair<std::string, std::string>> Demiurge::vars(std::vector<std:
             ? "Questa è una **partita rapida**: lo scope è **solo la teoria caricata** (i file di teoria). Esercizi e "
               "quesiti d'esame che richiedono teoria non caricata sono fuori scope e vanno esclusi; un file di esercizi o "
               "d'esame che non contiene niente in scope viene tolto dalla libreria. Nel piano includi comunque i file di "
-              "esercizi ed esami: la cernita dei singoli quesiti la fanno i sub-agenti."
+              "esercizi ed esami: la cernita dei singoli quesiti la fanno i sub-agenti. Le capacità sono ciò che lo "
+              "studente deve saper fare con questo materiale, non con il corso intero; se non ci sono prove d'esame, "
+              "ricavale dalla teoria stessa."
             : "Lo scope è il programma del corso. Ciò che non lo riguarda (altre materie, argomenti fuori programma) è "
               "fuori scope e va escluso; un file che non contiene niente in scope viene tolto dalla libreria.";
     std::vector<std::pair<std::string, std::string>> v = {
+        {"IDENTITY", agent_identity(root_, meta_.quick, meta_.name)},
         {"SUBJECT", meta_.name},
         {"AGENT", meta_.quick ? "l'**Enigmista**" : "il **Demiurgo di " + meta_.name + "**"},
         {"SPACE", meta_.quick ? "la partita rapida" : "il world"},
@@ -1379,7 +1387,32 @@ bool Demiurge::verify() {
     if (meta_.cfu > 0) exam += "- CFU: " + std::to_string(meta_.cfu) + "\n";
     if (meta_.target_grade > 0) exam += "- voto obiettivo: " + std::to_string(meta_.target_grade) + "\n";
     if (exam.empty()) exam = "Non indicato (niente tipo, data o voto obiettivo).\n";
-    if (!call("verifica", "verify", "verify", vars({{"SUMMARY", summary.dump(1)}, {"ITEMS", list}, {"EXAM", exam}}), settings_.model_think,
+    std::string goal = "Valuta il world come se dovessi preparare tu l'esame:";
+    std::string gap_rules =
+        "Conta anche lo **stile**: se per una capacità che esce all'esame ci sono solo esercizi da libro, molto diversi da come "
+        "la chiede il professore, è una lacuna (proposta: esercizi in stile esame che fondono quelli del libro con le prove). Lo "
+        "scopo è superare l'esame del professore, non saper fare gli esercizi del libro.";
+    exam = "## L'esame\n\n" + exam +
+           "Tienine conto in tutte e tre le decisioni. Il tipo d'esame dice cosa conta: allo scritto gli esercizi in stile prova, "
+           "all'orale definizioni, enunciati e dimostrazioni. I giorni che restano e il voto obiettivo dicono quanto ampio fare il "
+           "set essenziale e cosa consigliare nel report: con poco tempo un set più snello e mirato a ciò che esce di più, con un "
+           "voto alto più copertura degli argomenti meno frequenti.\n";
+    if (meta_.quick) {
+        goal = "Valuta la partita rapida come se dovessi padroneggiare tu, a fondo, proprio questo materiale (non il corso da cui viene):";
+        gap_rules = "Le lacune sono solo ciò che questo materiale tratta e non allena abbastanza: ciò che non tratta è fuori dalla "
+                    "partita, non una lacuna.";
+        exam = "## Niente esame\n\nÈ una partita rapida: non c'è un esame, e non mancano dati. Nel report non parlare di esami, "
+               "date, voti o tipo di prova, e non dire che non li conosci. Descrivi il materiale per quello che è (un pezzo di "
+               "studio, non un corso intero), dove è più forte, cosa manca al suo interno e come affrontare questa partita "
+               "rapida. Il set essenziale è ciò che serve per padroneggiare questo materiale. Se tra i file ci sono prove "
+               "d'esame, usale solo come indizio di come si usa questa teoria.\n";
+        if (!crafted.empty())
+            exam += "\nGli esercizi segnati come *plasmati* li hai scritti tu, su misura per le pagine di teoria, perché il "
+                    "materiale era solo teoria: nel report dillo con le tue parole, da Enigmista.\n";
+    }
+    if (!call("verifica", "verify", "verify",
+              vars({{"SUMMARY", summary.dump(1)}, {"ITEMS", list}, {"EXAM", exam}, {"VERIFY_GOAL", goal}, {"GAP_RULES", gap_rules}}),
+              settings_.model_think,
               (fs::path(dir_) / "verify.json").string()))
         return false;
     progress();

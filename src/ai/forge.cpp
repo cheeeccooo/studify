@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "ai/agent.hpp"
+#include "ai/demiurge.hpp"
 #include "ai/process.hpp"
 #include "world/world.hpp"
 
@@ -246,6 +247,7 @@ void BossForge::run() {
 
         int minutes = enigmista_ ? 90 : 150;
         std::vector<std::pair<std::string, std::string>> vars = {
+            {"IDENTITY", agent_identity(root_, enigmista_, w.name)},
             {"BOSS", enigmista_ ? "l'Enigmista" : "il Demiurgo di " + w.name},
             {"WHO", enigmista_ ? "il guardiano enigmatico che chiude la partita rapida"
                                : "l'AI orchestratrice che ha costruito questo world e conosce tutto il materiale del corso"},
@@ -397,8 +399,10 @@ void BossForge::run_gaps() {
             for (const auto& c : w.capabilities)
                 if (c.id == cap) text = c.text;
             gaps += "- `" + cap + "` " + text +
-                    "\n  Problema: lo studente sbaglia gli esercizi su questa capacità, che esce spesso all'esame, e non ne restano "
-                    "di nuovi.\n  Proposta: esercizi in stile esame del professore, dal più guidato al più completo.\n";
+                    (w.quick ? "\n  Problema: lo studente sbaglia gli esercizi su questa capacità e non ne restano di nuovi.\n"
+                               "  Proposta: esercizi su questo materiale, dal più guidato al più completo.\n"
+                             : "\n  Problema: lo studente sbaglia gli esercizi su questa capacità, che esce spesso all'esame, e non ne "
+                               "restano di nuovi.\n  Proposta: esercizi in stile esame del professore, dal più guidato al più completo.\n");
             n_gaps++;
         }
         for (const auto& g : focus_.empty() ? wj.value("gaps", json::array()) : json::array()) {
@@ -430,7 +434,16 @@ void BossForge::run_gaps() {
         AgentCall call;
         call.tag = name;
         call.prompt = fill(read_text(fs::path(root_) / "data" / "demiurge" / "gaps.md"),
-                           {{"SUBJECT", w.name}, {"AGENT", w.quick ? "l'**Enigmista**" : "il **Demiurgo di " + w.name + "**"},
+                           {{"IDENTITY", agent_identity(root_, w.quick, w.name)}, {"SUBJECT", w.name},
+                            {"AGENT", w.quick ? "l'**Enigmista**" : "il **Demiurgo di " + w.name + "**"},
+                            {"STYLE", w.quick ? "Prendi notazione, stile e livello dalla teoria caricata, e dalle schede o prove "
+                                                "che ci sono tra i file, se ci sono. Gli esercizi nuovi devono sembrare nati dallo "
+                                                "stesso materiale."
+                                              : "Leggi un paio di schede di esercizi e una prova d'esame per prendere notazione, "
+                                                "stile e livello. Gli esercizi nuovi devono sembrare scritti dagli stessi docenti."},
+                            {"LEVEL", w.quick ? "Livello adatto a padroneggiare questo materiale: non c'è un esame da preparare."
+                                              : "Livello e stile **da esame del professore** (guarda le prove d'esame), non da libro "
+                                                "di testo: lo scopo è superare quell'esame."},
                             {"SPACE", w.quick ? "la partita rapida" : "il world"}, {"GAPS", gaps}, {"TOPICS", topics}, {"CAPABILITIES", caps},
                             {"LIBRARY", library}, {"N", std::to_string(std::min(8, n_gaps * 2))}});
         call.schema = schemas.at("gaps");
@@ -639,7 +652,10 @@ PlacementTest generate_placement(const std::string& root, const World& world, co
         AgentCall call;
         call.tag = "test_" + topic;
         call.prompt = fill(read_text(fs::path(root) / "data" / "demiurge" / "placement.md"),
-                           {{"AGENT", world.quick ? "l'Enigmista" : "il Demiurgo"}, {"TOPIC", t ? t->title : topic},
+                           {{"IDENTITY", agent_identity(root, world.quick, world.name)},
+                            {"AGENT", world.quick ? "l'Enigmista" : "il Demiurgo"}, {"TOPIC", t ? t->title : topic},
+                            {"HOW_ASKED", world.quick ? "" : " e come lo chiede il professore"},
+                            {"WHICH_MATTER", world.quick ? "" : ", soprattutto quelle che escono all'esame"},
                             {"CAPABILITIES", caps.empty() ? "(nessuna)" : caps}, {"PAGES", pages.empty() ? "(nessuna)" : pages}});
         call.schema = schemas.at("placement");
         call.model = settings.model_think;
@@ -676,6 +692,7 @@ GradeResult grade_exam(const std::string& root, const std::string& world_dir, co
         std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", std::localtime(&t));
         fs::path dir = fs::path(world_dir) / "boss" / "consegne" / stamp;
         fs::create_directories(dir);
+        std::string subject = load_world(world_dir).name;
         std::string list;
         int k = 0;
         for (const auto& f : files) {
@@ -697,7 +714,9 @@ GradeResult grade_exam(const std::string& root, const std::string& world_dir, co
         AgentCall call;
         call.tag = std::string("correzione_") + stamp;
         call.prompt = fill(read_text(fs::path(root) / "data" / "demiurge" / "grade.md"),
-                           {{"AGENT", quick ? "l'Enigmista" : "il Demiurgo"}, {"PROVA", prova_pdf}, {"SOLUZIONI", soluzioni_pdf},
+                           {{"IDENTITY", agent_identity(root, quick, subject)},
+                            {"AGENT", quick ? "l'Enigmista" : "il Demiurgo"}, {"PROVA", prova_pdf}, {"SOLUZIONI", soluzioni_pdf},
+                            {"FEEDBACK", quick ? "cosa ripassare di questo materiale." : "cosa ripassare prima del vero esame."},
                             {"POINTS", pts}, {"FILES", list}});
         call.schema = schemas.at("grade");
         call.model = settings.model_think;
