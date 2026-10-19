@@ -23,7 +23,12 @@ std::string read_file(const fs::path& p) {
     return ss.str();
 }
 
-std::string tail(const std::string& s, size_t n) { return s.size() <= n ? s : "..." + s.substr(s.size() - n); }
+std::string tail(const std::string& s, size_t n) {
+    if (s.size() <= n) return s;
+    size_t from = s.size() - n;
+    while (from < s.size() && (static_cast<unsigned char>(s[from]) & 0xC0) == 0x80) ++from; // non a metà di un carattere
+    return "..." + s.substr(from);
+}
 
 bool is_limit_message(const std::string& s) {
     static const std::regex re(R"((hit your .*limit|usage limit|session limit|weekly limit|rate.?limit|limit reached))",

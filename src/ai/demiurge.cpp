@@ -52,7 +52,8 @@ void write_json(const fs::path& p, const json& j) {
     tmp += ".tmp";
     {
         std::ofstream out(tmp);
-        out << j.dump(1);
+        // Un testo UTF-8 non valido (per esempio tagliato a metà di una lettera) non deve far crashare l'app
+        out << j.dump(1, ' ', false, json::error_handler_t::replace);
     }
     fs::rename(tmp, p);
 }
@@ -72,6 +73,13 @@ std::string fill(std::string text, const std::vector<std::pair<std::string, std:
             text.replace(pos, key.size(), v);
     }
     return text;
+}
+
+// I primi n byte di s, senza spezzare un carattere UTF-8
+std::string clip(const std::string& s, size_t n) {
+    if (s.size() <= n) return s;
+    while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
+    return s.substr(0, n) + "...";
 }
 
 std::string lower(std::string s) {
@@ -1313,7 +1321,7 @@ bool Demiurge::shape(const std::string& prefix) {
             v.push_back({"EXERCISES", json{{"exercises", x.value("exercises", json::array())}}.dump(1)});
             if (!call("revisione_" + uid, "shape_review", "shape", v, settings_.model_bulk, reviewed.string())) return false;
             std::string notes = str(*read_json(reviewed), "notes");
-            if (!notes.empty()) log("Revisione " + uid + ": " + notes.substr(0, 160));
+            if (!notes.empty()) log("Revisione " + uid + ": " + clip(notes, 160));
             return true;
         });
     }
