@@ -413,7 +413,7 @@ bool path_floor(Rng& rng, bool allow_devil, std::vector<Node>& out) {
         int lane = w == 0 ? first : rng.irange(0, kLanes - 1);
         if (w == 1)
             while (lane == first) lane = rng.irange(0, kLanes - 1); // almeno un bivio già all'inizio
-        for (int L = 0; L < kRest; ++L) {
+        for (int L = 0; L + 1 < kRest; ++L) {
             int a = node_at(L, lane);
             int to = lane;
             for (int tries = 0; tries < 8; ++tries) {
@@ -430,15 +430,20 @@ bool path_floor(Rng& rng, bool allow_devil, std::vector<Node>& out) {
             lane = to;
         }
     }
+    // Prima del boss una break room sola, in mezzo: due pause uguali non sarebbero una scelta
+    int rest = int(nodes.size());
+    Node rn{NodeType::Break, RoomSize::Normal, kRest, 1.5f, {}, 0};
+    nodes.push_back(rn);
     int boss = int(nodes.size());
     Node bn{NodeType::Boss, RoomSize::Big, kLayers - 1, 1.5f, {}, 0};
     nodes.push_back(bn);
     for (int lane = 0; lane < kLanes; ++lane)
-        if (id[kRest][size_t(lane)] >= 0) edges.insert({id[kRest][size_t(lane)], boss});
+        if (id[kRest - 1][size_t(lane)] >= 0) edges.insert({id[kRest - 1][size_t(lane)], rest});
+    edges.insert({rest, boss});
     for (const auto& [a, b] : edges) nodes[size_t(a)].next.push_back(b);
     for (auto& n : nodes) std::sort(n.next.begin(), n.next.end());
     // Almeno due strade in ogni strato prima del boss
-    for (int L = 0; L <= kRest; ++L)
+    for (int L = 0; L < kRest; ++L)
         if (std::count_if(id[size_t(L)].begin(), id[size_t(L)].end(), [](int x) { return x >= 0; }) < 2) return false;
 
     std::vector<std::vector<int>> parents(nodes.size());
@@ -468,7 +473,6 @@ bool path_floor(Rng& rng, bool allow_devil, std::vector<Node>& out) {
                 if (slots(std::max(0, 4 - rooms), since) >= kRest - L) urgent = true;
             }
             if (L == 0) n.type = NodeType::Enemy; // la prima stanza è di calibrazione
-            else if (L == kRest) n.type = NodeType::Break;
             else {
                 std::vector<Weight> ok;
                 double total = 0;
@@ -518,6 +522,7 @@ bool path_floor(Rng& rng, bool allow_devil, std::vector<Node>& out) {
                 n.hardcore = rng.chance(0.12);
             }
         }
+    nodes[size_t(rest)].roll = float(rng.uniform());
     nodes[size_t(boss)].roll = float(rng.uniform());
     nodes[size_t(boss)].hardcore = rng.chance(0.2);
     if (!shop || !paths_ok(nodes)) return false;

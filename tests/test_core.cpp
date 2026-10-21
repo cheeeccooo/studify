@@ -143,7 +143,7 @@ static void test_map_paths_differ() {
             floors++;
             bool pattern = false;
             for (const auto& n : f)
-                if (n.type != NodeType::Boss && n.lane != std::floor(n.lane)) pattern = true;
+                if (n.type != NodeType::Boss && n.layer < 11 && n.lane != std::floor(n.lane)) pattern = true;
             if (pattern) {
                 fallback++;
                 continue;
@@ -158,7 +158,7 @@ static void test_map_paths_differ() {
                 forks++;
                 std::set<NodeType> kinds;
                 for (int k : n.next) kinds.insert(f[size_t(k)].type);
-                if (f[size_t(n.next[0])].type != NodeType::Break) CHECK(kinds.size() == n.next.size());
+                CHECK(kinds.size() == n.next.size());
                 room_forks += kinds.count(NodeType::Enemy) > 0;
             }
             int shops = 0;
@@ -685,13 +685,13 @@ static void test_hardcore_rooms() {
     }
     CHECK(found);
     f.g.run.room.hardcore = true;
-    int hearts = f.g.run.hearts;
     f.tick(10 * 60);
     clear_room(f.g, f.t);
     std::vector<bool> ok(f.g.run.room.exercises.size(), true);
     ok[0] = false;
-    RoomResult r = submit_correction(f.g, f.t, ok);
-    CHECK(f.g.run.hearts == hearts - 2 || f.g.run.deaths > 0);
+    std::vector<Event> events;
+    RoomResult r = submit_correction(f.g, f.t, ok, &events);
+    CHECK(count(events, EventType::HalfHeartLost) == 2); // i cuori raccolti come premio possono ricurarlo
     CHECK(r.bonus > 0);
 
     // Teoria hardcore: il 30% di tempo in meno
