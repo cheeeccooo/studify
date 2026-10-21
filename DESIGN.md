@@ -121,6 +121,8 @@ Un world (o una partita rapida) ha due traguardi distinti, come in Isaac, con **
 
 Il materiale fuori scope non conta mai: viene escluso alla costruzione (§14.1). Il materiale AGGIUNTO dall'AI non conta per nessuna delle due barre.
 
+Il dettaglio dice anche **quanto manca al platino**: i minuti stimati della teoria ancora da leggere, del set essenziale non ancora giusto (nei world senza set, l'esercizio più breve per ogni capacità da allenare) e della prova del boss finale, corretti con la velocità personale; e quando ci si arriva al ritmo di adesso (minuti studiati su quel world negli ultimi 7 giorni, o da quando lo si è iniziato), con il confronto con la data d'esame.
+
 Il dettaglio mostra anche il progresso **per argomento** e le **capacità** allenate (una capacità è allenata quando si risolve giusto un esercizio che la allena; se nessun esercizio la allena, basta averne studiato la teoria). Nei world costruiti prima del set essenziale, il boss si sblocca con tutte le lezioni e ogni capacità allenata.
 
 Per la teoria del platino contano le pagine lette nelle stanze e gli argomenti **verificati** col test d'ingresso (§3.8); quelli solo segnati come già studiati no.
@@ -190,15 +192,12 @@ Mappa procedurale a nodi con bivi, nello stile di *Slay the Spire* / *Mewgenics*
 | **Angel room** | No: appare dopo il boss se non si sono presi danni | §10.3 |
 | **Secret room** | No: si apre da certi eventi | Ricompensa extra |
 
-Ogni piano segue uno schema fisso di 13 strati, da sinistra a destra, con 2-3 nodi per strato:
+Ogni piano è fatto di **percorsi**, come in *Slay the Spire*: 13 strati da sinistra a destra su quattro corsie. Quattro cammini partono dal primo strato (almeno due da corsie diverse) e a ogni strato salgono, scendono o tirano dritto, senza mai incrociarsi; dove si separano nasce un bivio, dove si toccano si riuniscono. Ogni strato prima del boss ha almeno due nodi.
 
-stanza → evento → stanza → break → stanza → evento → shop → stanza → break → stanza → evento → break → boss
-
-- 5 stanze nemico (circa il 18% grandi) e il boss: un piano vale circa due ore e mezza di studio.
-- Gli strati "evento" sono per lo più eventi, a volte tesori, sala giochi, diavolo (al più uno per piano, mai all'inizio) o una pausa: un evento ogni 1-2 stanze.
-- Lo strato "shop" ha sempre uno shop, più eventi o tesori.
-- Una pausa ogni 2 stanze e una prima del boss.
-- I collegamenti tra uno strato e il successivo non si incrociano: partono dai nodi più in alto e scendono, con un bivio dove due strade possono proseguire in parallelo.
+- I tipi si assegnano **nodo per nodo**, non per strato, così due strade non portano mai alle stesse cose. A un bivio le direzioni sono sempre di categoria diversa (stanza, evento, pausa, shop, tesoro, sala giochi, diavolo: una stanza normale e una grande sono la stessa categoria), e non ci sono due pause, due shop, due tesori o due sale giochi di fila.
+- La scelta conta: su un percorso si studia di più (fino a 6 stanze nemico, più score e più token), su un altro meno (almeno 4) ma con più eventi, tesori o lo shop. Ogni percorso rispetta comunque le regole: al massimo 2 stanze tra una break room e l'altra, la prima stanza è di calibrazione, e prima del boss c'è sempre una break room. In ogni piano c'è almeno uno shop (dal 4° strato); il diavolo al più uno, mai nei primi strati.
+- Un piano vale da 2 a 3 ore di studio, secondo la strada.
+- Se il generatore non trova una mappa valida (non succede quasi mai) usa lo schema fisso di prima: stanza → evento → stanza → break → stanza → evento → shop → stanza → break → stanza → evento → break → boss.
 - Il tipo di una stanza nemico è estratto alla generazione e si scopre entrando, a meno di avere la Mappa: con teoria ed esercizi disponibili, metà teoria, un quarto esercizi a tempo, un quarto esercizi a vite. Il boss è a tempo o a vite alla pari.
 - **Hardcore** non è un tipo di stanza ma un modificatore casuale, estratto alla generazione: circa il 12% delle stanze nemico e il 20% dei boss. La stanza diventa più difficile (§5.7) e paga di più. Si scopre entrando; sulla mappa lo rivelano la Mappa o certi eventi (la planimetria del piano).
 - **Icone della mappa**: stanza nemico = teschio (più grande se è una stanza grande), boss = mega teschio con le corna, shop = $, evento = ?, break room = falò, diavolo = diavolo che sorride, tesoro = scrigno, sala giochi = dado. Una stanza hardcore rivelata ha una corona di spuntoni intorno al cerchio, con lo stesso simbolo dentro; se il tipo è rivelato, sotto il nodo c'è scritto "teoria", "a tempo" o "a vite", e il teschio ha negli occhi due libri (teoria), due orologi (a tempo) o due cuori (a vite).
@@ -668,6 +667,7 @@ Se il Demiurgo non risponde, l'app usa gli ultimi parametri validi e il material
 - **TeX** per i PDF: TeX Live, MacTeX, BasicTeX o MiKTeX, con `pdflatex` e i pacchetti standalone, varwidth, amsmath, amsfonts, amscls, enumitem, geometry, graphics, pgf, ec. `latexmk` si usa se c'è e funziona (quello di MiKTeX senza Perl no), altrimenti `pdflatex`.
 - **Visualizzazione PDF dentro l'app** con PDFium (il motore PDF di Chrome, licenza BSD), in binari precompilati scaricati da CMake per i sei sistemi supportati (macOS, Windows, Linux, x64 e ARM). Il rendering gira su un thread dedicato; le pagine sono nitide anche su schermi ad alta densità.
 - **Tempo**: timestamp di sistema, non conteggio dei frame.
+- **Niente stop**: finché l'app è aperta il computer non va in stop e lo schermo non si spegne da solo (IOKit su macOS, SetThreadExecutionState su Windows, systemd-inhibit su Linux). I tempi corrono sui timestamp: con il computer in stop un break finirebbe senza che l'allarme suoni, e la run andrebbe persa. Chiudere il coperchio del portatile lo manda comunque in stop.
 - **Stile**: interfaccia minimale all'inizio; pixel art in un secondo momento.
 
 ### 15.1 Moduli

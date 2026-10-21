@@ -106,6 +106,7 @@ add_executable(studify
     src/ui/screens_knowledge.cpp
     src/ui/ui.cpp
     src/ui/audio.cpp
+    src/ui/awake.cpp
     src/ui/pdf_view.cpp
     src/pdf/pdf.cpp
 )
@@ -127,6 +128,10 @@ target_compile_definitions(studify PRIVATE STUDIFY_ROOT="${CMAKE_SOURCE_DIR}" ST
 studify_warnings(studify)
 if(APPLE AND STUDIFY_SYSTEM_DEPS)
     target_link_libraries(studify PRIVATE "-framework Cocoa" "-framework IOKit" "-framework OpenGL")
+endif()
+if(APPLE)
+    # Il computer non va in stop finché l'app è aperta (src/ui/awake.cpp)
+    target_link_libraries(studify PRIVATE "-framework IOKit" "-framework CoreFoundation")
 endif()
 if(WIN32)
     # Niente finestra di console dietro al gioco

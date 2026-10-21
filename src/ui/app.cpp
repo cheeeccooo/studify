@@ -11,6 +11,7 @@
 #include "ai/agent.hpp"
 #include "save/save.hpp"
 #include "ui/app_state.hpp"
+#include "ui/awake.hpp"
 
 namespace fs = std::filesystem;
 
@@ -560,6 +561,7 @@ int main() {
     SetExitKey(KEY_NULL);
     SetTargetFPS(30);
     InitAudioDevice();
+    awake::hold();
     SetMasterVolume(app->settings.volume);
     if (app->settings.fullscreen) ToggleBorderlessWindowed();
     ui::init_fonts(app->root);
@@ -809,6 +811,7 @@ int main() {
     audio::unload(app->snd);
     ui::unload_fonts();
     CloseAudioDevice();
+    awake::release();
     CloseWindow();
     return 0;
 }

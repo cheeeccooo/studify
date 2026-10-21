@@ -125,6 +125,51 @@ static void test_break_room_every_few_nodes() {
         }
 }
 
+// Mappe a percorsi: su ogni percorso da 4 a 6 stanze, e a ogni bivio direzioni di categoria diversa
+static void rooms_on_paths(const std::vector<Node>& f, int i, int rooms, int& lo, int& hi) {
+    rooms += f[size_t(i)].type == NodeType::Enemy;
+    if (f[size_t(i)].next.empty()) {
+        lo = std::min(lo, rooms), hi = std::max(hi, rooms);
+        return;
+    }
+    for (int n : f[size_t(i)].next) rooms_on_paths(f, n, rooms, lo, hi);
+}
+
+static void test_map_paths_differ() {
+    int floors = 0, fallback = 0, forks = 0, room_forks = 0;
+    std::set<int> lengths;
+    for (uint64_t seed = 0; seed < 300; ++seed)
+        for (const auto& f : generate_floors(seed, 2)) {
+            floors++;
+            bool pattern = false;
+            for (const auto& n : f)
+                if (n.type != NodeType::Boss && n.lane != std::floor(n.lane)) pattern = true;
+            if (pattern) {
+                fallback++;
+                continue;
+            }
+            int lo = 99, hi = 0;
+            for (int i = 0; i < int(f.size()); ++i)
+                if (f[size_t(i)].layer == 0) rooms_on_paths(f, i, 0, lo, hi);
+            CHECK(lo >= 4 && hi <= 6);
+            for (int r = lo; r <= hi; ++r) lengths.insert(r);
+            for (const auto& n : f) {
+                if (n.next.size() < 2 || n.layer == 0) continue;
+                forks++;
+                std::set<NodeType> kinds;
+                for (int k : n.next) kinds.insert(f[size_t(k)].type);
+                if (f[size_t(n.next[0])].type != NodeType::Break) CHECK(kinds.size() == n.next.size());
+                room_forks += kinds.count(NodeType::Enemy) > 0;
+            }
+            int shops = 0;
+            for (const auto& n : f) shops += n.type == NodeType::Shop;
+            CHECK(shops >= 1);
+        }
+    CHECK(fallback * 50 < floors); // lo schema fisso è solo un ripiego
+    CHECK(forks > floors * 3);     // bivi veri, non una strada sola
+    CHECK(room_forks > 0 && lengths.size() >= 2); // percorsi con più o meno studio
+}
+
 static void test_penalty_curve() {
     CHECK(near(penalty_multiplier(0, kChooseGrace), 1));
     CHECK(near(penalty_multiplier(5 * 60, kChooseGrace), 1));
@@ -593,7 +638,7 @@ static void test_lives_errors_cost_hearts() {
     for (uint64_t seed = 1; seed < 40 && !found; ++seed) {
         f.progress.exercises.clear();
         start_run(f.g, seed, 0, f.t);
-        found = reach_kind(f, RoomKind::Lives, false);
+        found = reach_kind(f, RoomKind::Lives, false) && !f.g.run.room.hardcore; // hardcore: un cuore intero per errore
     }
     CHECK(found);
     CHECK(f.g.run.room.hidden_seconds == 0);
@@ -607,7 +652,7 @@ static void test_lives_errors_cost_hearts() {
     ok[0] = false;
     std::vector<Event> events;
     RoomResult r = submit_correction(f.g, f.t, ok, &events);
-    CHECK(f.g.run.hearts == hearts - 1 || f.g.run.deaths > 0);
+    CHECK(count(events, EventType::HalfHeartLost) == 1); // i cuori raccolti come premio possono ricurarlo
     CHECK(!r.flawless);
     // Score: minuti con tetto a 1,5 volte la stima, divisi per i quesiti, per ogni giusto
     CHECK(r.score_gain > 0);
@@ -794,7 +839,8 @@ static void test_beggars_and_roulettes() {
     CHECK(!beggar_here(r, 1));
     CHECK(r.items.size() + (r.active.empty() ? 0 : 1) == items + 1 || r.coins >= 0);
     CHECK(gamble(f.g, 1, nullptr, nullptr).empty()); // non c'è più
-    // Il mendicante del sangue accetta anche l'ultimo mezzo cuore: si muore
+    // Il mendicante del sangue accetta anche l'ultimo mezzo cuore: si muore (senza lo Scudo, che il regalo può aver dato)
+    r.items.erase(std::remove(r.items.begin(), r.items.end(), "scudo"), r.items.end());
     r.hearts = 1;
     int deaths = r.deaths;
     std::vector<Event> events;
@@ -1142,9 +1188,9 @@ static void test_gamble_and_devil() {
     r.coins = 50;
     for (int i = 0; i < 5; ++i) CHECK(!gamble(f.g, 0, nullptr, nullptr).empty());
     CHECK(r.coins <= 50 - 5 * kSlotPrice + 5 * 9);
-    int hearts = r.hearts;
-    CHECK(!gamble(f.g, 2, nullptr, nullptr).empty());
-    CHECK(r.hearts == hearts - 1);
+    std::vector<Event> blood;
+    CHECK(!gamble(f.g, 2, nullptr, &blood).empty());
+    CHECK(count(blood, EventType::HalfHeartLost) == 1); // il regalo può essere un cuore che lo ricura
     leave_node(f.g);
 
     Fixture d;
@@ -1359,6 +1405,7 @@ int main() {
     }
     test_seed_is_deterministic();
     test_break_room_every_few_nodes();
+    test_map_paths_differ();
     test_penalty_curve();
     test_room_page_wise_and_score();
     test_half_heart_per_hidden_interval();

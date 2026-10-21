@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <map>
+#include <ctime>
 
 #include "ai/agent.hpp"
 #include "ai/process.hpp"
@@ -337,6 +339,39 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
     }
 }
 
+namespace {
+
+// "40 min", "1 h 20 min", "12 h"
+std::string fmt_duration(double minutes) {
+    if (minutes < 55) return std::to_string(std::max(5, int(std::lround(minutes / 5)) * 5)) + " min";
+    if (minutes >= 600) return std::to_string(int(std::lround(minutes / 60))) + " h";
+    int tens = int(std::lround(minutes / 10)); // a 10 minuti
+    return std::to_string(tens / 6) + " h" + (tens % 6 ? " " + std::to_string(tens % 6 * 10) + " min" : "");
+}
+
+// Quanto manca al platino e quando ci si arriva al ritmo di adesso
+std::string platinum_eta_line(const World& w, const std::string& dir, double now) {
+    // Il log si rilegge ogni tanto, non a ogni frame
+    static std::map<std::string, std::pair<double, StudyRate>> cache;
+    auto& c = cache[dir];
+    if (c.first == 0 || now - c.first > 15) c = {now, world_study_rate(app->log_path, dir, now)};
+    PlatinumEta eta = platinum_eta(w, app->progress, c.second);
+    if (eta.minutes <= 0) return "";
+    std::string s = "Al platino: ~" + fmt_duration(eta.minutes) + " di studio";
+    if (eta.days < 0) return s + ". Studia qualche giorno e ti dico quando ci arrivi.";
+    std::string pace = fmt_duration(eta.rate.per_day) + " al giorno" + (eta.rate.per_world ? "" : " in tutto");
+    int days = int(std::ceil(eta.days));
+    std::time_t when = std::time_t(now + days * 86400.0);
+    char date[16];
+    std::strftime(date, sizeof date, "%d/%m", std::localtime(&when));
+    s += ". Al tuo ritmo (" + pace + ") " + (days <= 1 ? std::string("ci arrivi entro domani") : "ci arrivi in ~" + std::to_string(days) + " giorni, il " + date);
+    int left = days_until_date(w.exam.date, now);
+    if (left > 0) s += days <= left ? ", prima dell'esame" : ", " + std::to_string(days - left) + " giorni dopo l'esame";
+    return s + ".";
+}
+
+} // namespace
+
 void draw_world_detail(double now) {
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     const std::string& dir = app->detail_dir;
@@ -542,6 +577,8 @@ void draw_world_detail(double now) {
                         std::to_string(w.capabilities.size()) + " capacità";
     ui::text(ui::ellipsize(stats, rw, 18), x, y, 18, col::dim);
     y += 30;
+    std::string eta = platinum_eta_line(w, dir, now);
+    if (!eta.empty()) y += ui::text_wrapped(eta, x, y, rw, 17, col::purple, 2) + 8;
     if (!forge_line.empty()) {
         ui::text(ui::ellipsize(forge_line, rw, 16), x, y, 16, forge_color);
         y += 26;
