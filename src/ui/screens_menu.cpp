@@ -367,9 +367,10 @@ void draw_platinum_eta(Rectangle r, const World& w, const std::string& dir, doub
     ui::text_right("~" + fmt_duration(eta.minutes), x + rw, y - 4, 38, col::purple, true);
     y += 48;
     // Di cosa è fatta la stima
-    const std::pair<const char*, double> parts[] = {{"TEORIA", eta.theory}, {"ESERCIZI", eta.exercises}, {"PROVA FINALE", eta.boss}};
-    float cw = rw / 3;
-    for (size_t i = 0; i < 3; ++i) {
+    const std::pair<const char*, double> parts[] = {
+        {"TEORIA", eta.theory}, {"ESERCIZI", eta.exercises}, {"AUTOCORREZIONE", eta.correction}, {"PROVA FINALE", eta.boss}};
+    float cw = rw / 4;
+    for (size_t i = 0; i < 4; ++i) {
         float cx = x + cw * float(i);
         ui::text(parts[i].first, cx, y, 14, col::dim, true);
         ui::text(parts[i].second > 0 ? fmt_duration(parts[i].second) : "fatto", cx, y + 18, 22, col::text, true);

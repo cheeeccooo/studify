@@ -72,7 +72,9 @@ StudyRate world_study_rate(const std::string& log_path, const std::string& world
         if (line.find("\"room_cleared\"") == std::string::npos) continue;
         try {
             auto j = nlohmann::json::parse(line);
-            double t = j.value("t", 0.0), minutes = j["data"].value("actual_seconds", 0.0) / 60.0;
+            // Studio: il tempo nella stanza più quello dell'autocorrezione
+            double t = j.value("t", 0.0),
+                   minutes = (j["data"].value("actual_seconds", 0.0) + j["data"].value("correction_seconds", 0.0)) / 60.0;
             std::string world = j["data"].value("world", std::string());
             bool here = !world.empty() && world == world_dir;
             tagged = tagged || here;
@@ -123,7 +125,12 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
         }
         return 1.0 / std::clamp(n > 0 ? s / n : overall, 0.35, 1.0);
     };
-    auto cost = [&](const Exercise& e) { return e.est_minutes * p.ex_speed * attempts(e); };
+    // Ogni tentativo è svolgimento più autocorrezione, ciascuno alla sua velocità
+    auto cost = [&](const Exercise& e) {
+        double a = attempts(e);
+        eta.correction += exercise_correction_minutes(e) * p.correction_speed * a;
+        return e.est_minutes * p.ex_speed * a;
+    };
     bool core = std::any_of(w.exercises.begin(), w.exercises.end(), [](const Exercise& e) { return e.core && !e.generated; });
     if (core) {
         for (const auto& e : w.exercises)
@@ -148,7 +155,7 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
         if (boss) eta.boss = nlohmann::json::parse(boss).value("minutes", eta.boss);
     } catch (const nlohmann::json::exception&) {
     }
-    eta.minutes = eta.theory + eta.exercises + eta.boss;
+    eta.minutes = eta.theory + eta.exercises + eta.correction + eta.boss;
     // Le prime stanze di teoria e di esercizi servono a misurare la velocità: prima la stima è ancora grezza
     eta.calibrated = p.rooms_cleared >= kCalibrationRooms && (eta.exercises <= 0 || p.ex_rooms >= kCalibrationRooms);
     if (rate.per_day >= 5) eta.days = eta.minutes / rate.per_day;

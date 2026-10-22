@@ -129,6 +129,9 @@ struct WorldProgress {
     std::map<std::string, bool> exercises;
     double ex_speed = 1.0; // come speed, per gli esercizi
     int ex_rooms = 0;      // stanze di esercizi completate (le prime sono di calibrazione)
+    // Autocorrezione: tempo usato davvero / tempo largo concesso (exercise_correction_minutes). Parte da 0,5:
+    // il tempo concesso è largo apposta.
+    double correction_speed = 0.5;
     bool demiurge_defeated = false; // platino
     // Modello delle conoscenze
     std::map<std::string, int> topic_marks;      // argomento -> TopicMark
@@ -149,6 +152,9 @@ std::vector<std::string> list_worlds(const std::string& worlds_root);
 // Velocità personale su una difficoltà: quella misurata, o, se quella difficoltà non è ancora stata letta, la media
 // delle altre pesata sui minuti letti (1 se non si è letto niente)
 double page_speed(const WorldProgress& p, int difficulty);
+// Tempo largo concesso per correggere un esercizio: 5 minuti per ogni vero/falso e 8 per ogni domanda aperta (almeno 5),
+// 12 se si corregge sul PDF originale delle soluzioni
+double exercise_correction_minutes(const Exercise& e);
 // Minuti stimati per le pagine [from, to), corretti con la velocità personale.
 double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to);
 // Aggiorna la velocità personale dopo una stanza: actual_minutes reali per le pagine [from, to).

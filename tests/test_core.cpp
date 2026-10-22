@@ -1398,9 +1398,32 @@ static void test_platinum_eta_is_adaptive() {
     w.exercises = {ex};
     double one = platinum_eta(w, p, StudyRate{}).exercises;
     CHECK(near(one, 10 * p.ex_speed)); // nessun dato: un tentativo
+    // Più la sua autocorrezione: 12 minuti concessi (si corregge sul PDF) alla velocità di correzione
+    CHECK(near(platinum_eta(w, p, StudyRate{}).correction, 12 * p.correction_speed));
     p.mastery["c1"] = {0.4, 3, 0};
     CHECK(near(platinum_eta(w, p, StudyRate{}).exercises, 10 * p.ex_speed / 0.4));
     CHECK(platinum_eta(w, p, StudyRate{}).days < 0); // senza ritmo niente data
+}
+
+// L'autocorrezione si misura: il tempo usato rispetto a quello concesso sposta la velocità di correzione
+static void test_correction_speed_is_measured() {
+    Fixture f;
+    add_exercises(f.world);
+    f.progress.next_page = int(f.world.pages.size());
+    bool found = false;
+    for (uint64_t seed = 1; seed < 40 && !found; ++seed) {
+        start_run(f.g, seed, 0, f.t);
+        found = reach_kind(f, RoomKind::Exercises, false);
+    }
+    CHECK(found);
+    f.tick(10 * 60);
+    clear_room(f.g, f.t);
+    double budget = f.g.run.room.correction_seconds, before = f.progress.correction_speed;
+    CHECK(budget > 0);
+    f.t += budget * 0.2; // corretto in un quinto del tempo concesso
+    RoomResult r = submit_correction(f.g, f.t, std::vector<bool>(f.g.run.room.exercises.size(), true));
+    CHECK(near(r.correction_seconds, budget * 0.2));
+    CHECK(f.progress.correction_speed < before && f.progress.correction_speed > 0.2);
 }
 
 static void test_tokens_follow_study_time() {
@@ -1491,6 +1514,7 @@ int main() {
     test_big_room_is_elite();
     test_run_timer_survives_lap();
     test_platinum_eta_is_adaptive();
+    test_correction_speed_is_measured();
     test_penalty_curve();
     test_room_page_wise_and_score();
     test_half_heart_per_hidden_interval();

@@ -197,6 +197,7 @@ struct RoomResult {
     int questions = 0, correct = 0;
     double bonus = 0;              // score in più per le risposte giuste o per l'hardcore senza errori
     double correction_factor = 1;  // autocorrezione oltre il tempo: lo score della stanza cala (fino a 0,5)
+    double correction_seconds = 0; // tempo passato a correggere (per il ritmo di studio e la velocità di correzione)
     std::vector<std::string> review; // argomenti diventati da ripassare con questa correzione
     bool flawless = false;         // hardcore senza errori
     double actual_seconds = 0;

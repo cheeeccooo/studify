@@ -334,6 +334,7 @@ bool reset_world_progress(const std::string& dir, std::string* error) {
     fresh.speed = old.speed;
     fresh.speed_minutes = old.speed_minutes;
     fresh.ex_speed = old.ex_speed;
+    fresh.correction_speed = old.correction_speed;
     fresh.rooms_cleared = old.rooms_cleared;
     fresh.ex_rooms = old.ex_rooms;
     save_progress(dir, fresh);

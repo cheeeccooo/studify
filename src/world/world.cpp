@@ -131,6 +131,13 @@ std::vector<std::string> list_worlds(const std::string& worlds_root) {
     return out;
 }
 
+double exercise_correction_minutes(const Exercise& e) {
+    if (!e.transcribed()) return 12; // PDF delle soluzioni da leggere e capire
+    double m = 0;
+    for (const auto& part : e.parts) m += part.vf ? 5 : 8;
+    return std::max(5.0, m);
+}
+
 double page_speed(const WorldProgress& p, int difficulty) {
     int d = std::clamp(difficulty, 1, 5) - 1;
     if (p.speed_minutes[size_t(d)] > 0) return p.speed[size_t(d)];

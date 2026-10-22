@@ -24,7 +24,7 @@ double study_minutes_last_days(const std::string& log_path, double now, int days
 int days_until_date(const std::string& date, double now);
 Pressure world_pressure(const World& w, const WorldProgress& p, double actual_per_day, double now);
 
-// Il ritmo di studio su un world: minuti al giorno negli ultimi 7 giorni (o da quando lo si è iniziato, se è più
+// Il ritmo di studio su un world (stanze e autocorrezione): minuti al giorno negli ultimi 7 giorni (o da quando lo si è iniziato, se è più
 // recente). Le stanze registrate prima che il log dicesse il world contano per il ritmo complessivo.
 struct StudyRate {
     double per_day = 0;
@@ -34,11 +34,11 @@ StudyRate world_study_rate(const std::string& log_path, const std::string& world
 
 // Quanto manca al platino (DESIGN.md §3.7) e a che data ci si arriva continuando al ritmo attuale (days = -1 se il
 // ritmo non basta per una stima). Teoria con la velocità misurata per difficoltà; esercizi del set essenziale con la
-// velocità sugli esercizi e i tentativi attesi dalla padronanza; test d'ingresso per gli argomenti già studiati;
-// la durata della prova del boss finale.
+// velocità sugli esercizi e i tentativi attesi dalla padronanza, più la loro autocorrezione alla velocità di
+// correzione; test d'ingresso per gli argomenti già studiati; la durata della prova del boss finale.
 struct PlatinumEta {
     double minutes = 0;
-    double theory = 0, exercises = 0, boss = 0; // le tre parti di minutes
+    double theory = 0, exercises = 0, correction = 0, boss = 0; // le parti di minutes
     bool calibrated = false; // la velocità personale è già misurata (fatte le stanze di calibrazione)
     double days = -1;
     StudyRate rate;

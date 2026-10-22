@@ -212,7 +212,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
 
     g.log("room_cleared", {{"world", r.world_dir}, {"kind", int(room.kind)}, {"boss", room.boss}, {"from_page", room.from_page},
                            {"to_page", room.to_page}, {"exercises", room.exercises}, {"correct", res.correct},
-                           {"actual_seconds", res.actual_seconds}, {"hidden_seconds", room.hidden_seconds},
+                           {"actual_seconds", res.actual_seconds}, {"correction_seconds", res.correction_seconds}, {"hidden_seconds", room.hidden_seconds},
                            {"est_minutes", room.est_minutes}, {"beaten", res.beaten}, {"halves_lost", room.halves_lost},
                            {"score", res.score_gain}, {"tokens", res.tokens}, {"megatoken", res.megatoken},
                            {"coins", res.coins}, {"loot", res.loot.size()}});
@@ -1018,16 +1018,10 @@ void debug_skip(Game& g, double now, double seconds) {
 double correction_budget(const Game& g, const Room& room) {
     if (g.run.final_boss) return 0;
     // Tempo largo: la correzione serve a capire le soluzioni, non a correre
-    double s = 5 * 60;
+    double s = 5 * 60; // per orientarsi
     for (const auto& id : room.exercises) {
         const Exercise* e = find_exercise(*g.world, id);
-        if (!e || !e->transcribed()) {
-            s += 12 * 60; // PDF delle soluzioni da leggere e capire
-            continue;
-        }
-        double ex = 0;
-        for (const auto& p : e->parts) ex += p.vf ? 5 * 60 : 8 * 60; // almeno 5 minuti per ogni domanda da correggere
-        s += std::max(5 * 60.0, ex);
+        s += (e ? exercise_correction_minutes(*e) : 12) * 60;
     }
     return s;
 }
@@ -1171,6 +1165,13 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
         g.progress->ex_speed = std::clamp(g.progress->ex_speed * (1 + alpha * (ratio - 1)), 0.3, 4.0);
     }
     g.progress->ex_rooms++;
+    // Velocità di correzione: il tempo usato davvero rispetto a quello largo concesso (un'assenza lunga non conta)
+    if (room.correction_seconds > 0) {
+        res.correction_seconds = std::clamp(now - room.correction_start, 0.0, 3 * room.correction_seconds);
+        double ratio = std::clamp(res.correction_seconds / room.correction_seconds, 0.05, 3.0);
+        double alpha = g.progress->ex_rooms <= kCalibrationRooms ? 0.6 : 0.3;
+        g.progress->correction_speed = std::clamp(g.progress->correction_speed + alpha * (ratio - g.progress->correction_speed), 0.05, 3.0);
+    }
     // Oltre il tempo ragionevole per correggere, lo score della stanza cala
     res.correction_factor = correction_factor(r, now);
     res.score_gain *= res.correction_factor;

@@ -124,6 +124,7 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"exercises", p.exercises},
                   {"ex_speed", p.ex_speed},
                   {"ex_rooms", p.ex_rooms},
+                  {"correction_speed", p.correction_speed},
                   {"demiurge_defeated", p.demiurge_defeated},
                   {"topic_marks", p.topic_marks},
                   {"review", p.review},
@@ -146,6 +147,7 @@ WorldProgress load_progress(const std::string& world_dir) {
     p.exercises = j->value("exercises", std::map<std::string, bool>{});
     p.ex_speed = j->value("ex_speed", 1.0);
     p.ex_rooms = j->value("ex_rooms", 0);
+    p.correction_speed = j->value("correction_speed", 0.5);
     p.demiurge_defeated = j->value("demiurge_defeated", false);
     p.topic_marks = j->value("topic_marks", std::map<std::string, int>{});
     p.review = j->value("review", std::map<std::string, double>{});
