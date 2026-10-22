@@ -1,5 +1,6 @@
 // Schermate fuori dalla run: menu di start, worlds, creazione di un world, partita rapida, settings, supermarket.
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -558,7 +559,52 @@ void draw_world_detail(double now) {
                                bw, 17),
                  x, y, 17, col::dim);
     }
-    y += 36;
+    y += 30;
+    // Velocità attuali: quanto ci metti, misurato (o la stima del Demiurgo finché non c'è niente da misurare)
+    {
+        const WorldProgress& pr = app->progress;
+        ui::text("VELOCITÀ", x, y, 15, col::blue, true);
+        y += 22;
+        std::string theory;
+        if (total) {
+            double est = 0;
+            for (const auto& pg : w.pages) est += pg.est_minutes;
+            bool measured = !pr.theory_samples.empty() || pr.rooms_cleared > 0;
+            theory = "Teoria: ~" + fmt_duration(est / double(total) * theory_speed(pr)) + " a pagina" +
+                     (measured ? " (" + ui::fmt_num(theory_speed(pr), 2) + "× la stima)" : " (stima del Demiurgo, da misurare)");
+            if (done < total) {
+                const Page& next = page_at(done);
+                double topic_est = 0;
+                int n = 0;
+                for (const auto& pg : w.pages)
+                    if (pg.topic == next.topic) topic_est += pg.est_minutes, n++;
+                const Topic* t = w.topic(next.topic);
+                if (n && t)
+                    theory += "  ·  su «" + t->title + "» ~" + fmt_duration(topic_est / n * theory_speed(pr, next.topic)) + " a pagina";
+            }
+        }
+        if (!theory.empty()) {
+            ui::text(ui::ellipsize(theory, bw, 16), x, y, 16, col::text);
+            y += 22;
+        }
+        // Esercizi: la stima media di ogni livello di difficoltà, alla velocità misurata
+        std::array<double, 5> sum{}, count{};
+        for (const auto& e : w.exercises)
+            if (!e.generated) sum[size_t(e.difficulty - 1)] += e.est_minutes, count[size_t(e.difficulty - 1)]++;
+        std::string ex;
+        for (size_t d = 0; d < 5; ++d)
+            if (count[d] > 0)
+                ex += (ex.empty() ? "Esercizi: " : "  ·  ") + std::string("liv. ") + std::to_string(d + 1) + " ~" +
+                      fmt_duration(sum[d] / count[d] * pr.ex_speed);
+        if (!ex.empty()) {
+            ex += pr.ex_rooms > 0 ? "  (" + ui::fmt_num(pr.ex_speed, 2) + "× la stima; autocorrezione " +
+                                        ui::fmt_num(pr.correction_speed * 100, 0) + "% del tempo concesso)"
+                                  : "  (stima del Demiurgo, da misurare)";
+            ui::text(ui::ellipsize(ex, bw, 16), x, y, 16, col::text);
+            y += 22;
+        }
+    }
+    y += 12;
     // Argomenti: clic per segnarli come già studiati o valutare le conoscenze
     for (const auto& tp : topic_progress(w, app->progress)) {
         if (y + 28 > larea.y && y < larea.y + larea.height) draw_topic_row({x, y, bw, 28}, tp);

@@ -116,6 +116,7 @@ I minuti stimati per pagina li dà il Demiurgo, pagina per pagina, leggendola: t
 - **Velocità di lettura**: ogni stanza di teoria finita registra il rapporto *minuti reali ÷ minuti stimati* e gli argomenti delle sue pagine (le ultime 30 stanze). La velocità generale è la media geometrica di questi rapporti, con le stanze più recenti che pesano di più (ognuna il 75% della successiva) e quelle brevissime meno: si adatta in una o due stanze.
 - **Fattore dell'argomento**: quanto si è andati più piano (o più veloci) della velocità generale sulle pagine di un argomento. Così due pagine dense possono valere il doppio di quattro scorrevoli. È prudente finché le stanze sull'argomento sono poche (pesa come un'altra stanza alla velocità generale).
 - **Esercizi**: una velocità a parte (minuti reali ÷ stimati, media mobile), e una per l'autocorrezione.
+- **Nel dettaglio** del world la sezione *Velocità* mostra i ritmi attuali: minuti a pagina (in generale e sull'argomento che si sta leggendo) e minuti per esercizio a ogni livello di difficoltà, con il rapporto sulla stima e quello dell'autocorrezione; finché non c'è niente di misurato dice che sono le stime del Demiurgo.
 - **Tempo nascosto**: la stima corretta per un fattore casuale tra 0,95 e 1,40 (in media il 17% in più), così il tempo si batte in circa 3 stanze su 4; a secondi interi. Le prime 3 stanze di ogni world sono di calibrazione, con 1,4 volte la stima.
 
 ### 3.7 Platino e Dead God
