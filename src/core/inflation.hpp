@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 
 #include "world/world.hpp"
 
@@ -42,10 +43,26 @@ struct PlatinumEta {
     bool calibrated = false; // la velocità personale è già misurata (fatte le stanze di calibrazione)
     double days = -1;
     StudyRate rate;
+    // Piani di run che mancano, circa (prova finale esclusa: è una sfida a parte), e minuti di un piano compresa
+    // l'autocorrezione
+    double floors = 0, floor_minutes = 0;
 };
+// Minuti di stanza in un piano, circa: 5,5 stanze da 15-25 minuti (qualcuna grande, 30-45) più il boss (45-60)
+constexpr double kFloorRoomMinutes = 170;
 PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate& rate);
 
-// Tasso di cambio del meta shop dato la pressione più alta tra i world
+// L'inflazione di tutti i world con una data d'esame (§13.2): il tempo per studiare è uno solo, quindi i minuti al
+// giorno che servono a ciascuno si sommano, e la pressione è il totale diviso il ritmo reale.
+struct Inflation {
+    std::vector<Pressure> worlds; // i world con una data d'esame, dal più urgente
+    double needed_per_day = 0;    // somma dei minuti al giorno che servono
+    double actual_per_day = 0;
+    double pressure = 1;          // 1 senza world con data
+    double below_max_at = 0;      // minuti al giorno da cui il tasso scende sotto il massimo
+};
+Inflation combine_pressures(std::vector<Pressure> worlds, double actual_per_day);
+
+// Tasso di cambio del meta shop data la pressione
 double exchange_rate_for(double pressure);
 // Moltiplicatore delle coins in run: sotto pressione si guadagna di più
 double coin_multiplier_for(double pressure);

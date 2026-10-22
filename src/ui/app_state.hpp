@@ -102,7 +102,7 @@ struct App {
     std::string shop_error;
     std::string claude_version; // vuota = Claude Code non trovato
     std::string pdf_problem;    // pdftoppm assente o senza JPEG: Claude Code non legge i PDF
-    Pressure pressure;          // world più in ritardo (inflazione)
+    Inflation inflation;        // tutti i world con una data d'esame (§13.2)
 
     std::vector<WorldEntry> worlds;
     std::map<std::string, std::pair<long long, WorldEntry>> world_cache; // dir -> (mtime, riepilogo)

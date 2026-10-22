@@ -349,7 +349,11 @@ std::string fmt_duration(double minutes) {
     return std::to_string(tens / 6) + " h" + (tens % 6 ? " " + std::to_string(tens % 6 * 10) + " min" : "");
 }
 
-// Riquadro del tempo al platino: le ore che mancano, di cosa sono fatte e quando ci si arriva al ritmo di adesso
+// "2,3"
+std::string fmt_floors(double f) { return f < 9.95 ? ui::fmt_num(std::round(f * 10) / 10, 1) : std::to_string(int(std::lround(f))); }
+
+// Riquadro del tempo al platino: le ore che mancano, di cosa sono fatte, quando ci si arriva al ritmo di adesso e
+// quanto conviene studiare (in ore e in piani) per arrivarci prima dell'esame
 void draw_platinum_eta(Rectangle r, const World& w, const std::string& dir, double now) {
     ui::panel(r);
     float x = r.x + 24, y = r.y + 16, rw = r.width - 48;
@@ -365,23 +369,36 @@ void draw_platinum_eta(Rectangle r, const World& w, const std::string& dir, doub
         return;
     }
     ui::text_right("~" + fmt_duration(eta.minutes), x + rw, y - 4, 38, col::purple, true);
-    y += 48;
-    // Di cosa è fatta la stima
-    const std::pair<const char*, double> parts[] = {
-        {"TEORIA", eta.theory}, {"ESERCIZI", eta.exercises}, {"AUTOCORREZIONE", eta.correction}, {"PROVA FINALE", eta.boss}};
-    float cw = rw / 4;
-    for (size_t i = 0; i < 4; ++i) {
-        float cx = x + cw * float(i);
-        ui::text(parts[i].first, cx, y, 14, col::dim, true);
-        ui::text(parts[i].second > 0 ? fmt_duration(parts[i].second) : "fatto", cx, y + 18, 22, col::text, true);
-        ui::progress_bar({cx, y + 46, cw - 18, 5}, float(parts[i].second / eta.minutes), col::purple);
+    y += 46;
+    // Una barra sola, un colore per parte; l'autocorrezione sta negli esercizi
+    struct Part { const char* name; double minutes; Color color; std::string note; };
+    const Part parts[] = {{"teoria", eta.theory, col::purple, ""},
+                          {"esercizi", eta.exercises + eta.correction, col::blue,
+                           eta.correction > 0 ? " (di cui " + fmt_duration(eta.correction) + " di autocorrezione)" : ""},
+                          {"prova finale", eta.boss, col::gold, ""}};
+    float bx = x;
+    DrawRectangleRounded({x, y, rw, 12}, 0.5f, 6, col::panel_hi);
+    for (const auto& p : parts) {
+        float pw = rw * float(p.minutes / eta.minutes);
+        if (pw > 0.5f) DrawRectangleRec({bx, y, pw, 12}, p.color);
+        bx += pw;
     }
-    y += 64;
-    // Quando ci si arriva
+    y += 22;
+    float lx = x;
+    for (const auto& p : parts) {
+        if (p.minutes <= 0) continue;
+        DrawRectangleRounded({lx, y + 4, 12, 12}, 0.3f, 4, p.color);
+        std::string t = p.name + std::string(" ") + fmt_duration(p.minutes) + p.note;
+        ui::text(t, lx + 18, y, 17, col::text);
+        lx += 18 + ui::measure(t, 17).x + 28;
+    }
+    y += 30;
+    // Quando ci si arriva al ritmo di adesso
+    int left = days_until_date(w.exam.date, now);
     std::string when;
     Color wc = col::text;
     if (eta.days < 0) {
-        when = "Studia qualche giorno e ti dico quando ci arrivi.";
+        when = "Studia qualche giorno e ti dico quando ci arrivi al tuo ritmo.";
         wc = col::dim;
     } else {
         int days = int(std::ceil(eta.days));
@@ -390,14 +407,33 @@ void draw_platinum_eta(Rectangle r, const World& w, const std::string& dir, doub
         std::strftime(date, sizeof date, "%d/%m", std::localtime(&t));
         when = "Al tuo ritmo (" + fmt_duration(eta.rate.per_day) + " al giorno" + (eta.rate.per_world ? "" : " in tutto") + ") " +
                (days <= 1 ? std::string("ci arrivi entro domani") : "ci arrivi in ~" + std::to_string(days) + " giorni, il " + date);
-        int left = days_until_date(w.exam.date, now);
         if (left > 0) {
             when += days <= left ? ", prima dell'esame" : ", " + std::to_string(days - left) + " giorni dopo l'esame";
             wc = days <= left ? col::green : col::red;
         }
         when += ".";
     }
-    y += ui::text_wrapped(when, x, y, rw, 17, wc, 2) + 4;
+    ui::text(ui::ellipsize(when, rw, 17), x, y, 17, wc);
+    y += 26;
+    // Il consiglio: quanto studiare al giorno, in ore e in piani, e quanti piani mancano
+    std::string floors = eta.floors >= 0.5 ? "Mancano circa " + fmt_floors(eta.floors) + (eta.floors < 1.5 ? " piano" : " piani") +
+                                                 " (un piano è ~" + fmt_duration(eta.floor_minutes) + " con l'autocorrezione)"
+                                           : "Manca meno di un piano";
+    std::string advice;
+    if (left > 0) {
+        // Lo stesso conto dell'inflazione nel Supermarket: tutto quello che manca, diviso i giorni all'esame
+        double per_day = eta.minutes / left;
+        double floors_day = eta.floor_minutes > 0 ? per_day / eta.floor_minutes : 0;
+        advice = ". Per arrivarci prima dell'esame: ~" + fmt_duration(per_day) + " al giorno, circa " + fmt_floors(floors_day) +
+                 (floors_day < 1.05 ? " piano" : " piani") + " al giorno.";
+    } else if (eta.days >= 0 && eta.floor_minutes > 0) {
+        double floors_day = eta.rate.per_day / eta.floor_minutes;
+        advice = ". Al tuo ritmo fai circa " + fmt_floors(floors_day) + (floors_day < 1.05 ? " piano" : " piani") + " al giorno.";
+    } else {
+        advice = ".";
+    }
+    ui::text(ui::ellipsize(floors + advice, rw, 17), x, y, 17, col::text, true);
+    y += 26;
     if (!eta.calibrated) ui::text("Stima ancora grezza: la tua velocità si misura nelle prime stanze.", x, y, 15, col::orange);
 }
 
@@ -531,7 +567,7 @@ void draw_world_detail(double now) {
     scroll_end(larea, app->detail_scroll[0], left_h);
 
     // Tempo al platino, nel suo riquadro
-    constexpr float kEtaH = 178;
+    constexpr float kEtaH = 196;
     draw_platinum_eta({W * 0.5f + 12, 140, W * 0.5f - 52, kEtaH}, w, dir, now);
 
     // Il Demiurgo
@@ -1325,19 +1361,51 @@ void draw_shop(double now) {
             }
         }
     }
-    const Pressure& p = app->pressure;
-    std::string rate = "1 minuto di svago = " + ui::fmt_num(app->profile.exchange_rate, 2) + " minuti di studio";
-    if (app->settings.auto_rate && p.days_left >= 0)
-        rate += "  ·  " + p.world + " tra " + std::to_string(p.days_left) + " giorni: servono " +
-                ui::fmt_num(p.needed_per_day, 0) + " min al giorno, ne fai " + ui::fmt_num(p.actual_per_day, 0) +
-                (p.pressure > 1.05 ? " (prezzi in salita)" : p.pressure < 0.95 ? " (prezzi in calo)" : "");
-    else if (app->settings.auto_rate)
-        rate += "  ·  nessun esame con data: tasso neutro";
-    ui::text(rate, 44, 124, 17, p.pressure > 1.05 ? col::orange : col::dim);
     draw_back(W);
-    if (!app->shop_error.empty()) ui::text(app->shop_error, 44, 170, 20, col::red);
 
-    float y = 170;
+    // Il tasso di cambio e da dove viene: tutti i world con una data d'esame, sommati
+    const Inflation& inf = app->inflation;
+    bool automatic = app->settings.auto_rate && !inf.worlds.empty();
+    float bh = automatic ? 136 + 26 * float(inf.worlds.size()) : 92;
+    Rectangle box{40, 136, W - 80, bh};
+    ui::panel(box);
+    float bx = box.x + 24, by = box.y + 16, bw = box.width - 48;
+    double rate = app->profile.exchange_rate;
+    bool at_max = rate >= 5 - 1e-6;
+    Color rc = rate > kBaseExchangeRate + 0.05 ? (at_max ? col::red : col::orange) : rate < kBaseExchangeRate - 0.05 ? col::green : col::text;
+    ui::text("INFLAZIONE", bx, by + 4, 18, col::gold, true);
+    ui::text_right("1 min di svago = " + ui::fmt_num(rate, 2) + " min di studio", bx + bw, by - 4, 30, rc, true);
+    by += 40;
+    if (!app->settings.auto_rate) {
+        ui::text("Tasso scelto a mano nei Settings: non segue gli esami.", bx, by, 18, col::dim);
+    } else if (inf.worlds.empty()) {
+        ui::text("Nessun world con una data d'esame: tasso neutro (" + ui::fmt_num(kBaseExchangeRate, 2) + ").", bx, by, 18, col::dim);
+    } else {
+        // Un world per riga: quanto manca al platino e quanto serve al giorno per arrivarci prima dell'esame
+        for (const auto& w : inf.worlds) {
+            ui::text(ui::ellipsize(w.world, bw * 0.4f, 18, true), bx, by, 18, col::text, true);
+            ui::text("tra " + std::to_string(w.days_left) + (w.days_left == 1 ? " giorno" : " giorni"), bx + bw * 0.42f, by, 18, col::dim);
+            ui::text("mancano ~" + fmt_duration(w.remaining_minutes), bx + bw * 0.58f, by, 18, col::dim);
+            ui::text_right("servono " + fmt_duration(w.needed_per_day) + " al giorno", bx + bw, by, 18, col::text);
+            by += 26;
+        }
+        DrawRectangle(int(bx), int(by + 2), int(bw), 1, col::line);
+        by += 10;
+        std::string total = "In tutto servono " + fmt_duration(inf.needed_per_day) + " al giorno; negli ultimi 7 giorni ne hai fatti " +
+                            (inf.actual_per_day < 1 ? std::string("0") : fmt_duration(inf.actual_per_day)) + " al giorno.";
+        ui::text(total, bx, by, 18, col::text, true);
+        by += 26;
+        std::string hint = at_max ? "Prezzi al massimo: scendono quando studi più di " + fmt_duration(inf.below_max_at) +
+                                        " al giorno, e tornano normali (" + ui::fmt_num(kBaseExchangeRate, 2) + ") da " +
+                                        fmt_duration(inf.needed_per_day) + " al giorno."
+                          : rate > kBaseExchangeRate + 0.05 ? "Prezzi in salita: tornano normali (" + ui::fmt_num(kBaseExchangeRate, 2) +
+                                                                  ") quando studi " + fmt_duration(inf.needed_per_day) + " al giorno."
+                                                            : "Studi quanto serve o di più: prezzi normali o in calo.";
+        ui::text(hint, bx, by, 17, rc);
+    }
+    if (!app->shop_error.empty()) ui::text(app->shop_error, 44, box.y + bh + 8, 20, col::red);
+
+    float y = box.y + bh + (app->shop_error.empty() ? 16 : 40);
     for (const auto& r : app->shop) {
         Rectangle row{40, y, W - 80, 64};
         ui::panel(row);

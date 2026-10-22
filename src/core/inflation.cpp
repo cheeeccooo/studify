@@ -153,10 +153,27 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
     } catch (const nlohmann::json::exception&) {
     }
     eta.minutes = eta.theory + eta.exercises + eta.correction + eta.boss;
+    double work = eta.theory + eta.exercises;
+    eta.floors = work / kFloorRoomMinutes;
+    eta.floor_minutes = kFloorRoomMinutes * (1 + (work > 0 ? eta.correction / work : 0));
     // Le prime stanze di teoria e di esercizi servono a misurare la velocità: prima la stima è ancora grezza
     eta.calibrated = p.rooms_cleared >= kCalibrationRooms && (eta.exercises <= 0 || p.ex_rooms >= kCalibrationRooms);
     if (rate.per_day >= 5) eta.days = eta.minutes / rate.per_day;
     return eta;
+}
+
+Inflation combine_pressures(std::vector<Pressure> worlds, double actual_per_day) {
+    Inflation in;
+    in.actual_per_day = actual_per_day;
+    for (const auto& p : worlds)
+        if (p.days_left >= 0) in.worlds.push_back(p), in.needed_per_day += p.needed_per_day;
+    std::sort(in.worlds.begin(), in.worlds.end(), [](const Pressure& a, const Pressure& b) { return a.days_left < b.days_left; });
+    if (in.worlds.empty()) return in;
+    // Chi non ha ancora studiato non viene schiacciato: si parte da un ritmo minimo di 20 minuti al giorno
+    in.pressure = std::clamp(in.needed_per_day / std::max(20.0, actual_per_day), 0.5, 4.0);
+    // Il tasso tocca il massimo (5) a pressione (5/2)^(1/0,7): sotto, scende
+    in.below_max_at = in.needed_per_day / std::pow(5.0 / kBaseExchangeRate, 1 / 0.7);
+    return in;
 }
 
 double exchange_rate_for(double pressure) {

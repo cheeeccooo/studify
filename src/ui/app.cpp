@@ -143,19 +143,19 @@ void refresh_worlds(bool force) {
 void refresh_inflation() {
     double now = now_s();
     double actual = study_minutes_last_days(app->log_path, now, 7) / 7.0;
-    Pressure worst;
-    worst.actual_per_day = actual;
+    std::vector<Pressure> worlds;
     for (const auto& w : app->worlds) {
         if (!w.built || w.quick) continue;
         try {
-            Pressure p = world_pressure(load_world(w.dir), load_progress(w.dir), actual, now);
-            if (p.days_left >= 0 && (worst.days_left < 0 || p.pressure > worst.pressure)) worst = p;
+            // Il world aperto ha i progressi in memoria, più freschi di quelli su disco
+            bool open = app->has_world && app->world.dir == w.dir;
+            worlds.push_back(world_pressure(open ? app->world : load_world(w.dir), open ? app->progress : load_progress(w.dir), actual, now));
         } catch (const std::exception&) {
         }
     }
-    app->pressure = worst;
-    if (app->settings.auto_rate) app->profile.exchange_rate = exchange_rate_for(worst.pressure);
-    app->game.coin_multiplier = coin_multiplier_for(worst.pressure);
+    app->inflation = combine_pressures(worlds, actual);
+    if (app->settings.auto_rate) app->profile.exchange_rate = exchange_rate_for(app->inflation.pressure);
+    app->game.coin_multiplier = coin_multiplier_for(app->inflation.pressure);
 }
 
 void go(Screen s) {
