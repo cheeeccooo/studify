@@ -333,6 +333,7 @@ bool reset_world_progress(const std::string& dir, std::string* error) {
     WorldProgress fresh;
     fresh.speed = old.speed;
     fresh.speed_minutes = old.speed_minutes;
+    fresh.theory_samples = old.theory_samples;
     fresh.ex_speed = old.ex_speed;
     fresh.correction_speed = old.correction_speed;
     fresh.rooms_cleared = old.rooms_cleared;
@@ -691,7 +692,7 @@ int main() {
         } else if (d.rfind("detail:", 0) == 0) {
             app->detail_dir = app->root + "/worlds/" + d.substr(7);
             app->screen = Screen::WorldDetail;
-            // STUDIFY_TOPIC=<id>: il pannello dell'argomento; STUDIFY_PLACEMENT=<id>[:corretto]: il test d'ingresso
+            // STUDIFY_TOPIC=<id>: il pannello dell'argomento; STUDIFY_PLACEMENT=<id>[:corretto]: la valutazione delle conoscenze
             // STUDIFY_FLOORS=<1-4>: la scelta dei piani aperta, con quella scelta
             if (const char* f = std::getenv("STUDIFY_FLOORS"))
                 app->floors_for = app->detail_dir, app->floors_pick = std::clamp(std::atoi(f), 1, 4);

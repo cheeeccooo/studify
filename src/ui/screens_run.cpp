@@ -128,6 +128,9 @@ bool draw_room_reader(double now) {
         app->room_view_key = key;
         ui::pdf_open(app->room_view, pdf, seg.first - 1, seg.first - 1, seg.last - 1);
     }
+    // L'obiettivo può cambiare a stanza aperta (il Dado): cornice e traguardo lo seguono, la pagina letta resta
+    app->room_view.hl_from = seg.first - 1;
+    app->room_view.hl_to = seg.last - 1;
 
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;

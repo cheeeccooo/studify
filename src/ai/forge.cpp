@@ -621,14 +621,31 @@ PlacementTest placement_from_json(const json& j) {
 } // namespace
 
 std::optional<PlacementTest> load_placement(const std::string& world_dir, const std::string& topic) {
-    fs::path p = fs::path(world_dir) / "tests" / (topic + ".json");
+    fs::path dir = fs::path(world_dir) / "tests", p = dir / (topic + ".json");
     if (!fs::exists(p)) return std::nullopt;
     try {
-        PlacementTest t = placement_from_json(json::parse(read_text(p)));
+        json j = json::parse(read_text(p));
+        PlacementTest t = placement_from_json(j);
+        if (j.value("latex", false) && fs::exists(dir / (topic + "_domande.pdf")) && fs::exists(dir / (topic + "_soluzioni.pdf"))) {
+            t.questions_pdf = (dir / (topic + "_domande.pdf")).string();
+            t.solutions_pdf = (dir / (topic + "_soluzioni.pdf")).string();
+        }
         if (t.ok) return t;
     } catch (const std::exception&) {
     }
     return std::nullopt;
+}
+
+void archive_placement(const std::string& world_dir, const std::string& topic) {
+    fs::path dir = fs::path(world_dir) / "tests", done = dir / "fatte";
+    std::error_code ec;
+    fs::create_directories(done, ec);
+    std::time_t t = std::time(nullptr);
+    char stamp[32];
+    std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", std::localtime(&t));
+    for (const char* suffix : {".json", "_domande.pdf", "_soluzioni.pdf", "_domande.tex", "_soluzioni.tex"})
+        if (fs::exists(dir / (topic + suffix)))
+            fs::rename(dir / (topic + suffix), done / (topic + "_" + stamp + suffix), ec);
 }
 
 PlacementTest generate_placement(const std::string& root, const World& world, const Settings& settings, const std::string& topic) {
@@ -648,6 +665,23 @@ PlacementTest generate_placement(const std::string& root, const World& world, co
         }
         for (const auto& [src, r] : ranges)
             pages += "- `" + src + "`, pagine " + std::to_string(r.first) + "-" + std::to_string(r.second) + "\n";
+        // Una valutazione vecchia (in testo semplice) si mette da parte; le domande già fatte non si ripetono
+        if (fs::exists(dir / (topic + ".json"))) archive_placement(world.dir, topic);
+        std::string previous;
+        std::error_code ec;
+        if (fs::exists(dir / "fatte", ec))
+            for (const auto& e : fs::directory_iterator(dir / "fatte", ec)) {
+                std::string name = e.path().filename().string();
+                if (name.rfind(topic + "_", 0) != 0 || e.path().extension() != ".json") continue;
+                try {
+                    for (const auto& q : json::parse(read_text(e.path())).value("questions", json::array()))
+                        previous += "- " + q.value("text", std::string()) + "\n";
+                } catch (const std::exception&) {
+                }
+            }
+        if (!previous.empty())
+            previous = "## Domande già fatte in valutazioni precedenti\n\nNon ripeterle: verifica le stesse capacità con domande "
+                       "diverse (altri numeri, altri casi, altri trabocchetti).\n\n" + previous;
         auto schemas = json::parse(read_text(fs::path(root) / "data" / "demiurge" / "schemas.json"));
         AgentCall call;
         call.tag = "test_" + topic;
@@ -656,7 +690,8 @@ PlacementTest generate_placement(const std::string& root, const World& world, co
                             {"AGENT", world.quick ? "l'Enigmista" : "il Demiurgo"}, {"TOPIC", t ? t->title : topic},
                             {"HOW_ASKED", world.quick ? "" : " e come lo chiede il professore"},
                             {"WHICH_MATTER", world.quick ? "" : ", soprattutto quelle che escono all'esame"},
-                            {"CAPABILITIES", caps.empty() ? "(nessuna)" : caps}, {"PAGES", pages.empty() ? "(nessuna)" : pages}});
+                            {"CAPABILITIES", caps.empty() ? "(nessuna)" : caps}, {"PAGES", pages.empty() ? "(nessuna)" : pages},
+                            {"PREVIOUS", previous}});
         call.schema = schemas.at("placement");
         call.model = settings.model_think;
         call.read_dirs = {world.dir};
@@ -673,8 +708,24 @@ PlacementTest generate_placement(const std::string& root, const World& world, co
             return res;
         }
         res = placement_from_json(r.output);
-        if (!res.ok) res.error = "Il test è vuoto";
-        else write_text(dir / (topic + ".json"), r.output.dump(1));
+        if (!res.ok) {
+            res.error = "La valutazione è vuota";
+            return res;
+        }
+        // Domande e soluzioni compilate, una per pagina
+        std::vector<std::string> qb, sb;
+        for (const auto& q : res.questions) {
+            qb.push_back(q.text);
+            sb.push_back((q.vf ? std::string("\\textbf{") + (q.answer ? "Vero" : "Falso") + ".}\\par\\smallskip\n" : std::string()) + q.solution);
+        }
+        const std::string fallback = "\\textit{Questo testo non si compila in LaTeX.}";
+        json out = r.output;
+        if (compile_latex_blocks(dir, topic + "_domande", qb, fallback) && compile_latex_blocks(dir, topic + "_soluzioni", sb, fallback)) {
+            out["latex"] = true;
+            res.questions_pdf = (dir / (topic + "_domande.pdf")).string();
+            res.solutions_pdf = (dir / (topic + "_soluzioni.pdf")).string();
+        }
+        write_text(dir / (topic + ".json"), out.dump(1));
     } catch (const std::exception& e) {
         res.error = e.what();
     }

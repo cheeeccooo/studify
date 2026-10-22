@@ -115,16 +115,29 @@ struct ExStat {
     double last = 0;
 };
 
-// Un argomento si può segnare come già studiato (dichiarato) o verificarlo col test d'ingresso.
+// Una stanza di teoria finita: quanto ci si è messo rispetto alla stima del Demiurgo, e su quali argomenti
+struct TheorySample {
+    double ratio = 1;    // minuti reali / minuti stimati dal Demiurgo (senza correzioni)
+    double minutes = 0;  // minuti reali
+    std::map<std::string, double> topics; // argomento -> quota della stanza (0..1)
+};
+
+// Un argomento si può segnare come già studiato (dichiarato) o verificarlo con la valutazione delle conoscenze.
 enum TopicMark { kMarkNone = 0, kMarkDeclared = 1, kMarkVerified = 2 };
+// Il miglior esito della valutazione di un argomento: stella (superata, almeno il 60%) o diamante (tutto giusto)
+enum EvalBadge { kBadgeNone = 0, kBadgeStar = 1, kBadgeDiamond = 2 };
+constexpr double kEvalPass = 0.6;
 
 // Progresso del giocatore su un world. La teoria si legge in ordine (next_page è il segno di lettura), ma gli
 // argomenti già studiati si saltano e quelli deboli tornano come ripasso.
 struct WorldProgress {
     int next_page = 0;
     int rooms_cleared = 0;
-    std::array<double, 5> speed{1, 1, 1, 1, 1}; // minuti reali / minuti stimati, per difficoltà
-    std::array<double, 5> speed_minutes{};      // minuti letti davvero per difficoltà: su cosa si basa speed
+    // Teoria: le ultime stanze (le più recenti in fondo). Da qui viene la velocità di lettura (theory_speed).
+    std::vector<TheorySample> theory_samples;
+    // Modello di prima (velocità per difficoltà): serve solo finché non ci sono stanze nuove
+    std::array<double, 5> speed{1, 1, 1, 1, 1};
+    std::array<double, 5> speed_minutes{};
     // Esercizi e quesiti: esito dell'ultimo tentativo (true = giusto)
     std::map<std::string, bool> exercises;
     double ex_speed = 1.0; // come speed, per gli esercizi
@@ -135,6 +148,7 @@ struct WorldProgress {
     bool demiurge_defeated = false; // platino
     // Modello delle conoscenze
     std::map<std::string, int> topic_marks;      // argomento -> TopicMark
+    std::map<std::string, int> eval_badges;      // argomento -> EvalBadge (il migliore ottenuto: non si perde)
     std::map<std::string, double> review;        // argomenti da ripassare -> da quando
     std::map<std::string, CapMastery> mastery;   // capacità -> padronanza
     std::map<std::string, ExStat> ex_stats;      // esercizio -> storico
@@ -149,15 +163,16 @@ constexpr int kCalibrationRooms = 3;
 World load_world(const std::string& dir);
 std::vector<std::string> list_worlds(const std::string& worlds_root);
 
-// Velocità personale su una difficoltà: quella misurata, o, se quella difficoltà non è ancora stata letta, la media
-// delle altre pesata sui minuti letti (1 se non si è letto niente)
-double page_speed(const WorldProgress& p, int difficulty);
+// Velocità di lettura (minuti reali / minuti stimati) su un argomento: la velocità generale, cioè la media geometrica
+// dei rapporti delle ultime stanze con le più recenti che pesano di più, per un fattore dell'argomento (quanto ci si
+// è messo lì rispetto alla velocità generale, prudente finché le stanze sono poche). Vuoto: solo la generale.
+double theory_speed(const WorldProgress& p, const std::string& topic = "");
 // Tempo largo concesso per correggere un esercizio: 5 minuti per ogni vero/falso e 8 per ogni domanda aperta (almeno 5),
 // 12 se si corregge sul PDF originale delle soluzioni
 double exercise_correction_minutes(const Exercise& e);
 // Minuti stimati per le pagine [from, to), corretti con la velocità personale.
 double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to);
-// Aggiorna la velocità personale dopo una stanza: actual_minutes reali per le pagine [from, to).
+// Registra una stanza di teoria: actual_minutes reali per le pagine [from, to).
 void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes);
 
 struct TopicProgress {
@@ -166,6 +181,7 @@ struct TopicProgress {
     int done = 0;
     int total = 0;
     int mark = kMarkNone; // dichiarato o verificato
+    int badge = kBadgeNone; // stella o diamante della valutazione
     bool review = false;  // da ripassare
     double mastery = -1;  // media delle sue capacità provate (-1: nessuna)
 };
@@ -196,10 +212,22 @@ double exam_weight(const World& w, const std::string& capability);
 // Registra l'esito di un esercizio: progresso, storico, padronanza delle capacità e rete di sicurezza (un
 // argomento che va male diventa da ripassare). Ritorna gli argomenti appena diventati da ripassare.
 std::vector<std::string> record_exercise(const World& w, WorldProgress& p, const Exercise& e, bool ok, double now);
-// Esito di una domanda del test d'ingresso (solo padronanza)
+// Esito di una domanda della valutazione delle conoscenze (solo padronanza)
 void record_capability(WorldProgress& p, const std::string& capability, bool ok, double now);
 // Segna un argomento (kMarkNone toglie il segno). Verificato vale anche per il platino.
 void mark_topic(WorldProgress& p, const std::string& topic, int mark);
+int eval_badge(const WorldProgress& p, const std::string& topic);
+// Le pagine dell'argomento sono tutte lette nelle stanze di teoria
+bool topic_read(const World& w, const WorldProgress& p, const std::string& topic);
+// Esito di una valutazione delle conoscenze (frazione di risposte giuste):
+// - almeno il 60%: superata, stella (diamante con tutto giusto; si tiene la migliore), l'argomento è verificato
+//   (vale per il platino) e non è più da ripassare;
+// - sotto: su un argomento studiato (letto o verificato) si propone il ripasso; su uno solo dichiarato, dal 40% un
+//   ripasso veloce, sotto il segno si toglie. L'icona già guadagnata resta.
+enum class EvalOutcome { Passed, Review, QuickReview, Unmarked, ToStudy };
+EvalOutcome record_evaluation(const World& w, WorldProgress& p, const std::string& topic, double fraction, double now);
+// Azzera valutazione: niente segno, niente icona, niente ripasso
+void reset_evaluation(WorldProgress& p, const std::string& topic);
 // Pagine da rileggere per un argomento da ripassare: quelle delle sue capacità deboli, o tutte
 std::vector<int> review_pages(const World& w, const WorldProgress& p, const std::string& topic);
 // Capacità che escono all'esame, che lo studente sbaglia (almeno 3 tentativi, padronanza sotto 0,4) e su cui
@@ -222,6 +250,7 @@ struct Platinum {
     int exercises_done = 0, exercises_total = 0; // tutti gli esercizi originali in scope
     int exams_done = 0, exams_total = 0;         // tutti i quesiti d'esame in scope
     int caps_trained = 0, caps_total = 0;        // capacità allenate almeno una volta
+    int diamonds = 0, topics_total = 0;          // argomenti valutati con tutto giusto (servono tutti per il Dead God)
     bool demiurge_unlocked = false;              // il boss finale si può affrontare
     bool platinum = false;                       // boss finale sconfitto
     bool dead_god = false;                       // platino e tutto il materiale giusto

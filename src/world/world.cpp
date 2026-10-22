@@ -138,38 +138,75 @@ double exercise_correction_minutes(const Exercise& e) {
     return std::max(5.0, m);
 }
 
-double page_speed(const WorldProgress& p, int difficulty) {
-    int d = std::clamp(difficulty, 1, 5) - 1;
-    if (p.speed_minutes[size_t(d)] > 0) return p.speed[size_t(d)];
-    double minutes = 0, weighted = 0;
-    for (size_t k = 0; k < 5; ++k) minutes += p.speed_minutes[k], weighted += p.speed_minutes[k] * p.speed[k];
-    return minutes > 0 ? weighted / minutes : p.speed[size_t(d)];
+namespace {
+
+constexpr size_t kTheorySamples = 30;   // stanze tenute
+constexpr double kRecency = 0.75;       // ogni stanza più vecchia pesa il 75% della successiva
+constexpr double kTopicPrior = 1.0;     // "stanze" di fiducia nella velocità generale, per il fattore di un argomento
+
+// Peso di un campione: più recente pesa di più, e una stanza brevissima conta meno
+double sample_weight(const WorldProgress& p, size_t i) {
+    double age = double(p.theory_samples.size() - 1 - i);
+    return std::pow(kRecency, age) * std::clamp(p.theory_samples[i].minutes / 20.0, 0.25, 1.5);
+}
+
+double general_speed(const WorldProgress& p) {
+    if (p.theory_samples.empty()) {
+        // Salvataggi di prima: la media delle vecchie velocità per difficoltà, pesata sui minuti letti
+        double minutes = 0, weighted = 0;
+        for (size_t k = 0; k < 5; ++k) minutes += p.speed_minutes[k], weighted += p.speed_minutes[k] * p.speed[k];
+        return minutes > 0 ? weighted / minutes : 1.0;
+    }
+    double sum = 0, weights = 0;
+    for (size_t i = 0; i < p.theory_samples.size(); ++i) {
+        double w = sample_weight(p, i);
+        sum += w * std::log(p.theory_samples[i].ratio);
+        weights += w;
+    }
+    return std::exp(sum / weights);
+}
+
+} // namespace
+
+double theory_speed(const WorldProgress& p, const std::string& topic) {
+    double g = general_speed(p);
+    if (topic.empty()) return g;
+    double sum = 0, weights = 0;
+    for (size_t i = 0; i < p.theory_samples.size(); ++i) {
+        auto it = p.theory_samples[i].topics.find(topic);
+        if (it == p.theory_samples[i].topics.end()) continue;
+        double w = sample_weight(p, i) * it->second;
+        sum += w * std::log(p.theory_samples[i].ratio / g);
+        weights += w;
+    }
+    return g * std::exp(sum / (weights + kTopicPrior));
 }
 
 double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to) {
     double sum = 0;
-    for (int i = from; i < to && i < int(w.pages.size()); ++i) sum += w.pages[i].est_minutes * page_speed(p, w.pages[i].difficulty);
+    std::map<std::string, double> speed; // per argomento, calcolata una volta
+    for (int i = std::max(0, from); i < to && i < int(w.pages.size()); ++i) {
+        const Page& pg = w.pages[size_t(i)];
+        auto it = speed.find(pg.topic);
+        if (it == speed.end()) it = speed.emplace(pg.topic, theory_speed(p, pg.topic)).first;
+        sum += pg.est_minutes * it->second;
+    }
     return sum;
 }
 
 void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes) {
-    double expected = adjusted_minutes(w, p, from, to);
-    if (expected <= 0 || actual_minutes <= 0) return;
-    double ratio = std::clamp(actual_minutes / expected, 0.25, 4.0);
-
-    // Ogni difficoltà si sposta in proporzione al peso che aveva nella stanza. Una difficoltà letta per la prima
-    // volta parte dalla velocità che le si attribuiva (la media delle altre), non da 1.
-    std::array<double, 5> eff{}, share{};
-    for (int d = 0; d < 5; ++d) eff[size_t(d)] = page_speed(p, d + 1);
-    for (int i = from; i < to && i < int(w.pages.size()); ++i)
-        share[size_t(w.pages[i].difficulty - 1)] += w.pages[i].est_minutes * eff[size_t(w.pages[i].difficulty - 1)];
-    double alpha = p.rooms_cleared < kCalibrationRooms ? 0.6 : 0.3;
-    for (int d = 0; d < 5; ++d) {
-        double weight = share[size_t(d)] / expected;
-        if (weight <= 0) continue;
-        p.speed[size_t(d)] = std::clamp(eff[size_t(d)] * (1 + alpha * weight * (ratio - 1)), 0.3, 4.0);
-        p.speed_minutes[size_t(d)] += actual_minutes * weight;
+    double raw = 0;
+    TheorySample s;
+    for (int i = std::max(0, from); i < to && i < int(w.pages.size()); ++i) {
+        raw += w.pages[size_t(i)].est_minutes;
+        s.topics[w.pages[size_t(i)].topic] += w.pages[size_t(i)].est_minutes;
     }
+    if (raw <= 0 || actual_minutes <= 0) return;
+    for (auto& [t, m] : s.topics) m /= raw;
+    s.ratio = std::clamp(actual_minutes / raw, 0.25, 4.0);
+    s.minutes = actual_minutes;
+    p.theory_samples.push_back(s);
+    if (p.theory_samples.size() > kTheorySamples) p.theory_samples.erase(p.theory_samples.begin());
 }
 
 std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p) {
@@ -229,8 +266,8 @@ double Platinum::platinum_progress() const {
 
 double Platinum::total() const {
     // Il Demiurgo vale come un elemento: senza di lui non si arriva al 100%
-    int done = pages_done + exercises_done + exams_done + (platinum ? 1 : 0);
-    int all = pages_total + exercises_total + exams_total + 1;
+    int done = pages_done + exercises_done + exams_done + diamonds + (platinum ? 1 : 0);
+    int all = pages_total + exercises_total + exams_total + topics_total + 1;
     return double(done) / all;
 }
 
@@ -263,9 +300,11 @@ Platinum platinum(const World& w, const WorldProgress& p) {
     // Con un set essenziale il boss finale si sblocca finendolo; senza (world vecchi) con ogni capacità allenata
     pl.demiurge_unlocked = pl.pages_done == pl.pages_total &&
                            (pl.core_total > 0 ? pl.core_done == pl.core_total : pl.caps_trained == pl.caps_total);
+    // Dead God: anche il diamante su ogni argomento
+    for (const auto& t : w.topics) pl.topics_total++, pl.diamonds += eval_badge(p, t.id) == kBadgeDiamond;
     pl.platinum = p.demiurge_defeated;
     pl.dead_god = pl.platinum && pl.exercises_done == pl.exercises_total && pl.exams_done == pl.exams_total &&
-                  pl.pages_done == pl.pages_total;
+                  pl.pages_done == pl.pages_total && pl.diamonds == pl.topics_total;
     return pl;
 }
 
@@ -281,6 +320,7 @@ std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p
             tp.id = page.topic;
             tp.title = t ? t->title : (page.topic.empty() ? "Senza argomento" : page.topic);
             tp.mark = topic_mark(p, page.topic);
+            tp.badge = eval_badge(p, page.topic);
             tp.review = p.review.count(page.topic) > 0;
             out.push_back(tp);
             it = index.emplace(page.topic, out.size() - 1).first;

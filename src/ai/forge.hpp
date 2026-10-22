@@ -56,8 +56,9 @@ GradeResult grade_exam(const std::string& root, const std::string& world_dir, co
                        const std::string& prova_pdf, const std::string& soluzioni_pdf, const std::vector<std::string>& labels,
                        const std::vector<int>& points, const std::vector<std::string>& files);
 
-// Test d'ingresso su un argomento (DESIGN.md §3.8): poche domande del Demiurgo per verificare che lo studente
-// lo sappia già. Si scrive una volta e resta in <world>/tests/<argomento>.json.
+// Valutazione delle conoscenze su un argomento (DESIGN.md §3.8): poche domande del Demiurgo per verificare che lo
+// studente lo sappia. Resta in <world>/tests/<argomento>.json finché non la si fa; poi va in tests/fatte/ e la volta
+// dopo se ne scrive una nuova, con domande diverse. Testi e soluzioni sono in LaTeX, compilati in due PDF.
 struct PlacementQuestion {
     std::string text, capability, solution;
     bool vf = false, answer = false;
@@ -65,12 +66,15 @@ struct PlacementQuestion {
 struct PlacementTest {
     bool ok = false;
     std::vector<PlacementQuestion> questions;
+    std::string questions_pdf, solutions_pdf; // una domanda (soluzione) per pagina; vuoti: testo semplice (test vecchi)
     std::string error;
     bool limited = false;
 };
 std::optional<PlacementTest> load_placement(const std::string& world_dir, const std::string& topic);
 // Bloccante: va chiamata in un thread.
 PlacementTest generate_placement(const std::string& root, const World& world, const Settings& settings, const std::string& topic);
+// Valutazione fatta: si archivia, così la prossima è nuova
+void archive_placement(const std::string& world_dir, const std::string& topic);
 
 // Cosa forgiare: la prova del Demiurgo, quella dell'Enigmista, o un lotto di esercizi AGGIUNTI
 // per le lacune del world (in <world>/generated/, aggiunti a world.json).

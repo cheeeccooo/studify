@@ -99,7 +99,7 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
     eta.rate = rate;
     if (p.demiurge_defeated) return eta;
     // Teoria: le pagine ancora da leggere, con la velocità misurata su ogni difficoltà. Gli argomenti segnati come già
-    // studiati non si rileggono: per il platino basta il loro test d'ingresso (5-10 minuti).
+    // studiati non si rileggono: per il platino basta la loro valutazione (5-10 minuti).
     std::set<std::string> to_test;
     for (int i = 0; i < int(w.pages.size()); ++i) {
         if (page_counts(w, p, i)) continue;

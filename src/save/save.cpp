@@ -121,12 +121,19 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"rooms_cleared", p.rooms_cleared},
                   {"speed", p.speed},
                   {"speed_minutes", p.speed_minutes},
+                  {"theory_samples", [&] {
+                       json a = json::array();
+                       for (const auto& s : p.theory_samples)
+                           a.push_back({{"ratio", s.ratio}, {"minutes", s.minutes}, {"topics", s.topics}});
+                       return a;
+                   }()},
                   {"exercises", p.exercises},
                   {"ex_speed", p.ex_speed},
                   {"ex_rooms", p.ex_rooms},
                   {"correction_speed", p.correction_speed},
                   {"demiurge_defeated", p.demiurge_defeated},
                   {"topic_marks", p.topic_marks},
+                  {"eval_badges", p.eval_badges},
                   {"review", p.review},
                   {"mastery", mastery},
                   {"ex_stats", stats},
@@ -144,18 +151,22 @@ WorldProgress load_progress(const std::string& world_dir) {
     if (j->contains("speed_minutes")) p.speed_minutes = (*j)["speed_minutes"].get<std::array<double, 5>>();
     else // salvataggi di prima: una velocità diversa da 1 è stata misurata
         for (size_t d = 0; d < 5; ++d) p.speed_minutes[d] = p.speed[d] != 1.0 ? 1.0 : 0.0;
+    for (const auto& s : j->value("theory_samples", json::array()))
+        p.theory_samples.push_back({s.value("ratio", 1.0), s.value("minutes", 0.0), s.value("topics", std::map<std::string, double>{})});
     p.exercises = j->value("exercises", std::map<std::string, bool>{});
     p.ex_speed = j->value("ex_speed", 1.0);
     p.ex_rooms = j->value("ex_rooms", 0);
     p.correction_speed = j->value("correction_speed", 0.5);
     p.demiurge_defeated = j->value("demiurge_defeated", false);
     p.topic_marks = j->value("topic_marks", std::map<std::string, int>{});
+    p.eval_badges = j->value("eval_badges", std::map<std::string, int>{});
     p.review = j->value("review", std::map<std::string, double>{});
-    for (const auto& [id, m] : j->value("mastery", json::object()).items())
-        p.mastery[id] = {m.value("score", 0.5), m.value("attempts", 0), m.value("last", 0.0)};
+    // Le copie vanno tenute in una variabile: items() di un temporaneo si riferisce a un oggetto già distrutto
+    const json mastery = j->value("mastery", json::object()), stats = j->value("ex_stats", json::object());
+    for (const auto& [id, m] : mastery.items()) p.mastery[id] = {m.value("score", 0.5), m.value("attempts", 0), m.value("last", 0.0)};
     p.auto_gaps_at = j->value("auto_gaps_at", 0.0);
     p.next_key = j->value("next_key", std::string());
-    for (const auto& [id, s] : j->value("ex_stats", json::object()).items())
+    for (const auto& [id, s] : stats.items())
         p.ex_stats[id] = {s.value("attempts", 0), s.value("streak", 0), s.value("last", 0.0)};
     return p;
 }

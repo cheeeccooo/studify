@@ -1,5 +1,6 @@
 // Test delle regole della run: il tempo è iniettato, quindi si simulano ore in microsecondi.
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <cstdio>
 #include <cstdlib>
@@ -7,6 +8,7 @@
 
 #include "core/inflation.hpp"
 #include "core/run.hpp"
+#include "save/save.hpp"
 
 using namespace st;
 
@@ -732,7 +734,7 @@ static void test_hardcore_rooms() {
     b.keep_hardcore = true;
     CHECK(a.enter() && b.enter());
     CHECK(b.g.run.room.hardcore && !a.g.run.room.hardcore);
-    CHECK(near(b.g.run.room.hidden_seconds, a.g.run.room.hidden_seconds * 0.7, 1e-3));
+    CHECK(near(b.g.run.room.hidden_seconds, a.g.run.room.hidden_seconds * 0.7, 1.0)); // a secondi interi
     RoomResult ra = clear_room(a.g, a.t + 20 * 60), rb = clear_room(b.g, b.t + 20 * 60);
     CHECK(rb.tokens == ra.tokens + 1);
     CHECK(near(rb.score_gain, ra.score_gain * 1.5, 1e-6));
@@ -1145,8 +1147,35 @@ static void test_platinum_and_dead_god() {
     for (const auto& e : f.world.exercises)
         if (!e.generated) f.progress.exercises[e.id] = true;
     pl = platinum(f.world, f.progress);
+    CHECK(!pl.dead_god); // mancano i diamanti delle valutazioni
+    for (const auto& t : f.world.topics) f.progress.eval_badges[t.id] = kBadgeDiamond;
+    pl = platinum(f.world, f.progress);
     CHECK(pl.dead_god);
     CHECK(near(pl.total(), 1));
+}
+
+// Valuta conoscenze: stella dal 60%, diamante con tutto giusto, l'icona non si perde, il ripasso se va male
+static void test_evaluation_badges() {
+    Fixture f;
+    double now = 1e9;
+    WorldProgress& p = f.progress;
+    // Argomento letto nelle stanze: superato con il 70% è una stella
+    p.next_page = int(f.world.pages.size());
+    CHECK(record_evaluation(f.world, p, "t1", 0.7, now) == EvalOutcome::Passed);
+    CHECK(eval_badge(p, "t1") == kBadgeStar && topic_mark(p, "t1") == kMarkVerified);
+    CHECK(record_evaluation(f.world, p, "t1", 1.0, now) == EvalOutcome::Passed);
+    CHECK(eval_badge(p, "t1") == kBadgeDiamond);
+    // Una valutazione andata male non toglie il diamante, ma propone il ripasso
+    CHECK(record_evaluation(f.world, p, "t1", 0.3, now) == EvalOutcome::Review);
+    CHECK(eval_badge(p, "t1") == kBadgeDiamond && p.review.count("t1"));
+    // Azzera valutazione: niente segno, icona o ripasso
+    reset_evaluation(p, "t1");
+    CHECK(eval_badge(p, "t1") == kBadgeNone && topic_mark(p, "t1") == kMarkNone && !p.review.count("t1"));
+    // Argomento solo dichiarato: sotto il 40% il segno si toglie, dal 40% ripasso veloce
+    WorldProgress q;
+    mark_topic(q, "t1", kMarkDeclared);
+    CHECK(record_evaluation(f.world, q, "t1", 0.5, now) == EvalOutcome::QuickReview);
+    CHECK(record_evaluation(f.world, q, "t1", 0.2, now) == EvalOutcome::Unmarked && topic_mark(q, "t1") == kMarkNone);
 }
 
 // Mette il giocatore su un nodo costruito a mano, scelto subito dall'ingresso del piano
@@ -1378,11 +1407,11 @@ static void test_platinum_eta_is_adaptive() {
     for (int i = 0; i < 10; ++i) w.pages.push_back({"a.pdf", i + 11, "t2", 5, 6.0, {}, ""}); // difficoltà 5, mai letta
     WorldProgress p;
     p.rooms_cleared = kCalibrationRooms;
-    // Pagine di difficoltà 2 lette sempre in metà del tempo atteso: la velocità scende, e vale anche per la 5 mai letta
-    for (int k = 0; k < 8; ++k) update_speed(w, p, 0, 2, adjusted_minutes(w, p, 0, 2) * 0.5);
-    double s2 = page_speed(p, 2);
-    CHECK(s2 < 0.7);
-    CHECK(near(page_speed(p, 5), s2)); // stessa velocità: è l'unica misurata
+    // Pagine di t1 lette sempre in metà del tempo stimato: la velocità è 0,5, e vale anche per t2 mai letto
+    for (int k = 0; k < 4; ++k) update_speed(w, p, 0, 2, 12 * 0.5);
+    double s2 = theory_speed(p, "t1");
+    CHECK(near(s2, 0.5));
+    CHECK(near(theory_speed(p, "t2"), 0.5));
     PlatinumEta e = platinum_eta(w, p, StudyRate{60, true});
     CHECK(near(e.theory, 120 * s2));  // 20 pagine da 6 minuti, alla velocità misurata
     CHECK(near(e.boss, 150));
@@ -1461,6 +1490,46 @@ static void test_weighted_pace_and_cap() {
     Pressure b = a;
     a.needed_per_day = b.needed_per_day = 60;
     CHECK(near(combine_pressures({a, b}, 60).pressure, 2));
+}
+
+// Velocità di lettura: si adatta in fretta e impara quanto è denso ogni argomento
+static void test_theory_speed_adapts() {
+    World w;
+    w.topics = {{"t1", "Uno", {}}, {"t2", "Due", {}}};
+    for (int i = 0; i < 6; ++i) w.pages.push_back({"a.pdf", i + 1, "t1", 3, 8.0, {}, ""});
+    for (int i = 0; i < 6; ++i) w.pages.push_back({"a.pdf", i + 7, "t2", 3, 8.0, {}, ""});
+    WorldProgress p;
+    // t1 scorrevole (come stimato), t2 denso: il doppio del tempo
+    update_speed(w, p, 0, 3, 24);
+    update_speed(w, p, 3, 6, 24);
+    CHECK(near(theory_speed(p), 1));
+    update_speed(w, p, 6, 9, 48);
+    // Dopo una sola stanza lenta la stima di t2 è già ben sopra 1, più della velocità generale
+    double t2 = theory_speed(p, "t2"), g = theory_speed(p);
+    CHECK(g > 1.2 && t2 > g && t2 < 2);
+    CHECK(theory_speed(p, "t1") < g);
+    CHECK(near(adjusted_minutes(w, p, 9, 12), 24 * t2)); // le prossime pagine di t2
+    update_speed(w, p, 9, 12, 48);
+    CHECK(theory_speed(p, "t2") > t2); // e più ci si legge, più si avvicina a 2
+}
+
+// Salvare e ricaricare i progressi non perde niente (padronanza e storico degli esercizi compresi)
+static void test_progress_roundtrip() {
+    std::string dir = "/tmp/studify-test-progress";
+    std::filesystem::create_directories(dir);
+    WorldProgress p;
+    p.mastery["c1"] = {0.8, 4, 123};
+    p.mastery["c2"] = {0.3, 2, 456};
+    p.ex_stats["e1"] = {3, 2, 789};
+    p.eval_badges["t1"] = kBadgeDiamond;
+    p.theory_samples.push_back({1.5, 30, {{"t1", 1.0}}});
+    save_progress(dir, p);
+    WorldProgress q = load_progress(dir);
+    CHECK(q.mastery.size() == 2 && near(q.mastery["c1"].score, 0.8) && q.mastery["c2"].attempts == 2);
+    CHECK(q.ex_stats.size() == 1 && q.ex_stats["e1"].streak == 2);
+    CHECK(q.eval_badges["t1"] == kBadgeDiamond);
+    CHECK(q.theory_samples.size() == 1 && near(q.theory_samples[0].ratio, 1.5) && near(q.theory_samples[0].topics["t1"], 1));
+    std::filesystem::remove_all(dir);
 }
 
 static void test_tokens_follow_study_time() {
@@ -1553,6 +1622,9 @@ int main() {
     test_platinum_eta_is_adaptive();
     test_correction_speed_is_measured();
     test_weighted_pace_and_cap();
+    test_theory_speed_adapts();
+    test_evaluation_badges();
+    test_progress_roundtrip();
     test_penalty_curve();
     test_room_page_wise_and_score();
     test_half_heart_per_hidden_interval();

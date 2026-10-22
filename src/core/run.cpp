@@ -901,7 +901,8 @@ RoomKind decide_kind(const Game& g, const Node& n, bool& boss) {
 void build_room(Game& g, Room& room, Rng& rng, double now) {
     Run& r = g.run;
     double lap_scale = 1.0 + 0.15 * r.lap;
-    double random_factor = rng.range(0.85, 1.30) * std::max(0.8, 1.0 - 0.05 * r.lap);
+    // Il margine sulla stima: in media il 17% in più, così il tempo si batte in circa 3 stanze su 4
+    double random_factor = rng.range(0.95, 1.40) * std::max(0.8, 1.0 - 0.05 * r.lap);
     std::vector<int> exams = available_exercises(*g.world, *g.progress, "quesito_esame");
     std::vector<int> exercises = available_exercises(*g.world, *g.progress, "esercizio");
     std::vector<int> any = available_exercises(*g.world, *g.progress);
@@ -957,6 +958,8 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
     room.hidden_seconds = room.kind == RoomKind::Lives ? 0 : est * 60.0 * (calibration ? 1.4 : random_factor);
     if (room.hardcore) room.hidden_seconds *= 0.7;
     if (r.has("occhio_diavolo")) room.hidden_seconds *= 1.15;
+    // A secondi interi: il conto alla rovescia del prossimo mezzo cuore scatta insieme al cronometro della stanza
+    room.hidden_seconds = std::round(room.hidden_seconds);
 }
 
 } // namespace

@@ -49,6 +49,51 @@ std::vector<std::string> exercise_topics(const World& w, const Exercise& e) {
     return out;
 }
 
+int eval_badge(const WorldProgress& p, const std::string& topic) {
+    auto it = p.eval_badges.find(topic);
+    return it == p.eval_badges.end() ? kBadgeNone : it->second;
+}
+
+bool topic_read(const World& w, const WorldProgress& p, const std::string& topic) {
+    bool any = false;
+    for (int i = 0; i < int(w.pages.size()); ++i) {
+        if (w.pages[size_t(i)].topic != topic) continue;
+        any = true;
+        if (i >= p.next_page) return false;
+    }
+    return any;
+}
+
+EvalOutcome record_evaluation(const World& w, WorldProgress& p, const std::string& topic, double fraction, double now) {
+    int mark = topic_mark(p, topic);
+    if (fraction >= kEvalPass - 1e-9) {
+        int badge = fraction >= 1 - 1e-9 ? kBadgeDiamond : kBadgeStar;
+        p.eval_badges[topic] = std::max(eval_badge(p, topic), badge);
+        if (mark != kMarkVerified) mark_topic(p, topic, kMarkVerified);
+        p.review.erase(topic);
+        return EvalOutcome::Passed;
+    }
+    if (topic_read(w, p, topic) || mark == kMarkVerified) {
+        p.review[topic] = now;
+        return EvalOutcome::Review;
+    }
+    if (mark == kMarkDeclared) {
+        if (fraction >= 0.4 - 1e-9) {
+            p.review[topic] = now; // niente lettura completa: solo le pagine di ciò che si è sbagliato
+            return EvalOutcome::QuickReview;
+        }
+        mark_topic(p, topic, kMarkNone);
+        return EvalOutcome::Unmarked;
+    }
+    return EvalOutcome::ToStudy;
+}
+
+void reset_evaluation(WorldProgress& p, const std::string& topic) {
+    mark_topic(p, topic, kMarkNone);
+    p.eval_badges.erase(topic);
+    p.review.erase(topic);
+}
+
 double mastery_of(const WorldProgress& p, const std::string& capability) {
     auto it = p.mastery.find(capability);
     return it == p.mastery.end() ? 0.5 : it->second.score;

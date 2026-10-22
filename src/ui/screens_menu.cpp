@@ -547,6 +547,7 @@ void draw_world_detail(double now) {
     y += 22;
     line("Esercizi", pl.exercises_done, pl.exercises_total, col::gold);
     line("Prove d'esame", pl.exams_done, pl.exams_total, col::gold);
+    if (pl.topics_total) line("Valutazioni con diamante", pl.diamonds, pl.topics_total, col::gold);
     y += 10;
     if (total) {
         const Page& next = page_at(done);
@@ -558,7 +559,7 @@ void draw_world_detail(double now) {
                  x, y, 17, col::dim);
     }
     y += 36;
-    // Argomenti: clic per segnarli come già studiati o fare il test d'ingresso
+    // Argomenti: clic per segnarli come già studiati o valutare le conoscenze
     for (const auto& tp : topic_progress(w, app->progress)) {
         if (y + 28 > larea.y && y < larea.y + larea.height) draw_topic_row({x, y, bw, 28}, tp);
         y += 28;

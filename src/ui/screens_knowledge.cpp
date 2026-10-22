@@ -1,5 +1,5 @@
 // Il modello delle conoscenze nell'interfaccia (DESIGN.md §3.8): gli argomenti nel dettaglio del world, il
-// pannello "già studiato" e il test d'ingresso preparato dal Demiurgo.
+// pannello "già studiato" e la valutazione delle conoscenze preparata dal Demiurgo.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -35,7 +35,34 @@ std::string topic_title(const std::string& id) {
     return t ? t->title : id;
 }
 
+// Triangolo visibile qualunque sia l'ordine dei vertici
+void tri(Vector2 a, Vector2 b, Vector2 c, Color col) {
+    DrawTriangle(a, b, c, col);
+    DrawTriangle(a, c, b, col);
+}
+
+constexpr float kPageScale = 1.6f; // domande e soluzioni compilate: testo a 10 pt intorno ai 16 px
+
 } // namespace
+
+// Icona della valutazione: stella d'oro (superata) o diamante (tutto giusto)
+void draw_eval_badge(Vector2 c, float r, int badge) {
+    if (badge == kBadgeStar) {
+        Vector2 pts[10];
+        for (int k = 0; k < 10; ++k) {
+            float a = -PI / 2 + float(k) * PI / 5, rr = k % 2 ? r * 0.45f : r;
+            pts[k] = {c.x + rr * std::cos(a), c.y + rr * std::sin(a)};
+        }
+        for (int k = 0; k < 10; ++k) tri(c, pts[k], pts[(k + 1) % 10], col::gold);
+    } else if (badge == kBadgeDiamond) {
+        Color light{150, 230, 250, 255}, mid{70, 180, 230, 255}, dark{40, 120, 190, 255};
+        Vector2 top{c.x, c.y - r}, bottom{c.x, c.y + r}, left{c.x - r * 0.8f, c.y - r * 0.15f}, right{c.x + r * 0.8f, c.y - r * 0.15f};
+        tri(left, top, {c.x, c.y - r * 0.15f}, light);
+        tri({c.x, c.y - r * 0.15f}, top, right, mid);
+        tri(left, {c.x, c.y - r * 0.15f}, bottom, mid);
+        tri({c.x, c.y - r * 0.15f}, right, bottom, dark);
+    }
+}
 
 void placement_demo(const std::string& topic, bool checked, double now) {
     if (auto t = ai::load_placement(app->world.dir, topic)) {
@@ -61,8 +88,14 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp) {
         if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) app->topic_panel = tp.id, PlaySound(app->snd.click);
     }
     Color tc = tp.review ? col::orange : t >= 1 ? col::green : col::text;
-    std::string title = ui::ellipsize(tp.title, bx - row.x - 70, 18);
-    ui::text(title, row.x, row.y, 18, tc);
+    // L'icona della valutazione, se c'è, prima del titolo
+    float tx = row.x;
+    if (tp.badge != kBadgeNone) {
+        draw_eval_badge({row.x + 8, row.y + 10}, 8, tp.badge);
+        tx += 22;
+    }
+    std::string title = ui::ellipsize(tp.title, bx - tx - 70, 18);
+    ui::text(title, tx, row.y, 18, tc);
     if (hover && title != tp.title) ui::tooltip(tp.title, row.x, row.y + row.height, tc);
     Rectangle bar{bx, row.y + 5, bw, 10};
     if (tp.mark == kMarkDeclared) { // dichiarato: tratteggiato
@@ -72,8 +105,8 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp) {
     } else {
         ui::progress_bar(bar, t, t >= 1 ? col::green : col::orange);
     }
-    std::string right = tp.review ? "ripasso" : tp.mark == kMarkVerified ? "verificato" : tp.mark == kMarkDeclared ? "segnato"
-                                                                                                                  : std::to_string(int(t * 100)) + "%";
+    std::string right = tp.review ? "ripasso" : tp.mark == kMarkVerified ? "superato" : tp.mark == kMarkDeclared ? "segnato"
+                                                                                                                : std::to_string(int(t * 100)) + "%";
     ui::text_right(right, bx - 10, row.y, 16, tp.review ? col::orange : tp.mark ? col::green : col::dim);
     if (tp.mastery >= 0) { // padronanza delle sue capacità
         Color mc = tp.mastery >= 0.7 ? col::green : tp.mastery >= 0.4 ? col::gold : col::red;
@@ -81,7 +114,7 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp) {
     }
 }
 
-// Pannello di un argomento: già studiato, test d'ingresso, togli il segno
+// Pannello di un argomento: già studiato, valuta conoscenze, azzera valutazione
 void draw_topic_panel(double now) {
     std::string id = app->topic_panel;
     if (id.empty()) return;
@@ -93,19 +126,25 @@ void draw_topic_panel(double now) {
     ui::panel(a, col::panel);
     DrawRectangleRoundedLinesEx(a, 0.06f, 8, 2, col::purple);
     float x = a.x + 28, w = a.width - 56, y = a.y + 22;
-    y += ui::text_wrapped(topic_title(id), x, y, w, 26, col::text, 2) + 10;
+    int badge = eval_badge(p, id);
+    if (badge != kBadgeNone) draw_eval_badge({a.x + a.width - 44, a.y + 38}, 16, badge);
+    y += ui::text_wrapped(topic_title(id), x, y, w - (badge ? 40 : 0), 26, col::text, 2) + 10;
 
     // Stato
     int mark = topic_mark(p, id);
     TopicProgress tp;
     for (const auto& t : topic_progress(app->world, p))
         if (t.id == id) tp = t;
-    std::string state = mark == kMarkVerified ? "Verificato col test d'ingresso: vale anche per il platino."
-                      : mark == kMarkDeclared ? "Segnato come già studiato: sblocca gli esercizi, ma per il platino serve il test."
+    std::string state = mark == kMarkVerified ? "Valutazione superata: vale anche per il platino."
+                      : mark == kMarkDeclared ? "Segnato come già studiato: sblocca gli esercizi, ma per il platino serve la valutazione."
                       : tp.done >= tp.total && tp.total ? "Studiato nelle stanze di teoria."
                                                         : "Pagine lette: " + std::to_string(tp.done) + " su " + std::to_string(tp.total) + ".";
     y += ui::text_wrapped(state, x, y, w, 17, mark ? col::green : col::dim, 3) + 6;
-    if (p.review.count(id)) y += ui::text_wrapped("Da ripassare: gli esercizi su questo argomento sono andati male.", x, y, w, 17, col::orange, 2) + 6;
+    if (badge != kBadgeNone)
+        y += ui::text_wrapped(badge == kBadgeDiamond ? "Diamante: valutazione con tutte le risposte giuste."
+                                                     : "Stella: valutazione superata. Con tutte le risposte giuste è un diamante (serve per il Dead God).",
+                              x, y, w, 17, badge == kBadgeDiamond ? Color{120, 210, 245, 255} : col::gold, 2) + 6;
+    if (p.review.count(id)) y += ui::text_wrapped("Da ripassare: la prossima stanza di teoria ripassa le pagine dove sei più debole.", x, y, w, 17, col::orange, 2) + 6;
     if (tp.mastery >= 0)
         y += ui::text_wrapped("Padronanza delle sue capacità: " + std::to_string(int(std::lround(tp.mastery * 100))) + "%", x, y, w, 17,
                               col::text, 1) + 6;
@@ -132,11 +171,11 @@ void draw_topic_panel(double now) {
         y += 58;
     }
     if (s.offer_test == id && mark == kMarkDeclared)
-        y += ui::text_wrapped("Segnato. Vuoi verificarlo con un test di 5-10 minuti? Serve per il platino, e dice al Demiurgo da dove "
-                              "partire con gli esercizi.",
+        y += ui::text_wrapped("Segnato. Vuoi verificarlo con una valutazione di 5-10 minuti? Serve per il platino, e dice al Demiurgo "
+                              "da dove partire con gli esercizi.",
                               x, y, w, 16, col::purple, 3) + 8;
 
-    // Test d'ingresso
+    // Valuta conoscenze: sempre, anche su un argomento già superato (per il diamante, o per controllare)
     bool preparing = app->placement_job.valid() && s.job_topic == id;
     if (app->placement_job.valid() && app->placement_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         ai::PlacementTest t = app->placement_job.get();
@@ -149,9 +188,13 @@ void draw_topic_panel(double now) {
         }
         s.error = t.ok ? "" : t.error;
     }
-    if (mark != kMarkVerified) {
+    {
+        // Una valutazione pronta e non ancora fatta si usa; se no (o se è di quelle vecchie, in testo semplice) se ne
+        // prepara una nuova
         auto cached = ai::load_placement(app->world.dir, id);
-        std::string label = preparing ? "IL DEMIURGO PREPARA IL TEST..." : "TEST D'INGRESSO";
+        if (cached && cached->questions_pdf.empty()) cached.reset();
+        std::string label = preparing ? std::string(app->world.quick ? "L'ENIGMISTA" : "IL DEMIURGO") + " PREPARA LA VALUTAZIONE..."
+                                      : "VALUTA CONOSCENZE";
         bool ok = !preparing && (cached || !app->claude_version.empty()) && !app->placement_job.valid();
         if (btn({x, y, w, 50}, label, ok, col::purple, 19)) {
             if (cached) {
@@ -166,11 +209,27 @@ void draw_topic_panel(double now) {
         }
         y += 58;
         if (!s.error.empty()) y += ui::text_wrapped("Errore: " + s.error, x, y, w, 15, col::red, 2) + 6;
-        else if (!cached && app->claude_version.empty()) y += ui::text_wrapped("Serve Claude Code per preparare il test.", x, y, w, 15, col::orange, 1) + 6;
+        else if (!cached && app->claude_version.empty()) y += ui::text_wrapped("Serve Claude Code per preparare la valutazione.", x, y, w, 15, col::orange, 1) + 6;
     }
-    if (mark != kMarkNone && btn({x, a.y + a.height - 64, 240, 44}, "TOGLI IL SEGNO", true, col::panel_hi, 16)) {
-        mark_topic(p, id, kMarkNone);
-        save_all();
+    // Azzera valutazione: segno, icona e ripasso. Si conferma; con un'icona guadagnata, due volte.
+    if (mark != kMarkNone || badge != kBadgeNone || p.review.count(id)) {
+        int stages = badge != kBadgeNone ? 2 : 1;
+        int stage = 0;
+        for (int k = 1; k <= stages; ++k)
+            if (app->confirm_dir == "eval" + std::to_string(k) + ":" + id && now < app->confirm_until) stage = k;
+        std::string label = stage == 0 ? "AZZERA VALUTAZIONE"
+                          : stage < stages ? "SICURO? PERDI " + std::string(badge == kBadgeDiamond ? "IL DIAMANTE" : "LA STELLA")
+                                           : "CONFERMA: AZZERA";
+        if (btn({x, a.y + a.height - 64, 300, 44}, label, true, stage ? col::red : col::panel_hi, 16)) {
+            if (stage == stages) {
+                reset_evaluation(p, id);
+                app->confirm_dir.clear();
+                save_all();
+            } else {
+                app->confirm_dir = "eval" + std::to_string(stage + 1) + ":" + id;
+                app->confirm_until = now + 4;
+            }
+        }
     }
     if (btn({a.x + a.width - 28 - 180, a.y + a.height - 64, 180, 44}, "CHIUDI", true, col::panel_hi, 17) || back_pressed()) {
         app->topic_panel.clear();
@@ -179,11 +238,11 @@ void draw_topic_panel(double now) {
     (void)y;
 }
 
-// Il test d'ingresso: vero/falso che si correggono da soli, domande aperte che si valutano sulla soluzione
+// La valutazione: vero/falso che si correggono da soli, domande aperte che si valutano sulla soluzione
 void draw_placement(double now) {
     PlacementState& s = pl();
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
-    draw_title("TEST D'INGRESSO", topic_title(s.topic));
+    draw_title("VALUTA CONOSCENZE", topic_title(s.topic));
     size_t n = s.test.questions.size();
     if (n == 0) {
         go(Screen::WorldDetail);
@@ -203,7 +262,9 @@ void draw_placement(double now) {
         const auto& q = s.test.questions[i];
         ui::text(std::to_string(i + 1) + (q.vf ? ".  Vero o falso?" : ".  Rispondi"), x, y, 16, col::purple, true);
         y += 24;
-        y += ui::text_wrapped(q.text, x, y, w, 18, col::text) + 10;
+        // Domande e soluzioni compilate in LaTeX (le valutazioni vecchie sono in testo semplice)
+        if (!s.test.questions_pdf.empty()) y += ui::draw_pdf_page(s.test.questions_pdf, int(i), x, y, kPageScale, w) + 10;
+        else y += ui::text_wrapped(ui::plain_math(q.text), x, y, w, 18, col::text) + 10;
         if (q.vf) {
             bool vt = s.answers[i] == 1, vf = s.answers[i] == 0;
             if (btn({x, y, 130, 40}, "VERO", !s.checked, vt ? col::blue : col::panel_hi, 17)) s.answers[i] = 1;
@@ -223,7 +284,13 @@ void draw_placement(double now) {
             }
         }
         if (s.checked) {
-            y += ui::text_wrapped("SOLUZIONE  ·  " + ui::plain_math(q.solution), x, y, w, 16, Color{120, 170, 235, 255}) + 8;
+            if (!s.test.solutions_pdf.empty()) {
+                ui::text("SOLUZIONE", x, y, 15, Color{120, 170, 235, 255}, true);
+                y += 22;
+                y += ui::draw_pdf_page(s.test.solutions_pdf, int(i), x, y, kPageScale, w) + 8;
+            } else {
+                y += ui::text_wrapped("SOLUZIONE  ·  " + ui::plain_math(q.solution), x, y, w, 16, Color{120, 170, 235, 255}) + 8;
+            }
         }
         y += 18;
         DrawLineEx({x, y - 9}, {x + w, y - 9}, 1, col::line);
@@ -253,31 +320,38 @@ void draw_placement(double now) {
             s.done = true;
             WorldProgress& p = app->progress;
             for (size_t i = 0; i < n; ++i) record_capability(p, s.test.questions[i].capability, s.marks[i] == 1, now);
-            if (pct >= 0.8) {
-                mark_topic(p, s.topic, kMarkVerified);
-                p.review.erase(s.topic);
-                s.result = "Verificato! L'argomento conta come studiato, anche per il platino.";
-            } else if (pct >= 0.5) {
-                // Ripasso veloce: non si rilegge tutto, solo le pagine delle capacità sbagliate
-                mark_topic(p, s.topic, kMarkDeclared);
-                p.review[s.topic] = now;
+            int before = eval_badge(p, s.topic);
+            switch (record_evaluation(app->world, p, s.topic, pct, now)) {
+            case EvalOutcome::Passed:
+                s.result = pct >= 1 - 1e-9 ? "Tutto giusto: diamante! L'argomento conta come studiato, anche per il platino."
+                                           : "Superata: stella! Con tutte le risposte giuste sarebbe un diamante.";
+                if (before == kBadgeDiamond && pct < 1) s.result += " Il diamante che avevi resta.";
+                break;
+            case EvalOutcome::Review:
+                s.result = "Non superata: la prossima stanza di teoria è un ripasso su quello che hai sbagliato.";
+                if (before != kBadgeNone) s.result += before == kBadgeDiamond ? " Il diamante resta." : " La stella resta.";
+                break;
+            case EvalOutcome::QuickReview:
                 s.result = "Quasi: niente lettura completa, ma un ripasso veloce su quello che hai sbagliato.";
-            } else {
-                if (topic_mark(p, s.topic) == kMarkDeclared) mark_topic(p, s.topic, kMarkNone);
+                break;
+            case EvalOutcome::Unmarked:
+            case EvalOutcome::ToStudy:
                 s.result = "Meglio studiarlo: l'argomento resta da fare nelle stanze di teoria. Nessun problema.";
+                break;
             }
+            ai::archive_placement(app->world.dir, s.topic); // la prossima valutazione avrà domande nuove
             // Il tempo del test è studio vero
             app->profile.total_study_seconds += el;
             app->profile.score += el / 60.0;
             append_log(app->log_path, now, "placement_test",
                        {{"topic", s.topic}, {"right", right}, {"questions", n}, {"seconds", el}});
-            PlaySound(pct >= 0.8 ? app->snd.fanfare : app->snd.click);
-            if (pct >= 0.8) spawn_confetti(150);
+            PlaySound(pct >= kEvalPass ? app->snd.fanfare : app->snd.click);
+            if (pct >= kEvalPass) spawn_confetti(pct >= 1 ? 260 : 150);
             save_all();
         }
         return;
     }
-    ui::text(s.result, 360, by + 18, 19, pct >= 0.8 ? col::green : pct >= 0.5 ? col::gold : col::text, true);
+    ui::text(s.result, 360, by + 18, 19, pct >= kEvalPass ? col::green : col::orange, true);
     if (btn({40, by, 300, 60}, "TORNA AL WORLD", true, col::panel_hi, 20) || enter_pressed()) go(Screen::WorldDetail);
 }
 
