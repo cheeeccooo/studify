@@ -80,7 +80,9 @@ bool toggle(Rectangle r, bool& value);
 // Testo a capo dentro una larghezza; ritorna l'altezza usata. max_lines 0 = senza limite.
 float text_wrapped(const std::string& s, float x, float y, float width, float size, Color c, int max_lines = 0);
 
-std::string fmt_time(double seconds); // m:ss o h:mm:ss
+std::string fmt_time(double seconds); // m:ss o h:mm:ss, secondi interi trascorsi (per difetto)
+// Un conto alla rovescia: secondi per eccesso, così scatta insieme al cronometro che cresce accanto
+std::string fmt_left(double seconds);
 std::string fmt_num(double v, int decimals = 0);
 
 } // namespace ui

@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <map>
 #include <string>
 
@@ -6,7 +7,7 @@
 
 #include "pdf/pdf.hpp"
 
-// Visualizzatore PDF dentro l'app: pagine in colonna, scorrimento con rotella o tastiera, zoom,
+// Visualizzatore PDF dentro l'app: pagine in colonna (una o due per riga), scorrimento con rotella o tastiera, zoom,
 // evidenziazione di un intervallo di pagine (l'obiettivo della stanza).
 namespace ui {
 
@@ -14,7 +15,7 @@ struct PdfView {
     std::string path;
     float scroll = 0;   // pixel logici dall'inizio del documento
     float scroll_x = 0;
-    float zoom = 1;     // 1 = pagina larga quanto l'area
+    float zoom = 1;     // 1 = pagina (o coppia di pagine) larga quanto l'area
     int hl_from = -1;   // pagine evidenziate (indice 0, estremi inclusi)
     int hl_to = -1;
     int jump_to = -1;   // salto in attesa che il documento sia caricato
@@ -40,6 +41,8 @@ void pdf_close(PdfView& v);
 int pdf_draw(PdfView& v, Rectangle area);
 // Porta la vista a una pagina (indice 0).
 void pdf_goto(PdfView& v, int page);
+// Vista doppia (due pagine affiancate) per tutti i PDF; on_change viene chiamata quando il tasto la cambia.
+void pdf_set_spread(bool on, std::function<void(bool)> on_change);
 
 // Una singola pagina come immagine (per i testi e le soluzioni trascritti): nullptr finché non è pronta.
 const Texture2D* pdf_page_image(const std::string& path, int page, int width_px);

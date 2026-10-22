@@ -566,6 +566,10 @@ int main() {
     if (app->settings.fullscreen) ToggleBorderlessWindowed();
     ui::init_fonts(app->root);
     ui::pdf_init();
+    ui::pdf_set_spread(app->settings.pdf_spread, [](bool on) {
+        app->settings.pdf_spread = on;
+        save_settings_now();
+    });
     app->snd = audio::load();
 
     // Ciò che è successo mentre l'app era chiusa (cuori persi, run scadute) si applica subito.

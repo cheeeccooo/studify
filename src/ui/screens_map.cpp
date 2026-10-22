@@ -618,9 +618,9 @@ void draw_map_screen(double now) {
     ui::text("TRA LE STANZE", x, top + 4, 18, col::dim, true);
     ui::text(ui::fmt_time(t), x, top + 28, 72, c, true);
     std::string info;
-    if (t < kChooseGrace) info = "Reward pieni ancora per " + ui::fmt_time(kChooseGrace - t);
-    else if (t < kQuarterAt) info = "Reward al " + std::to_string(int(m * 100)) + "%, un quarto tra " + ui::fmt_time(kQuarterAt - t);
-    else info = "Reward a un quarto, run persa tra " + ui::fmt_time(kLostAt - t);
+    if (t < kChooseGrace) info = "Reward pieni ancora per " + ui::fmt_left(kChooseGrace - t);
+    else if (t < kQuarterAt) info = "Reward al " + std::to_string(int(m * 100)) + "%, un quarto tra " + ui::fmt_left(kQuarterAt - t);
+    else info = "Reward a un quarto, run persa tra " + ui::fmt_left(kLostAt - t);
     ui::text_wrapped(info, x, top + 112, w, 18, c, 2);
     draw_secondary_actions(now, top + 170, true, x, w);
 

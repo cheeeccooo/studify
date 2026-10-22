@@ -42,14 +42,16 @@ void draw_hud(double now) {
     // L'attivo si usa dentro le stanze: lì il tasto sta qui in alto
     if (!r.active.empty() && (r.phase == Phase::Room) && x + 180 < W - 200) draw_active_button({x, 26, 180, 60}, now);
 
-    double open = r.in_room ? room_elapsed(r, now) : 0;
-    double total = app->profile.total_study_seconds + open;
+    // Totale e run scattano insieme al cronometro della stanza: i secondi già salvati (con le loro frazioni) e quelli
+    // della stanza aperta si contano interi, ciascuno per conto suo
+    double open = std::floor(r.in_room ? room_elapsed(r, now) : 0);
+    double total = std::floor(app->profile.total_study_seconds) + open;
     ui::text_right("TOTALE", W - 40, 22, 16, col::dim, true);
     ui::text_right(ui::fmt_time(total), W - 40, 40, 34, col::text, true);
     // Accanto, il cronometro della run (victory lap compresi; nella partita rapida, di tutta la partita)
     float tw = std::max(ui::measure(ui::fmt_time(total), 34, true).x, ui::measure("TOTALE", 16, true).x);
     ui::text_right("RUN", W - 40 - tw - 36, 22, 16, col::dim, true);
-    ui::text_right(ui::fmt_time(r.study_seconds + open), W - 40 - tw - 36, 40, 34, col::gold, true);
+    ui::text_right(ui::fmt_time(std::floor(r.study_seconds) + open), W - 40 - tw - 36, 40, 34, col::gold, true);
     std::string meta = "seed " + std::to_string(r.seed);
     if (r.quick) meta = "partita rapida  ·  incassati " + ui::fmt_num(r.cashed, 0) + "  ·  " + meta;
     if (r.lap) meta += "  ·  victory lap " + std::to_string(r.lap);
@@ -165,14 +167,14 @@ bool draw_room_reader(double now) {
     if (revealed) {
         double next = room.hidden_seconds * (room.halves_lost + 1) - el;
         ui::text("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), x, y, 18, col::red, true);
-        ui::text("prossimo mezzo cuore tra " + ui::fmt_time(next), x, y + 24, 17, col::red);
+        ui::text("prossimo mezzo cuore tra " + ui::fmt_left(next), x, y + 24, 17, col::red);
     } else {
         ui::text("Tempo da battere: ???", x, y, 18, col::dim);
     }
     y += 60;
 
     bool ok = can_clear(app->game, now);
-    std::string label = ok ? "CLEARED ROOM" : "CLEARED (tra " + ui::fmt_time(kMinRoomSeconds - el) + ")";
+    std::string label = ok ? "CLEARED ROOM" : "CLEARED (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
     if (btn({x, y, w, 72}, label, ok, col::green, 26) || (ok && enter_pressed())) clear_current_room(now);
     y += 90;
     draw_secondary_actions(now, y, true, x, w);
@@ -377,7 +379,7 @@ void draw_exercise_room(double now) {
         y += 70;
         if (revealed) {
             ui::text("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), x, y, 17, col::red, true);
-            ui::text("prossimo mezzo cuore tra " + ui::fmt_time(room.hidden_seconds * (room.halves_lost + 1) - el), x, y + 22,
+            ui::text("prossimo mezzo cuore tra " + ui::fmt_left(room.hidden_seconds * (room.halves_lost + 1) - el), x, y + 22,
                      16, col::red);
         } else {
             ui::text("Tempo da battere: ???", x, y, 17, col::dim);
@@ -385,7 +387,7 @@ void draw_exercise_room(double now) {
         y += 46;
     }
     bool ok = can_clear(app->game, now);
-    std::string label = ok ? "FINITO: CORREGGI" : "FINITO (tra " + ui::fmt_time(kMinRoomSeconds - el) + ")";
+    std::string label = ok ? "FINITO: CORREGGI" : "FINITO (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
     if (btn({x, y, w, 64}, label, ok, col::green, 22) || (ok && enter_pressed())) {
         clear_room(app->game, now);
         app->room_view.path.clear(); // passa alle soluzioni
@@ -423,10 +425,10 @@ float draw_exam_clock(float x, float y, float w, double el) {
     ui::text(ui::fmt_time(el), x, y, 60, left < 0 ? col::red : col::text, true);
     if (left >= 0) {
         ui::text("Durata della prova: " + ui::fmt_time(room.hidden_seconds), x, y + 70, 17, col::text, true);
-        ui::text("restano " + ui::fmt_time(left), x, y + 92, 16, left < 10 * 60 ? col::orange : col::dim);
+        ui::text("restano " + ui::fmt_left(left), x, y + 92, 16, left < 10 * 60 ? col::orange : col::dim);
     } else {
         double next = kFinalOvertimeStep - std::fmod(-left, kFinalOvertimeStep);
-        ui::text_wrapped("Tempo scaduto: mezzo cuore ogni 10 minuti (prossimo tra " + ui::fmt_time(next) + ")", x, y + 70, w, 16,
+        ui::text_wrapped("Tempo scaduto: mezzo cuore ogni 10 minuti (prossimo tra " + ui::fmt_left(next) + ")", x, y + 70, w, 16,
                          col::red, 2);
     }
     return 116;
@@ -691,14 +693,14 @@ void draw_room(double now, float top) {
     if (revealed) {
         double next = room.hidden_seconds * (room.halves_lost + 1) - el;
         ui::text_center("Tempo da battere: " + ui::fmt_time(room.hidden_seconds) + "   ·   prossimo mezzo cuore tra " +
-                            ui::fmt_time(next),
+                            ui::fmt_left(next),
                         cx, top + 262, 22, col::red);
     } else {
         ui::text_center("Tempo da battere: ???", cx, top + 262, 22, col::dim);
     }
 
     bool ok = can_clear(app->game, now);
-    std::string label = ok ? "CLEARED ROOM" : "CLEARED ROOM (tra " + ui::fmt_time(kMinRoomSeconds - el) + ")";
+    std::string label = ok ? "CLEARED ROOM" : "CLEARED ROOM (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
     if (btn({cx - 200, top + 306, 400, 84}, label, ok, col::green, 30) || (ok && enter_pressed())) clear_current_room(now);
     draw_secondary_actions(now, top + 410, true);
 }
@@ -710,7 +712,7 @@ void draw_break(double now, float top) {
     std::string kind = r.break_kind == BreakKind::Megatoken ? "MEGATOKEN" : "TOKEN";
     if (rem > 0) {
         ui::text_center("BREAK  ·  " + kind, cx, top + 10, 30, col::blue, true);
-        ui::text_center(ui::fmt_time(rem), cx, top + 56, 120, col::blue, true);
+        ui::text_center(ui::fmt_left(rem), cx, top + 56, 120, col::blue, true);
         ui::text_center("Il tempo della run è fermo. Allo scadere suona la sveglia.", cx, top + 190, 20, col::dim);
     } else {
         double over = overrun_elapsed(r, now);
@@ -718,9 +720,9 @@ void draw_break(double now, float top) {
         bool blink = std::fmod(GetTime(), 1.0) < 0.5;
         ui::text_center("BREAK FINITO!", cx, top + 10, 40, blink ? col::red : col::orange, true);
         ui::text_center("+" + ui::fmt_time(over), cx, top + 64, 104, over < kOverrunGrace ? col::orange : col::red, true);
-        std::string info = over < kOverrunGrace ? "Reward pieni ancora per " + ui::fmt_time(kOverrunGrace - over)
-                         : over < kQuarterAt   ? "Reward al " + std::to_string(int(m * 100)) + "%  ·  un quarto tra " + ui::fmt_time(kQuarterAt - over)
-                                               : "Reward a un quarto  ·  run persa tra " + ui::fmt_time(kLostAt - over);
+        std::string info = over < kOverrunGrace ? "Reward pieni ancora per " + ui::fmt_left(kOverrunGrace - over)
+                         : over < kQuarterAt   ? "Reward al " + std::to_string(int(m * 100)) + "%  ·  un quarto tra " + ui::fmt_left(kQuarterAt - over)
+                                               : "Reward a un quarto  ·  run persa tra " + ui::fmt_left(kLostAt - over);
         ui::text_center(info, cx, top + 190, 22, col::orange);
     }
     if (btn({cx - 200, top + 250, 400, 80}, "TORNA ALLO STUDIO", true, col::green, 28) || enter_pressed()) {
@@ -735,7 +737,7 @@ void draw_emergency(double now, float top) {
     float W = float(GetScreenWidth()), cx = W / 2;
     double left = kEmergencyMax - (now - r.emergency_start);
     ui::text_center("USCITA DI EMERGENZA", cx, top + 10, 34, col::orange, true);
-    ui::text_center(ui::fmt_time(left), cx, top + 56, 120, col::orange, true);
+    ui::text_center(ui::fmt_left(left), cx, top + 56, 120, col::orange, true);
     ui::text_center("Tutto è in pausa. Se non torni entro il tempo, la run è persa.", cx, top + 190, 20, col::dim);
     ui::text_center("Uscite di fila: " + std::to_string(r.emergency_streak) + "/3  ·  alla terza la run è persa", cx,
                     top + 218, 20, col::dim);
@@ -1001,9 +1003,9 @@ std::string window_title(double now) {
     case Phase::Intermezzo: return "Studify · tra le stanze " + ui::fmt_time(between_elapsed(r, now));
     case Phase::Break: {
         double rem = break_remaining(r, now);
-        return rem > 0 ? "Studify · break " + ui::fmt_time(rem) : "Studify · BREAK FINITO +" + ui::fmt_time(overrun_elapsed(r, now));
+        return rem > 0 ? "Studify · break " + ui::fmt_left(rem) : "Studify · BREAK FINITO +" + ui::fmt_time(overrun_elapsed(r, now));
     }
-    case Phase::Emergency: return "Studify · emergenza " + ui::fmt_time(kEmergencyMax - (now - r.emergency_start));
+    case Phase::Emergency: return "Studify · emergenza " + ui::fmt_left(kEmergencyMax - (now - r.emergency_start));
     case Phase::Checkpoint: return "Studify · checkpoint";
     case Phase::Correction: return "Studify · autocorrezione";
     default: return "Studify";

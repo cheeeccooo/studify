@@ -277,7 +277,7 @@ void draw_quiz_room(double now) {
         y += 64;
         if (revealed) {
             ui::text("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), x, y, 17, col::red, true);
-            ui::text("prossimo mezzo cuore tra " + ui::fmt_time(room.hidden_seconds * (room.halves_lost + 1) - el), x, y + 22,
+            ui::text("prossimo mezzo cuore tra " + ui::fmt_left(room.hidden_seconds * (room.halves_lost + 1) - el), x, y + 22,
                      16, col::red);
         } else {
             ui::text("Tempo da battere: ???", x, y, 17, col::dim);
@@ -285,7 +285,7 @@ void draw_quiz_room(double now) {
         y += 46;
     }
     bool ok = can_clear(app->game, now);
-    std::string label = ok ? "CONFERMA RISPOSTE" : "CONFERMA (tra " + ui::fmt_time(kMinRoomSeconds - el) + ")";
+    std::string label = ok ? "CONFERMA RISPOSTE" : "CONFERMA (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
     if (btn({x, y, w, 64}, label, ok, col::green, 21) || (ok && enter_pressed())) {
         clear_room(app->game, now); // il tempo si ferma: si passa alla correzione
         q.current = 0;

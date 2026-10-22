@@ -417,6 +417,8 @@ std::string fmt_time(double seconds) {
     return buf;
 }
 
+std::string fmt_left(double seconds) { return fmt_time(std::ceil(seconds - 1e-6)); }
+
 std::string fmt_num(double v, int decimals) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "%.*f", decimals, v);

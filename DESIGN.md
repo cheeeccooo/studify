@@ -321,6 +321,7 @@ Un modificatore casuale che può capitare su qualsiasi stanza nemico (circa il 1
 ### 6.1 Cronometri a schermo
 
 - **Cronometro totale**: tempo di studio complessivo. Non si resetta mai e conta solo il tempo passato dentro le stanze.
+- **Sincronizzati**: totale, run e stanza scattano nello stesso istante (i secondi già salvati e quelli della stanza aperta si contano interi, ciascuno per conto suo); i conti alla rovescia arrotondano per eccesso, così scattano insieme al cronometro accanto e la somma torna.
 - **Cronometro della run**: accanto al totale, il tempo di studio della run in corso, che continua nei victory lap (nella partita rapida, di tutta la partita, checkpoint compresi). Come il totale, conta solo il tempo dentro le stanze.
 - **Cronometro di stanza**: più piccolo, mostra il tempo trascorso nella stanza corrente e si azzera a ogni stanza.
 
@@ -728,7 +729,7 @@ Fino alla V1 beta compresa il gioco si avvia con gli script `play`. La release v
 - **Titolo delle stanze**: in alto al centro, grande, con ai lati il simbolo del tipo (libri per la teoria, orologi per gli esercizi a tempo, cuori per quelli a vite) e l'etichetta HARDCORE se serve. Nella teoria, sopra il PDF, i tasti INIZIO e TRAGUARDO portano alla prima e all'ultima pagina della stanza.
 - **Tastiera**: frecce o WASD. Negli esercizi sinistra/destra (A/D) cambiano esercizio e su/giù (W/S) scorrono; nei PDF sinistra/destra cambiano pagina e su/giù scorrono. Mai mentre si scrive in un campo.
 - **Test delle stanze** (Settings, con la modalità debug): un menu che apre da solo ogni stanza e ogni nodo sul world aperto (teoria, stanza grande, esercizi a tempo e a vite, autocorrezione, boss a tempo e a vite, boss finale e la sua consegna (con una prova finta fatta dai quesiti d'esame se quella vera non è ancora stata evocata), mappa, shop, tesoro aperto e chiuso, stanza segreta, sala giochi, diavolo, angel room, break room, schermate di stanza superata e di morte, e ogni evento), con le opzioni hardcore, Mappa e risorse abbondanti. Il test lavora su una copia: profilo, progresso e run non cambiano e non si salva niente; FINE TEST riporta tutto com'era.
-- **Stanza di teoria**: a sinistra obiettivo, timer, *Cleared room*, emergenza e megatoken; a destra il PDF aperto alla prima pagina della stanza, con le pagine dell'obiettivo evidenziate e il *traguardo* sull'ultima. Scorrimento con rotella e tastiera (Pag su/giù, frecce, spazio), zoom con Ctrl/Cmd e rotella.
+- **Stanza di teoria**: a sinistra obiettivo, timer, *Cleared room*, emergenza e megatoken; a destra il PDF aperto alla prima pagina della stanza, con le pagine dell'obiettivo evidenziate e il *traguardo* sull'ultima. Scorrimento con rotella e tastiera (Pag su/giù, frecce, spazio), zoom con Ctrl/Cmd e rotella, dal 10% al 300%. Il tasto **1 PAGINA / 2 PAGINE** passa alla vista doppia, con due pagine affiancate (sinistra e destra cambiano coppia); la scelta vale per tutti i PDF e resta salvata.
 - **Libreria**: dal dettaglio del world, tutti i file della libreria ordinata per ruolo, ognuno leggibile nell'app (*Apri fuori* lo apre con il lettore di sistema).
 
 ---

@@ -15,6 +15,7 @@ struct Settings {
     int parallel_jobs = 6;              // sub-agenti in parallelo
     bool auto_rate = true;              // tasso di cambio del meta shop calcolato dall'inflazione
     bool debug = false;                 // tasti per saltare le attese (per provare il gioco)
+    bool pdf_spread = false;            // PDF in vista doppia: due pagine affiancate
 };
 
 } // namespace st
