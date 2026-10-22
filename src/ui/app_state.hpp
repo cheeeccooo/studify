@@ -117,6 +117,7 @@ struct App {
 
     std::unique_ptr<ai::Demiurge> demiurge;
     std::unique_ptr<ai::BossForge> forge; // prova del boss finale in preparazione
+    std::vector<std::string> forge_topics; // argomenti per cui la forgia sta scrivendo esercizi (mancavano)
     NewWorldForm form;
     WorldEditForm edit;
     bool demiurge_reload = false; // il Demiurgo sta aggiornando un world già costruito: a fine lavoro si ricarica

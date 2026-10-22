@@ -185,8 +185,35 @@ void maybe_auto_gaps(double now) {
                7);
 }
 
+// Argomenti appena studiati senza esercizi da fare: il Demiurgo ne scrive, una volta per argomento
+void maybe_topic_exercises(double now) {
+    if (app->sandbox || app->claude_version.empty() || !app->has_world || !app->world.by_demiurge) return;
+    if (app->forge && app->forge->status().running) return; // ci riprova dopo la prossima stanza
+    auto topics = topics_without_exercises(app->world, app->progress);
+    if (topics.empty()) return;
+    if (topics.size() > 3) topics.resize(3);
+    std::vector<std::string> caps, allowed;
+    for (const auto& c : app->world.capabilities)
+        if (std::find(topics.begin(), topics.end(), c.topic) != topics.end() && caps.size() < 6) caps.push_back(c.id);
+    if (caps.empty()) return;
+    for (const auto& t : unlocked_topics(app->world, app->progress)) allowed.push_back(t);
+    for (const auto& t : topics) app->progress.exercises_asked.insert(t);
+    app->forge_topics = topics;
+    app->forge = std::make_unique<ai::BossForge>(app->root, app->world.dir, app->settings, ai::ForgeMode::Gaps);
+    app->forge->set_focus(caps, true, allowed);
+    app->forge->start();
+    append_log(app->log_path, now, "topic_exercises", {{"topics", topics}});
+    std::string names;
+    for (const auto& t : topics) names += (names.empty() ? "" : ", ") + (app->world.topic(t) ? app->world.topic(t)->title : t);
+    show_toast(std::string(app->world.quick ? "L'Enigmista" : "Il Demiurgo") + " scrive esercizi su " + names +
+                   ": nel materiale non ce n'erano da fare adesso. Usciranno nelle prossime stanze.",
+               8);
+    save_all();
+}
+
 void announce_review(const RoomResult& res) {
     maybe_auto_gaps(now_s());
+    maybe_topic_exercises(now_s());
     if (res.review.empty()) return;
     std::string names;
     for (const auto& t : res.review) {
@@ -728,6 +755,27 @@ int main() {
             app->pdf_problem = pdf_check.get();
 
         if (run_active()) handle_events(update(app->game, now));
+        // Esercizi scritti dalla forgia mentre si gioca: il world si ricarica (i progressi in memoria restano), così
+        // escono già nelle prossime stanze. Il dettaglio del world gestisce da sé il suo tasto.
+        if (app->forge && app->forge->mode() == ai::ForgeMode::Gaps && !app->forge->status().running && app->screen != Screen::WorldDetail) {
+            ai::ForgeStatus fs_ = app->forge->status();
+            if (fs_.ready || fs_.failed) {
+                std::string dir = app->forge->world_dir();
+                if (fs_.ready && app->has_world && app->world.dir == dir) {
+                    try {
+                        app->world = load_world(dir);
+                    } catch (const std::exception&) {
+                    }
+                    app->world_cache.erase(dir);
+                    show_toast(fs_.step, 5);
+                } else if (fs_.failed && app->has_world && app->world.dir == dir) {
+                    for (const auto& t : app->forge_topics) app->progress.exercises_asked.erase(t); // si riproverà
+                    show_toast("Esercizi non scritti: " + fs_.error, 6);
+                }
+                app->forge_topics.clear();
+                app->forge.reset();
+            }
+        }
         // Il ritmo cambia con il passare del tempo: dove si vedono i prezzi, il tasso si ricalcola ogni tanto
         static double inflation_at = 0;
         if ((app->screen == Screen::Shop || app->screen == Screen::Start) && now - inflation_at > 30) {

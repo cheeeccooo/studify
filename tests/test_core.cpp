@@ -1532,6 +1532,31 @@ static void test_progress_roundtrip() {
     std::filesystem::remove_all(dir);
 }
 
+// Un argomento letto all'80% è studiato (una pagina sparsa più avanti non blocca), e se non ha esercizi da fare
+// la forgia viene chiamata una volta
+static void test_topic_unlock_and_missing_exercises() {
+    World w;
+    w.topics = {{"t1", "Uno", {}}, {"t2", "Due", {"t1"}}};
+    for (int i = 0; i < 9; ++i) w.pages.push_back({"a.pdf", i + 1, "t1", 3, 5.0, {}, ""});
+    for (int i = 0; i < 5; ++i) w.pages.push_back({"a.pdf", i + 10, "t2", 3, 5.0, {}, ""});
+    w.pages.push_back({"a.pdf", 15, "t1", 3, 5.0, {}, ""}); // pagina sparsa di t1, dopo t2
+    w.capabilities = {{"c1", "t1", "Uno"}, {"c2", "t2", "Due"}};
+    Exercise e;
+    e.id = "e1";
+    e.requires_ = {"t1"};
+    e.capabilities = {"c1"};
+    w.exercises = {e};
+    WorldProgress p;
+    p.next_page = 14; // letti t1 (tranne la pagina sparsa) e t2
+    auto u = unlocked_topics(w, p);
+    CHECK(u.count("t1") && u.count("t2"));
+    CHECK(available_exercises(w, p).size() == 1);
+    auto missing = topics_without_exercises(w, p);
+    CHECK(missing.size() == 1 && missing[0] == "t2"); // t1 ha già il suo esercizio
+    p.exercises_asked.insert("t2");
+    CHECK(topics_without_exercises(w, p).empty()); // si chiede una volta sola
+}
+
 static void test_tokens_follow_study_time() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
@@ -1625,6 +1650,7 @@ int main() {
     test_theory_speed_adapts();
     test_evaluation_badges();
     test_progress_roundtrip();
+    test_topic_unlock_and_missing_exercises();
     test_penalty_curve();
     test_room_page_wise_and_score();
     test_half_heart_per_hidden_interval();

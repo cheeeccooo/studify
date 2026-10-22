@@ -88,7 +88,8 @@ Gli obiettivi di teoria sono del tipo **"arriva a pagina X"**, non "fai N pagine
 
 ### 3.4 Rispetto dello scope
 
-- Un argomento è **sbloccato** quando tutte le sue pagine di teoria sono completate.
+- Un argomento è **sbloccato** (studiato) quando almeno l'**80%** delle sue pagine di teoria è completato e i suoi prerequisiti sono sbloccati: a volte il Demiurgo assegna a un argomento una pagina sparsa molto più avanti, e quella non deve bloccare gli esercizi.
+- **Esercizi che mancano**: se un argomento appena studiato non ha nessun esercizio che si possa fare adesso (quelli del materiale richiedono argomenti che vengono dopo), a fine stanza il Demiurgo ne scrive da solo, una volta per argomento, usando solo argomenti già studiati (AGGIUNTO). Appena pronti il world si ricarica, anche a run aperta, ed escono nelle stanze successive.
 - Un esercizio o un quesito d'esame può uscire solo se **tutti** i suoi argomenti richiesti sono sbloccati. Al capitolo 3 non compaiono esercizi del capitolo 8.
 - I boss sono prove d'esame **adattate allo scope**: contengono solo quesiti sugli argomenti sbloccati.
 

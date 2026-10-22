@@ -399,7 +399,11 @@ void BossForge::run_gaps() {
             for (const auto& c : w.capabilities)
                 if (c.id == cap) text = c.text;
             gaps += "- `" + cap + "` " + text +
-                    (w.quick ? "\n  Problema: lo studente sbaglia gli esercizi su questa capacità e non ne restano di nuovi.\n"
+                    (focus_new_ ? "\n  Problema: lo studente ha appena studiato questo argomento, ma nel materiale non c'è nessun esercizio "
+                                  "che possa fare adesso (quelli che ci sono richiedono argomenti che non ha ancora studiato).\n"
+                                  "  Proposta: esercizi su questo argomento, dal più guidato al più completo, che usino solo gli "
+                                  "argomenti già studiati.\n"
+                     : w.quick ? "\n  Problema: lo studente sbaglia gli esercizi su questa capacità e non ne restano di nuovi.\n"
                                "  Proposta: esercizi su questo materiale, dal più guidato al più completo.\n"
                              : "\n  Problema: lo studente sbaglia gli esercizi su questa capacità, che esce spesso all'esame, e non ne "
                                "restano di nuovi.\n  Proposta: esercizi in stile esame del professore, dal più guidato al più completo.\n");
@@ -427,6 +431,9 @@ void BossForge::run_gaps() {
             if ((l.role == "esercizi" || l.role == "esame" || l.role == "teoria") && shown++ < 20)
                 library += "- `" + w.resolve(l.path) + "` (" + l.role + ": " + l.title + ")\n";
 
+        std::string allowed;
+        for (const auto& t : allowed_) allowed += (allowed.empty() ? "`" : ", `") + t + "`";
+
         int batch = 1;
         while (fs::exists(fs::path(dir_) / ("lotto_" + std::to_string(batch) + ".pdf"))) batch++;
         std::string name = "lotto_" + std::to_string(batch), sname = name + "_soluzioni";
@@ -445,7 +452,10 @@ void BossForge::run_gaps() {
                                               : "Livello e stile **da esame del professore** (guarda le prove d'esame), non da libro "
                                                 "di testo: lo scopo è superare quell'esame."},
                             {"SPACE", w.quick ? "la partita rapida" : "il world"}, {"GAPS", gaps}, {"TOPICS", topics}, {"CAPABILITIES", caps},
-                            {"LIBRARY", library}, {"N", std::to_string(std::min(8, n_gaps * 2))}});
+                            {"LIBRARY", library}, {"N", std::to_string(std::min(8, n_gaps * 2))},
+                            {"ALLOWED", allowed.empty() ? std::string()
+                                                        : "## Argomenti che lo studente ha già studiato\n\nGli esercizi possono "
+                                                          "richiedere **solo** questi (in `topics` metti solo questi id): " + allowed + "\n"}});
         call.schema = schemas.at("gaps");
         call.model = settings_.model_think;
         call.read_dirs = {world_dir_};
@@ -478,7 +488,9 @@ void BossForge::run_gaps() {
                     if (ex_pages[i].first <= 0) continue;
                     json req = json::array(), cps = json::array();
                     for (const auto& t : ex[i].value("topics", json::array()))
-                        if (t.is_string() && topic_ids.count(t.get<std::string>())) req.push_back(t);
+                        if (t.is_string() && topic_ids.count(t.get<std::string>()) &&
+                            (allowed_.empty() || std::find(allowed_.begin(), allowed_.end(), t.get<std::string>()) != allowed_.end()))
+                            req.push_back(t);
                     for (const auto& c : ex[i].value("capabilities", json::array()))
                         if (c.is_string() && cap_ids.count(c.get<std::string>())) cps.push_back(c);
                     json e = {{"id", "g" + std::to_string(batch) + "_" + std::to_string(i + 1)},

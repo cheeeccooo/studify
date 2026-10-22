@@ -149,6 +149,7 @@ struct WorldProgress {
     // Modello delle conoscenze
     std::map<std::string, int> topic_marks;      // argomento -> TopicMark
     std::map<std::string, int> eval_badges;      // argomento -> EvalBadge (il migliore ottenuto: non si perde)
+    std::set<std::string> exercises_asked;       // argomenti per cui il Demiurgo ha già scritto esercizi (mancavano)
     std::map<std::string, double> review;        // argomenti da ripassare -> da quando
     std::map<std::string, CapMastery> mastery;   // capacità -> padronanza
     std::map<std::string, ExStat> ex_stats;      // esercizio -> storico
@@ -188,8 +189,9 @@ struct TopicProgress {
 // Platinamento delle lezioni (solo pagine, per ora): totale e per argomento.
 std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p);
 
-// Un argomento è sbloccato quando le sue pagine di teoria sono tutte fatte e i suoi prerequisiti sono
+// Un argomento è sbloccato quando almeno l'80% delle sue pagine di teoria è fatto e i suoi prerequisiti sono
 // sbloccati; un argomento senza pagine si sblocca con i suoi prerequisiti.
+constexpr double kTopicStudied = 0.8;
 std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p);
 // Esercizi (indici in w.exercises) i cui argomenti richiesti sono tutti sbloccati.
 // kind: "esercizio", "quesito_esame" o vuoto per entrambi.
@@ -230,6 +232,9 @@ EvalOutcome record_evaluation(const World& w, WorldProgress& p, const std::strin
 void reset_evaluation(WorldProgress& p, const std::string& topic);
 // Pagine da rileggere per un argomento da ripassare: quelle delle sue capacità deboli, o tutte
 std::vector<int> review_pages(const World& w, const WorldProgress& p, const std::string& topic);
+// Argomenti studiati (con pagine di teoria) su cui non c'è nessun esercizio che si possa fare adesso, e per cui non si
+// sono ancora chiesti al Demiurgo: appena studiato un argomento, gli esercizi devono poter uscire nelle run.
+std::vector<std::string> topics_without_exercises(const World& w, const WorldProgress& p);
 // Capacità che escono all'esame, che lo studente sbaglia (almeno 3 tentativi, padronanza sotto 0,4) e su cui
 // non resta nessun esercizio disponibile mai provato: servono esercizi nuovi (lacune automatiche).
 std::vector<std::string> weak_exam_capabilities(const World& w, const WorldProgress& p);

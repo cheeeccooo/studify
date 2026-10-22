@@ -14,6 +14,7 @@ Sei {{AGENT}} ({{SUBJECT}}). Quando hai costruito {{SPACE}} hai trovato delle la
 
 {{CAPABILITIES}}
 
+{{ALLOWED}}
 ## Il materiale, per lo stile
 
 {{LIBRARY}}

@@ -90,8 +90,14 @@ public:
 
     void start();
     void stop();
-    // Lacune: capacità su cui concentrarsi (quelle che lo studente sbaglia), al posto delle lacune del materiale
-    void set_focus(std::vector<std::string> capabilities) { focus_ = std::move(capabilities); }
+    // Lacune: capacità su cui concentrarsi, al posto delle lacune del materiale: quelle che lo studente sbaglia, o
+    // (new_topics) quelle di argomenti appena studiati che nel materiale non hanno esercizi da fare adesso.
+    // allowed_topics: gli argomenti che gli esercizi possono richiedere (vuoto: tutti).
+    void set_focus(std::vector<std::string> capabilities, bool new_topics = false, std::vector<std::string> allowed_topics = {}) {
+        focus_ = std::move(capabilities);
+        focus_new_ = new_topics;
+        allowed_ = std::move(allowed_topics);
+    }
     ForgeStatus status() const;
     const std::string& world_dir() const { return world_dir_; }
 
@@ -109,6 +115,8 @@ private:
     ForgeMode mode_;
     bool enigmista_;
     std::vector<std::string> focus_;
+    bool focus_new_ = false;
+    std::vector<std::string> allowed_;
     mutable std::mutex mu_;
     ForgeStatus st_;
     std::atomic<bool> cancel_{false};

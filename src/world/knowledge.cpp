@@ -88,6 +88,20 @@ EvalOutcome record_evaluation(const World& w, WorldProgress& p, const std::strin
     return EvalOutcome::ToStudy;
 }
 
+std::vector<std::string> topics_without_exercises(const World& w, const WorldProgress& p) {
+    std::set<std::string> covered;
+    for (int i : available_exercises(w, p))
+        for (const auto& t : exercise_topics(w, w.exercises[size_t(i)])) covered.insert(t);
+    std::set<std::string> with_pages;
+    for (const auto& pg : w.pages) with_pages.insert(pg.topic);
+    std::vector<std::string> out;
+    for (const auto& t : w.topics) {
+        bool studied = unlocked_topics(w, p).count(t.id) > 0;
+        if (studied && with_pages.count(t.id) && !covered.count(t.id) && !p.exercises_asked.count(t.id)) out.push_back(t.id);
+    }
+    return out;
+}
+
 void reset_evaluation(WorldProgress& p, const std::string& topic) {
     mark_topic(p, topic, kMarkNone);
     p.eval_badges.erase(topic);

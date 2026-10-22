@@ -1,6 +1,7 @@
 #include "world/world.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -210,11 +211,16 @@ void update_speed(const World& w, WorldProgress& p, int from, int to, double act
 }
 
 std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p) {
-    std::map<std::string, bool> pages_done; // argomento -> tutte le sue pagine fatte (o saltate perché già studiato)
+    // Un argomento è studiato quando se ne è letto almeno l'80% delle pagine (o è segnato): il Demiurgo a volte assegna
+    // a un argomento una pagina sparsa molto più avanti, e quella non deve bloccare gli esercizi
+    std::map<std::string, std::pair<int, int>> count; // argomento -> pagine fatte (o saltate), pagine in tutto
     for (int i = 0; i < int(w.pages.size()); ++i) {
-        auto [it, inserted] = pages_done.emplace(w.pages[size_t(i)].topic, true);
-        if (i >= p.next_page && !page_skipped(w, p, i)) it->second = false;
+        auto& c = count[w.pages[size_t(i)].topic];
+        c.second++;
+        if (i < p.next_page || page_skipped(w, p, i)) c.first++;
     }
+    std::map<std::string, bool> pages_done;
+    for (const auto& [t, c] : count) pages_done[t] = c.first >= int(std::ceil(kTopicStudied * c.second - 1e-9));
     std::set<std::string> out;
     // Un argomento già studiato è sbloccato anche se i prerequisiti non lo sono (chi lo sa, sa anche quelli)
     for (const auto& t : w.topics)

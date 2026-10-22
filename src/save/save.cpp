@@ -134,6 +134,7 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"demiurge_defeated", p.demiurge_defeated},
                   {"topic_marks", p.topic_marks},
                   {"eval_badges", p.eval_badges},
+                  {"exercises_asked", p.exercises_asked},
                   {"review", p.review},
                   {"mastery", mastery},
                   {"ex_stats", stats},
@@ -160,6 +161,7 @@ WorldProgress load_progress(const std::string& world_dir) {
     p.demiurge_defeated = j->value("demiurge_defeated", false);
     p.topic_marks = j->value("topic_marks", std::map<std::string, int>{});
     p.eval_badges = j->value("eval_badges", std::map<std::string, int>{});
+    p.exercises_asked = j->value("exercises_asked", std::set<std::string>{});
     p.review = j->value("review", std::map<std::string, double>{});
     // Le copie vanno tenute in una variabile: items() di un temporaneo si riferisce a un oggetto già distrutto
     const json mastery = j->value("mastery", json::object()), stats = j->value("ex_stats", json::object());
