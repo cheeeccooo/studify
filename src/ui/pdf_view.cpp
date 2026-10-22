@@ -1,8 +1,10 @@
 #include "ui/pdf_view.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <set>
 #include <vector>
@@ -32,6 +34,16 @@ constexpr float kMargin = 16, kGap = 14, kToolbar = 46;
 constexpr float kMinZoom = 0.1f, kMaxZoom = 3.f; // 1 = la pagina (o la coppia) larga quanto l'area
 
 bool spread = false;                     // vista doppia: due pagine affiancate
+// Lo zoom che si sta scrivendo a mano (uno alla volta, nella vista che l'ha aperto)
+TextField zoom_field;
+const PdfView* zoom_editing = nullptr;
+
+// Zoom in percentuale, sempre su valori tondi: passo di 5 fino al 50%, di 10 fino al 200%, di 25 oltre
+int zoom_step(int pct, bool up) {
+    int s = (up ? pct < 50 : pct <= 50) ? 5 : (up ? pct < 200 : pct <= 200) ? 10 : 25;
+    int next = up ? (pct / s + 1) * s : ((pct + s - 1) / s - 1) * s;
+    return std::clamp(next, int(kMinZoom * 100), int(kMaxZoom * 100));
+}
 std::function<void(bool)> spread_changed; // per salvare la scelta
 constexpr size_t kMaxTextures = 14;
 constexpr int kWidthBucket = 128; // larghezze arrotondate: ridimensionare non rifà tutto a ogni pixel
@@ -172,6 +184,7 @@ void pdf_open(PdfView& v, const std::string& path, int page, int hl_from, int hl
 }
 
 void pdf_close(PdfView& v) {
+    if (zoom_editing == &v) zoom_editing = nullptr;
     free_textures(v);
     std::erase(views, &v);
     v.path.clear();
@@ -248,10 +261,15 @@ int pdf_draw(PdfView& v, Rectangle area) {
         go_to(page);
         if (spread_changed) spread_changed(spread);
     };
+    auto zoom_in = [&] { set_zoom(float(zoom_step(int(std::lround(v.zoom * 100)), true)) / 100); };
+    auto zoom_out = [&] { set_zoom(float(zoom_step(int(std::lround(v.zoom * 100)), false)) / 100); };
     if (hover) {
         Vector2 wheel = GetMouseWheelMoveV();
         if (mod && wheel.y != 0) {
-            set_zoom(v.zoom * (wheel.y > 0 ? 1.1f : 1 / 1.1f));
+            // Una tacca, uno scatto: il trackpad manda frazioni, si accumulano
+            v.wheel_zoom += wheel.y;
+            if (v.wheel_zoom >= 1) zoom_in(), v.wheel_zoom = 0;
+            else if (v.wheel_zoom <= -1) zoom_out(), v.wheel_zoom = 0;
         } else {
             v.scroll -= wheel.y * 60;
             v.scroll_x -= (IsKeyDown(KEY_LEFT_SHIFT) ? wheel.y : wheel.x) * 60;
@@ -268,9 +286,16 @@ int pdf_draw(PdfView& v, Rectangle area) {
         if (key_prev()) go_to(v.current - per_row);
         if (IsKeyPressed(KEY_HOME)) go_to(0);
         if (IsKeyPressed(KEY_END)) go_to(n - 1);
-        if (mod && (IsKeyPressed(KEY_EQUAL) || IsKeyPressed(KEY_KP_ADD))) set_zoom(v.zoom * 1.2f);
-        if (mod && (IsKeyPressed(KEY_MINUS) || IsKeyPressed(KEY_KP_SUBTRACT))) set_zoom(v.zoom / 1.2f);
-        if (mod && IsKeyPressed(KEY_ZERO)) set_zoom(1);
+        // Ctrl/Cmd + più, meno e zero. I tasti sono quelli della tastiera americana: sull'italiana il + sta dove
+        // l'americana ha ], il - dove ha /
+        auto pressed = [](std::initializer_list<int> keys) {
+            for (int k : keys)
+                if (IsKeyPressed(k) || IsKeyPressedRepeat(k)) return true;
+            return false;
+        };
+        if (mod && pressed({KEY_EQUAL, KEY_KP_ADD, KEY_RIGHT_BRACKET})) zoom_in();
+        if (mod && pressed({KEY_MINUS, KEY_KP_SUBTRACT, KEY_SLASH})) zoom_out();
+        if (mod && pressed({KEY_ZERO, KEY_KP_0})) set_zoom(1);
     }
     float total_w = content_w + 2 * kMargin;
     // Barra di scorrimento: clic o trascinamento per saltare in un punto del documento
@@ -352,11 +377,37 @@ int pdf_draw(PdfView& v, Rectangle area) {
     bx += measure(label, 19, true).x + 18;
     if (button({bx, by, 40, bh}, ">", v.current + per_row < n, col::panel_hi, 20)) go_to(v.current + per_row);
     bx += 58;
-    if (button({bx, by, 40, bh}, "-", v.zoom > kMinZoom + 1e-3f, col::panel_hi, 22)) set_zoom(v.zoom / 1.2f);
+    if (button({bx, by, 40, bh}, "-", v.zoom > kMinZoom + 1e-3f, col::panel_hi, 22)) zoom_out();
     bx += 46;
-    text_center(std::to_string(int(std::lround(v.zoom * 100))) + "%", bx + 30, by + 7, 18, col::dim);
+    // Lo zoom si scrive anche a mano: clic sul numero, Invio per applicarlo, Esc o clic fuori per lasciar perdere
+    Rectangle zr{bx + 2, by, 56, bh};
+    if (zoom_editing == &v) {
+        text_field(zr, zoom_field, "", 18);
+        std::string digits;
+        for (char c : zoom_field.text)
+            if (std::isdigit(static_cast<unsigned char>(c)) && digits.size() < 3) digits += c;
+        zoom_field.text = digits;
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+            if (!digits.empty()) set_zoom(float(std::clamp(std::stoi(digits), int(kMinZoom * 100), int(kMaxZoom * 100))) / 100);
+            zoom_editing = nullptr;
+        } else if (IsKeyPressed(KEY_ESCAPE) || !zoom_field.active) {
+            zoom_editing = nullptr;
+        }
+    } else {
+        bool over = input_enabled() && CheckCollisionPointRec(GetMousePosition(), zr);
+        if (over) {
+            set_cursor(MOUSE_CURSOR_IBEAM);
+            DrawRectangleRounded(zr, 0.2f, 8, col::panel_hi);
+        }
+        text_center(std::to_string(int(std::lround(v.zoom * 100))) + "%", bx + 30, by + 7, 18, over ? col::text : col::dim);
+        if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            zoom_editing = &v;
+            zoom_field.text = std::to_string(int(std::lround(v.zoom * 100)));
+            zoom_field.active = true;
+        }
+    }
     bx += 60;
-    if (button({bx, by, 40, bh}, "+", v.zoom < kMaxZoom - 1e-3f, col::panel_hi, 22)) set_zoom(v.zoom * 1.2f);
+    if (button({bx, by, 40, bh}, "+", v.zoom < kMaxZoom - 1e-3f, col::panel_hi, 22)) zoom_in();
     bx += 46;
     if (button({bx, by, 90, bh}, "adatta", v.zoom != 1, col::panel_hi, 16)) set_zoom(1);
     bx += 104;

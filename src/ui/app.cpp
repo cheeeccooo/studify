@@ -478,7 +478,8 @@ std::string fmt_when(double t) {
     return buf;
 }
 
-bool back_pressed() { return ui::input_enabled() && IsKeyPressed(KEY_ESCAPE); }
+// Esc torna indietro, ma non mentre si scrive in un campo (lì annulla)
+bool back_pressed() { return ui::input_enabled() && !ui::typing() && IsKeyPressed(KEY_ESCAPE); }
 
 int days_until(const std::string& date) {
     int y, m, d;

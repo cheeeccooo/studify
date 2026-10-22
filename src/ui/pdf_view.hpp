@@ -21,6 +21,7 @@ struct PdfView {
     int jump_to = -1;   // salto in attesa che il documento sia caricato
     int current = 0;    // pagina al centro della vista
     bool dragging = false; // si sta trascinando la barra di scorrimento
+    float wheel_zoom = 0;  // rotella con Ctrl/Cmd accumulata: uno scatto di zoom per tacca, anche dal trackpad
 
     struct Tex {
         Texture2D tex{};
