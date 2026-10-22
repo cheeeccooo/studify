@@ -1,5 +1,6 @@
 // Test delle regole della run: il tempo è iniettato, quindi si simulano ore in microsecondi.
 #include <cmath>
+#include <fstream>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -1426,6 +1427,37 @@ static void test_correction_speed_is_measured() {
     CHECK(f.progress.correction_speed < before && f.progress.correction_speed > 0.2);
 }
 
+// Ritmo: ultimi 5 giorni, i più recenti pesano di più; per i prezzi il necessario ha un tetto di 8 ore al giorno
+static void test_weighted_pace_and_cap() {
+    std::string log = "/tmp/studify-test-pace.jsonl";
+    double now = 1'800'000'000;
+    {
+        std::ofstream out(log);
+        auto room = [&](double days_ago, double minutes) {
+            out << nlohmann::json{{"t", now - days_ago * 86400}, {"type", "room_cleared"},
+                                  {"data", {{"actual_seconds", minutes * 60}, {"correction_seconds", 0}}}}
+                       .dump()
+                << "\n";
+        };
+        room(4.5, 100); // il giorno più vecchio: peso 1
+        room(0.5, 100); // oggi: peso 5
+        room(9, 1000);  // fuori dalla finestra
+    }
+    CHECK(near(study_pace(log, now), (5 * 100 + 1 * 100) / 15.0));
+    std::remove(log.c_str());
+    // Tetto: servirebbero 12 ore al giorno, per i prezzi ne contano 8
+    Pressure a;
+    a.days_left = 5;
+    a.needed_per_day = 720;
+    Inflation in = combine_pressures({a}, 120);
+    CHECK(near(in.needed_per_day, 720) && near(in.counted_per_day, 480));
+    CHECK(near(in.pressure, 4));
+    // Due world con una data si sommano
+    Pressure b = a;
+    a.needed_per_day = b.needed_per_day = 60;
+    CHECK(near(combine_pressures({a, b}, 60).pressure, 2));
+}
+
 static void test_tokens_follow_study_time() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
@@ -1515,6 +1547,7 @@ int main() {
     test_run_timer_survives_lap();
     test_platinum_eta_is_adaptive();
     test_correction_speed_is_measured();
+    test_weighted_pace_and_cap();
     test_penalty_curve();
     test_room_page_wise_and_score();
     test_half_heart_per_hidden_interval();

@@ -19,14 +19,16 @@ struct Pressure {
 
 constexpr double kBaseExchangeRate = 2.0;
 
-// Minuti studiati negli ultimi `days` giorni, dal log degli eventi (stanze completate, con l'autocorrezione).
-double study_minutes_last_days(const std::string& log_path, double now, int days);
+// Il ritmo di studio: minuti al giorno (stanze e autocorrezione, dal log) negli ultimi 5 giorni, pesati: le ultime 24
+// ore contano 5, il giorno prima 4, ... il più vecchio 1. Così una giornata buona si sente subito.
+constexpr int kPaceDays = 5;
+double study_pace(const std::string& log_path, double now);
 // Giorni interi da adesso alla data AAAA-MM-GG (almeno 1 se nel futuro, -1 se non valida o passata).
 int days_until_date(const std::string& date, double now);
 Pressure world_pressure(const World& w, const WorldProgress& p, double actual_per_day, double now);
 
-// Il ritmo di studio su un world (stanze e autocorrezione): minuti al giorno negli ultimi 7 giorni (o da quando lo si è iniziato, se è più
-// recente). Le stanze registrate prima che il log dicesse il world contano per il ritmo complessivo.
+// Il ritmo di studio su un world, pesato come study_pace (o da quando lo si è iniziato, se è più recente). Le stanze
+// registrate prima che il log dicesse il world contano per il ritmo complessivo.
 struct StudyRate {
     double per_day = 0;
     bool per_world = false; // false: ritmo complessivo, su tutti i world
@@ -56,11 +58,13 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
 struct Inflation {
     std::vector<Pressure> worlds; // i world con una data d'esame, dal più urgente
     double needed_per_day = 0;    // somma dei minuti al giorno che servono
+    double counted_per_day = 0;   // quella somma con il tetto di kMaxNeededPerDay: è quella che decide i prezzi
     double actual_per_day = 0;
     double pressure = 1;          // 1 senza world con data
     double below_max_at = 0;      // minuti al giorno da cui il tasso scende sotto il massimo
 };
 Inflation combine_pressures(std::vector<Pressure> worlds, double actual_per_day);
+constexpr double kMaxNeededPerDay = 8 * 60; // oltre, il ritardo è un problema di programma, non di impegno
 
 // Tasso di cambio del meta shop data la pressione
 double exchange_rate_for(double pressure);

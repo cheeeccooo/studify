@@ -1366,7 +1366,7 @@ void draw_shop(double now) {
     // Il tasso di cambio e da dove viene: tutti i world con una data d'esame, sommati
     const Inflation& inf = app->inflation;
     bool automatic = app->settings.auto_rate && !inf.worlds.empty();
-    float bh = automatic ? 136 + 26 * float(inf.worlds.size()) : 92;
+    float bh = automatic ? 136 + 26 * float(inf.worlds.size()) + (inf.needed_per_day > inf.counted_per_day + 1 ? 24 : 0) : 92;
     Rectangle box{40, 136, W - 80, bh};
     ui::panel(box);
     float bx = box.x + 24, by = box.y + 16, bw = box.width - 48;
@@ -1391,15 +1391,22 @@ void draw_shop(double now) {
         }
         DrawRectangle(int(bx), int(by + 2), int(bw), 1, col::line);
         by += 10;
-        std::string total = "In tutto servono " + fmt_duration(inf.needed_per_day) + " al giorno; negli ultimi 7 giorni ne hai fatti " +
-                            (inf.actual_per_day < 1 ? std::string("0") : fmt_duration(inf.actual_per_day)) + " al giorno.";
+        std::string total = "In tutto servono " + fmt_duration(inf.needed_per_day) + " al giorno; il tuo ritmo (ultimi 5 giorni, " +
+                            "i più recenti pesano di più) è " + (inf.actual_per_day < 1 ? std::string("0") : fmt_duration(inf.actual_per_day)) +
+                            " al giorno.";
         ui::text(total, bx, by, 18, col::text, true);
         by += 26;
+        if (inf.needed_per_day > inf.counted_per_day + 1) {
+            ui::text("Più di " + fmt_duration(kMaxNeededPerDay) + " al giorno non si recuperano studiando di più: per i prezzi ne contano " +
+                         fmt_duration(kMaxNeededPerDay) + ". Conviene rivedere il programma (meno materiale, o una data più in là).",
+                     bx, by, 17, col::orange);
+            by += 24;
+        }
         std::string hint = at_max ? "Prezzi al massimo: scendono quando studi più di " + fmt_duration(inf.below_max_at) +
                                         " al giorno, e tornano normali (" + ui::fmt_num(kBaseExchangeRate, 2) + ") da " +
-                                        fmt_duration(inf.needed_per_day) + " al giorno."
+                                        fmt_duration(inf.counted_per_day) + " al giorno."
                           : rate > kBaseExchangeRate + 0.05 ? "Prezzi in salita: tornano normali (" + ui::fmt_num(kBaseExchangeRate, 2) +
-                                                                  ") quando studi " + fmt_duration(inf.needed_per_day) + " al giorno."
+                                                                  ") quando studi " + fmt_duration(inf.counted_per_day) + " al giorno."
                                                             : "Studi quanto serve o di più: prezzi normali o in calo.";
         ui::text(hint, bx, by, 17, rc);
     }

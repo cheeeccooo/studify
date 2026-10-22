@@ -142,7 +142,7 @@ void refresh_worlds(bool force) {
 
 void refresh_inflation() {
     double now = now_s();
-    double actual = study_minutes_last_days(app->log_path, now, 7) / 7.0;
+    double actual = study_pace(app->log_path, now);
     std::vector<Pressure> worlds;
     for (const auto& w : app->worlds) {
         if (!w.built || w.quick) continue;
