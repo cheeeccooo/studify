@@ -21,7 +21,8 @@ constexpr double kOverrunGrace = 5 * 60;     // dopo l'allarme del break
 constexpr double kQuarterAt = 10 * 60;       // reward ridotti a un quarto
 constexpr double kLostAt = 15 * 60;          // run persa
 constexpr double kEmergencyMax = 5 * 60;
-constexpr int kEmergencyStreakLimit = 3;
+constexpr int kEmergencyStreakLimit = 3; // uscite di emergenza di fila consentite; dopo, anche chiudere l'app fa perdere la run
+constexpr double kAbsenceGrace = 10;      // secondi senza segni di vita dell'app oltre cui è un'assenza (chiusura, crash, stop)
 constexpr double kMinRoomSeconds = 60;       // Cleared room disattivato prima di questo
 constexpr int kStartHalves = 6;              // 3 cuori
 constexpr double kMinutesPerToken = 20;      // un token (10 minuti di break) ogni 20 minuti di studio
@@ -172,6 +173,7 @@ struct Run {
     double emergency_start = 0;
     Phase emergency_return = Phase::Intermezzo;
     int emergency_streak = 0;
+    double alive_at = 0;     // ultimo segno di vita dell'app con la run aperta (salvato ogni pochi secondi)
 
     std::string end_reason;
 
@@ -351,6 +353,10 @@ bool can_use_active(const Game& g, double now);
 bool use_active(Game& g, double now);
 int active_max_charge(const Run& r);
 bool use_megatoken(Game& g, double now);    // ovunque, anche in stanza
+// L'app è sparita dalle `since` a `now` (chiusa, crash, blackout, computer in stop): conta come un'uscita di emergenza
+// cominciata a `since`, con i tempi fermi da lì. Se le uscite di emergenza erano già finite la run è persa; se l'assenza
+// supera i 5 minuti dell'emergenza, anche. Durante un break non vale (il tempo del break scorre comunque). true se applicata.
+bool absence(Game& g, double since, double now, std::vector<Event>* events = nullptr);
 // Uscita pasto: 50 minuti per andare a mangiare, gratis, ovunque come il megatoken; al più 2 al giorno di calendario
 int meals_left(const Game& g, double now);
 bool use_meal(Game& g, double now);

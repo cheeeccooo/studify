@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <future>
 
 #include "ai/agent.hpp"
@@ -38,6 +39,31 @@ static std::string find_root() {
 
 // ---------------------------------------------------------------- stato e salvataggi
 
+std::string room_key(const Run& r) { return std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated); }
+
+void save_room_ui() {
+    if (app->sandbox || !app->has_run) return;
+    const Run& r = app->game.run;
+    // Si parte da quello che c'era per la stessa stanza: ciò che l'interfaccia non ha ancora riaperto resta com'era
+    nlohmann::json j = app->room_ui.value("key", std::string()) == room_key(r) ? app->room_ui : nlohmann::json::object();
+    j["key"] = room_key(r);
+    if (!app->room_view_key.empty() && app->room_view_key.rfind(std::to_string(r.seed) + ":" + std::to_string(r.room.from_page) + ":", 0) == 0)
+        j["page"] = app->room_view.current, j["segment"] = app->room_segment;
+    const QuizState& q = app->quiz;
+    if (q.key == room_key(r)) {
+        nlohmann::json open = nlohmann::json::object();
+        for (const auto& [id, fields] : q.open) {
+            std::vector<std::string> texts;
+            for (const auto& f : fields) texts.push_back(f.text);
+            open[id] = texts;
+        }
+        j["quiz"] = {{"current", q.current}, {"vf", q.vf}, {"open", open}, {"self", q.self}};
+    }
+    if (!app->ex_key.empty() && app->ex_key.rfind(room_key(r), 0) == 0) j["marks"] = app->marks;
+    app->room_ui = j;
+    std::ofstream(fs::path(app->run_path).parent_path() / "room_ui.json") << j.dump();
+}
+
 void save_all() {
     if (app->sandbox) return; // durante i test delle stanze non si tocca niente su disco
     save_profile(app->profile_path, app->profile);
@@ -47,7 +73,11 @@ void save_all() {
         app->progress.next_key = i >= 0 && i < int(pages.size()) ? pages[size_t(i)].source + "#" + std::to_string(pages[size_t(i)].page) : "";
         save_progress(app->world.dir, app->progress);
     }
-    if (app->has_run) save_run(app->run_path, app->game.run);
+    if (app->has_run) {
+        app->game.run.alive_at = now_s();
+        save_run(app->run_path, app->game.run);
+        save_room_ui();
+    }
     app->last_save = now_s();
 }
 
@@ -574,6 +604,16 @@ int main() {
         if (open_world(saved->world_dir)) {
             app->game.run = *saved;
             app->has_run = true;
+            try {
+                std::ifstream in(fs::path(app->run_path).parent_path() / "room_ui.json");
+                if (in) app->room_ui = nlohmann::json::parse(in);
+            } catch (const nlohmann::json::exception&) {
+            }
+            // L'app era chiusa (o è caduta): quel tempo è un'uscita di emergenza, prima di far scorrere qualsiasi timer
+            if (saved->alive_at > 0) {
+                std::vector<Event> events;
+                if (absence(app->game, saved->alive_at, now_s(), &events)) app->absence_notice = true, app->screen = Screen::Run;
+            }
         }
     }
     refresh_worlds(true);
@@ -754,6 +794,33 @@ int main() {
         if (pdf_check.valid() && pdf_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             app->pdf_problem = pdf_check.get();
 
+        // Al ritorno da un'assenza si spiega cosa è successo
+        if (app->absence_notice && app->has_run) {
+            app->absence_notice = false;
+            const Run& ar = app->game.run;
+            if (ar.phase == Phase::Lost) show_toast("Run persa: " + ar.end_reason, 8);
+            else
+                show_toast("L'app era chiusa (o il computer in stop): conta come uscita di emergenza " + std::to_string(ar.emergency_streak) +
+                               "/" + std::to_string(kEmergencyStreakLimit) + ". I tempi erano fermi: torna quando sei pronto.",
+                           8);
+        }
+        // Un salto nel tempo con l'app aperta (computer in stop, finestra congelata): stessa regola della chiusura
+        static double alive = now;
+        if (run_active() && now - alive > kAbsenceGrace) {
+            std::vector<Event> events;
+            if (absence(app->game, alive, now, &events)) {
+                app->absence_notice = true;
+                handle_events(events);
+                save_all();
+            }
+        }
+        alive = now;
+        // Segno di vita ogni 5 secondi: se l'app cade, l'assenza parte da qui
+        if (run_active() && !app->sandbox && now - app->game.run.alive_at > 5) {
+            app->game.run.alive_at = now;
+            save_run(app->run_path, app->game.run);
+            save_room_ui();
+        }
         if (run_active()) handle_events(update(app->game, now));
         // Esercizi scritti dalla forgia mentre si gioca: il world si ricarica (i progressi in memoria restano), così
         // escono già nelle prossime stanze. Il dettaglio del world gestisce da sé il suo tasto.

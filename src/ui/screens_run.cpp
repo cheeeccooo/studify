@@ -65,8 +65,10 @@ void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, 
     bool stacked = x >= 0;
     Rectangle a = stacked ? Rectangle{x, y, w, 44} : Rectangle{W / 2 - 330, y, 320, 48};
     Rectangle b = stacked ? Rectangle{x, y + 54, w, 44} : Rectangle{W / 2 + 10, y, 320, 48};
-    std::string em = "USCITA DI EMERGENZA (" + std::to_string(r.emergency_streak) + "/3)";
-    if (btn(a, em, true, col::orange, stacked ? 17 : 19)) {
+    // Finite le uscite di fila il tasto si spegne: a quel punto anche chiudere l'app fa perdere la run
+    bool left = r.emergency_streak < kEmergencyStreakLimit;
+    std::string em = "USCITA DI EMERGENZA (" + std::to_string(r.emergency_streak) + "/" + std::to_string(kEmergencyStreakLimit) + ")";
+    if (btn(a, em, left, col::orange, stacked ? 17 : 19)) {
         emergency(app->game, now);
         if (r.phase == Phase::Lost) PlaySound(app->snd.death);
         save_all();
@@ -141,7 +143,12 @@ bool draw_room_reader(double now) {
     std::string key = std::to_string(r.seed) + ":" + std::to_string(room.from_page) + ":" + std::to_string(app->room_segment);
     if (app->room_view_key != key) {
         app->room_view_key = key;
-        ui::pdf_open(app->room_view, pdf, seg.first - 1, seg.first - 1, seg.last - 1);
+        // Si riparte dalla pagina a cui si era arrivati, se l'app è stata chiusa a metà stanza
+        int page = seg.first - 1;
+        const auto& saved = app->room_ui;
+        if (saved.value("key", std::string()) == room_key(r) && saved.value("segment", 0) == app->room_segment)
+            page = std::max(page, saved.value("page", page));
+        ui::pdf_open(app->room_view, pdf, page, seg.first - 1, seg.last - 1);
     }
     // L'obiettivo può cambiare a stanza aperta (il Dado): cornice e traguardo lo seguono, la pagina letta resta
     app->room_view.hl_from = seg.first - 1;
@@ -243,6 +250,11 @@ void prepare_exercise_pdfs() {
             sol.push_back({src, e->page, e->page + span}); // senza soluzione: si rivede il testo
     }
     app->marks.assign(r.room.exercises.size(), -1);
+    // Autocorrezione già segnata prima di una chiusura: torna com'era
+    if (app->room_ui.value("key", std::string()) == room_key(r)) {
+        auto saved = app->room_ui.value("marks", std::vector<int>{});
+        if (saved.size() == app->marks.size()) app->marks = saved;
+    }
     app->ex_scroll = 0;
     app->show_solutions = true;
     if (auto* pr = ui::pdf_renderer()) {
@@ -759,8 +771,10 @@ void draw_emergency(double now, float top) {
     ui::text_center("USCITA DI EMERGENZA", cx, top + 10, 34, col::orange, true);
     ui::text_center(ui::fmt_left(left), cx, top + 56, 120, col::orange, true);
     ui::text_center("Tutto è in pausa. Se non torni entro il tempo, la run è persa.", cx, top + 190, 20, col::dim);
-    ui::text_center("Uscite di fila: " + std::to_string(r.emergency_streak) + "/3  ·  alla terza la run è persa", cx,
-                    top + 218, 20, col::dim);
+    ui::text_center("Uscite di fila: " + std::to_string(r.emergency_streak) + "/" + std::to_string(kEmergencyStreakLimit) +
+                        (r.emergency_streak >= kEmergencyStreakLimit ? "  ·  finite: se chiudi l'app adesso la run è persa"
+                                                                     : "  ·  anche chiudere l'app conta come un'uscita"),
+                    cx, top + 218, 20, r.emergency_streak >= kEmergencyStreakLimit ? col::red : col::dim);
     if (btn({cx - 200, top + 262, 400, 80}, "RIPRENDI", true, col::green, 30) || enter_pressed()) {
         resume_from_emergency(app->game, now);
         save_all();

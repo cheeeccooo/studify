@@ -27,7 +27,7 @@ std::string solutions_pdf() { return app->world.resolve(app->world.solutions_pdf
 // Le risposte della stanza in corso (si azzerano a ogni stanza nuova)
 QuizState& quiz() {
     Run& r = app->game.run;
-    std::string key = std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated);
+    std::string key = room_key(r);
     QuizState& q = app->quiz;
     if (q.key != key) {
         q = QuizState{};
@@ -38,6 +38,25 @@ QuizState& quiz() {
                 q.open[id].resize(e->parts.size());
                 q.self[id].assign(e->parts.size(), -1);
             }
+        // Stessa stanza di prima della chiusura: risposte, appunti e autocorrezione tornano com'erano
+        const auto& saved = app->room_ui;
+        if (saved.value("key", std::string()) == key && saved.contains("quiz")) {
+            const auto& sq = saved["quiz"];
+            q.current = std::clamp(sq.value("current", 0), 0, std::max(0, int(r.room.exercises.size()) - 1));
+            for (auto& [id, v] : q.vf) {
+                auto got = sq["vf"].value(id, std::vector<int>{});
+                if (got.size() == v.size()) v = got;
+            }
+            for (auto& [id, v] : q.self) {
+                auto got = sq["self"].value(id, std::vector<int>{});
+                if (got.size() == v.size()) v = got;
+            }
+            for (auto& [id, fields] : q.open) {
+                auto got = sq["open"].value(id, std::vector<std::string>{});
+                if (got.size() == fields.size())
+                    for (size_t i = 0; i < fields.size(); ++i) fields[i].text = got[i];
+            }
+        }
     }
     return q;
 }

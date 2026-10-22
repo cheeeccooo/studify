@@ -346,7 +346,12 @@ static void test_emergency_rules() {
     CHECK(near(room_elapsed(f.g.run, f.t), 0));
     CHECK(emergency(f.g, f.t));
     resume_from_emergency(f.g, f.t);
-    CHECK(emergency(f.g, f.t)); // terza di fila
+    CHECK(emergency(f.g, f.t)); // terza di fila: si può ancora
+    CHECK(f.g.run.phase == Phase::Emergency && f.g.run.emergency_streak == 3);
+    resume_from_emergency(f.g, f.t);
+    CHECK(!emergency(f.g, f.t)); // la quarta no: il tasto è spento
+    CHECK(f.g.run.phase == Phase::Room);
+    CHECK(absence(f.g, f.t, f.t + 60)); // e chiudere l'app adesso fa perdere la run
     CHECK(f.g.run.phase == Phase::Lost);
 
     Fixture late;
@@ -364,6 +369,40 @@ static void test_emergency_rules() {
     resume_from_emergency(reset.g, reset.t);
     reset.play_room(5 * 60);
     CHECK(reset.g.run.emergency_streak == 0);
+}
+
+// App chiusa, crash, blackout, computer in stop: è un'uscita di emergenza, con i tempi fermi da quando l'app è sparita
+static void test_absence_is_an_emergency() {
+    Fixture f;
+    start_run(f.g, 7, 0, f.t);
+    f.enter();
+    f.tick(3 * 60);
+    double gone = f.t, lost_hearts = f.g.run.hearts;
+    // Pochi secondi (un riavvio veloce) non contano
+    CHECK(!absence(f.g, gone, gone + 5));
+    // Via per 3 minuti: emergenza 1/3 cominciata alla chiusura; la stanza non è andata avanti
+    CHECK(absence(f.g, gone, gone + 180));
+    CHECK(f.g.run.phase == Phase::Emergency && f.g.run.emergency_streak == 1);
+    CHECK(near(f.g.run.emergency_start, gone));
+    f.t = gone + 180;
+    resume_from_emergency(f.g, f.t);
+    CHECK(f.g.run.phase == Phase::Room);
+    CHECK(near(room_elapsed(f.g.run, f.t), 3 * 60)); // tempo di stanza fermo durante l'assenza
+    CHECK(f.g.run.hearts == lost_hearts);
+    // Via per più di 5 minuti: come un'emergenza non chiusa in tempo, run persa
+    Fixture g;
+    start_run(g.g, 7, 0, g.t);
+    g.enter();
+    CHECK(absence(g.g, g.t, g.t + 6 * 60));
+    CHECK(g.g.run.phase == Phase::Lost);
+    // Durante un break il tempo è del break: niente emergenza
+    Fixture b;
+    start_run(b.g, 7, 0, b.t);
+    b.g.run.tokens_earned = 1;
+    CHECK(b.to_break());
+    CHECK(take_break(b.g, b.t));
+    CHECK(b.g.run.phase == Phase::Break);
+    CHECK(!absence(b.g, b.t, b.t + 120));
 }
 
 static void test_complete_cashes_and_abandon_loses() {
@@ -1705,6 +1744,7 @@ int main() {
     test_break_needs_token_and_only_in_break_room();
     test_megatoken_freezes_room();
     test_emergency_rules();
+    test_absence_is_an_emergency();
     test_complete_cashes_and_abandon_loses();
     test_meta_shop();
     test_quick_run_checkpoints();

@@ -129,6 +129,10 @@ struct App {
     std::string topic_panel; // argomento aperto nel dettaglio del world
     std::future<ai::PlacementTest> placement_job;
     PlacementState placement;
+    bool absence_notice = false;
+    // Cosa si stava facendo nella stanza (pagina del PDF, risposte, appunti, autocorrezione): salvato a parte in
+    // save/room_ui.json, così una chiusura o un crash non lo perdono. Si rimette a posto se la stanza è la stessa.
+    nlohmann::json room_ui; // al ritorno da un'assenza (app chiusa, crash, stop) va detto che è un'emergenza
 
     ui::PdfView room_view;     // il PDF della stanza in corso
     std::string room_view_key; // stanza a cui si riferisce
@@ -205,6 +209,9 @@ void start_new_run(int lap, bool quick = false, const Run* carry = nullptr, int 
 bool is_quick_dir(const std::string& dir);
 void close_run();
 std::string parked_run_path(const std::string& world_dir);
+// Chiave della stanza in corso (seme e numero di stanze generate), comune a risposte, PDF e autocorrezione
+std::string room_key(const Run& r);
+void save_room_ui();
 void park_run();                             // partita rapida: salva al checkpoint ed esce
 bool resume_parked(const std::string& dir);  // riprende una partita rapida salvata
 void spawn_confetti(int n);

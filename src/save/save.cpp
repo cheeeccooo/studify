@@ -265,6 +265,7 @@ void save_run(const std::string& path, const Run& r) {
         {"emergency_start", r.emergency_start},
         {"emergency_return", int(r.emergency_return)},
         {"emergency_streak", r.emergency_streak},
+        {"alive_at", r.alive_at},
         {"end_reason", r.end_reason},
     };
     write_atomic(path, j);
@@ -392,6 +393,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.emergency_start = j.value("emergency_start", 0.0);
     r.emergency_return = Phase(j.value("emergency_return", 0));
     r.emergency_streak = j.value("emergency_streak", 0);
+    r.alive_at = j.value("alive_at", 0.0);
     r.end_reason = j.value("end_reason", "");
     return r;
 }

@@ -1816,16 +1816,28 @@ void end_break(Game& g, double now) {
 bool emergency(Game& g, double now) {
     Run& r = g.run;
     if (r.phase != Phase::Room && r.phase != Phase::Intermezzo && r.phase != Phase::Correction) return false;
+    if (r.emergency_streak >= kEmergencyStreakLimit) return false; // finite: il tasto è spento
     r.emergency_streak++;
     g.log("emergency", {{"streak", r.emergency_streak}});
-    if (r.emergency_streak >= kEmergencyStreakLimit) {
-        lose(g, "Tre uscite di emergenza di fila", now);
-        return true;
-    }
     r.emergency_return = r.phase;
     pause_current(r, now);
     r.emergency_start = now;
     r.phase = Phase::Emergency;
+    return true;
+}
+
+bool absence(Game& g, double since, double now, std::vector<Event>* events) {
+    Run& r = g.run;
+    if (r.phase != Phase::Room && r.phase != Phase::Intermezzo && r.phase != Phase::Correction) return false;
+    if (now - since <= kAbsenceGrace) return false;
+    g.log("absence", {{"since", since}, {"seconds", now - since}, {"streak", r.emergency_streak}});
+    if (r.emergency_streak >= kEmergencyStreakLimit) {
+        lose(g, "App chiusa dopo " + std::to_string(kEmergencyStreakLimit) + " uscite di emergenza di fila", since, events);
+        return true;
+    }
+    emergency(g, since);
+    auto ev = update(g, now); // oltre i 5 minuti: run persa
+    if (events) events->insert(events->end(), ev.begin(), ev.end());
     return true;
 }
 
