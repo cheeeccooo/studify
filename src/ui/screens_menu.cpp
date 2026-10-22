@@ -349,34 +349,55 @@ std::string fmt_duration(double minutes) {
     return std::to_string(tens / 6) + " h" + (tens % 6 ? " " + std::to_string(tens % 6 * 10) + " min" : "");
 }
 
-// Quanto manca al platino e quando ci si arriva al ritmo di adesso
-std::string platinum_eta_line(const World& w, const std::string& dir, double now) {
+// Riquadro del tempo al platino: le ore che mancano, di cosa sono fatte e quando ci si arriva al ritmo di adesso
+void draw_platinum_eta(Rectangle r, const World& w, const std::string& dir, double now) {
+    ui::panel(r);
+    float x = r.x + 24, y = r.y + 16, rw = r.width - 48;
+    ui::text("TEMPO AL PLATINO", x, y + 4, 18, col::purple, true);
     // Il log si rilegge ogni tanto, non a ogni frame
     static std::map<std::string, std::pair<double, StudyRate>> cache;
     auto& c = cache[dir];
     if (c.first == 0 || now - c.first > 15) c = {now, world_study_rate(app->log_path, dir, now)};
     PlatinumEta eta = platinum_eta(w, app->progress, c.second);
-    if (eta.minutes <= 0) return "";
-    // Di cosa è fatta la stima: teoria, esercizi, prova finale
-    std::string parts;
-    auto part = [&](const char* name, double m) {
-        if (m > 0) parts += std::string(parts.empty() ? "" : ", ") + name + " " + fmt_duration(m);
-    };
-    part("teoria", eta.theory);
-    part("esercizi", eta.exercises);
-    part("prova finale", eta.boss);
-    std::string s = "Al platino: ~" + fmt_duration(eta.minutes) + " di studio (" + parts + ")";
-    if (!eta.calibrated) s += ", stima ancora grezza: la tua velocità si misura nelle prime stanze";
-    if (eta.days < 0) return s + ". Studia qualche giorno e ti dico quando ci arrivi.";
-    std::string pace = fmt_duration(eta.rate.per_day) + " al giorno" + (eta.rate.per_world ? "" : " in tutto");
-    int days = int(std::ceil(eta.days));
-    std::time_t when = std::time_t(now + days * 86400.0);
-    char date[16];
-    std::strftime(date, sizeof date, "%d/%m", std::localtime(&when));
-    s += ". Al tuo ritmo (" + pace + ") " + (days <= 1 ? std::string("ci arrivi entro domani") : "ci arrivi in ~" + std::to_string(days) + " giorni, il " + date);
-    int left = days_until_date(w.exam.date, now);
-    if (left > 0) s += days <= left ? ", prima dell'esame" : ", " + std::to_string(days - left) + " giorni dopo l'esame";
-    return s + ".";
+    if (eta.minutes <= 0) {
+        ui::text_right("ottenuto", x + rw, y - 2, 34, col::green, true);
+        ui::text("Hai battuto " + std::string(w.quick ? "l'Enigmista" : "il Demiurgo") + ": il platino è tuo.", x, y + 52, 18, col::text);
+        return;
+    }
+    ui::text_right("~" + fmt_duration(eta.minutes), x + rw, y - 4, 38, col::purple, true);
+    y += 48;
+    // Di cosa è fatta la stima
+    const std::pair<const char*, double> parts[] = {{"TEORIA", eta.theory}, {"ESERCIZI", eta.exercises}, {"PROVA FINALE", eta.boss}};
+    float cw = rw / 3;
+    for (size_t i = 0; i < 3; ++i) {
+        float cx = x + cw * float(i);
+        ui::text(parts[i].first, cx, y, 14, col::dim, true);
+        ui::text(parts[i].second > 0 ? fmt_duration(parts[i].second) : "fatto", cx, y + 18, 22, col::text, true);
+        ui::progress_bar({cx, y + 46, cw - 18, 5}, float(parts[i].second / eta.minutes), col::purple);
+    }
+    y += 64;
+    // Quando ci si arriva
+    std::string when;
+    Color wc = col::text;
+    if (eta.days < 0) {
+        when = "Studia qualche giorno e ti dico quando ci arrivi.";
+        wc = col::dim;
+    } else {
+        int days = int(std::ceil(eta.days));
+        std::time_t t = std::time_t(now + days * 86400.0);
+        char date[16];
+        std::strftime(date, sizeof date, "%d/%m", std::localtime(&t));
+        when = "Al tuo ritmo (" + fmt_duration(eta.rate.per_day) + " al giorno" + (eta.rate.per_world ? "" : " in tutto") + ") " +
+               (days <= 1 ? std::string("ci arrivi entro domani") : "ci arrivi in ~" + std::to_string(days) + " giorni, il " + date);
+        int left = days_until_date(w.exam.date, now);
+        if (left > 0) {
+            when += days <= left ? ", prima dell'esame" : ", " + std::to_string(days - left) + " giorni dopo l'esame";
+            wc = days <= left ? col::green : col::red;
+        }
+        when += ".";
+    }
+    y += ui::text_wrapped(when, x, y, rw, 17, wc, 2) + 4;
+    if (!eta.calibrated) ui::text("Stima ancora grezza: la tua velocità si misura nelle prime stanze.", x, y, 15, col::orange);
 }
 
 } // namespace
@@ -508,8 +529,12 @@ void draw_world_detail(double now) {
     left_h = y + app->detail_scroll[0] - larea.y + 6;
     scroll_end(larea, app->detail_scroll[0], left_h);
 
+    // Tempo al platino, nel suo riquadro
+    constexpr float kEtaH = 178;
+    draw_platinum_eta({W * 0.5f + 12, 140, W * 0.5f - 52, kEtaH}, w, dir, now);
+
     // Il Demiurgo
-    Rectangle right{W * 0.5f + 12, 140, W * 0.5f - 52, H - 280};
+    Rectangle right{W * 0.5f + 12, 140 + kEtaH + 14, W * 0.5f - 52, H - 280 - kEtaH - 14};
     ui::panel(right);
     x = right.x + 24;
     y = right.y + 20;
@@ -586,8 +611,6 @@ void draw_world_detail(double now) {
                         std::to_string(w.capabilities.size()) + " capacità";
     ui::text(ui::ellipsize(stats, rw, 18), x, y, 18, col::dim);
     y += 30;
-    std::string eta = platinum_eta_line(w, dir, now);
-    if (!eta.empty()) y += ui::text_wrapped(eta, x, y, rw, 17, col::purple, 3) + 8;
     if (!forge_line.empty()) {
         ui::text(ui::ellipsize(forge_line, rw, 16), x, y, 16, forge_color);
         y += 26;
