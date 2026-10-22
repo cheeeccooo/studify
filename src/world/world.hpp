@@ -124,6 +124,7 @@ struct WorldProgress {
     int next_page = 0;
     int rooms_cleared = 0;
     std::array<double, 5> speed{1, 1, 1, 1, 1}; // minuti reali / minuti stimati, per difficoltà
+    std::array<double, 5> speed_minutes{};      // minuti letti davvero per difficoltà: su cosa si basa speed
     // Esercizi e quesiti: esito dell'ultimo tentativo (true = giusto)
     std::map<std::string, bool> exercises;
     double ex_speed = 1.0; // come speed, per gli esercizi
@@ -145,6 +146,9 @@ constexpr int kCalibrationRooms = 3;
 World load_world(const std::string& dir);
 std::vector<std::string> list_worlds(const std::string& worlds_root);
 
+// Velocità personale su una difficoltà: quella misurata, o, se quella difficoltà non è ancora stata letta, la media
+// delle altre pesata sui minuti letti (1 se non si è letto niente)
+double page_speed(const WorldProgress& p, int difficulty);
 // Minuti stimati per le pagine [from, to), corretti con la velocità personale.
 double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to);
 // Aggiorna la velocità personale dopo una stanza: actual_minutes reali per le pagine [from, to).

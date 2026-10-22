@@ -131,10 +131,17 @@ std::vector<std::string> list_worlds(const std::string& worlds_root) {
     return out;
 }
 
+double page_speed(const WorldProgress& p, int difficulty) {
+    int d = std::clamp(difficulty, 1, 5) - 1;
+    if (p.speed_minutes[size_t(d)] > 0) return p.speed[size_t(d)];
+    double minutes = 0, weighted = 0;
+    for (size_t k = 0; k < 5; ++k) minutes += p.speed_minutes[k], weighted += p.speed_minutes[k] * p.speed[k];
+    return minutes > 0 ? weighted / minutes : p.speed[size_t(d)];
+}
+
 double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to) {
     double sum = 0;
-    for (int i = from; i < to && i < int(w.pages.size()); ++i)
-        sum += w.pages[i].est_minutes * p.speed[w.pages[i].difficulty - 1];
+    for (int i = from; i < to && i < int(w.pages.size()); ++i) sum += w.pages[i].est_minutes * page_speed(p, w.pages[i].difficulty);
     return sum;
 }
 
@@ -143,14 +150,18 @@ void update_speed(const World& w, WorldProgress& p, int from, int to, double act
     if (expected <= 0 || actual_minutes <= 0) return;
     double ratio = std::clamp(actual_minutes / expected, 0.25, 4.0);
 
-    // Ogni difficoltà si sposta in proporzione al peso che aveva nella stanza.
-    std::array<double, 5> share{};
+    // Ogni difficoltà si sposta in proporzione al peso che aveva nella stanza. Una difficoltà letta per la prima
+    // volta parte dalla velocità che le si attribuiva (la media delle altre), non da 1.
+    std::array<double, 5> eff{}, share{};
+    for (int d = 0; d < 5; ++d) eff[size_t(d)] = page_speed(p, d + 1);
     for (int i = from; i < to && i < int(w.pages.size()); ++i)
-        share[w.pages[i].difficulty - 1] += w.pages[i].est_minutes * p.speed[w.pages[i].difficulty - 1];
+        share[size_t(w.pages[i].difficulty - 1)] += w.pages[i].est_minutes * eff[size_t(w.pages[i].difficulty - 1)];
     double alpha = p.rooms_cleared < kCalibrationRooms ? 0.6 : 0.3;
     for (int d = 0; d < 5; ++d) {
-        double weight = share[d] / expected;
-        p.speed[d] = std::clamp(p.speed[d] * (1 + alpha * weight * (ratio - 1)), 0.3, 4.0);
+        double weight = share[size_t(d)] / expected;
+        if (weight <= 0) continue;
+        p.speed[size_t(d)] = std::clamp(eff[size_t(d)] * (1 + alpha * weight * (ratio - 1)), 0.3, 4.0);
+        p.speed_minutes[size_t(d)] += actual_minutes * weight;
     }
 }
 

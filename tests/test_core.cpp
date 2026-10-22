@@ -1367,6 +1367,42 @@ static void test_run_timer_survives_lap() {
     CHECK(f.g.run.study_seconds == 0);
 }
 
+// La stima del tempo al platino usa la velocità misurata, non le stime grezze
+static void test_platinum_eta_is_adaptive() {
+    World w;
+    w.name = "x";
+    w.dir = "/tmp/studify-test-eta";
+    w.topics = {{"t1", "Uno", {}}, {"t2", "Due", {}}};
+    for (int i = 0; i < 10; ++i) w.pages.push_back({"a.pdf", i + 1, "t1", 2, 6.0, {}, ""}); // difficoltà 2
+    for (int i = 0; i < 10; ++i) w.pages.push_back({"a.pdf", i + 11, "t2", 5, 6.0, {}, ""}); // difficoltà 5, mai letta
+    WorldProgress p;
+    p.rooms_cleared = kCalibrationRooms;
+    // Pagine di difficoltà 2 lette sempre in metà del tempo atteso: la velocità scende, e vale anche per la 5 mai letta
+    for (int k = 0; k < 8; ++k) update_speed(w, p, 0, 2, adjusted_minutes(w, p, 0, 2) * 0.5);
+    double s2 = page_speed(p, 2);
+    CHECK(s2 < 0.7);
+    CHECK(near(page_speed(p, 5), s2)); // stessa velocità: è l'unica misurata
+    PlatinumEta e = platinum_eta(w, p, StudyRate{60, true});
+    CHECK(near(e.theory, 120 * s2));  // 20 pagine da 6 minuti, alla velocità misurata
+    CHECK(near(e.boss, 150));
+    CHECK(near(e.days, e.minutes / 60));
+    // Un argomento già studiato non si rilegge: basta il test d'ingresso
+    mark_topic(p, "t2", kMarkDeclared);
+    CHECK(near(platinum_eta(w, p, StudyRate{60, true}).theory, 60 * s2 + 10));
+    // Esercizi: più tentativi se la padronanza è bassa
+    Exercise ex;
+    ex.id = "e1";
+    ex.est_minutes = 10;
+    ex.core = true;
+    ex.capabilities = {"c1"};
+    w.exercises = {ex};
+    double one = platinum_eta(w, p, StudyRate{}).exercises;
+    CHECK(near(one, 10 * p.ex_speed)); // nessun dato: un tentativo
+    p.mastery["c1"] = {0.4, 3, 0};
+    CHECK(near(platinum_eta(w, p, StudyRate{}).exercises, 10 * p.ex_speed / 0.4));
+    CHECK(platinum_eta(w, p, StudyRate{}).days < 0); // senza ritmo niente data
+}
+
 static void test_tokens_follow_study_time() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
@@ -1454,6 +1490,7 @@ int main() {
     test_map_paths_differ();
     test_big_room_is_elite();
     test_run_timer_survives_lap();
+    test_platinum_eta_is_adaptive();
     test_penalty_curve();
     test_room_page_wise_and_score();
     test_half_heart_per_hidden_interval();

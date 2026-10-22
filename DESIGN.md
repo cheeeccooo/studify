@@ -110,7 +110,7 @@ Regole:
 
 ### 3.6 Stime che si correggono
 
-I minuti stimati per pagina sono un punto di partenza. L'app li corregge con i tempi reali, tramite un fattore di velocità personale per world e per livello di difficoltà. Le prime 3-4 stanze di ogni world sono di calibrazione, con tempo nascosto generoso.
+I minuti stimati per pagina sono un punto di partenza. L'app li corregge con i tempi reali, tramite un fattore di velocità personale per world e per livello di difficoltà; un livello non ancora letto usa la media dei livelli letti, pesata sui minuti, invece della stima grezza. Le prime 3-4 stanze di ogni world sono di calibrazione, con tempo nascosto generoso.
 
 ### 3.7 Platino e Dead God
 
@@ -121,7 +121,7 @@ Un world (o una partita rapida) ha due traguardi distinti, come in Isaac, con **
 
 Il materiale fuori scope non conta mai: viene escluso alla costruzione (§14.1). Il materiale AGGIUNTO dall'AI non conta per nessuna delle due barre.
 
-Il dettaglio dice anche **quanto manca al platino**: i minuti stimati della teoria ancora da leggere, del set essenziale non ancora giusto (nei world senza set, l'esercizio più breve per ogni capacità da allenare) e della prova del boss finale, corretti con la velocità personale; e quando ci si arriva al ritmo di adesso (minuti studiati su quel world negli ultimi 7 giorni, o da quando lo si è iniziato), con il confronto con la data d'esame.
+Il dettaglio dice anche **quanto manca al platino**, scomposto in teoria, esercizi e prova finale, e quando ci si arriva al ritmo di adesso (minuti studiati su quel world negli ultimi 7 giorni, o da quando lo si è iniziato), confrontato con la data d'esame. Non usa le stime grezze del Demiurgo ma la velocità misurata: la teoria che resta, ognuna alla velocità personale della sua difficoltà (una difficoltà mai letta prende la media di quelle lette, pesata sui minuti); per gli argomenti segnati come già studiati, il test d'ingresso (10 minuti) invece della lettura; il set essenziale non ancora giusto (nei world senza set, l'esercizio più breve per ogni capacità da allenare) alla velocità sugli esercizi, moltiplicato per i tentativi attesi (1 diviso la padronanza delle sue capacità già provate, tra 0,35 e 1); la durata della prova del boss finale, se è già scritta. Finché le stanze di calibrazione non sono fatte lo dice: la stima è ancora grezza. Il tempo dell'autocorrezione non è contato, né nella stima né nel ritmo (come nel cronometro totale).
 
 Il dettaglio mostra anche il progresso **per argomento** e le **capacità** allenate (una capacità è allenata quando si risolve giusto un esercizio che la allena; se nessun esercizio la allena, basta averne studiato la teoria). Nei world costruiti prima del set essenziale, il boss si sblocca con tutte le lezioni e ogni capacità allenata.
 

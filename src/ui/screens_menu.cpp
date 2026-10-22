@@ -357,7 +357,16 @@ std::string platinum_eta_line(const World& w, const std::string& dir, double now
     if (c.first == 0 || now - c.first > 15) c = {now, world_study_rate(app->log_path, dir, now)};
     PlatinumEta eta = platinum_eta(w, app->progress, c.second);
     if (eta.minutes <= 0) return "";
-    std::string s = "Al platino: ~" + fmt_duration(eta.minutes) + " di studio";
+    // Di cosa è fatta la stima: teoria, esercizi, prova finale
+    std::string parts;
+    auto part = [&](const char* name, double m) {
+        if (m > 0) parts += std::string(parts.empty() ? "" : ", ") + name + " " + fmt_duration(m);
+    };
+    part("teoria", eta.theory);
+    part("esercizi", eta.exercises);
+    part("prova finale", eta.boss);
+    std::string s = "Al platino: ~" + fmt_duration(eta.minutes) + " di studio (" + parts + ")";
+    if (!eta.calibrated) s += ", stima ancora grezza: la tua velocità si misura nelle prime stanze";
     if (eta.days < 0) return s + ". Studia qualche giorno e ti dico quando ci arrivi.";
     std::string pace = fmt_duration(eta.rate.per_day) + " al giorno" + (eta.rate.per_world ? "" : " in tutto");
     int days = int(std::ceil(eta.days));
@@ -578,7 +587,7 @@ void draw_world_detail(double now) {
     ui::text(ui::ellipsize(stats, rw, 18), x, y, 18, col::dim);
     y += 30;
     std::string eta = platinum_eta_line(w, dir, now);
-    if (!eta.empty()) y += ui::text_wrapped(eta, x, y, rw, 17, col::purple, 2) + 8;
+    if (!eta.empty()) y += ui::text_wrapped(eta, x, y, rw, 17, col::purple, 3) + 8;
     if (!forge_line.empty()) {
         ui::text(ui::ellipsize(forge_line, rw, 16), x, y, 16, forge_color);
         y += 26;

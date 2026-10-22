@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <ctime>
 #include <fstream>
+#include <set>
+#include <filesystem>
 
 #include <nlohmann/json.hpp>
 
@@ -93,31 +95,62 @@ StudyRate world_study_rate(const std::string& log_path, const std::string& world
 PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate& rate) {
     PlatinumEta eta;
     eta.rate = rate;
-    for (int i = 0; i < int(w.pages.size()); ++i)
-        if (!page_counts(w, p, i)) eta.minutes += adjusted_minutes(w, p, i, i + 1);
+    if (p.demiurge_defeated) return eta;
+    // Teoria: le pagine ancora da leggere, con la velocità misurata su ogni difficoltà. Gli argomenti segnati come già
+    // studiati non si rileggono: per il platino basta il loro test d'ingresso (5-10 minuti).
+    std::set<std::string> to_test;
+    for (int i = 0; i < int(w.pages.size()); ++i) {
+        if (page_counts(w, p, i)) continue;
+        if (topic_mark(p, w.pages[size_t(i)].topic) == kMarkDeclared) to_test.insert(w.pages[size_t(i)].topic);
+        else eta.theory += adjusted_minutes(w, p, i, i + 1);
+    }
+    eta.theory += 10.0 * double(to_test.size());
+    // Esercizi: la velocità misurata, e i tentativi che servono in media a farne uno giusto, dalla padronanza delle sue
+    // capacità (solo quelle già provate; senza dati, un tentativo)
     auto solved = [&](const Exercise& e) {
         auto it = p.exercises.find(e.id);
         return it != p.exercises.end() && it->second;
     };
+    double tried = 0, sum = 0;
+    for (const auto& [id, m] : p.mastery)
+        if (m.attempts > 0) tried++, sum += m.score;
+    double overall = tried > 0 ? sum / tried : 1.0;
+    auto attempts = [&](const Exercise& e) {
+        double s = 0, n = 0;
+        for (const auto& c : e.capabilities) {
+            auto it = p.mastery.find(c);
+            if (it != p.mastery.end() && it->second.attempts > 0) s += it->second.score, n++;
+        }
+        return 1.0 / std::clamp(n > 0 ? s / n : overall, 0.35, 1.0);
+    };
+    auto cost = [&](const Exercise& e) { return e.est_minutes * p.ex_speed * attempts(e); };
     bool core = std::any_of(w.exercises.begin(), w.exercises.end(), [](const Exercise& e) { return e.core && !e.generated; });
     if (core) {
         for (const auto& e : w.exercises)
-            if (e.core && !e.generated && !solved(e)) eta.minutes += e.est_minutes * p.ex_speed;
+            if (e.core && !e.generated && !solved(e)) eta.exercises += cost(e);
     } else {
         // World senza set essenziale: per ogni capacità ancora da allenare, l'esercizio più breve che la allena
         for (const auto& c : w.capabilities) {
-            double best = -1;
+            const Exercise* best = nullptr;
             bool trained = false;
             for (const auto& e : w.exercises) {
                 if (std::find(e.capabilities.begin(), e.capabilities.end(), c.id) == e.capabilities.end()) continue;
                 if (solved(e)) trained = true;
-                if (best < 0 || e.est_minutes < best) best = e.est_minutes;
+                if (!best || e.est_minutes < best->est_minutes) best = &e;
             }
-            if (!trained && best > 0) eta.minutes += best * p.ex_speed;
+            if (!trained && best) eta.exercises += cost(*best);
         }
     }
-    if (!p.demiurge_defeated) eta.minutes += w.quick ? 90 : 150; // la prova del boss finale
-    if (p.demiurge_defeated) eta.minutes = 0;
+    // Il boss finale: la durata della prova, se è già stata scritta (boss/boss.json), se no quella prevista
+    eta.boss = w.quick ? 90 : 150;
+    std::ifstream boss(std::filesystem::path(w.dir) / "boss" / "boss.json");
+    try {
+        if (boss) eta.boss = nlohmann::json::parse(boss).value("minutes", eta.boss);
+    } catch (const nlohmann::json::exception&) {
+    }
+    eta.minutes = eta.theory + eta.exercises + eta.boss;
+    // Le prime stanze di teoria e di esercizi servono a misurare la velocità: prima la stima è ancora grezza
+    eta.calibrated = p.rooms_cleared >= kCalibrationRooms && (eta.exercises <= 0 || p.ex_rooms >= kCalibrationRooms);
     if (rate.per_day >= 5) eta.days = eta.minutes / rate.per_day;
     return eta;
 }

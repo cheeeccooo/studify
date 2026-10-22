@@ -332,6 +332,7 @@ bool reset_world_progress(const std::string& dir, std::string* error) {
     WorldProgress old = app->has_world && app->world.dir == dir ? app->progress : load_progress(dir);
     WorldProgress fresh;
     fresh.speed = old.speed;
+    fresh.speed_minutes = old.speed_minutes;
     fresh.ex_speed = old.ex_speed;
     fresh.rooms_cleared = old.rooms_cleared;
     fresh.ex_rooms = old.ex_rooms;

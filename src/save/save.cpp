@@ -120,6 +120,7 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                  {{"next_page", p.next_page},
                   {"rooms_cleared", p.rooms_cleared},
                   {"speed", p.speed},
+                  {"speed_minutes", p.speed_minutes},
                   {"exercises", p.exercises},
                   {"ex_speed", p.ex_speed},
                   {"ex_rooms", p.ex_rooms},
@@ -139,6 +140,9 @@ WorldProgress load_progress(const std::string& world_dir) {
     p.next_page = j->value("next_page", 0);
     p.rooms_cleared = j->value("rooms_cleared", 0);
     if (j->contains("speed")) p.speed = (*j)["speed"].get<std::array<double, 5>>();
+    if (j->contains("speed_minutes")) p.speed_minutes = (*j)["speed_minutes"].get<std::array<double, 5>>();
+    else // salvataggi di prima: una velocità diversa da 1 è stata misurata
+        for (size_t d = 0; d < 5; ++d) p.speed_minutes[d] = p.speed[d] != 1.0 ? 1.0 : 0.0;
     p.exercises = j->value("exercises", std::map<std::string, bool>{});
     p.ex_speed = j->value("ex_speed", 1.0);
     p.ex_rooms = j->value("ex_rooms", 0);

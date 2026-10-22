@@ -32,10 +32,14 @@ struct StudyRate {
 };
 StudyRate world_study_rate(const std::string& log_path, const std::string& world_dir, double now);
 
-// Quanto manca al platino (DESIGN.md §3.7): minuti stimati, già corretti con la velocità personale, e a che data ci
-// si arriva continuando al ritmo attuale. days = -1 se il ritmo non basta per una stima.
+// Quanto manca al platino (DESIGN.md §3.7) e a che data ci si arriva continuando al ritmo attuale (days = -1 se il
+// ritmo non basta per una stima). Teoria con la velocità misurata per difficoltà; esercizi del set essenziale con la
+// velocità sugli esercizi e i tentativi attesi dalla padronanza; test d'ingresso per gli argomenti già studiati;
+// la durata della prova del boss finale.
 struct PlatinumEta {
     double minutes = 0;
+    double theory = 0, exercises = 0, boss = 0; // le tre parti di minutes
+    bool calibrated = false; // la velocità personale è già misurata (fatte le stanze di calibrazione)
     double days = -1;
     StudyRate rate;
 };
