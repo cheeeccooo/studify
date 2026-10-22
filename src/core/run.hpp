@@ -32,7 +32,7 @@ enum class RoomSize { Normal, Big };
 enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoint, Correction };
 // Il tipo si scopre entrando: i nodi nemico non lo dicono (§4.3)
 enum class RoomKind { Theory, Exercises, Lives }; // Lives: esercizi a vite (senza tempo, ogni errore costa cuori)
-enum class BreakKind { Token, Megatoken };
+enum class BreakKind { Token, Megatoken, Meal };
 
 // Un nodo della mappa del piano: strati da sinistra a destra, bivi verso lo strato successivo (§4.3).
 struct Node {
@@ -350,6 +350,9 @@ bool can_use_active(const Game& g, double now);
 bool use_active(Game& g, double now);
 int active_max_charge(const Run& r);
 bool use_megatoken(Game& g, double now);    // ovunque, anche in stanza
+// Uscita pasto: 50 minuti per andare a mangiare, gratis, ovunque come il megatoken; al più 2 al giorno di calendario
+int meals_left(const Game& g, double now);
+bool use_meal(Game& g, double now);
 void end_break(Game& g, double now);
 
 bool emergency(Game& g, double now);

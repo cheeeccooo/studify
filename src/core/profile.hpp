@@ -8,6 +8,8 @@ namespace st {
 
 constexpr double kTokenMinutes = 10.0;
 constexpr double kMegatokenMinutes = 30.0;
+constexpr double kMealMinutes = 50.0; // uscita pasto: gratis, al più kMealsPerDay al giorno
+constexpr int kMealsPerDay = 2;
 
 // Premio del meta shop. "token" aggiunge un token; "session" apre una sessione di svago senza durata fissa.
 struct RewardDef {
@@ -30,6 +32,8 @@ struct Profile {
     double score = 0; // minuti di studio incassati, da spendere nel meta shop
     int tokens = 0;
     int megatokens = 0;
+    std::string meals_day; // AAAA-MM-GG dell'ultima uscita pasto
+    int meals_used = 0;    // uscite pasto usate quel giorno
     double total_study_seconds = 0; // cronometro totale: solo tempo dentro le stanze
     int rooms_cleared = 0;
     int runs_completed = 0;

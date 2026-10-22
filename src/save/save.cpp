@@ -46,6 +46,8 @@ void save_profile(const std::string& path, const Profile& p) {
         {"score", p.score},
         {"tokens", p.tokens},
         {"megatokens", p.megatokens},
+        {"meals_day", p.meals_day},
+        {"meals_used", p.meals_used},
         {"total_study_seconds", p.total_study_seconds},
         {"rooms_cleared", p.rooms_cleared},
         {"runs_completed", p.runs_completed},
@@ -68,6 +70,8 @@ Profile load_profile(const std::string& path) {
     p.score = j->value("score", 0.0);
     p.tokens = j->value("tokens", 0);
     p.megatokens = j->value("megatokens", 0);
+    p.meals_day = j->value("meals_day", std::string());
+    p.meals_used = j->value("meals_used", 0);
     p.total_study_seconds = j->value("total_study_seconds", 0.0);
     p.rooms_cleared = j->value("rooms_cleared", 0);
     p.runs_completed = j->value("runs_completed", 0);

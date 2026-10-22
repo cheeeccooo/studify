@@ -1557,6 +1557,22 @@ static void test_topic_unlock_and_missing_exercises() {
     CHECK(topics_without_exercises(w, p).empty()); // si chiede una volta sola
 }
 
+// Uscita pasto: 50 minuti gratis, al più due al giorno
+static void test_meal_break() {
+    Fixture f;
+    start_run(f.g, 3, 0, f.t);
+    CHECK(meals_left(f.g, f.t) == kMealsPerDay);
+    CHECK(use_meal(f.g, f.t));
+    CHECK(f.g.run.phase == Phase::Break && f.g.run.break_kind == BreakKind::Meal);
+    CHECK(near(f.g.run.break_seconds, kMealMinutes * 60));
+    end_break(f.g, f.t + 50 * 60);
+    CHECK(use_meal(f.g, f.t + 3600));
+    end_break(f.g, f.t + 3600 + 50 * 60);
+    CHECK(meals_left(f.g, f.t + 7200) == 0);
+    CHECK(!use_meal(f.g, f.t + 7200)); // la terza no
+    CHECK(meals_left(f.g, f.t + 86400 * 1.5) == kMealsPerDay); // il giorno dopo si ricomincia
+}
+
 static void test_tokens_follow_study_time() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
@@ -1651,6 +1667,7 @@ int main() {
     test_evaluation_badges();
     test_progress_roundtrip();
     test_topic_unlock_and_missing_exercises();
+    test_meal_break();
     test_penalty_curve();
     test_room_page_wise_and_score();
     test_half_heart_per_hidden_interval();

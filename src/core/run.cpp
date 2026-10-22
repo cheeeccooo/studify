@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <ctime>
 #include <functional>
 #include <set>
 #include <tuple>
@@ -1768,6 +1769,32 @@ bool use_megatoken(Game& g, double now) {
     else g.profile->megatokens--;
     start_break(r, BreakKind::Megatoken, kMegatokenMinutes * 60, back, now);
     g.log("break_started", {{"kind", "megatoken"}, {"from_room", back == Phase::Room}});
+    return true;
+}
+
+namespace {
+std::string local_day(double now) {
+    std::time_t t = std::time_t(now);
+    char buf[16];
+    std::strftime(buf, sizeof buf, "%Y-%m-%d", std::localtime(&t));
+    return buf;
+}
+} // namespace
+
+int meals_left(const Game& g, double now) {
+    return g.profile->meals_day == local_day(now) ? std::max(0, kMealsPerDay - g.profile->meals_used) : kMealsPerDay;
+}
+
+bool use_meal(Game& g, double now) {
+    Run& r = g.run;
+    if ((r.phase != Phase::Room && r.phase != Phase::Intermezzo) || meals_left(g, now) <= 0) return false;
+    Phase back = r.phase;
+    pause_current(r, now);
+    std::string day = local_day(now);
+    if (g.profile->meals_day != day) g.profile->meals_day = day, g.profile->meals_used = 0;
+    g.profile->meals_used++;
+    start_break(r, BreakKind::Meal, kMealMinutes * 60, back, now);
+    g.log("break_started", {{"kind", "meal"}, {"from_room", back == Phase::Room}});
     return true;
 }
 

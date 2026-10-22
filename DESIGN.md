@@ -396,6 +396,12 @@ Gli item possono cambiare queste regole (più token per stanza, break più lungh
 - Vale **30 minuti** di break.
 - Si può usare **in qualsiasi momento**, anche dentro una stanza: congela il timer nascosto e apre un break.
 
+### 8.2b Uscita pasto
+
+- Una pausa di **50 minuti** per andare a mangiare: gratis, si usa ovunque come il megatoken (anche dentro una stanza, il timer nascosto si ferma).
+- Al più **2 al giorno** (giorno di calendario); il tasto dice quante ne restano e chiede conferma prima di partire.
+- Alla scadenza suona la sveglia e vale il break sforato (§8.3).
+
 ### 8.3 Break sforato
 
 Alla scadenza del break (token o megatoken) suona l'allarme. Da lì vale la stessa curva del tempo tra le stanze (§4.6), contata dall'allarme:

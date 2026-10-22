@@ -77,6 +77,21 @@ void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, 
         use_megatoken(app->game, now);
         save_all();
     }
+    // Uscita pasto: si conferma con un secondo clic
+    Rectangle c = stacked ? Rectangle{x, y + 108, w, 44} : Rectangle{W / 2 - 160, y + 58, 320, 48};
+    int meals = meals_left(app->game, now);
+    bool confirming = app->confirm_dir == "meal" && now < app->confirm_until;
+    std::string label = confirming ? "SICURO? PAUSA DI 50 MIN" : "USCITA PASTO: 50 MIN (" + std::to_string(meals) + "/" + std::to_string(kMealsPerDay) + ")";
+    if (btn(c, label, allow_megatoken && meals > 0, confirming ? col::red : col::blue, stacked ? 17 : 19)) {
+        if (confirming) {
+            app->confirm_dir.clear();
+            use_meal(app->game, now);
+            save_all();
+        } else {
+            app->confirm_dir = "meal";
+            app->confirm_until = now + 4;
+        }
+    }
 }
 
 
@@ -712,7 +727,7 @@ void draw_break(double now, float top) {
     Run& r = app->game.run;
     float W = float(GetScreenWidth()), cx = W / 2;
     double rem = break_remaining(r, now);
-    std::string kind = r.break_kind == BreakKind::Megatoken ? "MEGATOKEN" : "TOKEN";
+    std::string kind = r.break_kind == BreakKind::Megatoken ? "MEGATOKEN" : r.break_kind == BreakKind::Meal ? "PASTO" : "TOKEN";
     if (rem > 0) {
         ui::text_center("BREAK  ·  " + kind, cx, top + 10, 30, col::blue, true);
         ui::text_center(ui::fmt_left(rem), cx, top + 56, 120, col::blue, true);
