@@ -16,11 +16,10 @@ namespace st {
 
 namespace {
 
-// Minuti studiati per giorno (stanze e autocorrezione) negli ultimi kPaceDays giorni: giorno 0 sono le ultime 24 ore.
-// world vuoto: tutti i world. *first: il primo studio registrato (di quel world), per chi ha cominciato da poco.
-std::array<double, kPaceDays> daily_minutes(const std::string& log_path, const std::string& world, double now, double* first,
-                                            bool* tagged) {
-    std::array<double, kPaceDays> days{};
+// Studio negli ultimi kPaceDays giorni (stanze e autocorrezione), ogni minuto pesato per quanto è recente: 5 adesso,
+// 0 a kPaceDays giorni. world vuoto: tutti i world. *first: il primo studio registrato (di quel world).
+double weighted_minutes(const std::string& log_path, const std::string& world, double now, double* first, bool* tagged) {
+    double sum = 0;
     *first = now;
     *tagged = false;
     std::ifstream in(log_path);
@@ -32,24 +31,21 @@ std::array<double, kPaceDays> daily_minutes(const std::string& log_path, const s
             auto j = nlohmann::json::parse(line);
             if (!world.empty() && j["data"].value("world", std::string()) != world) continue;
             *tagged = true;
-            double t = j.value("t", 0.0);
+            double t = j.value("t", 0.0), age = (now - t) / 86400.0;
             *first = std::min(*first, t);
-            int k = int(std::floor((now - t) / 86400.0));
-            if (k < 0 || k >= kPaceDays) continue;
-            days[size_t(k)] += (j["data"].value("actual_seconds", 0.0) + j["data"].value("correction_seconds", 0.0)) / 60.0;
+            if (age < 0 || age >= kPaceDays) continue;
+            sum += (kPaceDays - age) * (j["data"].value("actual_seconds", 0.0) + j["data"].value("correction_seconds", 0.0)) / 60.0;
         } catch (const nlohmann::json::exception&) {
         }
     }
-    return days;
+    return sum;
 }
 
-// Media pesata: il giorno più recente pesa kPaceDays, il più vecchio 1. Chi ha cominciato da poco conta solo i
-// giorni da allora (almeno uno), così non viene diluito sui giorni in cui non c'era ancora niente da fare.
-double weighted_pace(const std::array<double, kPaceDays>& days, double first, double now) {
-    int n = std::clamp(int(std::ceil((now - first) / 86400.0)), 1, kPaceDays);
-    double sum = 0, weights = 0;
-    for (int k = 0; k < n; ++k) sum += (kPaceDays - k) * days[size_t(k)], weights += kPaceDays - k;
-    return sum / weights;
+// Minuti al giorno: la somma pesata divisa il peso dei giorni della finestra (con un ritmo costante torna quello).
+// Chi ha cominciato da poco conta solo i giorni da allora, almeno uno: la prima mezz'ora non fa un ritmo enorme.
+double weighted_pace(double sum, double first, double now) {
+    double n = std::clamp((now - first) / 86400.0, 1.0, double(kPaceDays));
+    return sum / (kPaceDays * n - n * n / 2);
 }
 
 } // namespace
@@ -57,8 +53,8 @@ double weighted_pace(const std::array<double, kPaceDays>& days, double first, do
 double study_pace(const std::string& log_path, double now) {
     double first;
     bool tagged;
-    auto days = daily_minutes(log_path, "", now, &first, &tagged);
-    return weighted_pace(days, first, now);
+    double sum = weighted_minutes(log_path, "", now, &first, &tagged);
+    return weighted_pace(sum, first, now);
 }
 
 int days_until_date(const std::string& date, double now) {
@@ -92,9 +88,9 @@ Pressure world_pressure(const World& w, const WorldProgress& p, double actual_pe
 StudyRate world_study_rate(const std::string& log_path, const std::string& world_dir, double now) {
     StudyRate r;
     double first;
-    auto days = daily_minutes(log_path, world_dir, now, &first, &r.per_world);
+    double sum = weighted_minutes(log_path, world_dir, now, &first, &r.per_world);
     if (!r.per_world) return {study_pace(log_path, now), false}; // stanze registrate prima che il log dicesse il world
-    r.per_day = weighted_pace(days, first, now);
+    r.per_day = weighted_pace(sum, first, now);
     return r;
 }
 
@@ -180,9 +176,12 @@ Inflation combine_pressures(std::vector<Pressure> worlds, double actual_per_day)
     in.counted_per_day = std::min(in.needed_per_day, kMaxNeededPerDay);
     // Chi non ha ancora studiato non viene schiacciato: si parte da un ritmo minimo di 20 minuti al giorno
     in.pressure = std::clamp(in.counted_per_day / std::max(20.0, actual_per_day), kMinPressure, kMaxPressure);
-    // Il tasso tocca il massimo a pressione (massimo / base)^(1/esponente): con più studio di così, scende
-    in.below_max_at = in.counted_per_day / std::pow(kMaxExchangeRate / kBaseExchangeRate, 1 / kRateExponent);
     return in;
+}
+
+double rate_at_pace(const Inflation& in, double minutes) {
+    if (in.worlds.empty()) return kBaseExchangeRate;
+    return exchange_rate_for(std::clamp(in.counted_per_day / std::max(20.0, minutes), kMinPressure, kMaxPressure));
 }
 
 double exchange_rate_for(double pressure) {

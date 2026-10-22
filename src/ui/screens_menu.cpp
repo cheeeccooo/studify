@@ -1371,8 +1371,7 @@ void draw_shop(double now) {
     ui::panel(box);
     float bx = box.x + 24, by = box.y + 16, bw = box.width - 48;
     double rate = app->profile.exchange_rate;
-    bool at_max = rate >= kMaxExchangeRate - 1e-6;
-    Color rc = rate > kBaseExchangeRate + 0.05 ? (at_max ? col::red : col::orange) : rate < kBaseExchangeRate - 0.05 ? col::green : col::text;
+    Color rc = rate > 3 ? col::red : rate > kBaseExchangeRate + 0.05 ? col::orange : rate < kBaseExchangeRate - 0.05 ? col::green : col::text;
     ui::text("INFLAZIONE", bx, by + 4, 18, col::gold, true);
     ui::text_right("1 min di svago = " + ui::fmt_num(rate, 2) + " min di studio", bx + bw, by - 4, 30, rc, true);
     by += 40;
@@ -1402,12 +1401,17 @@ void draw_shop(double now) {
                      bx, by, 17, col::orange);
             by += 24;
         }
-        std::string hint = at_max ? "Prezzi al massimo: scendono quando studi più di " + fmt_duration(inf.below_max_at) +
-                                        " al giorno, e tornano alla parità (1:1) da " +
-                                        fmt_duration(inf.counted_per_day) + " al giorno."
-                          : rate > kBaseExchangeRate + 0.05 ? "Prezzi in salita: tornano alla parità (1:1) quando studi " +
-                                                                  fmt_duration(inf.counted_per_day) + " al giorno."
-                                                            : "Studi quanto serve o di più: prezzi alla parità (1:1) o in calo.";
+        // Ogni minuto in più al giorno abbassa il tasso: qualche esempio a ritmi tondi
+        std::string hint;
+        if (rate > kBaseExchangeRate + 0.05) {
+            hint = "Studiando di più il tasso scende subito:";
+            for (double m : {60.0, 120.0, 240.0})
+                if (m > inf.actual_per_day + 5 && m < inf.counted_per_day)
+                    hint += " con " + fmt_duration(m) + " al giorno sarebbe 1:" + ui::fmt_num(rate_at_pace(inf, m), 1) + ",";
+            hint += " e alla parità (1:1) con " + fmt_duration(inf.counted_per_day) + " al giorno.";
+        } else {
+            hint = "Studi quanto serve o di più: prezzi alla parità (1:1) o in calo.";
+        }
         ui::text(hint, bx, by, 17, rc);
     }
     if (!app->shop_error.empty()) ui::text(app->shop_error, 44, box.y + bh + 8, 20, col::red);

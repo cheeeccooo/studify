@@ -1443,7 +1443,9 @@ static void test_weighted_pace_and_cap() {
         room(0.5, 100); // oggi: peso 5
         room(9, 1000);  // fuori dalla finestra
     }
-    CHECK(near(study_pace(log, now), (5 * 100 + 1 * 100) / 15.0));
+    // Pesi continui: 4,5 per lo studio di mezza giornata fa, 0,5 per quello di 4 giorni e mezzo fa; finestra intera
+    // (si studia da 9 giorni): il peso dei 5 giorni è 5·5 - 5²/2 = 12,5
+    CHECK(near(study_pace(log, now), (4.5 * 100 + 0.5 * 100) / 12.5));
     std::remove(log.c_str());
     // Tetto: servirebbero 12 ore al giorno, per i prezzi ne contano 8
     Pressure a;
@@ -1452,6 +1454,9 @@ static void test_weighted_pace_and_cap() {
     Inflation in = combine_pressures({a}, 120);
     CHECK(near(in.needed_per_day, 720) && near(in.counted_per_day, 480));
     CHECK(near(in.pressure, 4));
+    // Niente zone piatte: ogni minuto in più al giorno abbassa il tasso, dai 20 minuti fino al necessario
+    for (double m = 20; m < 480; m += 10) CHECK(rate_at_pace(in, m + 10) < rate_at_pace(in, m));
+    CHECK(near(rate_at_pace(in, 480), 1) && rate_at_pace(in, 20) < kMaxExchangeRate);
     // Due world con una data si sommano
     Pressure b = a;
     a.needed_per_day = b.needed_per_day = 60;

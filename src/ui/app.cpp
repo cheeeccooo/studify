@@ -727,6 +727,12 @@ int main() {
             app->pdf_problem = pdf_check.get();
 
         if (run_active()) handle_events(update(app->game, now));
+        // Il ritmo cambia con il passare del tempo: dove si vedono i prezzi, il tasso si ricalcola ogni tanto
+        static double inflation_at = 0;
+        if ((app->screen == Screen::Shop || app->screen == Screen::Start) && now - inflation_at > 30) {
+            refresh_inflation();
+            inflation_at = now;
+        }
         if (app->has_run) {
             // Annuncia ciò che cambia nell'inventario e nei cuori massimi (contenitori, mendicanti, diavolo...)
             const Run& r = app->game.run;

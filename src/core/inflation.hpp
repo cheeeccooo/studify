@@ -17,15 +17,16 @@ struct Pressure {
     double pressure = 1;
 };
 
-// Tasso di cambio (minuti di studio per un minuto di svago): 1 quando si studia quanto serve, fino a 4 quando si è
-// molto indietro, fino a 0,5 quando si è avanti
-constexpr double kBaseExchangeRate = 1.0, kMinExchangeRate = 0.5, kMaxExchangeRate = 4.0;
-// La pressione (ritmo necessario / ritmo reale) sta tra questi limiti: il tasso è pressione^0,7, quindi tocca il
-// massimo a pressione 4^(1/0,7) ≈ 7,25
-constexpr double kMinPressure = 0.25, kMaxPressure = 8.0, kRateExponent = 0.7;
+// Tasso di cambio (minuti di studio per un minuto di svago) = pressione^0,7: 1 quando si studia quanto serve, sale con
+// continuità man mano che si studia meno (con il necessario a 8 ore: ~4,3 con un'ora al giorno, ~9 con 20 minuti),
+// scende fino a 0,5 quando si è avanti. Il ritmo reale non scende mai sotto 20 minuti al giorno, quindi il massimo
+// (10) di fatto non si tocca: niente zone piatte.
+constexpr double kBaseExchangeRate = 1.0, kMinExchangeRate = 0.5, kMaxExchangeRate = 10.0;
+constexpr double kMinPressure = 0.25, kMaxPressure = 30.0, kRateExponent = 0.7;
 
-// Il ritmo di studio: minuti al giorno (stanze e autocorrezione, dal log) negli ultimi 5 giorni, pesati: le ultime 24
-// ore contano 5, il giorno prima 4, ... il più vecchio 1. Così una giornata buona si sente subito.
+// Il ritmo di studio: minuti al giorno (stanze e autocorrezione, dal log) negli ultimi 5 giorni, pesati con continuità:
+// un minuto studiato adesso pesa 5, uno di 5 giorni fa 0, in mezzo in proporzione. Così una giornata buona si sente
+// subito e il ritmo (e il tasso) cambia piano, ora dopo ora, invece che a scatti.
 constexpr int kPaceDays = 5;
 double study_pace(const std::string& log_path, double now);
 // Giorni interi da adesso alla data AAAA-MM-GG (almeno 1 se nel futuro, -1 se non valida o passata).
@@ -66,8 +67,9 @@ struct Inflation {
     double counted_per_day = 0;   // quella somma con il tetto di kMaxNeededPerDay: è quella che decide i prezzi
     double actual_per_day = 0;
     double pressure = 1;          // 1 senza world con data
-    double below_max_at = 0;      // minuti al giorno da cui il tasso scende sotto il massimo
 };
+// Il tasso che ci sarebbe studiando `minutes` al giorno, a parità di tutto il resto
+double rate_at_pace(const Inflation& in, double minutes);
 Inflation combine_pressures(std::vector<Pressure> worlds, double actual_per_day);
 constexpr double kMaxNeededPerDay = 8 * 60; // oltre, il ritardo è un problema di programma, non di impegno
 
