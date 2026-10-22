@@ -153,6 +153,7 @@ struct Run {
     int tokens_earned = 0;     // guadagnati in questa run e non ancora spesi
     int megatokens_earned = 0;
     int rooms_cleared = 0;
+    double study_seconds = 0; // cronometro della run: solo tempo dentro le stanze
 
     Room room;
     bool in_room = false; // c'è una stanza aperta (anche se in pausa)

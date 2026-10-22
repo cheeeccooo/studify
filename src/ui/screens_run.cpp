@@ -42,9 +42,14 @@ void draw_hud(double now) {
     // L'attivo si usa dentro le stanze: lì il tasto sta qui in alto
     if (!r.active.empty() && (r.phase == Phase::Room) && x + 180 < W - 200) draw_active_button({x, 26, 180, 60}, now);
 
-    double total = app->profile.total_study_seconds + (r.in_room ? room_elapsed(r, now) : 0);
+    double open = r.in_room ? room_elapsed(r, now) : 0;
+    double total = app->profile.total_study_seconds + open;
     ui::text_right("TOTALE", W - 40, 22, 16, col::dim, true);
     ui::text_right(ui::fmt_time(total), W - 40, 40, 34, col::text, true);
+    // Accanto, il cronometro della run (nella partita rapida: di tutta la partita, checkpoint compresi)
+    float tw = std::max(ui::measure(ui::fmt_time(total), 34, true).x, ui::measure("TOTALE", 16, true).x);
+    ui::text_right("RUN", W - 40 - tw - 36, 22, 16, col::dim, true);
+    ui::text_right(ui::fmt_time(r.study_seconds + open), W - 40 - tw - 36, 40, 34, col::gold, true);
     std::string meta = "seed " + std::to_string(r.seed);
     if (r.quick) meta = "partita rapida  ·  incassati " + ui::fmt_num(r.cashed, 0) + "  ·  " + meta;
     if (r.lap) meta += "  ·  victory lap " + std::to_string(r.lap);

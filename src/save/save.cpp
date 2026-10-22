@@ -225,6 +225,7 @@ void save_run(const std::string& path, const Run& r) {
         {"tokens_earned", r.tokens_earned},
         {"megatokens_earned", r.megatokens_earned},
         {"rooms_cleared", r.rooms_cleared},
+        {"study_seconds", r.study_seconds},
         {"room", room},
         {"in_room", r.in_room},
         {"between", timer_to_json(r.between)},
@@ -332,6 +333,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.tokens_earned = j.value("tokens_earned", 0);
     r.megatokens_earned = j.value("megatokens_earned", 0);
     r.rooms_cleared = j.value("rooms_cleared", 0);
+    r.study_seconds = j.value("study_seconds", 0.0);
     const json& room = j.at("room");
     r.room.kind = RoomKind(room.value("kind", 0));
     r.room.boss = room.value("boss", false);

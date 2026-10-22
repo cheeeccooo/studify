@@ -53,6 +53,7 @@ void lose(Game& g, const std::string& reason, double now, std::vector<Event>* ev
     if (r.in_room) {
         // Lo studio fatto resta studio: il cronometro totale lo conta comunque.
         g.profile->total_study_seconds += r.room.clock.elapsed(now);
+        r.study_seconds += r.room.clock.elapsed(now);
         r.room.clock.stop(now);
         r.in_room = false;
     }
@@ -206,6 +207,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
     r.emergency_streak = 0;
     r.in_room = false;
     g.profile->total_study_seconds += res.actual_seconds;
+    r.study_seconds += res.actual_seconds;
     g.profile->rooms_cleared++;
 
     g.log("room_cleared", {{"world", r.world_dir}, {"kind", int(room.kind)}, {"boss", room.boss}, {"from_page", room.from_page},
