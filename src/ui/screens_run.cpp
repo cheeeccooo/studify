@@ -648,7 +648,7 @@ void draw_correction(double now) {
     if (btn({x + w / 2 + 4, y, w / 2 - 4, 36}, "TESTI", true, app->show_solutions ? col::panel_hi : col::gold, 16))
         app->show_solutions = false, app->room_view.path.clear();
     y += 48;
-    y += draw_exercise_list(x, y, w, H - y - 250, true, c) + 10;
+    y += draw_exercise_list(x, y, w, H - y - 410, true, c) + 10; // sotto: tempo, conferma ed emergenza, megatoken, pasto
 
     y += draw_correction_timer(x, y, w, now) + 8;
     int marked = int(std::count_if(app->marks.begin(), app->marks.end(), [](int m) { return m >= 0; }));
@@ -677,6 +677,8 @@ void draw_correction(double now) {
         app->room_view.path.clear();
         save_all();
     }
+    // Anche durante l'autocorrezione ci si può fermare: il tempo per correggere resta fermo
+    if (app->game.run.phase == Phase::Correction) draw_secondary_actions(now, y + 80, true, x, w);
 }
 
 void draw_room(double now, float top) {

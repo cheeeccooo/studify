@@ -72,7 +72,8 @@ struct Room {
     bool hardcore = false; // meno tempo (o un cuore intero per errore), più premi
     std::vector<int> points; // boss finale: punti di ogni quesito
     std::string review_topic;      // teoria: stanza di ripasso di questo argomento (non sposta il segno di lettura)
-    double correction_start = 0;   // inizio dell'autocorrezione (orario assoluto)
+    double correction_start = 0;   // inizio dell'autocorrezione (orario assoluto; si sposta in avanti dopo una pausa)
+    double correction_paused = 0;  // >0: autocorrezione in pausa (emergenza, megatoken, pasto) da quest'istante
     double correction_seconds = 0; // tempo ragionevole per correggere (0: senza limite)
 };
 

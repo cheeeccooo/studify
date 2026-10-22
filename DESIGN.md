@@ -221,6 +221,7 @@ Ogni piano è fatto di **strade separate**: 10 strati da sinistra a destra. Si p
 
 - Pausa gratuita che congela tutti i timer, per un massimo di **5 minuti**.
 - Se non si torna entro 5 minuti, la run è persa.
+- Emergenza, megatoken e uscita pasto si possono usare anche durante l'autocorrezione: il tempo per correggere resta fermo (alla ripresa l'autocorrezione si sposta in avanti di tutta la pausa), quindi le pause non contano mai per il ritmo, le velocità, lo score o il calo dello score.
 - **Tre uscite di emergenza di fila** senza una stanza completata in mezzo contano come cheating: la run è persa.
 - Chiusura dell'app o crash valgono come assenza: lo stato è salvato con timestamp a ogni evento.
 

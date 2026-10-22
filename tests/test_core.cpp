@@ -1573,6 +1573,33 @@ static void test_meal_break() {
     CHECK(meals_left(f.g, f.t + 86400 * 1.5) == kMealsPerDay); // il giorno dopo si ricomincia
 }
 
+// Le pause durante l'autocorrezione non contano come tempo di correzione
+static void test_pause_during_correction() {
+    Fixture f;
+    add_exercises(f.world);
+    f.progress.next_page = int(f.world.pages.size());
+    bool found = false;
+    for (uint64_t seed = 1; seed < 40 && !found; ++seed) {
+        start_run(f.g, seed, 0, f.t);
+        found = reach_kind(f, RoomKind::Exercises, false);
+    }
+    CHECK(found);
+    f.tick(10 * 60);
+    clear_room(f.g, f.t);
+    CHECK(f.g.run.phase == Phase::Correction);
+    f.t += 5 * 60; // 5 minuti a correggere
+    CHECK(use_meal(f.g, f.t));
+    f.t += 50 * 60; // pranzo
+    end_break(f.g, f.t);
+    CHECK(f.g.run.phase == Phase::Correction);
+    CHECK(emergency(f.g, f.t));
+    f.t += 3 * 60;
+    resume_from_emergency(f.g, f.t);
+    f.t += 2 * 60; // altri 2 minuti a correggere
+    RoomResult r = submit_correction(f.g, f.t, std::vector<bool>(f.g.run.room.exercises.size(), true));
+    CHECK(near(r.correction_seconds, 7 * 60));
+}
+
 static void test_tokens_follow_study_time() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
@@ -1668,6 +1695,7 @@ int main() {
     test_progress_roundtrip();
     test_topic_unlock_and_missing_exercises();
     test_meal_break();
+    test_pause_during_correction();
     test_penalty_curve();
     test_room_page_wise_and_score();
     test_half_heart_per_hidden_interval();

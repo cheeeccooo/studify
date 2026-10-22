@@ -37,6 +37,8 @@ void checkpoint_between(Run& r, double now) {
 void pause_current(Run& r, double now) {
     if (r.phase == Phase::Room) {
         r.room.clock.stop(now);
+    } else if (r.phase == Phase::Correction) {
+        r.room.correction_paused = now; // alla ripresa l'autocorrezione si sposta in avanti di tutta la pausa
     } else if (r.phase == Phase::Intermezzo) {
         checkpoint_between(r, now);
         r.between.stop(now);
@@ -47,6 +49,10 @@ void resume(Run& r, Phase to, double now) {
     r.phase = to;
     if (to == Phase::Room) r.room.clock.start(now);
     else if (to == Phase::Intermezzo) r.between.start(now);
+    else if (to == Phase::Correction && r.room.correction_paused > 0) {
+        r.room.correction_start += now - r.room.correction_paused;
+        r.room.correction_paused = 0;
+    }
 }
 
 void lose(Game& g, const std::string& reason, double now, std::vector<Event>* events = nullptr) {
@@ -1762,7 +1768,7 @@ bool use_active(Game& g, double now) {
 
 bool use_megatoken(Game& g, double now) {
     Run& r = g.run;
-    if ((r.phase != Phase::Room && r.phase != Phase::Intermezzo) || available_megatokens(g) <= 0) return false;
+    if ((r.phase != Phase::Room && r.phase != Phase::Intermezzo && r.phase != Phase::Correction) || available_megatokens(g) <= 0) return false;
     Phase back = r.phase;
     pause_current(r, now);
     if (r.megatokens_earned > 0) r.megatokens_earned--;
@@ -1787,7 +1793,7 @@ int meals_left(const Game& g, double now) {
 
 bool use_meal(Game& g, double now) {
     Run& r = g.run;
-    if ((r.phase != Phase::Room && r.phase != Phase::Intermezzo) || meals_left(g, now) <= 0) return false;
+    if ((r.phase != Phase::Room && r.phase != Phase::Intermezzo && r.phase != Phase::Correction) || meals_left(g, now) <= 0) return false;
     Phase back = r.phase;
     pause_current(r, now);
     std::string day = local_day(now);
@@ -1809,7 +1815,7 @@ void end_break(Game& g, double now) {
 
 bool emergency(Game& g, double now) {
     Run& r = g.run;
-    if (r.phase != Phase::Room && r.phase != Phase::Intermezzo) return false;
+    if (r.phase != Phase::Room && r.phase != Phase::Intermezzo && r.phase != Phase::Correction) return false;
     r.emergency_streak++;
     g.log("emergency", {{"streak", r.emergency_streak}});
     if (r.emergency_streak >= kEmergencyStreakLimit) {

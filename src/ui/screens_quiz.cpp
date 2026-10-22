@@ -314,7 +314,7 @@ void draw_quiz_correction(double now) {
     ui::text(room_title(room), x, top + 4, 18, col::dim, true);
     ui::text("Com'è andata?", x, top + 28, 30, col::gold, true);
     float y = top + 70;
-    y += draw_list(q, x, y, w, H - y - 310, true) + 12;
+    y += draw_list(q, x, y, w, H - y - 470, true) + 12; // sotto: tempo, conferma ed emergenza, megatoken, pasto
     y += draw_correction_timer(x, y, w, now) + 10;
 
     int pending = 0, wrong = 0;
@@ -351,6 +351,9 @@ void draw_quiz_correction(double now) {
         save_all();
         return;
     }
+    // Anche durante l'autocorrezione ci si può fermare: il tempo per correggere resta fermo
+    if (r.phase == Phase::Correction) draw_secondary_actions(now, y + 80, true, x, w);
+
 
     Rectangle area{sw + 16, ct + 46, W - sw - 32, H - ct - 62};
     draw_nav(q, area);
