@@ -23,7 +23,8 @@ double study_minutes_last_days(const std::string& log_path, double now, int days
         try {
             auto j = nlohmann::json::parse(line);
             if (j.value("t", 0.0) < from) continue;
-            minutes += j["data"].value("actual_seconds", 0.0) / 60.0;
+            // Studio: il tempo nella stanza più quello dell'autocorrezione
+            minutes += (j["data"].value("actual_seconds", 0.0) + j["data"].value("correction_seconds", 0.0)) / 60.0;
         } catch (const nlohmann::json::exception&) {
         }
     }
@@ -48,12 +49,8 @@ Pressure world_pressure(const World& w, const WorldProgress& p, double actual_pe
     Pressure pr;
     pr.world = w.name;
     pr.days_left = days_until_date(w.exam.date, now);
-    pr.remaining_minutes = adjusted_minutes(w, p, p.next_page, int(w.pages.size()));
-    for (const auto& e : w.exercises) {
-        auto it = p.exercises.find(e.id);
-        if (it == p.exercises.end() || !it->second) pr.remaining_minutes += e.est_minutes * p.ex_speed;
-    }
-    if (!p.demiurge_defeated) pr.remaining_minutes += 150;
+    // Quello che manca è lo stesso conto del tempo al platino: velocità misurate, tentativi attesi, autocorrezione
+    pr.remaining_minutes = platinum_eta(w, p, StudyRate{}).minutes;
     pr.actual_per_day = actual_per_day;
     if (pr.days_left < 0) return pr; // senza data d'esame la pressione è neutra
     pr.needed_per_day = pr.remaining_minutes / pr.days_left;

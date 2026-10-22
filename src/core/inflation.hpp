@@ -10,7 +10,7 @@ namespace st {
 struct Pressure {
     std::string world;
     int days_left = -1;          // -1: nessuna data d'esame
-    double remaining_minutes = 0; // studio stimato che manca (teoria, esercizi, Demiurgo)
+    double remaining_minutes = 0; // studio che manca al platino (come platinum_eta)
     double needed_per_day = 0;
     double actual_per_day = 0;
     double pressure = 1;
@@ -18,7 +18,7 @@ struct Pressure {
 
 constexpr double kBaseExchangeRate = 2.0;
 
-// Minuti studiati negli ultimi `days` giorni, dal log degli eventi (stanze completate).
+// Minuti studiati negli ultimi `days` giorni, dal log degli eventi (stanze completate, con l'autocorrezione).
 double study_minutes_last_days(const std::string& log_path, double now, int days);
 // Giorni interi da adesso alla data AAAA-MM-GG (almeno 1 se nel futuro, -1 se non valida o passata).
 int days_until_date(const std::string& date, double now);

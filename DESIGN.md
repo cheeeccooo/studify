@@ -262,7 +262,7 @@ Ogni stanza inizia con **Enter room** e finisce con **Cleared room**. Al clear p
 - Gli esercizi si fanno **dentro l'app**, sulla loro trascrizione (§14.1): testo comune e parti, una alla volta. Le parti vero/falso hanno i tasti **Vero** e **Falso**; le domande aperte si svolgono sul quaderno, e nell'app c'è solo uno spazio per un appunto. Se l'esercizio ha un grafico, **Genera grafico** apre una finestra con il ritaglio dell'originale accanto al disegno rifatto in TikZ dall'AI.
 - **Conferma risposte** ferma il tempo e apre la correzione: i vero/falso si correggono da soli e mostrano la spiegazione; per le aperte compaiono soluzione e spiegazione, e lo studente si autocorregge. Un esercizio è giusto se tutte le sue parti lo sono.
 - Se gli esercizi di una stanza non sono trascritti (world vecchi), l'app compone un PDF con le loro pagine originali e le soluzioni, come prima.
-- Si scelgono solo esercizi sbloccati (tutti gli argomenti richiesti già studiati), prima quelli mai provati, poi quelli sbagliati.
+- Si scelgono solo esercizi sbloccati (tutti gli argomenti richiesti già studiati), prima quelli mai provati, poi quelli sbagliati. La stanza si riempie con i minuti che ci mette lo studente (stima per la velocità sugli esercizi), come quella di teoria: chi è più lento fa meno esercizi, non una stanza più lunga.
 - Timer nascosto e perdita di cuori per i ritardi, come nella teoria.
 - A fine stanza si aprono le soluzioni (un secondo PDF composto) e si segna **giusto/sbagliato** per ogni esercizio (autocorrezione).
 - L'autocorrezione serve a **capire** le soluzioni, non a correre (il tempo che ci si mette davvero, rispetto a quello concesso, è la **velocità di correzione** del world, che parte da 0,5 e si aggiorna a ogni stanza come le altre velocità): ha un tempo largo, mostrato senza conto alla rovescia ("ancora ~20 min"). Cinque minuti per orientarsi più, per ogni esercizio, almeno 5 minuti per ogni domanda da correggere: 5 per ogni vero/falso e 8 per ogni domanda aperta, o 12 minuti se si correggono le pagine originali. Non costa cuori: oltre quel tempo lo score della stanza cala piano, al massimo di un quarto (raggiunto al triplo del tempo). Il boss finale non ha questo limite.
@@ -602,8 +602,8 @@ Sopra 1 si è in ritardo. Quando la pressione sale si alzano le ricompense, **no
 
 Implementazione attuale (deterministica, senza AI):
 
-- **Materiale che manca**: minuti stimati della teoria non fatta (corretti con la velocità personale), degli esercizi e quesiti non ancora giusti, più 150 minuti per il Demiurgo se non è battuto.
-- **Ritmo necessario**: materiale che manca diviso i giorni all'esame. **Ritmo reale**: minuti di studio degli ultimi 7 giorni diviso 7, mai meno di 20 (chi parte da zero non viene schiacciato).
+- **Materiale che manca**: lo stesso conto del tempo al platino (§3.7): teoria alla velocità misurata, test d'ingresso degli argomenti già studiati, set essenziale con tentativi attesi e autocorrezione, prova del boss finale.
+- **Ritmo necessario**: materiale che manca diviso i giorni all'esame. **Ritmo reale**: minuti di studio (stanze e autocorrezione) degli ultimi 7 giorni diviso 7, mai meno di 20 (chi parte da zero non viene schiacciato).
 - **Pressione**: il rapporto, limitato tra 0,5 e 4. Conta il world più in ritardo; senza data d'esame vale 1.
 - **Tasso di cambio** del supermarket: 2 × pressione^0,7, tra 1,25 e 5.
 - **Coins in run**: moltiplicate per la pressione, fino a ×1,5.

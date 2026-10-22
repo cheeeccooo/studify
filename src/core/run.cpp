@@ -943,7 +943,8 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
         double target = (room.boss ? rng.range(45, 60) : room.size == RoomSize::Big ? rng.range(30, 45) : rng.range(15, 25)) * lap_scale;
         // Il boss usa i quesiti d'esame; le altre stanze gli esercizi. Se un tipo manca si usa l'altro.
         const std::vector<int>& pool = room.boss ? (exams.empty() ? any : exams) : (exercises.empty() ? any : exercises);
-        for (int i : pick_exercises(*g.world, *g.progress, pool, target, rng.next(), now)) {
+        // La stanza si riempie con i minuti che ci mette lo studente, come la teoria: chi è più lento fa meno esercizi
+        for (int i : pick_exercises(*g.world, *g.progress, pool, target / g.progress->ex_speed, rng.next(), now)) {
             room.exercises.push_back(g.world->exercises[size_t(i)].id);
             est += g.world->exercises[size_t(i)].est_minutes;
         }
