@@ -17,7 +17,12 @@ struct Pressure {
     double pressure = 1;
 };
 
-constexpr double kBaseExchangeRate = 2.0;
+// Tasso di cambio (minuti di studio per un minuto di svago): 1 quando si studia quanto serve, fino a 4 quando si è
+// molto indietro, fino a 0,5 quando si è avanti
+constexpr double kBaseExchangeRate = 1.0, kMinExchangeRate = 0.5, kMaxExchangeRate = 4.0;
+// La pressione (ritmo necessario / ritmo reale) sta tra questi limiti: il tasso è pressione^0,7, quindi tocca il
+// massimo a pressione 4^(1/0,7) ≈ 7,25
+constexpr double kMinPressure = 0.25, kMaxPressure = 8.0, kRateExponent = 0.7;
 
 // Il ritmo di studio: minuti al giorno (stanze e autocorrezione, dal log) negli ultimi 5 giorni, pesati: le ultime 24
 // ore contano 5, il giorno prima 4, ... il più vecchio 1. Così una giornata buona si sente subito.

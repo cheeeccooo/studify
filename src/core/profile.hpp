@@ -34,7 +34,7 @@ struct Profile {
     int rooms_cleared = 0;
     int runs_completed = 0;
     int runs_lost = 0;
-    double exchange_rate = 2.0; // minuti di studio per minuto di svago (l'inflazione lo cambierà)
+    double exchange_rate = 1.0; // minuti di studio per minuto di svago (l'inflazione lo cambierà)
     std::string selected_world;
     std::map<std::string, std::vector<double>> leisure_history; // minuti reali per premio
     std::optional<LeisureSession> active_session;

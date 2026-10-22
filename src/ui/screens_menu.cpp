@@ -1311,9 +1311,9 @@ void draw_settings(double now) {
     label("Tasso di cambio", "minuti di studio per un minuto di svago");
     double& rate = app->profile.exchange_rate;
     bool manual = !s.auto_rate;
-    if (btn({cx, y, 44, 44}, "-", manual && rate > 0.5, col::panel_hi)) rate = std::max(0.5, rate - 0.25), save_all();
+    if (btn({cx, y, 44, 44}, "-", manual && rate > kMinExchangeRate, col::panel_hi)) rate = std::max(kMinExchangeRate, rate - 0.25), save_all();
     ui::text_center(ui::fmt_num(rate, 2), cx + 80, y + 8, 26, col::text, true);
-    if (btn({cx + 116, y, 44, 44}, "+", manual && rate < 10, col::panel_hi)) rate = std::min(10.0, rate + 0.25), save_all();
+    if (btn({cx + 116, y, 44, 44}, "+", manual && rate < kMaxExchangeRate, col::panel_hi)) rate = std::min(kMaxExchangeRate, rate + 0.25), save_all();
     y += row + 10;
 
     ui::text("Dati", x, y, 26, col::red, true);
@@ -1371,7 +1371,7 @@ void draw_shop(double now) {
     ui::panel(box);
     float bx = box.x + 24, by = box.y + 16, bw = box.width - 48;
     double rate = app->profile.exchange_rate;
-    bool at_max = rate >= 5 - 1e-6;
+    bool at_max = rate >= kMaxExchangeRate - 1e-6;
     Color rc = rate > kBaseExchangeRate + 0.05 ? (at_max ? col::red : col::orange) : rate < kBaseExchangeRate - 0.05 ? col::green : col::text;
     ui::text("INFLAZIONE", bx, by + 4, 18, col::gold, true);
     ui::text_right("1 min di svago = " + ui::fmt_num(rate, 2) + " min di studio", bx + bw, by - 4, 30, rc, true);
@@ -1403,11 +1403,11 @@ void draw_shop(double now) {
             by += 24;
         }
         std::string hint = at_max ? "Prezzi al massimo: scendono quando studi più di " + fmt_duration(inf.below_max_at) +
-                                        " al giorno, e tornano normali (" + ui::fmt_num(kBaseExchangeRate, 2) + ") da " +
+                                        " al giorno, e tornano alla parità (1:1) da " +
                                         fmt_duration(inf.counted_per_day) + " al giorno."
-                          : rate > kBaseExchangeRate + 0.05 ? "Prezzi in salita: tornano normali (" + ui::fmt_num(kBaseExchangeRate, 2) +
-                                                                  ") quando studi " + fmt_duration(inf.counted_per_day) + " al giorno."
-                                                            : "Studi quanto serve o di più: prezzi normali o in calo.";
+                          : rate > kBaseExchangeRate + 0.05 ? "Prezzi in salita: tornano alla parità (1:1) quando studi " +
+                                                                  fmt_duration(inf.counted_per_day) + " al giorno."
+                                                            : "Studi quanto serve o di più: prezzi alla parità (1:1) o in calo.";
         ui::text(hint, bx, by, 17, rc);
     }
     if (!app->shop_error.empty()) ui::text(app->shop_error, 44, box.y + bh + 8, 20, col::red);

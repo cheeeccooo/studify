@@ -72,7 +72,7 @@ Profile load_profile(const std::string& path) {
     p.rooms_cleared = j->value("rooms_cleared", 0);
     p.runs_completed = j->value("runs_completed", 0);
     p.runs_lost = j->value("runs_lost", 0);
-    p.exchange_rate = j->value("exchange_rate", 2.0);
+    p.exchange_rate = j->value("exchange_rate", 1.0);
     p.selected_world = j->value("selected_world", "");
     p.leisure_history = j->value("leisure_history", std::map<std::string, std::vector<double>>{});
     if (j->contains("active_session")) {

@@ -604,9 +604,9 @@ Implementazione attuale (deterministica, senza AI):
 
 - **Materiale che manca**: lo stesso conto del tempo al platino (§3.7): teoria alla velocità misurata, test d'ingresso degli argomenti già studiati, set essenziale con tentativi attesi e autocorrezione, prova del boss finale.
 - **Ritmo necessario**: materiale che manca diviso i giorni all'esame, sommato su tutti i world con una data; per i prezzi conta al più **8 ore al giorno** (oltre, il ritardo è un problema di programma, non di impegno, e il riquadro lo dice). **Ritmo reale**: minuti di studio (stanze e autocorrezione) degli **ultimi 5 giorni, pesati** (le ultime 24 ore 5, il giorno prima 4, ... il più vecchio 1; chi ha cominciato da poco conta solo i giorni da allora), mai meno di 20 al giorno (chi parte da zero non viene schiacciato). Lo stesso ritmo, sul singolo world, dà la data del tempo al platino.
-- **Pressione**: il rapporto, limitato tra 0,5 e 4. I world con una data d'esame si **sommano** (il tempo per studiare è uno solo): il ritmo necessario è la somma dei loro; senza data d'esame vale 1.
+- **Pressione**: il rapporto, limitato tra 0,25 e 8. I world con una data d'esame si **sommano** (il tempo per studiare è uno solo): il ritmo necessario è la somma dei loro; senza data d'esame vale 1.
 - **Riquadro dell'inflazione** in cima al Supermarket: il tasso di cambio, per ogni world con una data quanto manca al platino e quanto serve al giorno, il totale contro il ritmo degli ultimi 7 giorni, e da quanti minuti al giorno i prezzi scendono sotto il massimo e tornano normali.
-- **Tasso di cambio** del supermarket: 2 × pressione^0,7, tra 1,25 e 5.
+- **Tasso di cambio** del supermarket: pressione^0,7, tra 0,5 e 4. La **parità è 1:1**: chi studia quanto serve paga un minuto di studio per un minuto di svago; il massimo (1:4) si tocca a pressione ~7,25, quindi con il necessario a 8 ore i prezzi cominciano a scendere da ~1 h 10 di studio al giorno.
 - **Coins in run**: moltiplicate per la pressione, fino a ×1,5.
 - Si può spegnere nei Settings e regolare il tasso a mano.
 
