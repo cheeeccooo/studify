@@ -229,6 +229,8 @@ struct Game {
 
 // Piani della run: quanti li sceglie il giocatore all'inizio (la partita rapida ne aggiunge finché c'è materiale)
 std::vector<std::vector<Node>> generate_floors(uint64_t seed, int count);
+// Quanto la mappa di un piano viola le regole dei percorsi e dei bivi (0: valida, §4.3)
+double map_penalty(const std::vector<Node>& floor);
 
 // Moltiplicatore dei reward dopo `t` secondi oltre le soglie (§4.6, §8.3).
 double penalty_multiplier(double t, double grace);

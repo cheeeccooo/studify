@@ -39,7 +39,7 @@ NodeLook look(const Node& n) {
     case NodeType::Enemy: {
         bool big = n.size == RoomSize::Big;
         l = {big ? col::orange : col::red, "", big ? "Stanza grande" : "Stanza nemico",
-             big ? "Obiettivo più lungo  ·  più token" : "Studio vero: token in base ai minuti"};
+             big ? "Obiettivo doppio  ·  premio: una cassa e un token in più" : "Studio vero: token in base ai minuti"};
         break;
     }
     }

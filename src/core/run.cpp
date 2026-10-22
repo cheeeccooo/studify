@@ -166,6 +166,8 @@ void finish_room(Game& g, double now, RoomResult& res) {
     r.token_bank -= res.tokens * kMinutesPerToken;
     if (room.boss) res.tokens += r.has("zoccolo") ? 3 : 1;
     if (room.hardcore) res.tokens++;
+    bool elite = room.size == RoomSize::Big && !room.boss; // la stanza grande è un'élite: un token e una cassa in più
+    if (elite) res.tokens++;
     if (r.final_boss) res.tokens = res.final_won ? 5 : 0;
     Rng drop(r.seed, kSaltDrop + uint64_t(r.rooms_cleared));
     res.megatoken = drop.chance(room.boss ? 0.06 : room.size == RoomSize::Big ? 0.03 : 0.01);
@@ -191,7 +193,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
         drop_one(x < 0.3 ? Goods::Heart : x < 0.55 ? Goods::Key : x < 0.8 ? Goods::Bomb : Goods::Battery, 1);
     }
     if (drop.chance((room.boss ? 0.35 : 0.06) * luck)) drop_one(Goods::Sack, 1);
-    if (drop.chance((room.boss ? 0.25 : 0.03) * luck)) drop_one(Goods::Chest, 1);
+    if (elite || drop.chance((room.boss ? 0.25 : 0.03) * luck)) drop_one(Goods::Chest, 1);
     if (drop.chance((room.boss ? 0.04 : 0.004) * luck)) drop_one(Goods::Vault, 1);
 
     r.score_unlocked += res.score_gain;
@@ -365,59 +367,65 @@ std::vector<Node> pattern_floor(Rng& rng, bool allow_devil) {
 }
 
 
-// Categoria di un nodo per le regole dei bivi: le stanze nemico (normali o grandi) sono una sola categoria
-int category(const Node& n) { return int(n.type); }
-
-// Su ogni percorso dal primo strato al boss: da 4 a 6 stanze di studio e al massimo 2 stanze tra una break room e
-// l'altra (il boss conta come stanza).
-bool paths_ok(const std::vector<Node>& nodes) {
-    std::set<std::tuple<int, int, int>> seen;
-    std::function<bool(int, int, int)> walk = [&](int i, int rooms, int since) {
-        const Node& n = nodes[size_t(i)];
-        if (n.type == NodeType::Break) since = 0;
-        else if (n.type == NodeType::Enemy || n.type == NodeType::Boss) since++;
-        if (n.type == NodeType::Enemy) rooms++;
-        if (since > 2 || rooms > 6) return false;
-        if (n.next.empty()) return n.type == NodeType::Boss && rooms >= 4;
-        if (!seen.insert({i, rooms, since}).second) return true;
-        for (int k : n.next)
-            if (!walk(k, rooms, since)) return false;
-        return true;
-    };
-    for (int i = 0; i < int(nodes.size()); ++i)
-        if (nodes[size_t(i)].layer == 0 && !walk(i, 0, 0)) return false;
-    return true;
+// Quanto costa un nodo (minuti di studio, in stanze) e quanto vale (premi, riposo, occasioni): servono a
+// confrontare le strade di un bivio.
+double node_effort(const Node& n) { return n.type == NodeType::Enemy ? (n.size == RoomSize::Big ? 2 : 1) : 0; }
+double node_value(const Node& n) {
+    switch (n.type) {
+    case NodeType::Enemy: return n.size == RoomSize::Big ? 3 : 0.5; // la grande è un'élite: cassa e token in più
+    case NodeType::Treasure: return 2;
+    case NodeType::Shop:
+    case NodeType::Devil: return 1.5;
+    case NodeType::Event:
+    case NodeType::Gamble:
+    case NodeType::Break: return 1;
+    case NodeType::Boss: return 0;
+    }
+    return 0;
 }
+int node_key(const Node& n) { return int(n.type) * 2 + (n.type == NodeType::Enemy && n.size == RoomSize::Big); }
 
-// Mappa a percorsi, come in Slay the Spire (§4.3): quattro cammini da sinistra a destra su quattro corsie, che si
-// separano e si riuniscono senza incrociarsi. I tipi si assegnano nodo per nodo, così due strade non portano mai alle
-// stesse cose: a un bivio le due direzioni sono di categoria diversa. false se la mappa non rispetta le regole.
-bool path_floor(Rng& rng, bool allow_devil, std::vector<Node>& out) {
-    constexpr int kLayers = 13, kLanes = 4, kRest = kLayers - 2; // strato 11: break room per tutti; 12: boss
-    std::vector<std::array<int, kLanes>> id(kLayers);
-    for (auto& row : id) row.fill(-1);
+constexpr int kMapLayers = 10, kMapLanes = 4, kMapRest = kMapLayers - 2; // 0: prima stanza; 8: break room; 9: boss
+
+// La forma di un piano, prima dei tipi: i percorsi completi e, per ogni bivio, le coppie di strade alternative
+// (dal bivio al primo nodo in cui si riuniscono, esclusi).
+struct MapShape {
     std::vector<Node> nodes;
+    std::vector<int> free; // nodi a cui assegnare un tipo
+    std::vector<std::vector<int>> paths;
+    std::vector<std::pair<std::vector<int>, std::vector<int>>> forks;
+};
+
+void analyze(MapShape& m);
+
+bool map_shape(Rng& rng, MapShape& m) {
+    std::vector<std::array<int, kMapLanes>> id(kMapLayers);
+    for (auto& row : id) row.fill(-1);
+    auto& nodes = m.nodes;
+    nodes.clear();
     std::set<std::pair<int, int>> edges;
+    auto add = [&](int L, float lane) {
+        Node n;
+        n.layer = L;
+        n.lane = lane;
+        nodes.push_back(n);
+        return int(nodes.size()) - 1;
+    };
+    int start = add(0, 1.5f); // una sola prima stanza: due partenze uguali non sono una scelta
     auto node_at = [&](int L, int lane) {
-        if (id[size_t(L)][size_t(lane)] < 0) {
-            Node n;
-            n.layer = L;
-            n.lane = float(lane);
-            id[size_t(L)][size_t(lane)] = int(nodes.size());
-            nodes.push_back(n);
-        }
+        if (id[size_t(L)][size_t(lane)] < 0) id[size_t(L)][size_t(lane)] = add(L, float(lane));
         return id[size_t(L)][size_t(lane)];
     };
-    int first = rng.irange(0, kLanes - 1);
+    int first = rng.irange(0, kMapLanes - 1);
     for (int w = 0; w < 4; ++w) {
-        int lane = w == 0 ? first : rng.irange(0, kLanes - 1);
+        int lane = w == 0 ? first : rng.irange(0, kMapLanes - 1);
         if (w == 1)
-            while (lane == first) lane = rng.irange(0, kLanes - 1); // almeno un bivio già all'inizio
-        for (int L = 0; L + 1 < kRest; ++L) {
-            int a = node_at(L, lane);
-            int to = lane;
+            while (lane == first) lane = rng.irange(0, kMapLanes - 1); // il primo bivio subito dopo la prima stanza
+        edges.insert({start, node_at(1, lane)});
+        for (int L = 1; L + 1 < kMapRest; ++L) {
+            int a = node_at(L, lane), to = lane;
             for (int tries = 0; tries < 8; ++tries) {
-                int cand = std::clamp(lane + rng.irange(-1, 1), 0, kLanes - 1);
+                int cand = std::clamp(lane + rng.irange(-1, 1), 0, kMapLanes - 1);
                 // Niente incroci: il vicino non deve già scendere (o salire) nella corsia da cui si parte
                 int nb = cand == lane ? -1 : id[size_t(L)][size_t(cand)];
                 int back = cand == lane ? -1 : id[size_t(L + 1)][size_t(lane)];
@@ -425,119 +433,215 @@ bool path_floor(Rng& rng, bool allow_devil, std::vector<Node>& out) {
                 to = cand;
                 break;
             }
-            int b = node_at(L + 1, to);
-            edges.insert({a, b});
+            edges.insert({a, node_at(L + 1, to)});
             lane = to;
         }
     }
-    // Prima del boss una break room sola, in mezzo: due pause uguali non sarebbero una scelta
-    int rest = int(nodes.size());
-    Node rn{NodeType::Break, RoomSize::Normal, kRest, 1.5f, {}, 0};
-    nodes.push_back(rn);
-    int boss = int(nodes.size());
-    Node bn{NodeType::Boss, RoomSize::Big, kLayers - 1, 1.5f, {}, 0};
-    nodes.push_back(bn);
-    for (int lane = 0; lane < kLanes; ++lane)
-        if (id[kRest - 1][size_t(lane)] >= 0) edges.insert({id[kRest - 1][size_t(lane)], rest});
-    edges.insert({rest, boss});
-    for (const auto& [a, b] : edges) nodes[size_t(a)].next.push_back(b);
-    for (auto& n : nodes) std::sort(n.next.begin(), n.next.end());
-    // Almeno due strade in ogni strato prima del boss
-    for (int L = 0; L < kRest; ++L)
+    for (int L = 1; L < kMapRest; ++L)
         if (std::count_if(id[size_t(L)].begin(), id[size_t(L)].end(), [](int x) { return x >= 0; }) < 2) return false;
-
-    std::vector<std::vector<int>> parents(nodes.size());
+    // Prima del boss una break room sola, in mezzo: due pause uguali non sarebbero una scelta
+    int rest = add(kMapRest, 1.5f), boss = add(kMapLayers - 1, 1.5f);
+    nodes[size_t(start)].type = NodeType::Enemy;
+    nodes[size_t(rest)].type = NodeType::Break;
+    nodes[size_t(boss)].type = NodeType::Boss;
+    nodes[size_t(boss)].size = RoomSize::Big;
+    for (int lane = 0; lane < kMapLanes; ++lane)
+        if (id[kMapRest - 1][size_t(lane)] >= 0) edges.insert({id[kMapRest - 1][size_t(lane)], rest});
+    edges.insert({rest, boss});
+    for (const auto& [x, y] : edges) nodes[size_t(x)].next.push_back(y);
+    for (auto& n : nodes) std::sort(n.next.begin(), n.next.end());
+    m.free.clear();
     for (int i = 0; i < int(nodes.size()); ++i)
-        for (int k : nodes[size_t(i)].next) parents[size_t(k)].push_back(i);
-    // Pesi per gli strati intermedi: circa 4 stanze, 3 tra eventi e simili, 2 pause e mezzo shop per percorso
-    struct Weight { NodeType type; double w; };
-    const Weight weights[] = {{NodeType::Enemy, 0.38}, {NodeType::Event, 0.20}, {NodeType::Break, 0.17}, {NodeType::Treasure, 0.07},
-                              {NodeType::Shop, 0.07},  {NodeType::Gamble, 0.06}, {NodeType::Devil, 0.05}};
-    bool devil = !allow_devil, shop = false;
-    // Per ogni nodo, gli stati dei percorsi che ci arrivano: (stanze fatte, stanze dall'ultima pausa)
-    std::vector<std::set<std::pair<int, int>>> in(nodes.size()), st(nodes.size());
-    // Caselle minime per fare ancora `need` stanze partendo da `since`, con una pausa ogni 2 stanze
-    auto slots = [](int need, int since) { return need + std::max(0, (need - (2 - since) + 1) / 2); };
-    for (int L = 0; L <= kRest; ++L)
-        for (int lane = 0; lane < kLanes; ++lane) {
-            int i = id[size_t(L)][size_t(lane)];
-            if (i < 0) continue;
-            Node& n = nodes[size_t(i)];
-            n.roll = float(rng.uniform());
-            if (L == 0) in[size_t(i)] = {{0, 0}};
-            for (int p : parents[size_t(i)]) in[size_t(i)].insert(st[size_t(p)].begin(), st[size_t(p)].end());
-            int max_rooms = 0, max_since = 0;
-            bool urgent = false; // un percorso non arriva più a 4 stanze se qui non c'è una stanza (o una pausa)
-            for (const auto& [rooms, since] : in[size_t(i)]) {
-                max_rooms = std::max(max_rooms, rooms), max_since = std::max(max_since, since);
-                if (slots(std::max(0, 4 - rooms), since) >= kRest - L) urgent = true;
-            }
-            if (L == 0) n.type = NodeType::Enemy; // la prima stanza è di calibrazione
-            else {
-                std::vector<Weight> ok;
-                double total = 0;
-                for (const auto& wt : weights) {
-                    NodeType t = wt.type;
-                    if (t == NodeType::Enemy && (max_rooms >= 6 || max_since >= 2)) continue;
-                    if (urgent && t != NodeType::Enemy && t != NodeType::Break) continue;
-                    if (urgent && t == NodeType::Break && max_since < 2) continue;
-                    if (t == NodeType::Break && (L < 2 || L > kRest - 2)) continue;
-                    if (t == NodeType::Shop && (L < 3 || L > kRest - 2)) continue;
-                    if (t == NodeType::Devil && (devil || L < 5)) continue;
-                    bool bad = false;
-                    for (int p : parents[size_t(i)]) {
-                        const Node& pn = nodes[size_t(p)];
-                        // Due pause, due shop, due tesori di fila non sono una scelta
-                        if (pn.type == t && t != NodeType::Enemy && t != NodeType::Event) bad = true;
-                        // A un bivio le direzioni sono di categoria diversa
-                        for (int sib : pn.next)
-                            // (i fratelli nelle corsie sopra hanno già il loro tipo)
-                            if (sib != i && nodes[size_t(sib)].lane < n.lane && category(nodes[size_t(sib)]) == int(t))
-                                bad = true;
-                    }
-                    if (bad) continue;
-                    ok.push_back(wt);
-                    total += wt.w;
-                }
-                if (ok.empty()) return false;
-                double x = rng.uniform() * total;
-                n.type = ok.back().type;
-                for (const auto& wt : ok) {
-                    if (x < wt.w) {
-                        n.type = wt.type;
-                        break;
-                    }
-                    x -= wt.w;
-                }
-            }
-            for (auto [rooms, since] : in[size_t(i)]) {
-                if (n.type == NodeType::Break) since = 0;
-                else if (n.type == NodeType::Enemy) rooms++, since++;
-                st[size_t(i)].insert({rooms, since});
-            }
-            if (n.type == NodeType::Devil) devil = true;
-            if (n.type == NodeType::Shop) shop = true;
-            if (n.type == NodeType::Enemy && L > 0) {
-                n.size = rng.chance(0.18) ? RoomSize::Big : RoomSize::Normal;
-                n.hardcore = rng.chance(0.12);
-            }
-        }
-    nodes[size_t(rest)].roll = float(rng.uniform());
-    nodes[size_t(boss)].roll = float(rng.uniform());
-    nodes[size_t(boss)].hardcore = rng.chance(0.2);
-    if (!shop || !paths_ok(nodes)) return false;
-    out = std::move(nodes);
+        if (nodes[size_t(i)].layer > 0 && nodes[size_t(i)].layer < kMapRest) m.free.push_back(i);
+    analyze(m);
     return true;
 }
 
+// Percorsi completi e strade alternative di ogni bivio, dalla forma dei nodi
+void analyze(MapShape& m) {
+    const auto& nodes = m.nodes;
+    // Percorsi completi
+    m.paths.clear();
+    std::vector<int> cur;
+    std::function<void(int)> walk = [&](int i) {
+        cur.push_back(i);
+        if (nodes[size_t(i)].next.empty()) m.paths.push_back(cur);
+        for (int k : nodes[size_t(i)].next) walk(k);
+        cur.pop_back();
+    };
+    for (int i = 0; i < int(nodes.size()); ++i)
+        if (nodes[size_t(i)].layer == 0) walk(i);
+    // Strade alternative di ogni bivio, fino al primo nodo comune
+    auto reach = [&](int from) {
+        std::vector<bool> r(nodes.size(), false);
+        std::function<void(int)> go = [&](int i) {
+            if (r[size_t(i)]) return;
+            r[size_t(i)] = true;
+            for (int k : nodes[size_t(i)].next) go(k);
+        };
+        go(from);
+        return r;
+    };
+    auto routes = [&](int from, int to) {
+        std::vector<std::vector<int>> out;
+        std::vector<int> path;
+        std::function<void(int)> go = [&](int i) {
+            if (i == to) {
+                out.push_back(path);
+                return;
+            }
+            if (nodes[size_t(i)].layer >= nodes[size_t(to)].layer) return;
+            path.push_back(i);
+            for (int k : nodes[size_t(i)].next) go(k);
+            path.pop_back();
+        };
+        go(from);
+        return out;
+    };
+    m.forks.clear();
+    for (const auto& n : nodes)
+        for (size_t x = 0; x < n.next.size(); ++x)
+            for (size_t y = x + 1; y < n.next.size(); ++y) {
+                auto ra = reach(n.next[x]), rb = reach(n.next[y]);
+                int merge = -1;
+                for (int i = 0; i < int(nodes.size()); ++i)
+                    if (ra[size_t(i)] && rb[size_t(i)] && (merge < 0 || nodes[size_t(i)].layer < nodes[size_t(merge)].layer)) merge = i;
+                for (const auto& pa : routes(n.next[x], merge))
+                    for (const auto& pb : routes(n.next[y], merge))
+                        if (m.forks.size() < 600) m.forks.emplace_back(pa, pb);
+            }
+}
+
+// Quanto una mappa viola le regole (0: valida). Su ogni percorso da 5 a 6 stanze, una pausa almeno ogni 3 e un solo
+// shop; niente
+// due pause, shop, tesori o sale giochi di fila. A ogni bivio le strade alternative si equivalgono: a parità di
+// studio valgono uguale (e non sono la stessa cosa), e quella che chiede più studio dà di più.
+double map_penalty(const MapShape& m) {
+    const auto& nodes = m.nodes;
+    double p = 0;
+    for (const auto& path : m.paths) {
+        int rooms = 0, since = 0, shops = 0;
+        const Node* prev = nullptr;
+        for (int i : path) {
+            const Node& n = nodes[size_t(i)];
+            if (n.type == NodeType::Boss) break;
+            if (n.type == NodeType::Shop && ++shops > 1) p += 6; // un solo shop per strada
+            if (n.type == NodeType::Break) since = 0;
+            else if (n.type == NodeType::Enemy) {
+                rooms++;
+                if (++since > 3) p += 10;
+            }
+            if (prev && prev->type == n.type && n.type != NodeType::Enemy && n.type != NodeType::Event) p += 6;
+            prev = &n;
+        }
+        if (rooms < 5) p += 10 * (5 - rooms);
+        if (rooms > 6) p += 10 * (rooms - 6);
+    }
+    for (const auto& [a, b] : m.forks) {
+        double ea = 0, eb = 0, va = 0, vb = 0;
+        std::vector<int> ka, kb;
+        for (int i : a) ea += node_effort(nodes[size_t(i)]), va += node_value(nodes[size_t(i)]), ka.push_back(node_key(nodes[size_t(i)]));
+        for (int i : b) eb += node_effort(nodes[size_t(i)]), vb += node_value(nodes[size_t(i)]), kb.push_back(node_key(nodes[size_t(i)]));
+        if (ea < eb) std::swap(ea, eb), std::swap(va, vb);
+        if (ea == eb) {
+            std::sort(ka.begin(), ka.end());
+            std::sort(kb.begin(), kb.end());
+            if (ka == kb) p += 4;                                  // la stessa cosa: scelta finta
+            else if (std::fabs(va - vb) > 0.5) p += 1 + 3 * (std::fabs(va - vb) - 0.5); // una delle due è meglio e basta
+        } else if (va - vb < 0.75 * (ea - eb)) {
+            p += 1 + 3 * (0.75 * (ea - eb) - (va - vb)); // più studio senza più premi
+        }
+    }
+    int shops = 0, devils = 0;
+    for (const auto& n : nodes) shops += n.type == NodeType::Shop, devils += n.type == NodeType::Devil;
+    if (shops == 0) p += 8;
+    if (devils > 1) p += 10 * (devils - 1);
+    return p;
+}
+
+// Quanto il miscuglio dei tipi si allontana da quello voluto: poche élite e poche pause (i premi non devono
+// inflazionarsi), almeno un tesoro. Non è una regola: a parità di regole rispettate si preferisce la mappa più vicina.
+double map_mix(const MapShape& m) {
+    double xl = 0, rests = 0, treasures = 0, free = double(m.free.size());
+    for (int i : m.free) {
+        const Node& n = m.nodes[size_t(i)];
+        xl += n.type == NodeType::Enemy && n.size == RoomSize::Big;
+        rests += n.type == NodeType::Break;
+        treasures += n.type == NodeType::Treasure;
+    }
+    return 10 * std::max(0.0, xl / free - 0.14) + 10 * std::max(0.0, rests / free - 0.14) + (treasures == 0 ? 0.5 : 0);
+}
+
+// Mappa a percorsi, come in Slay the Spire (§4.3). La forma viene da quattro cammini che si separano e si riuniscono
+// senza incrociarsi; i tipi si sistemano con una ricerca locale che toglie le violazioni di map_penalty.
+std::vector<Node> path_floor(Rng& rng, bool allow_devil, double* penalty) {
+    struct Kind { NodeType type; bool big; double w; };
+    const Kind kinds[] = {{NodeType::Enemy, false, 0.42}, {NodeType::Enemy, true, 0.14}, {NodeType::Event, false, 0.12},
+                          {NodeType::Break, false, 0.13},  {NodeType::Treasure, false, 0.07}, {NodeType::Shop, false, 0.05},
+                          {NodeType::Gamble, false, 0.04}, {NodeType::Devil, false, 0.03}};
+    auto allowed = [&](const Kind& k, int L) {
+        if (k.type == NodeType::Break && (L < 2 || L > kMapRest - 2)) return false; // non subito, non prima della pausa finale
+        if (k.type == NodeType::Shop && L < 2) return false;
+        if (k.type == NodeType::Devil && (!allow_devil || L < 3)) return false;
+        return true;
+    };
+    auto draw = [&](Node& n) {
+        double total = 0;
+        for (const auto& k : kinds)
+            if (allowed(k, n.layer)) total += k.w;
+        double x = rng.uniform() * total;
+        for (const auto& k : kinds) {
+            if (!allowed(k, n.layer)) continue;
+            if (x < k.w || &k == &kinds[std::size(kinds) - 1]) {
+                n.type = k.type;
+                n.size = k.big ? RoomSize::Big : RoomSize::Normal;
+                return;
+            }
+            x -= k.w;
+        }
+    };
+    std::vector<Node> best;
+    double best_p = 1e18;
+    for (int shape = 0; shape < 16 && best_p > 0.3; ++shape) {
+        MapShape m;
+        if (!map_shape(rng, m)) continue;
+        for (int i : m.free) draw(m.nodes[size_t(i)]);
+        auto cost = [&] { return 100 * map_penalty(m) + map_mix(m); };
+        double cur = cost();
+        constexpr int kSteps = 2500;
+        for (int step = 0; step < kSteps && cur > 0.3; ++step) {
+            Node& n = m.nodes[size_t(m.free[size_t(rng.irange(0, int(m.free.size()) - 1))])];
+            Node old = n;
+            draw(n);
+            double next = cost();
+            double temp = 2.0 * (1.0 - double(step) / kSteps) + 0.05;
+            if (next <= cur || rng.chance(std::exp((cur - next) / temp))) cur = next;
+            else n = old;
+        }
+        if (cur < best_p) best_p = cur, best = m.nodes;
+    }
+    if (penalty) *penalty = best_p / 100;
+    for (auto& n : best) {
+        n.roll = float(rng.uniform());
+        if (n.type == NodeType::Enemy && n.layer > 0) n.hardcore = rng.chance(0.12);
+        else if (n.type == NodeType::Boss) n.hardcore = rng.chance(0.2);
+    }
+    return best;
+}
+
 std::vector<Node> generate_floor(Rng& rng, bool allow_devil) {
-    std::vector<Node> nodes;
-    for (int attempt = 0; attempt < 400; ++attempt)
-        if (path_floor(rng, allow_devil, nodes)) return nodes;
-    return pattern_floor(rng, allow_devil);
+    std::vector<Node> nodes = path_floor(rng, allow_devil, nullptr);
+    return nodes.empty() ? pattern_floor(rng, allow_devil) : nodes;
 }
 
 } // namespace
+
+double map_penalty(const std::vector<Node>& floor) {
+    MapShape m;
+    m.nodes = floor;
+    analyze(m);
+    return map_penalty(m);
+}
 
 std::vector<std::vector<Node>> generate_floors(uint64_t seed, int count) {
     Rng rng(seed, kSaltFloors);

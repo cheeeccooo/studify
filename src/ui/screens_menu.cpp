@@ -1215,6 +1215,22 @@ void draw_settings(double now) {
         save_settings_now();
     }
     if (s.debug && btn({cx + 90, y, 240, 44}, "TEST DELLE STANZE", true, col::purple, 18)) go(Screen::DebugRooms);
+    // Solo il contatore delle run perse (doppio clic): tutto il resto del profilo resta com'è
+    if (s.debug) {
+        bool confirming = app->confirm_dir == "runs_lost" && now_s() < app->confirm_until;
+        std::string text = confirming ? "SICURO?" : "AZZERA RUN PERSE (" + std::to_string(app->profile.runs_lost) + ")";
+        if (btn({cx + 346, y, 280, 44}, text, app->profile.runs_lost > 0, confirming ? col::red : col::panel_hi, 17)) {
+            if (confirming) {
+                app->profile.runs_lost = 0;
+                app->confirm_dir.clear();
+                save_all();
+                show_toast("Contatore delle run perse azzerato", 3);
+            } else {
+                app->confirm_dir = "runs_lost";
+                app->confirm_until = now_s() + 3;
+            }
+        }
+    }
     y += row;
     label("Inflazione automatica", "il prezzo dello svago segue quanto sei in ritardo sull'esame");
     if (ui::toggle({cx, y + 4, 64, 34}, s.auto_rate)) {

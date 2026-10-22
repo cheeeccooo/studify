@@ -89,7 +89,7 @@ static void test_seed_is_deterministic() {
     CHECK(a.size() == 3);
 }
 
-// Su qualunque percorso della mappa ci sono al massimo 2 stanze tra una break room e l'altra, e si arriva sempre al boss.
+// Su qualunque percorso della mappa ci sono al massimo 3 stanze tra una break room e l'altra, e si arriva sempre al boss.
 static int worst_gap(const std::vector<Node>& f, int i, int since) {
     NodeType ty = f[size_t(i)].type;
     since = ty == NodeType::Break ? 0 : (ty == NodeType::Enemy || ty == NodeType::Boss) ? since + 1 : since;
@@ -114,7 +114,7 @@ static void test_break_room_every_few_nodes() {
             for (int i = 0; i < int(f.size()); ++i)
                 if (f[size_t(i)].layer == 0) {
                     CHECK(f[size_t(i)].type == NodeType::Enemy);
-                    CHECK(worst_gap(f, i, 0) <= 2);
+                    CHECK(worst_gap(f, i, 0) <= 3);
                 }
             // Ogni nodo oltre il primo strato è raggiungibile
             std::vector<bool> reached(f.size(), false);
@@ -125,7 +125,8 @@ static void test_break_room_every_few_nodes() {
         }
 }
 
-// Mappe a percorsi: su ogni percorso da 4 a 6 stanze, e a ogni bivio direzioni di categoria diversa
+// Mappe a percorsi: una sola prima stanza, su ogni percorso 5 o 6 stanze, e bivi veri (map_penalty a zero: a ogni
+// bivio la strada che chiede più studio dà di più, a parità di studio le strade si equivalgono)
 static void rooms_on_paths(const std::vector<Node>& f, int i, int rooms, int& lo, int& hi) {
     rooms += f[size_t(i)].type == NodeType::Enemy;
     if (f[size_t(i)].next.empty()) {
@@ -136,38 +137,47 @@ static void rooms_on_paths(const std::vector<Node>& f, int i, int rooms, int& lo
 }
 
 static void test_map_paths_differ() {
-    int floors = 0, fallback = 0, forks = 0, room_forks = 0;
-    std::set<int> lengths;
-    for (uint64_t seed = 0; seed < 300; ++seed)
+    int floors = 0, forks = 0, elites = 0, treasures = 0;
+    for (uint64_t seed = 0; seed < 200; ++seed)
         for (const auto& f : generate_floors(seed, 2)) {
             floors++;
-            bool pattern = false;
-            for (const auto& n : f)
-                if (n.type != NodeType::Boss && n.layer < 11 && n.lane != std::floor(n.lane)) pattern = true;
-            if (pattern) {
-                fallback++;
-                continue;
+            CHECK(map_penalty(f) == 0);
+            int starts = 0, shops = 0, lo = 99, hi = 0;
+            for (int i = 0; i < int(f.size()); ++i) {
+                const Node& n = f[size_t(i)];
+                if (n.layer == 0) starts++, rooms_on_paths(f, i, 0, lo, hi);
+                if (n.layer > 0 && n.next.size() >= 2) forks++;
+                shops += n.type == NodeType::Shop;
+                treasures += n.type == NodeType::Treasure;
+                elites += n.type == NodeType::Enemy && n.size == RoomSize::Big;
             }
-            int lo = 99, hi = 0;
-            for (int i = 0; i < int(f.size()); ++i)
-                if (f[size_t(i)].layer == 0) rooms_on_paths(f, i, 0, lo, hi);
-            CHECK(lo >= 4 && hi <= 6);
-            for (int r = lo; r <= hi; ++r) lengths.insert(r);
-            for (const auto& n : f) {
-                if (n.next.size() < 2 || n.layer == 0) continue;
-                forks++;
-                std::set<NodeType> kinds;
-                for (int k : n.next) kinds.insert(f[size_t(k)].type);
-                CHECK(kinds.size() == n.next.size());
-                room_forks += kinds.count(NodeType::Enemy) > 0;
-            }
-            int shops = 0;
-            for (const auto& n : f) shops += n.type == NodeType::Shop;
+            CHECK(starts == 1);
+            CHECK(lo >= 5 && hi <= 6);
             CHECK(shops >= 1);
         }
-    CHECK(fallback * 50 < floors); // lo schema fisso è solo un ripiego
-    CHECK(forks > floors * 3);     // bivi veri, non una strada sola
-    CHECK(room_forks > 0 && lengths.size() >= 2); // percorsi con più o meno studio
+    CHECK(forks > floors * 3);               // bivi veri, non una strada sola
+    CHECK(elites > floors && treasures > floors / 2);
+    // Una mappa fatta male viene riconosciuta: due strade uguali che si riuniscono subito
+    std::vector<Node> fake = generate_floors(1, 1)[0];
+    for (auto& n : fake)
+        if (n.layer > 0 && n.type != NodeType::Boss && n.type != NodeType::Break) n.type = NodeType::Enemy, n.size = RoomSize::Normal;
+    CHECK(map_penalty(fake) > 0);
+}
+
+// La stanza grande è un'élite: un token e una cassa in più
+static void test_big_room_is_elite() {
+    Fixture f;
+    start_run(f.g, 3, 0, f.t);
+    for (auto& n : f.g.run.floors[0])
+        if (n.layer == 0) n.size = RoomSize::Big;
+    CHECK(f.enter());
+    CHECK(f.g.run.room.size == RoomSize::Big);
+    f.tick(2 * 60); // pochi minuti: nessun token dal tempo
+    RoomResult r = clear_room(f.g, f.t);
+    CHECK(r.tokens >= 1);
+    bool chest = false;
+    for (const auto& o : r.loot) chest = chest || o.kind == Goods::Chest;
+    CHECK(chest);
 }
 
 static void test_penalty_curve() {
@@ -965,7 +975,8 @@ static void test_map_choices_and_floor_change() {
     Fixture f;
     start_run(f.g, 21, 0, f.t);
     auto ch = f.g.run.choices();
-    CHECK(ch.size() >= 2); // bivio già al primo strato
+    CHECK(ch.size() == 1); // una sola prima stanza, di calibrazione
+    CHECK(f.g.run.floors[0][size_t(ch[0])].next.size() >= 2); // e subito dopo il primo bivio
     CHECK(!choose_node(f.g, 999, f.t));
     // Un nodo dello strato 2 non è scegliibile all'inizio
     for (int i = 0; i < int(f.g.run.floors[0].size()); ++i)
@@ -1327,6 +1338,9 @@ static void test_inflation() {
 static void test_tokens_follow_study_time() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
+    for (auto& fl : f.g.run.floors)
+        for (auto& n : fl)
+            if (n.type == NodeType::Enemy) n.size = RoomSize::Normal; // le grandi danno un token in più
     int total = 0;
     for (int m : {20, 20, 20, 10}) total += f.play_room(m * 60).tokens; // 70 minuti
     CHECK(total == 3);                                                  // 3 token, 10 minuti da parte
@@ -1406,6 +1420,7 @@ int main() {
     test_seed_is_deterministic();
     test_break_room_every_few_nodes();
     test_map_paths_differ();
+    test_big_room_is_elite();
     test_penalty_curve();
     test_room_page_wise_and_score();
     test_half_heart_per_hidden_interval();

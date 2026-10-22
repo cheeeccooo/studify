@@ -192,12 +192,14 @@ Mappa procedurale a nodi con bivi, nello stile di *Slay the Spire* / *Mewgenics*
 | **Angel room** | No: appare dopo il boss se non si sono presi danni | §10.3 |
 | **Secret room** | No: si apre da certi eventi | Ricompensa extra |
 
-Ogni piano è fatto di **percorsi**, come in *Slay the Spire*: 13 strati da sinistra a destra su quattro corsie. Quattro cammini partono dal primo strato (almeno due da corsie diverse) e a ogni strato salgono, scendono o tirano dritto, senza mai incrociarsi; dove si separano nasce un bivio, dove si toccano si riuniscono. Ogni strato ha almeno due nodi, tranne gli ultimi due: una break room sola, in mezzo, e il boss.
+Ogni piano è fatto di **percorsi**, come in *Slay the Spire*: 10 strati da sinistra a destra. Si parte da **una sola stanza** (di calibrazione: due partenze uguali non sarebbero una scelta); da lì quattro cammini attraversano gli 8 strati centrali su quattro corsie, salendo, scendendo o tirando dritto senza incrociarsi, e alla fine tutte le strade si riuniscono nella stessa break room prima del boss. Ogni strato centrale ha almeno due nodi.
 
-- I tipi si assegnano **nodo per nodo**, non per strato, così due strade non portano mai alle stesse cose. A un bivio le direzioni sono sempre di categoria diversa (stanza, evento, pausa, shop, tesoro, sala giochi, diavolo: una stanza normale e una grande sono la stessa categoria), e non ci sono due pause, due shop, due tesori o due sale giochi di fila.
-- La scelta conta: su un percorso si studia di più (fino a 6 stanze nemico, più score e più token), su un altro meno (almeno 4) ma con più eventi, tesori o lo shop. Ogni percorso rispetta comunque le regole: al massimo 2 stanze tra una break room e l'altra, la prima stanza è di calibrazione, e prima del boss tutte le strade si riuniscono nella stessa break room. In ogni piano c'è almeno uno shop (dal 4° strato); il diavolo al più uno, mai nei primi strati.
-- Un piano vale da 2 a 3 ore di studio, secondo la strada.
-- Se il generatore non trova una mappa valida (non succede quasi mai) usa lo schema fisso di prima: stanza → evento → stanza → break → stanza → evento → shop → stanza → break → stanza → evento → break → boss.
+- **Ogni strada costa e vale qualcosa.** Costo: lo studio (stanza 1, stanza grande 2). Valore: tesoro 2, shop e diavolo 1,5, evento, sala giochi e break room 1, stanza grande 3 (è un'élite, §5.6), stanza normale 0,5.
+- **A ogni bivio**, tra il punto in cui le strade si separano e quello in cui si riuniscono: se chiedono lo stesso studio valgono uguale (e non sono la stessa cosa); se una chiede più studio dà almeno 0,75 di valore in più per ogni stanza in più. Nessuna strada è migliore dell'altra sotto ogni aspetto: si sceglie tra studiare di più per avere di più, o di meno per avere di meno.
+- **Su ogni percorso**: 5 o 6 stanze nemico su 8 nodi prima della pausa finale, una break room almeno ogni 3 stanze, un solo shop; niente due pause, due tesori o due sale giochi di fila. In ogni piano c'è almeno uno shop (dal 3° strato); il diavolo al più uno, dal 4°. Poche élite e poche pause (circa 13% e 17% dei nodi), di solito almeno un tesoro.
+- I tipi si sistemano con una ricerca locale (dal seed) che toglie le violazioni delle regole; la funzione `map_penalty` le misura e i test controllano che sia zero.
+- Un piano vale da 2,5 a 3,5 ore di studio, secondo la strada.
+
 - Il tipo di una stanza nemico è estratto alla generazione e si scopre entrando, a meno di avere la Mappa: con teoria ed esercizi disponibili, metà teoria, un quarto esercizi a tempo, un quarto esercizi a vite. Il boss è a tempo o a vite alla pari.
 - **Hardcore** non è un tipo di stanza ma un modificatore casuale, estratto alla generazione: circa il 12% delle stanze nemico e il 20% dei boss. La stanza diventa più difficile (§5.7) e paga di più. Si scopre entrando; sulla mappa lo rivelano la Mappa o certi eventi (la planimetria del piano).
 - **Icone della mappa**: stanza nemico = teschio (più grande se è una stanza grande), boss = mega teschio con le corna, shop = $, evento = ?, break room = falò, diavolo = diavolo che sorride, tesoro = scrigno, sala giochi = dado. Una stanza hardcore rivelata ha una corona di spuntoni intorno al cerchio, con lo stesso simbolo dentro; se il tipo è rivelato, sotto il nodo c'è scritto "teoria", "a tempo" o "a vite", e il teschio ha negli occhi due libri (teoria), due orologi (a tempo) o due cuori (a vite).
@@ -301,7 +303,7 @@ Nella partita rapida il boss finale è **l'Enigmista** (§4.7).
 
 ### 5.6 Taglia
 
-Le stanze nemico possono essere **normali** o **grandi** (obiettivo circa doppio, quindi più token: i token vengono dai minuti di studio).
+Le stanze nemico possono essere **normali** o **grandi** (obiettivo circa doppio, quindi più token: i token vengono dai minuti di studio). La stanza grande è un'**élite**: superarla dà anche un token e una **cassa** in più, e sulla mappa lo dice. Così la strada che la contiene vale la fatica (§4.3).
 
 ### 5.7 Hardcore
 
@@ -720,7 +722,7 @@ Fino alla V1 beta compresa il gioco si avvia con gli script `play`. La release v
 - **Settings**: volume, schermo intero, comando di Claude Code con verifica, modelli e parallelismo del Demiurgo, tasso di cambio del supermarket.
 - Durante una run, *Menu* torna allo start senza fermare i tempi.
 - **Materiale**: nella creazione di world e partite rapide si sceglie una cartella o dei singoli file con la finestra di sistema (*Cartella...*, *File...*), oppure li si trascina sulla finestra.
-- **Modalità debug** (Settings): *Cleared room* subito disponibile e tasti per far passare 1, 5 o 30 minuti della fase in corso, per provare il gioco senza aspettare; tasti per aggiungere coins alla run (+10, +50, +200) e score nel supermarket (+100, +1000).
+- **Modalità debug** (Settings): *Cleared room* subito disponibile e tasti per far passare 1, 5 o 30 minuti della fase in corso, per provare il gioco senza aspettare; tasti per aggiungere coins alla run (+10, +50, +200) e score nel supermarket (+100, +1000). *Azzera run perse* (doppio clic) rimette a zero solo quel contatore del profilo.
 - **Resetta progressi** (dettaglio di un world o di una partita rapida, doppio clic per confermare): si riparte dalla prima pagina senza ricostruire niente. Si azzerano pagine fatte, esiti degli esercizi, platino e la partita rapida salvata a un checkpoint; restano il materiale, tutto quello che il Demiurgo o l'Enigmista hanno scritto e la velocità personale (niente nuova calibrazione). Con una run in corso su quel world va prima abbandonata.
 - **Titolo delle stanze**: in alto al centro, grande, con ai lati il simbolo del tipo (libri per la teoria, orologi per gli esercizi a tempo, cuori per quelli a vite) e l'etichetta HARDCORE se serve. Nella teoria, sopra il PDF, i tasti INIZIO e TRAGUARDO portano alla prima e all'ultima pagina della stanza.
 - **Tastiera**: frecce o WASD. Negli esercizi sinistra/destra (A/D) cambiano esercizio e su/giù (W/S) scorrono; nei PDF sinistra/destra cambiano pagina e su/giù scorrono. Mai mentre si scrive in un campo.
