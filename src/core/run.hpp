@@ -229,7 +229,8 @@ struct Game {
 };
 
 // Piani della run: quanti li sceglie il giocatore all'inizio (la partita rapida ne aggiunge finché c'è materiale)
-std::vector<std::vector<Node>> generate_floors(uint64_t seed, int count);
+// first: indice del primo piano generato (i piani si fanno più ricchi e ramificati man mano che si sale)
+std::vector<std::vector<Node>> generate_floors(uint64_t seed, int count, int first = 0);
 // Quanto la mappa di un piano viola le regole dei percorsi e dei bivi (0: valida, §4.3)
 double map_penalty(const std::vector<Node>& floor);
 

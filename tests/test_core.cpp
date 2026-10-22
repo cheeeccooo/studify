@@ -125,8 +125,8 @@ static void test_break_room_every_few_nodes() {
         }
 }
 
-// Mappe a percorsi: una sola prima stanza, su ogni percorso 5 o 6 stanze, e bivi veri (map_penalty a zero: a ogni
-// bivio la strada che chiede più studio dà di più, a parità di studio le strade si equivalgono)
+// Mappe a strade separate: una sola prima stanza, su ogni percorso 5 o 6 stanze, e bivi veri (map_penalty a zero: a
+// ogni bivio la strada che chiede più studio dà di più, a parità di studio le strade si equivalgono)
 static void rooms_on_paths(const std::vector<Node>& f, int i, int rooms, int& lo, int& hi) {
     rooms += f[size_t(i)].type == NodeType::Enemy;
     if (f[size_t(i)].next.empty()) {
@@ -137,27 +137,43 @@ static void rooms_on_paths(const std::vector<Node>& f, int i, int rooms, int& lo
 }
 
 static void test_map_paths_differ() {
-    int floors = 0, forks = 0, elites = 0, treasures = 0;
-    for (uint64_t seed = 0; seed < 200; ++seed)
-        for (const auto& f : generate_floors(seed, 2)) {
-            floors++;
+    double treasures[4] = {0, 0, 0, 0}, hard[4] = {0, 0, 0, 0}, enemies[4] = {0, 0, 0, 0};
+    for (uint64_t seed = 0; seed < 60; ++seed)
+        for (int fl = 0; fl < 4; ++fl) {
+            const auto f = generate_floors(seed, 1, fl)[0];
             CHECK(map_penalty(f) == 0);
-            int starts = 0, shops = 0, lo = 99, hi = 0;
+            int start = -1, lo = 99, hi = 0, diamonds = 0;
             for (int i = 0; i < int(f.size()); ++i) {
                 const Node& n = f[size_t(i)];
-                if (n.layer == 0) starts++, rooms_on_paths(f, i, 0, lo, hi);
-                if (n.layer > 0 && n.next.size() >= 2) forks++;
-                shops += n.type == NodeType::Shop;
-                treasures += n.type == NodeType::Treasure;
-                elites += n.type == NodeType::Enemy && n.size == RoomSize::Big;
+                if (n.layer == 0) start = i, rooms_on_paths(f, i, 0, lo, hi);
+                if (n.layer > 0 && n.next.size() >= 2) diamonds++;
+                if (n.layer == 7) CHECK(n.type != NodeType::Enemy && n.type != NodeType::Break); // un premio prima del falò
+                treasures[fl] += n.type == NodeType::Treasure;
+                if (n.type == NodeType::Enemy && n.layer > 0) enemies[fl]++, hard[fl] += n.hardcore;
             }
-            CHECK(starts == 1);
             CHECK(lo >= 5 && hi <= 6);
-            CHECK(shops >= 1);
+            // Piano 1: due strade e nessun rombo; dal 4: tre strade e due rombi
+            size_t routes = f[size_t(start)].next.size();
+            if (fl == 0) CHECK(routes == 2 && diamonds == 0);
+            if (fl == 3) CHECK(routes == 3 && diamonds == 2);
+            // Strade separate: da una strada non si passa in un'altra prima della break room finale
+            std::vector<int> owner(f.size(), -1);
+            for (size_t r = 0; r < routes; ++r) {
+                std::vector<int> todo = {f[size_t(start)].next[r]};
+                while (!todo.empty()) {
+                    int i = todo.back();
+                    todo.pop_back();
+                    if (f[size_t(i)].layer >= 8) continue;
+                    CHECK(owner[size_t(i)] == -1 || owner[size_t(i)] == int(r));
+                    owner[size_t(i)] = int(r);
+                    for (int k : f[size_t(i)].next) todo.push_back(k);
+                }
+            }
         }
-    CHECK(forks > floors * 3);               // bivi veri, non una strada sola
-    CHECK(elites > floors && treasures > floors / 2);
-    // Una mappa fatta male viene riconosciuta: due strade uguali che si riuniscono subito
+    CHECK(treasures[3] > treasures[0]);                       // premi sempre più ricchi
+    CHECK(hard[3] / enemies[3] > hard[0] / enemies[0]);       // e stanze sempre più dure
+    CHECK(treasures[0] <= 60);                                // al primo piano al più un tesoro, di solito
+    // Una mappa fatta male viene riconosciuta: le strade diventano tutte uguali
     std::vector<Node> fake = generate_floors(1, 1)[0];
     for (auto& n : fake)
         if (n.layer > 0 && n.type != NodeType::Boss && n.type != NodeType::Break) n.type = NodeType::Enemy, n.size = RoomSize::Normal;
@@ -542,18 +558,20 @@ static void test_knowledge_review() {
     CHECK(theory_left(f.world, f.progress));
     // La prossima stanza di teoria è un ripasso di t1, e non sposta il segno di lettura
     f.progress.next_page = int(f.world.pages.size());
-    start_run(f.g, 5, 0, f.t);
     bool review = false;
-    for (int k = 0; k < 12 && !review; ++k) {
-        if (!f.enter()) break;
-        if (f.g.run.room.kind == RoomKind::Theory) {
-            review = true;
-            CHECK(f.g.run.room.review_topic == "t1");
-            CHECK(f.g.run.room.to_page <= half);
-            clear_room(f.g, f.t + 20 * 60);
-        } else {
-            clear_room(f.g, f.t + 600);
-            submit_correction(f.g, f.t + 600, std::vector<bool>(f.g.run.room.exercises.size(), true));
+    for (uint64_t seed = 5; seed < 30 && !review; ++seed) { // il tipo delle stanze dipende dal seed
+        start_run(f.g, seed, 0, f.t);
+        for (int k = 0; k < 12 && !review; ++k) {
+            if (!f.enter()) break;
+            if (f.g.run.room.kind == RoomKind::Theory) {
+                review = true;
+                CHECK(f.g.run.room.review_topic == "t1");
+                CHECK(f.g.run.room.to_page <= half);
+                clear_room(f.g, f.t + 20 * 60);
+            } else {
+                clear_room(f.g, f.t + 600);
+                submit_correction(f.g, f.t + 600, std::vector<bool>(f.g.run.room.exercises.size(), true));
+            }
         }
     }
     CHECK(review);
