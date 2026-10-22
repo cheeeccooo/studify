@@ -321,7 +321,7 @@ Un modificatore casuale che può capitare su qualsiasi stanza nemico (circa il 1
 ### 6.1 Cronometri a schermo
 
 - **Cronometro totale**: tempo di studio complessivo. Non si resetta mai e conta solo il tempo passato dentro le stanze.
-- **Cronometro della run**: accanto al totale, il tempo di studio della run in corso (nella partita rapida, di tutta la partita, checkpoint compresi). Come il totale, conta solo il tempo dentro le stanze.
+- **Cronometro della run**: accanto al totale, il tempo di studio della run in corso, che continua nei victory lap (nella partita rapida, di tutta la partita, checkpoint compresi). Come il totale, conta solo il tempo dentro le stanze.
 - **Cronometro di stanza**: più piccolo, mostra il tempo trascorso nella stanza corrente e si azzera a ogni stanza.
 
 ### 6.2 Tempo nascosto

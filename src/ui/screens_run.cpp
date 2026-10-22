@@ -46,7 +46,7 @@ void draw_hud(double now) {
     double total = app->profile.total_study_seconds + open;
     ui::text_right("TOTALE", W - 40, 22, 16, col::dim, true);
     ui::text_right(ui::fmt_time(total), W - 40, 40, 34, col::text, true);
-    // Accanto, il cronometro della run (nella partita rapida: di tutta la partita, checkpoint compresi)
+    // Accanto, il cronometro della run (victory lap compresi; nella partita rapida, di tutta la partita)
     float tw = std::max(ui::measure(ui::fmt_time(total), 34, true).x, ui::measure("TOTALE", 16, true).x);
     ui::text_right("RUN", W - 40 - tw - 36, 22, 16, col::dim, true);
     ui::text_right(ui::fmt_time(r.study_seconds + open), W - 40 - tw - 36, 40, 34, col::gold, true);

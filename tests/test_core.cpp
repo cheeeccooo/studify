@@ -1335,6 +1335,20 @@ static void test_inflation() {
     CHECK(world_pressure(w, p, 200, now).pressure < 1);
 }
 
+// Il cronometro della run conta il tempo nelle stanze e continua nel victory lap
+static void test_run_timer_survives_lap() {
+    Fixture f;
+    start_run(f.g, 7, 0, f.t);
+    f.play_room(10 * 60);
+    double t = f.g.run.study_seconds;
+    CHECK(t >= 10 * 60 - 1);
+    Run prev = f.g.run;
+    start_run(f.g, 8, 1, f.t, false, &prev);
+    CHECK(near(f.g.run.study_seconds, t));
+    start_run(f.g, 9, 0, f.t);
+    CHECK(f.g.run.study_seconds == 0);
+}
+
 static void test_tokens_follow_study_time() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
@@ -1421,6 +1435,7 @@ int main() {
     test_break_room_every_few_nodes();
     test_map_paths_differ();
     test_big_room_is_elite();
+    test_run_timer_survives_lap();
     test_penalty_curve();
     test_room_page_wise_and_score();
     test_half_heart_per_hidden_interval();

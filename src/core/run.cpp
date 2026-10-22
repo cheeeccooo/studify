@@ -670,6 +670,7 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Ru
         r.charge = carry->charge;
         r.max_hearts = carry->max_hearts;
         r.hearts = carry->max_hearts;
+        r.study_seconds = carry->study_seconds; // il cronometro della run continua nei victory lap
     }
     if (!carry) r.keys = r.bombs = 1; // per avere subito un'occasione di usarle
     r.seed = seed;
