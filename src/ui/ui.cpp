@@ -61,6 +61,9 @@ static const char* first_existing(std::initializer_list<const char*> paths) {
     return "";
 }
 
+static std::string g_font_files[2];
+const std::string& font_file(bool bold) { return g_font_files[bold ? 1 : 0]; }
+
 void init_fonts(const std::string& root) {
     std::string reg_bundled = root + "/assets/fonts/FiraSans-Regular.ttf";
     std::string bold_bundled = root + "/assets/fonts/FiraSans-Bold.ttf";
@@ -68,6 +71,8 @@ void init_fonts(const std::string& root) {
                                       "C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
     const char* bold = first_existing({bold_bundled.c_str(), "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
                                        "C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"});
+    g_font_files[0] = reg;
+    g_font_files[1] = bold;
     regular_small = load(reg, int(kSmallBase));
     regular_big = load(reg, int(kBigBase));
     bold_small = load(bold, int(kSmallBase));
@@ -117,6 +122,11 @@ static void apply_clip() {
     if (g_clips.empty()) EndScissorMode();
     else BeginScissorMode(int(g_clips.back().x), int(g_clips.back().y), int(g_clips.back().width), int(g_clips.back().height));
 }
+void clip_suspend() {
+    if (!g_clips.empty()) EndScissorMode();
+}
+void clip_resume() { apply_clip(); }
+
 void clip_begin(int x, int y, int w, int h) {
     Rectangle r{float(x), float(y), float(std::max(0, w)), float(std::max(0, h))};
     if (!g_clips.empty()) r = GetCollisionRec(r, g_clips.back()); // fuori dal ritaglio esterno: vuoto

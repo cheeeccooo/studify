@@ -1,0 +1,24 @@
+#pragma once
+#include <string>
+
+#include <raylib.h>
+
+// Formule LaTeX disegnate nell'app con MicroTeX: la formula si interpreta una volta (poi resta in cache) e si disegna
+// con raylib, nel colore e alla dimensione del testo intorno, con i font Computer Modern di MicroTeX.
+namespace ui {
+
+void math_init(const std::string& res_dir);
+void math_shutdown();
+
+struct MathSize {
+    float width = 0, height = 0;
+    float ascent = 0; // dalla cima alla linea di base
+    bool ok = false;  // false: la formula non si interpreta (si mostra il sorgente)
+};
+
+// Misura una formula. display: stile delle formule a sé (frazioni grandi, limiti sopra e sotto); se no, in linea.
+MathSize math_size(const std::string& latex, float size, bool display = false);
+// Disegna una formula con il bordo sinistro in x e la linea di base in baseline. Ritorna la larghezza.
+float draw_math(const std::string& latex, float x, float baseline, float size, Color c, bool display = false);
+
+} // namespace ui

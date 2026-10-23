@@ -42,6 +42,11 @@ void text_right(const std::string& s, float rx, float y, float size, Color c, bo
 void clip_begin(int x, int y, int w, int h);
 void clip_end();
 bool mouse_in_clip();
+// Sospende il ritaglio e lo rimette (per disegnare fuori schermo, in una texture, a metà frame)
+void clip_suspend();
+void clip_resume();
+// I file dei font dell'interfaccia (regolare e grassetto)
+const std::string& font_file(bool bold);
 // Accorcia il testo con "..." finché sta nella larghezza
 std::string ellipsize(const std::string& s, float width, float size, bool bold = false);
 

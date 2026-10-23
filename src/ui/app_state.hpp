@@ -130,6 +130,7 @@ struct App {
     std::future<ai::PlacementTest> placement_job;
     PlacementState placement;
     bool absence_notice = false;
+    bool math_demo = false; // STUDIFY_DEMO=math
     // Cosa si stava facendo nella stanza (pagina del PDF, risposte, appunti, autocorrezione): salvato a parte in
     // save/room_ui.json, così una chiusura o un crash non lo perdono. Si rimette a posto se la stanza è la stessa.
     nlohmann::json room_ui; // al ritorno da un'assenza (app chiusa, crash, stop) va detto che è un'emergenza

@@ -13,6 +13,7 @@
 #include "save/save.hpp"
 #include "ui/app_state.hpp"
 #include "ui/awake.hpp"
+#include "ui/math.hpp"
 
 namespace fs = std::filesystem;
 
@@ -636,6 +637,7 @@ int main() {
     SetMasterVolume(app->settings.volume);
     if (app->settings.fullscreen) ToggleBorderlessWindowed();
     ui::init_fonts(app->root);
+    ui::math_init(STUDIFY_MICROTEX_RES);
     ui::pdf_init();
     ui::pdf_set_spread(app->settings.pdf_spread, [](bool on) {
         app->settings.pdf_spread = on;
@@ -663,7 +665,9 @@ int main() {
     if (const char* demo = std::getenv("STUDIFY_DEMO")) {
         std::string d = demo;
         app->overlay_t0 = now - 3;
-        if (d == "clear") {
+        if (d == "math") {
+            app->math_demo = true;
+        } else if (d == "clear") {
             app->overlay = Overlay::Clear;
             app->last_clear = RoomResult{};
             app->last_clear.actual_seconds = 1234;
@@ -898,6 +902,29 @@ int main() {
         ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty() && !topic_modal);
         // L'overlay consuma Invio prima delle schermate sotto.
         if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
+        if (app->math_demo) { // STUDIFY_DEMO=math: formule di prova
+            float y = 30;
+            const char* samples[] = {
+                "\\|x\\|_\\infty = \\max_{i} |x_i| \\le \\|x\\|_2 \\le \\sqrt{n}\\,\\|x\\|_\\infty",
+                "\\int_0^1 f_n(x)\\,dx \\to \\int_0^1 f(x)\\,dx",
+                "\\sum_{k=1}^{\\infty} \\frac{1}{k^2} = \\frac{\\pi^2}{6}",
+                "C^0([a,b]),\\ \\ell^2,\\ \\mathbb{R}^n,\\ \\mathcal{L}(\\mathbb{R}^n)",
+                "f(x,y) = \\begin{cases} \\frac{xy}{x^2+y^2} & (x,y) \\neq (0,0) \\\\ 0 & (x,y) = (0,0) \\end{cases}",
+                "\\text{per ogni } \\varepsilon > 0\\ \\exists\\, \\delta > 0 : \\|x - x_0\\| < \\delta \\Rightarrow |f(x) - f(x_0)| < \\varepsilon",
+                "\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}\\begin{pmatrix} x \\\\ y \\end{pmatrix}",
+            };
+            for (const char* s : samples) {
+                for (int k = 0; k < 2; ++k) {
+                    bool display = k == 1;
+                    ui::MathSize m = ui::math_size(s, 22, display);
+                    float x = 40 + float(k) * float(GetScreenWidth()) / 2;
+                    if (!m.ok) ui::text("non si interpreta", x, y, 18, col::red);
+                    else ui::draw_math(s, x, y + m.ascent, 22, col::text, display);
+                }
+                ui::MathSize m0 = ui::math_size(s, 22, false), m1 = ui::math_size(s, 22, true);
+                y += std::max(m0.height, m1.height) + 24;
+            }
+        } else
         switch (app->screen) {
         case Screen::Start: draw_start(now); break;
         case Screen::Worlds: draw_worlds(now); break;
@@ -939,6 +966,7 @@ int main() {
     if (app->forge) app->forge->stop();
     ui::pdf_shutdown();
     audio::unload(app->snd);
+    ui::math_shutdown();
     ui::unload_fonts();
     CloseAudioDevice();
     awake::release();

@@ -65,6 +65,31 @@ FetchContent_MakeAvailable(pdfium)
 set(PDFium_DIR ${pdfium_SOURCE_DIR})
 find_package(PDFium REQUIRED)
 
+# Formule LaTeX disegnate nell'app: MicroTeX (licenza MIT, i suoi font Computer Modern hanno le loro licenze in
+# res/fonts) e tinyxml2 (zlib), sorgenti a versione fissa. Del MicroTeX si compila solo il nucleo: il disegno lo fa
+# src/ui/math.cpp con raylib.
+FetchContent_Declare(microtex
+    URL https://github.com/NanoMichael/MicroTeX/archive/0e3707f6dafebb121d98b53c64364d16fefe481d.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR no-cmake-here) # il suo CMakeLists vuole tinyxml2 da pkg-config e compila gli esempi
+set(tinyxml2_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(tinyxml2
+    URL https://github.com/leethomason/tinyxml2/archive/refs/tags/10.0.0.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(microtex tinyxml2)
+file(GLOB_RECURSE _microtex_sources CONFIGURE_DEPENDS
+    ${microtex_SOURCE_DIR}/src/atom/*.cpp ${microtex_SOURCE_DIR}/src/box/*.cpp ${microtex_SOURCE_DIR}/src/core/*.cpp
+    ${microtex_SOURCE_DIR}/src/fonts/*.cpp ${microtex_SOURCE_DIR}/src/utils/*.cpp ${microtex_SOURCE_DIR}/src/res/*.cpp)
+add_library(microtex STATIC ${_microtex_sources} ${microtex_SOURCE_DIR}/src/latex.cpp ${microtex_SOURCE_DIR}/src/render.cpp)
+target_include_directories(microtex SYSTEM PUBLIC ${microtex_SOURCE_DIR}/src)
+target_link_libraries(microtex PRIVATE tinyxml2)
+if(MSVC)
+    target_compile_options(microtex PRIVATE /utf-8 /w)
+else()
+    target_compile_options(microtex PRIVATE -w)
+endif()
+set(STUDIFY_MICROTEX_RES ${microtex_SOURCE_DIR}/res)
+
 function(studify_warnings target)
     if(MSVC)
         # /utf-8: i sorgenti contengono testo italiano con accenti
@@ -107,10 +132,11 @@ add_executable(studify
     src/ui/ui.cpp
     src/ui/audio.cpp
     src/ui/awake.cpp
+    src/ui/math.cpp
     src/ui/pdf_view.cpp
     src/pdf/pdf.cpp
 )
-target_link_libraries(studify PRIVATE studify_core raylib pdfium)
+target_link_libraries(studify PRIVATE studify_core raylib pdfium microtex)
 # La libreria di PDFium sta accanto all'eseguibile
 if(WIN32)
     add_custom_command(TARGET studify POST_BUILD
@@ -124,7 +150,8 @@ else()
     add_custom_command(TARGET studify POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PDFium_LIBRARY} $<TARGET_FILE_DIR:studify>)
 endif()
-target_compile_definitions(studify PRIVATE STUDIFY_ROOT="${CMAKE_SOURCE_DIR}" STUDIFY_VERSION="${STUDIFY_VERSION_LABEL}")
+target_compile_definitions(studify PRIVATE STUDIFY_ROOT="${CMAKE_SOURCE_DIR}" STUDIFY_VERSION="${STUDIFY_VERSION_LABEL}"
+                                         STUDIFY_MICROTEX_RES="${STUDIFY_MICROTEX_RES}")
 studify_warnings(studify)
 if(APPLE AND STUDIFY_SYSTEM_DEPS)
     target_link_libraries(studify PRIVATE "-framework Cocoa" "-framework IOKit" "-framework OpenGL")
