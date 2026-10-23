@@ -638,10 +638,6 @@ std::optional<PlacementTest> load_placement(const std::string& world_dir, const 
     try {
         json j = json::parse(read_text(p));
         PlacementTest t = placement_from_json(j);
-        if (j.value("latex", false) && fs::exists(dir / (topic + "_domande.pdf")) && fs::exists(dir / (topic + "_soluzioni.pdf"))) {
-            t.questions_pdf = (dir / (topic + "_domande.pdf")).string();
-            t.solutions_pdf = (dir / (topic + "_soluzioni.pdf")).string();
-        }
         if (t.ok) return t;
     } catch (const std::exception&) {
     }
@@ -677,7 +673,7 @@ PlacementTest generate_placement(const std::string& root, const World& world, co
         }
         for (const auto& [src, r] : ranges)
             pages += "- `" + src + "`, pagine " + std::to_string(r.first) + "-" + std::to_string(r.second) + "\n";
-        // Una valutazione vecchia (in testo semplice) si mette da parte; le domande già fatte non si ripetono
+        // Una valutazione non fatta si mette da parte; le domande già fatte non si ripetono
         if (fs::exists(dir / (topic + ".json"))) archive_placement(world.dir, topic);
         std::string previous;
         std::error_code ec;
@@ -724,20 +720,8 @@ PlacementTest generate_placement(const std::string& root, const World& world, co
             res.error = "La valutazione è vuota";
             return res;
         }
-        // Domande e soluzioni compilate, una per pagina
-        std::vector<std::string> qb, sb;
-        for (const auto& q : res.questions) {
-            qb.push_back(q.text);
-            sb.push_back((q.vf ? std::string("\\textbf{") + (q.answer ? "Vero" : "Falso") + ".}\\par\\smallskip\n" : std::string()) + q.solution);
-        }
-        const std::string fallback = "\\textit{Questo testo non si compila in LaTeX.}";
-        json out = r.output;
-        if (compile_latex_blocks(dir, topic + "_domande", qb, fallback) && compile_latex_blocks(dir, topic + "_soluzioni", sb, fallback)) {
-            out["latex"] = true;
-            res.questions_pdf = (dir / (topic + "_domande.pdf")).string();
-            res.solutions_pdf = (dir / (topic + "_soluzioni.pdf")).string();
-        }
-        write_text(dir / (topic + ".json"), out.dump(1));
+        // Il LaTeX lo disegna l'app: niente da compilare
+        write_text(dir / (topic + ".json"), r.output.dump(1));
     } catch (const std::exception& e) {
         res.error = e.what();
     }

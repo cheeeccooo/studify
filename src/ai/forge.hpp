@@ -58,7 +58,7 @@ GradeResult grade_exam(const std::string& root, const std::string& world_dir, co
 
 // Valutazione delle conoscenze su un argomento (DESIGN.md §3.8): poche domande del Demiurgo per verificare che lo
 // studente lo sappia. Resta in <world>/tests/<argomento>.json finché non la si fa; poi va in tests/fatte/ e la volta
-// dopo se ne scrive una nuova, con domande diverse. Testi e soluzioni sono in LaTeX, compilati in due PDF.
+// dopo se ne scrive una nuova, con domande diverse. Testi e soluzioni sono in LaTeX, disegnati dall'app con le formule.
 struct PlacementQuestion {
     std::string text, capability, solution;
     bool vf = false, answer = false;
@@ -66,7 +66,6 @@ struct PlacementQuestion {
 struct PlacementTest {
     bool ok = false;
     std::vector<PlacementQuestion> questions;
-    std::string questions_pdf, solutions_pdf; // una domanda (soluzione) per pagina; vuoti: testo semplice (test vecchi)
     std::string error;
     bool limited = false;
 };

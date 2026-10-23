@@ -2,6 +2,7 @@
 // primitive di raylib, più una cache delle formule interpretate.
 #include "ui/math.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstring>
@@ -401,7 +402,8 @@ struct Token {
     std::string text; // parola, formula, etichetta dell'elenco
     bool bold = false, emph = false;
     float amount = 0; // VSpace: frazione della riga; Space: larghezza in em (0: spazio normale)
-    std::string tag;  // Display: il numero dell'equazione (\tag), disegnato a destra
+    std::string tag;  // Display su una riga: il numero dell'equazione (\tag), disegnato a destra
+    std::string tags; // Display su più righe: una formula con i soli numeri, riga per riga, da mettere a destra
     Token(Tk k, std::string t = {}, bool b = false, bool e = false, float a = 0)
         : kind(k), text(std::move(t)), bold(b), emph(e), amount(a) {}
 };
@@ -487,10 +489,13 @@ void tokenize(const std::string& s, std::vector<Token>& out, bool bold, bool emp
                     size_t end = s.find(close, i);
                     if (end == std::string::npos) end = s.size();
                     flush();
-                    // MicroTeX conosce gli allineamenti dentro una formula: align* diventa aligned
+                    // Gli ambienti a sé diventano quelli dentro una formula: align* aligned, gather e multline gathered
                     std::string body = s.substr(i, end - i);
                     bool aligned = env.rfind("align", 0) == 0 || env.rfind("flalign", 0) == 0 || env.rfind("eqnarray", 0) == 0;
-                    out.push_back({Tk::Display, aligned ? "\\begin{aligned}" + body + "\\end{aligned}" : body});
+                    bool gathered = env.rfind("gather", 0) == 0 || env.rfind("multline", 0) == 0;
+                    out.push_back({Tk::Display, aligned    ? "\\begin{aligned}" + body + "\\end{aligned}"
+                                                : gathered ? "\\begin{gathered}" + body + "\\end{gathered}"
+                                                           : body});
                     i = std::min(s.size(), end + close.size());
                 } else if (env == "itemize" || env == "enumerate") {
                     flush();
@@ -580,6 +585,98 @@ void tokenize(const std::string& s, std::vector<Token>& out, bool bold, bool emp
     flush();
 }
 
+// Toglie da una formula \tag{...} e \tag*{...} (\notag e \nonumber anche), che MicroTeX non conosce. Ritorna il
+// numero ("(1)"; con \tag* com'è), vuoto se non c'è.
+std::string take_tag(std::string& f) {
+    std::string tag;
+    for (const char* cmd : {"\\tag*", "\\tag"})
+        for (size_t p = f.find(cmd); p != std::string::npos; p = f.find(cmd)) {
+            size_t i = p + std::strlen(cmd);
+            while (i < f.size() && f[i] == ' ') ++i;
+            std::string label = group(f, i);
+            tag = std::strcmp(cmd, "\\tag") == 0 ? "(" + label + ")" : label;
+            f.erase(p, i - p);
+        }
+    for (const char* cmd : {"\\notag", "\\nonumber"})
+        for (size_t p = f.find(cmd); p != std::string::npos; p = f.find(cmd)) f.erase(p, std::strlen(cmd));
+    return tag;
+}
+
+// Le righe di un ambiente (separate da \\ fuori da graffe e ambienti annidati); in seps il separatore dopo ognuna,
+// con l'eventuale spaziatura [..]
+std::vector<std::string> split_rows(const std::string& body, std::vector<std::string>* seps) {
+    std::vector<std::string> rows;
+    int depth = 0, envs = 0;
+    size_t start = 0;
+    for (size_t i = 0; i < body.size(); ++i) {
+        char ch = body[i];
+        if (ch == '{') depth++;
+        else if (ch == '}') depth--;
+        else if (ch == '\\') {
+            if (starts(body, i, "\\begin{")) envs++;
+            else if (starts(body, i, "\\end{")) envs--;
+            else if (starts(body, i, "\\\\") && depth == 0 && envs == 0) {
+                rows.push_back(body.substr(start, i - start));
+                size_t j = i + 2;
+                while (j < body.size() && body[j] == ' ') ++j;
+                if (j < body.size() && body[j] == '[') j = std::min(body.size(), body.find(']', j) + 1);
+                seps->push_back(body.substr(i, j - i));
+                start = j;
+                i = j - 1;
+                continue;
+            }
+            ++i; // \{, \}, \\ dentro: il carattere dopo non conta
+        }
+    }
+    rows.push_back(body.substr(start));
+    seps->push_back("");
+    return rows;
+}
+
+// I numeri delle equazioni di una formula. Su una riga: tag, disegnato come testo. In aligned e gathered ogni riga
+// ha il suo: si fa una seconda formula con lo stesso ambiente, che in ogni riga ha il numero e un \vphantom della
+// riga vera, così ha le stesse altezze e la stessa linea di base, e si disegna a destra.
+void extract_tags(Token& t) {
+    // MicroTeX non conosce lo spazio dopo un a capo (\\[2mm]): lo scriverebbe come testo. Si tiene l'a capo.
+    for (size_t p = t.text.find("\\\\"); p != std::string::npos; p = t.text.find("\\\\", p + 2)) {
+        size_t i = p + 2;
+        while (i < t.text.size() && t.text[i] == ' ') ++i;
+        if (i >= t.text.size() || t.text[i] != '[') continue;
+        size_t end = t.text.find(']', i);
+        if (end == std::string::npos) continue;
+        std::string len = t.text.substr(i + 1, end - i - 1);
+        // Solo se è una lunghezza: "\\ [a,b]" è un intervallo all'inizio della riga dopo
+        bool length = !len.empty() && std::all_of(len.begin(), len.end(), [](char ch) {
+            return std::isdigit(static_cast<unsigned char>(ch)) || std::isalpha(static_cast<unsigned char>(ch)) || ch == '.' || ch == '-' || ch == ' ';
+        }) && std::isalpha(static_cast<unsigned char>(len.back()));
+        if (length) t.text.erase(p + 2, end + 1 - (p + 2));
+    }
+    for (const char* env : {"aligned", "gathered"}) {
+        std::string open = std::string("\\begin{") + env + "}", close = std::string("\\end{") + env + "}";
+        std::string f = t.text;
+        size_t a = f.find_first_not_of(" \n\t");
+        if (a == std::string::npos || f.compare(a, open.size(), open) != 0) continue;
+        size_t b = f.rfind(close);
+        if (b == std::string::npos || f.find_first_not_of(" \n\t.,;", b + close.size()) != std::string::npos) continue;
+        std::vector<std::string> seps;
+        auto rows = split_rows(f.substr(a + open.size(), b - a - open.size()), &seps);
+        if (rows.size() < 2) break;
+        std::string body, tags;
+        bool any = false;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            std::string tag = take_tag(rows[i]), plain = rows[i];
+            any |= !tag.empty();
+            body += rows[i] + seps[i];
+            for (size_t p = plain.find('&'); p != std::string::npos; p = plain.find('&', p)) plain.erase(p, 1);
+            tags += "\\vphantom{" + plain + "}" + (tag.empty() ? "" : "\\text{" + tag + "}") + seps[i];
+        }
+        t.text = f.substr(0, a) + open + body + close + f.substr(b + close.size());
+        if (any) t.tags = open + tags + close;
+        return;
+    }
+    t.tag = take_tag(t.text);
+}
+
 const std::vector<Token>& tokens(const std::string& s) {
     static std::unordered_map<std::string, std::vector<Token>> cache;
     auto it = cache.find(s);
@@ -588,20 +685,8 @@ const std::vector<Token>& tokens(const std::string& s) {
     std::vector<Token> out;
     std::vector<int> lists;
     tokenize(s, out, false, false, lists);
-    // MicroTeX non conosce \tag, \notag e \nonumber: il numero si disegna a parte, a destra
-    for (Token& t : out) {
-        if (t.kind != Tk::Display && t.kind != Tk::Math) continue;
-        for (const char* cmd : {"\\tag*", "\\tag"})
-            for (size_t p = t.text.find(cmd); p != std::string::npos; p = t.text.find(cmd)) {
-                size_t i = p + std::strlen(cmd);
-                while (i < t.text.size() && t.text[i] == ' ') ++i;
-                std::string label = group(t.text, i);
-                t.tag = std::strcmp(cmd, "\\tag") == 0 ? "(" + label + ")" : label;
-                t.text.erase(p, i - p);
-            }
-        for (const char* cmd : {"\\notag", "\\nonumber"})
-            for (size_t p = t.text.find(cmd); p != std::string::npos; p = t.text.find(cmd)) t.text.erase(p, std::strlen(cmd));
-    }
+    for (Token& t : out)
+        if (t.kind == Tk::Display || t.kind == Tk::Math) extract_tags(t);
     return cache.emplace(s, std::move(out)).first->second;
 }
 
@@ -656,12 +741,15 @@ std::vector<std::string> math_errors(const std::string& s) {
     if (!ready) return bad;
     for (const Token& t : tokens(s)) {
         if (t.kind != Tk::Math && t.kind != Tk::Display) continue;
-        try {
-            tex::Formula base;
-            tex::TeXParser strict(false, L"", &base);
-            tex::Formula f(strict, widen(t.text));
-        } catch (const std::exception&) {
-            bad.push_back(t.text);
+        for (const std::string& latex : {t.text, t.tags}) {
+            if (latex.empty()) continue;
+            try {
+                tex::Formula base;
+                tex::TeXParser strict(false, L"", &base);
+                tex::Formula f(strict, widen(latex));
+            } catch (const std::exception&) {
+                bad.push_back(latex);
+            }
         }
     }
     return bad;
@@ -772,11 +860,12 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
             if (!L.label.empty()) text(L.label, lx - measure(L.label, size).x - size * 0.4f, base - text_base, size, c);
             for (const auto& p : L.items) {
                 const Token& t = *p.tok;
-                float px = L.display ? lx + std::max(0.f, (width - L.indent - p.w) / 2) : lx + p.x;
-                if (!t.tag.empty()) {
-                    float tw = measure(t.tag, size).x;
-                    text(t.tag, x + width - tw, base - text_base, size, c);
-                }
+                // Una formula con il numero si centra nello spazio che il numero lascia libero
+                std::string tags = !t.tags.empty() ? t.tags : !t.tag.empty() ? "\\text{" + t.tag + "}" : "";
+                float tw = tags.empty() ? 0 : math_size(tags, msize, true).width;
+                float avail = width - L.indent - (tw > 0 ? 2 * (tw + size) : 0);
+                float px = L.display ? lx + (avail >= p.w ? (avail - p.w) / 2 + (tw > 0 ? tw + size : 0) : 0) : lx + p.x;
+                if (!tags.empty()) draw_math(tags, x + width - tw, base, msize, c, true);
                 if (t.kind == Tk::Word) {
                     text(t.text, px, base - text_base, size, t.emph ? Color{245, 205, 120, c.a} : c, t.bold);
                 } else if (p.m.ok) {

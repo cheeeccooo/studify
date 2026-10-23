@@ -942,7 +942,9 @@ int main() {
                 out.insert(out.begin(), "Si ha \\textbf{per ogni} $x$:\\begin{itemize}\\item $\\|x\\|_\\infty \\le \\|x\\|_2$;\\item "
                               "$\\|x\\|_2 \\le \\sqrt{n}\\,\\|x\\|_\\infty$.\\end{itemize}\\begin{align*} f(x) &= x^3 - 3x \\\\ "
                               "f'(x) &= 3x^2 - 3 \\end{align*} e quindi \\emph{il massimo} è in $x = 1$."
-                              "\\[ y'(t) = \\frac{3t^2}{2y(t) + 2}, \\qquad y(0) = 1. \\tag{1} \\]");
+                              "\\[ y'(t) = \\frac{3t^2}{2y(t) + 2}, \\qquad y(0) = 1. \\tag{1} \\]"
+                              "\\begin{align} f(x) &= \\frac{x^2}{1 + x^2} \\tag{2} \\\\ g(x) &= x \\notag \\\\[2mm] "
+                              "\\int_0^1 f &\\le \\sum_{k=1}^n \\frac{1}{k^2} \\tag{3} \\end{align}");
                 return out;
             }();
             float x = 40, y = 30, w = float(GetScreenWidth()) / 2 - 80;

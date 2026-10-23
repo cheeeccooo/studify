@@ -1517,13 +1517,6 @@ bool compile_blocks(const fs::path& dir, const std::string& name, std::vector<st
 
 } // namespace
 
-bool compile_latex_blocks(const fs::path& dir, const std::string& name, std::vector<std::string>& blocks, const std::string& fallback) {
-    bool ok = compile_blocks(dir, name, blocks, fallback);
-    std::error_code ec;
-    for (const char* ext : {".aux", ".fls", ".fdb_latexmk", ".out.txt", ".log"}) fs::remove(dir / (name + ext), ec);
-    return ok;
-}
-
 void Demiurge::compile_items(json& exercises, const std::map<std::string, json>& tr) {
     fs::path dir = fs::path(world_dir_) / "items";
     std::error_code ec;

@@ -24,7 +24,7 @@ Regole:
 
 ## LaTeX
 
-`text` e `solution` sono in LaTeX: solo il corpo del testo, niente `\documentclass` o `\begin{document}`. Pacchetti disponibili: amsmath, amssymb, enumitem. Usa `$...$` e `\[...\]` per la matematica, `\|x\|_\infty`, `\mathbb{R}^n`, `C^0([a,b])`, `\to`, `\le`. Niente simboli Unicode fuori dalle lettere accentate, niente `\includegraphics`, TikZ o `\section`, ogni graffa e ogni ambiente chiusi. In italiano.
+`text` e `solution` sono in LaTeX: solo il corpo del testo, niente `\documentclass` o `\begin{document}`: non si compila, lo disegna l'app. Usa `$...$` e `\[...\]` per la matematica, `\|x\|_\infty`, `\mathbb{R}^n`, `C^0([a,b])`, `\to`, `\le`. Niente simboli Unicode fuori dalle lettere accentate, niente `\includegraphics`, TikZ o `\section`, ogni graffa e ogni ambiente chiusi. In italiano.
 
 L'app disegna questo LaTeX da sé, con un motore di formule (MicroTeX) e il suo font per il testo: fuori dalle formule usa solo testo semplice, `\textbf`, `\emph`, `itemize`/`enumerate` e `\\`; dentro le formule va bene tutto amsmath (`aligned`, `cases`, `pmatrix`, `\tfrac`, `\operatorname`). Niente `\newcommand`, `tabular`, `\ref` o `\cite`.
 
