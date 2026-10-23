@@ -109,6 +109,7 @@ add_library(studify_core STATIC
     src/core/inflation.cpp
     src/world/world.cpp
     src/world/knowledge.cpp
+    src/world/history.cpp
     src/save/save.cpp
     src/ai/process.cpp
     src/ai/agent.cpp
@@ -129,6 +130,7 @@ add_executable(studify
     src/ui/screens_casino.cpp
     src/ui/screens_debug.cpp
     src/ui/screens_knowledge.cpp
+    src/ui/screens_history.cpp
     src/ui/ui.cpp
     src/ui/audio.cpp
     src/ui/awake.cpp

@@ -74,6 +74,9 @@ std::optional<PlacementTest> load_placement(const std::string& world_dir, const 
 PlacementTest generate_placement(const std::string& root, const World& world, const Settings& settings, const std::string& topic);
 // Valutazione fatta: si archivia, così la prossima è nuova
 void archive_placement(const std::string& world_dir, const std::string& topic);
+// L'esito di una valutazione (risposte, valutazioni delle aperte, punteggio, tempo), salvato nel suo file prima
+// dell'archivio: lo storico la fa rivedere
+void record_placement_result(const std::string& world_dir, const std::string& topic, const nlohmann::json& result);
 
 // Cosa forgiare: la prova del Demiurgo, quella dell'Enigmista, o un lotto di esercizi AGGIUNTI
 // per le lacune del world (in <world>/generated/, aggiunti a world.json).

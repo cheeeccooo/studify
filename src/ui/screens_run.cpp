@@ -519,6 +519,14 @@ void draw_final_correction(double now) {
         y += 46;
         if (btn({x, y, w, 60}, "ACCETTA IL VOTO", true, col::green, 22) || enter_pressed()) {
             std::vector<Event> events;
+            std::vector<bool> ok;
+            for (const auto& x : g->exercises) ok.push_back(x.value("points", 0.0) >= x.value("max", 1.0) - 1e-9);
+            record_room_history(now, ok,
+                                {{"grade", g->grade},
+                                 {"target", app->game.run.final_target},
+                                 {"graded_by", app->game.run.final_enigmista ? "enigmista" : "demiurgo"},
+                                 {"feedback", g->feedback},
+                                 {"comments", g->exercises}});
             app->last_clear = submit_final_grade(app->game, now, g->grade, &events);
             handle_events(events);
             if (app->game.run.phase != Phase::Lost && app->overlay != Overlay::Death) {
@@ -683,6 +691,17 @@ void draw_correction(double now) {
         std::vector<bool> ok;
         for (int m : app->marks) ok.push_back(m == 1);
         std::vector<Event> events;
+        nlohmann::json extra = nlohmann::json::object();
+        if (app->game.run.final_boss) { // autocorrezione della prova finale: il voto pesato sui punti
+            int got = 0, all = 0;
+            for (size_t i = 0; i < app->game.run.room.exercises.size(); ++i) {
+                int p = i < app->game.run.room.points.size() ? app->game.run.room.points[i] : 1;
+                all += p;
+                got += i < ok.size() && ok[i] ? p : 0;
+            }
+            extra = {{"grade", all ? 30.0 * got / all : 0.0}, {"target", app->game.run.final_target}, {"graded_by", "studente"}};
+        }
+        record_room_history(now, ok, extra);
         app->last_clear = submit_correction(app->game, now, ok, &events);
         announce_review(app->last_clear);
         handle_events(events);

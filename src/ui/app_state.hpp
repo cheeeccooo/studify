@@ -14,6 +14,7 @@
 #include "core/inflation.hpp"
 #include "core/run.hpp"
 #include "core/settings.hpp"
+#include "world/history.hpp"
 #include "ui/audio.hpp"
 #include "ui/pdf_view.hpp"
 #include "ui/ui.hpp"
@@ -23,7 +24,29 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, DebugRooms, Placement };
+enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, DebugRooms, Placement, History };
+
+// Lo storico del world (screens_history.cpp): valutazioni, stanze di esercizi ed esami, da rivedere o togliere
+struct HistoryItem {
+    std::string group;     // valutazioni: l'argomento
+    std::string title, subtitle;
+    std::string status;    // il riquadro a destra della riga ("DA FARE", "4/7", "24/30")
+    Color status_color{};
+    double t = 0;
+    bool pending = false;  // non ancora fatta (valutazione in sospeso, prova finale pronta)
+    std::string path;      // il file (valutazioni) o la cartella (prova pronta)
+    nlohmann::json data;
+    st::HistoryEntry entry; // stanze ed esami
+};
+struct HistoryState {
+    int tab = 0; // 0 valutazioni, 1 stanze di esercizi, 2 esami
+    int selected = -1;
+    float list_scroll = 0, list_h = 0, detail_scroll = 0, detail_h = 0;
+    std::string confirm; // l'elemento in attesa della conferma di eliminazione
+    double confirm_until = 0;
+    bool dirty = true;   // da rileggere dal disco
+    std::vector<HistoryItem> items[3];
+};
 
 // Test d'ingresso in corso (screens_knowledge.cpp)
 struct PlacementState {
@@ -129,6 +152,7 @@ struct App {
     std::string topic_panel; // argomento aperto nel dettaglio del world
     std::future<ai::PlacementTest> placement_job;
     PlacementState placement;
+    HistoryState history;
     bool absence_notice = false;
     bool math_demo = false; // STUDIFY_DEMO=math
     // Cosa si stava facendo nella stanza (pagina del PDF, risposte, appunti, autocorrezione): salvato a parte in
@@ -213,6 +237,8 @@ std::string parked_run_path(const std::string& world_dir);
 // Chiave della stanza in corso (seme e numero di stanze generate), comune a risposte, PDF e autocorrezione
 std::string room_key(const Run& r);
 void save_room_ui();
+// La scheda della stanza che si chiude nello storico del world (prima di submit_correction/submit_final_grade)
+void record_room_history(double now, const std::vector<bool>& ok, const nlohmann::json& extra = nlohmann::json::object());
 void park_run();                             // partita rapida: salva al checkpoint ed esce
 bool resume_parked(const std::string& dir);  // riprende una partita rapida salvata
 void spawn_confetti(int n);
@@ -242,6 +268,9 @@ void draw_title(const std::string& title, const std::string& subtitle = "");
 void draw_start(double now);
 void draw_worlds(double now);
 void draw_world_detail(double now);
+void draw_history(double now);
+// Il LaTeX di un blocco di un esercizio trascritto (testo, o soluzione), per disegnarlo fuori dalla stanza
+std::string exercise_block(const Exercise& e, int i, bool solution);
 void draw_new_world(double now);
 void draw_world_edit(double now);
 void draw_quick_play(double now);

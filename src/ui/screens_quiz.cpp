@@ -299,6 +299,8 @@ void draw_nav(QuizState& q, Rectangle area) {
 
 } // namespace
 
+std::string exercise_block(const Exercise& e, int i, bool solution) { return block(solution ? solutions_tex(e) : items_tex(e), i); }
+
 bool room_is_quiz() {
     Run& r = app->game.run;
     if (r.room.kind == RoomKind::Theory || r.room.exercises.empty()) return false;
@@ -402,6 +404,7 @@ void draw_quiz_correction(double now) {
             ok.push_back(e && exercise_result(q, *e) == 1);
         }
         std::vector<Event> events;
+        record_room_history(now, ok);
         app->last_clear = submit_correction(app->game, now, ok, &events);
         announce_review(app->last_clear);
         handle_events(events);

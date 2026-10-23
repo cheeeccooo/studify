@@ -9,6 +9,7 @@
 #include "core/inflation.hpp"
 #include "core/run.hpp"
 #include "save/save.hpp"
+#include "world/history.hpp"
 
 using namespace st;
 
@@ -1582,6 +1583,25 @@ static void test_progress_roundtrip() {
     std::filesystem::remove_all(dir);
 }
 
+// Lo storico: le schede si leggono dalla più recente, e togliendone una se ne vanno anche gli allegati
+static void test_history_roundtrip() {
+    std::string dir = "/tmp/studify-test-history";
+    std::filesystem::remove_all(dir);
+    std::string a = save_history(dir, kHistoryRooms, {{"t", 1000.25}, {"exercises", {{{"id", "e1"}, {"ok", true}}}}});
+    std::string b = save_history(dir, kHistoryRooms, {{"t", 2000.5}, {"exercises", nlohmann::json::array()}});
+    CHECK(a != b);
+    auto list = load_history(dir, kHistoryRooms);
+    CHECK(list.size() == 2 && near(list[0].t, 2000.5) && list[1].data["exercises"][0].value("id", "") == "e1");
+    { std::ofstream(history_attachment(list[1], "prova.pdf")) << "x"; }
+    CHECK(std::filesystem::exists(history_attachment(list[1], "prova.pdf")));
+    delete_history(list[1]);
+    CHECK(!std::filesystem::exists(history_attachment(list[1], "prova.pdf")));
+    list = load_history(dir, kHistoryRooms);
+    CHECK(list.size() == 1 && near(list[0].t, 2000.5));
+    CHECK(load_history(dir, kHistoryExams).empty());
+    std::filesystem::remove_all(dir);
+}
+
 // Le trascrizioni si leggono dai blocchi LaTeX: i world vecchi indicano i PDF (il sorgente è accanto), gli esercizi
 // AGGIUNTI hanno i loro file di blocchi
 static void test_transcription_blocks_paths() {
@@ -1763,6 +1783,7 @@ int main() {
     test_evaluation_badges();
     test_progress_roundtrip();
     test_transcription_blocks_paths();
+    test_history_roundtrip();
     test_topic_unlock_and_missing_exercises();
     test_meal_break();
     test_pause_during_correction();

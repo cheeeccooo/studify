@@ -496,6 +496,12 @@ void draw_world_detail(double now) {
         }
         if (confirming)
             ui::text_right("pagine, esercizi, platino e run salvata; il materiale resta", rb.x + rb.width, rb.y + 56, 14, col::red);
+        // Lo storico: valutazioni, stanze di esercizi ed esami fatti, da rivedere o togliere
+        if (btn({rb.x - 190, 36, 180, 50}, "STORICO", true, col::blue, 18)) {
+            app->history.dirty = true;
+            app->history.selected = -1;
+            go(Screen::History);
+        }
     }
     std::string sub = quick ? "Partita rapida" : "";
     if (!quick && !w.exam.date.empty()) {

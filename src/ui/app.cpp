@@ -16,6 +16,7 @@
 #include "ui/app_state.hpp"
 #include "ui/awake.hpp"
 #include "ui/math.hpp"
+#include "world/history.hpp"
 
 namespace fs = std::filesystem;
 
@@ -43,6 +44,60 @@ static std::string find_root() {
 // ---------------------------------------------------------------- stato e salvataggi
 
 std::string room_key(const Run& r) { return std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated); }
+
+// Una stanza di esercizi (o un esame) si chiude: la sua scheda nello storico del world, con esercizi, esiti, risposte
+// date e tempi. extra: quello che sa solo chi chiama (voto e commenti della prova finale).
+void record_room_history(double now, const std::vector<bool>& ok, const nlohmann::json& extra) {
+    if (app->sandbox || !app->has_run) return;
+    const Run& r = app->game.run;
+    const Room& room = r.room;
+    if (room.kind == RoomKind::Theory || room.exercises.empty()) return;
+    bool exam = room.boss || r.final_boss;
+    const QuizState& q = app->quiz;
+    bool quiz = q.key == room_key(r);
+    nlohmann::json exs = nlohmann::json::array();
+    for (size_t i = 0; i < room.exercises.size(); ++i) {
+        const std::string& id = room.exercises[i];
+        nlohmann::json x = {{"id", id}, {"ok", i < ok.size() && ok[i]}};
+        if (r.final_boss) {
+            x["label"] = id; // nella prova finale gli "esercizi" sono le etichette dei quesiti
+            if (i < room.points.size()) x["points"] = room.points[i];
+        }
+        if (quiz) {
+            if (auto it = q.vf.find(id); it != q.vf.end()) x["vf"] = it->second;
+            if (auto it = q.self.find(id); it != q.self.end()) x["self"] = it->second;
+            if (auto it = q.open.find(id); it != q.open.end()) {
+                std::vector<std::string> notes;
+                for (const auto& f : it->second) notes.push_back(f.text);
+                x["notes"] = notes;
+            }
+        } else if (i < app->marks.size()) {
+            x["mark"] = app->marks[i];
+        }
+        exs.push_back(x);
+    }
+    nlohmann::json rec = {{"t", now},
+                          {"seed", r.seed},
+                          {"floor", r.floor + 1},
+                          {"lives", room.kind == RoomKind::Lives},
+                          {"hardcore", room.hardcore},
+                          {"boss", room.boss},
+                          {"final", r.final_boss},
+                          {"enigmista", r.final_enigmista},
+                          {"seconds", room.clock.elapsed(now)},
+                          {"hidden_seconds", room.hidden_seconds},
+                          {"est_minutes", room.est_minutes},
+                          {"exercises", exs}};
+    for (const auto& [k, v] : extra.items()) rec[k] = v;
+    std::string stamp = save_history(app->world.dir, exam ? kHistoryExams : kHistoryRooms, rec);
+    // La prova finale si riscrive a ogni evocazione: nello storico ne resta una copia
+    if (r.final_boss && !r.final_dir.empty())
+        for (const char* f : {"prova.pdf", "soluzioni.pdf"}) {
+            std::error_code ec;
+            fs::path dst = fs::path(app->world.dir) / "history" / kHistoryExams / (stamp + "_" + f);
+            fs::copy_file(fs::path(r.final_dir) / f, dst, fs::copy_options::overwrite_existing, ec);
+        }
+}
 
 void save_room_ui() {
     if (app->sandbox || !app->has_run) return;
@@ -780,6 +835,12 @@ int main() {
             app->edit = WorldEditForm{};
             app->detail_dir = app->root + "/worlds/" + d.substr(5);
             app->screen = Screen::WorldEdit;
+        } else if (d.rfind("history:", 0) == 0) { // history:<world>[:scheda]: lo storico
+            std::string rest = d.substr(8);
+            open_world(app->root + "/worlds/" + rest.substr(0, rest.find(':')));
+            if (rest.find(':') != std::string::npos) app->history.tab = std::atoi(rest.c_str() + rest.find(':') + 1);
+            app->detail_dir = app->world.dir;
+            app->screen = Screen::History;
         } else if (d.rfind("detail:", 0) == 0) {
             app->detail_dir = app->root + "/worlds/" + d.substr(7);
             app->screen = Screen::WorldDetail;
@@ -969,6 +1030,7 @@ int main() {
         case Screen::Library: draw_library(now); break;
         case Screen::DebugRooms: draw_debug_rooms(now); break;
         case Screen::Placement: draw_placement(now); break;
+        case Screen::History: draw_history(now); break;
         }
         if (topic_modal) {
             ui::set_input_enabled(true);

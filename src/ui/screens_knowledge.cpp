@@ -354,6 +354,11 @@ void draw_placement(double now) {
                 s.result = "Meglio studiarlo: l'argomento resta da fare nelle stanze di teoria. Nessun problema.";
                 break;
             }
+            std::vector<std::string> notes;
+            for (const auto& f : s.notes) notes.push_back(f.text);
+            ai::record_placement_result(app->world.dir, s.topic,
+                                        {{"t", now}, {"answers", s.answers}, {"marks", s.marks}, {"notes", notes},
+                                         {"right", right}, {"questions", n}, {"seconds", el}});
             ai::archive_placement(app->world.dir, s.topic); // la prossima valutazione avrà domande nuove
             // Il tempo del test è studio vero
             app->profile.total_study_seconds += el;

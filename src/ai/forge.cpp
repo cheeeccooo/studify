@@ -586,6 +586,16 @@ std::optional<PlacementTest> load_placement(const std::string& world_dir, const 
     return std::nullopt;
 }
 
+void record_placement_result(const std::string& world_dir, const std::string& topic, const json& result) {
+    fs::path p = fs::path(world_dir) / "tests" / (topic + ".json");
+    try {
+        json j = json::parse(read_text(p));
+        j["result"] = result;
+        write_text(p, j.dump(1));
+    } catch (const std::exception&) {
+    }
+}
+
 void archive_placement(const std::string& world_dir, const std::string& topic) {
     fs::path dir = fs::path(world_dir) / "tests", done = dir / "fatte";
     std::error_code ec;
