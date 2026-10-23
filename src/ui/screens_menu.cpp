@@ -389,6 +389,13 @@ void draw_platinum_eta(Rectangle r, const World& w, const std::string& dir, doub
         lx += 18 + ui::measure(t, 17).x + 28;
     }
     y += 30;
+    // Sotto la legenda le frasi vanno a capo, e se non ci stanno si scorrono
+    Rectangle area{r.x + 12, y - 4, r.width - 24, r.y + r.height - 8 - (y - 4)};
+    static float content_h = 0;
+    scroll_begin(area, app->detail_scroll[2], content_h);
+    float y0 = y;
+    y -= app->detail_scroll[2];
+    rw -= 10; // posto per la barra
     // Quando ci si arriva al ritmo di adesso
     int left = days_until_date(w.exam.date, now);
     std::string when;
@@ -409,8 +416,7 @@ void draw_platinum_eta(Rectangle r, const World& w, const std::string& dir, doub
         }
         when += ".";
     }
-    ui::text(ui::ellipsize(when, rw, 17), x, y, 17, wc);
-    y += 26;
+    y += ui::text_wrapped(when, x, y, rw, 17, wc) + 8;
     // Il consiglio: quanto studiare al giorno, in ore e in piani, e quanti piani mancano
     std::string floors = eta.floors >= 0.5 ? "Mancano circa " + fmt_floors(eta.floors) + (eta.floors < 1.5 ? " piano" : " piani") +
                                                  " (un piano è ~" + fmt_duration(eta.floor_minutes) + " con l'autocorrezione)"
@@ -428,9 +434,10 @@ void draw_platinum_eta(Rectangle r, const World& w, const std::string& dir, doub
     } else {
         advice = ".";
     }
-    ui::text(ui::ellipsize(floors + advice, rw, 17), x, y, 17, col::text, true);
-    y += 26;
-    if (!eta.calibrated) ui::text("Stima ancora grezza: la tua velocità si misura nelle prime stanze.", x, y, 15, col::orange);
+    y += ui::text_wrapped(floors + advice, x, y, rw, 17, col::text) + 8;
+    if (!eta.calibrated) y += ui::text_wrapped("Stima ancora grezza: la tua velocità si misura nelle prime stanze.", x, y, rw, 15, col::orange) + 4;
+    content_h = y + app->detail_scroll[2] - y0 + 4;
+    scroll_end(area, app->detail_scroll[2], content_h);
 }
 
 } // namespace

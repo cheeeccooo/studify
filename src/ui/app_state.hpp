@@ -208,7 +208,7 @@ struct App {
     std::string floors_for; // world per cui si sta scegliendo quanti piani fare
     int floors_pick = 2;        // piani scelti (1 facile ... 4 estremo)
     double floors_pick_t = 0;   // quando è cambiata la scelta (il colore arriva sfumando)
-    float detail_scroll[2] = {0, 0}; // riquadri del dettaglio del world: progresso e Demiurgo
+    float detail_scroll[3] = {0, 0, 0}; // riquadri del dettaglio del world: progresso, Demiurgo, tempo al platino
     // Per annunciare oggetti nuovi e cambi dei cuori massimi, da qualunque parte arrivino
     std::vector<std::string> known_items;
     int known_max_hearts = -1;
