@@ -365,6 +365,11 @@ void end_break(Game& g, double now);
 bool emergency(Game& g, double now);
 void resume_from_emergency(Game& g, double now);
 void abandon(Game& g, double now);
+// Una run appena avviata, ancora all'ingresso del primo piano (nessun nodo scelto, nessuna stanza): se ne può uscire
+// senza perderla, come se non fosse partita. Non i victory lap (portano oggetti e coins della run prima) né la prova finale.
+bool can_leave_unstarted(const Run& r);
+// Esce da una run così: niente run persa, niente score; il registro lo annota. false se non si può.
+bool leave_unstarted(Game& g, double now);
 
 // Stato derivato per l'interfaccia
 double room_elapsed(const Run& r, double now);

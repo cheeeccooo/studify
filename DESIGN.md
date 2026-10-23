@@ -217,6 +217,7 @@ Ogni piano è fatto di **strade separate**: 10 strati da sinistra a destra. Si p
 - **Run finita**: lo score della run viene incassato.
 - **Victory lap**: a run finita si può iniziare subito una nuova run **tenendo oggetti e coins**. I premi della run precedente sono già incassati. Ogni lap alza la difficoltà (obiettivi più grandi, margine di tempo più stretto), per bilanciare gli oggetti accumulati.
 - **Abbandono**: se si molla a metà **si perde tutto** lo score della run, compresa la parte bloccata (§7.3), e i token guadagnati in quella run e non ancora spesi.
+- **Uscita prima di cominciare**: finché la run è all'ingresso del primo piano (nessun nodo scelto, nessuna stanza) al posto di *Abbandona* c'è *Esci dalla run*: la run si chiude come se non fosse partita, senza contare come persa e senza toccare score e statistiche (il registro annota `run_left_unstarted`). Non vale per i victory lap, che portano oggetti e coins della run prima, né per la prova finale.
 
 ### 4.5 Uscita di emergenza
 

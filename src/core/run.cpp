@@ -1855,6 +1855,20 @@ void abandon(Game& g, double now) {
     lose(g, g.run.quick ? "Piano abbandonato" : "Run abbandonata", now);
 }
 
+bool can_leave_unstarted(const Run& r) {
+    return r.phase == Phase::Intermezzo && r.floor == 0 && r.node < 0 && r.rooms_generated == 0 && r.rooms_cleared == 0 && r.lap == 0 &&
+           !r.final_boss;
+}
+
+bool leave_unstarted(Game& g, double now) {
+    if (!can_leave_unstarted(g.run)) return false;
+    (void)now;
+    g.log("run_left_unstarted", {{"seed", g.run.seed}, {"quick", g.run.quick}});
+    g.run.phase = Phase::Completed;
+    g.run.end_reason = "Uscito prima della prima stanza";
+    return true;
+}
+
 double room_elapsed(const Run& r, double now) { return r.room.clock.elapsed(now); }
 double between_elapsed(const Run& r, double now) { return r.between.elapsed(now); }
 double break_remaining(const Run& r, double now) { return std::max(0.0, r.break_start + r.break_seconds - now); }

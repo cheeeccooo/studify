@@ -1583,6 +1583,25 @@ static void test_progress_roundtrip() {
     std::filesystem::remove_all(dir);
 }
 
+// Una run appena avviata si lascia senza perderla finché non si è scelto il primo nodo; poi solo abbandonandola
+static void test_leave_unstarted_run() {
+    Fixture f;
+    start_run(f.g, 11, 0, f.t);
+    f.tick(120); // due minuti a guardare la mappa
+    CHECK(can_leave_unstarted(f.g.run));
+    CHECK(leave_unstarted(f.g, f.t));
+    CHECK(f.profile.runs_lost == 0 && f.g.run.phase != Phase::Lost);
+    Fixture e;
+    start_run(e.g, 11, 0, e.t);
+    CHECK(e.enter());
+    CHECK(!can_leave_unstarted(e.g.run) && !leave_unstarted(e.g, e.t));
+    Fixture lap;
+    Run carry;
+    carry.coins = 30;
+    start_run(lap.g, 11, 1, lap.t, false, &carry);
+    CHECK(!can_leave_unstarted(lap.g.run)); // un victory lap porta oggetti e coins: non si cancella
+}
+
 // Lo storico: le schede si leggono dalla più recente, e togliendone una se ne vanno anche gli allegati
 static void test_history_roundtrip() {
     std::string dir = "/tmp/studify-test-history";
@@ -1784,6 +1803,7 @@ int main() {
     test_progress_roundtrip();
     test_transcription_blocks_paths();
     test_history_roundtrip();
+    test_leave_unstarted_run();
     test_topic_unlock_and_missing_exercises();
     test_meal_break();
     test_pause_during_correction();

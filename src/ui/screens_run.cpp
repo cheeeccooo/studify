@@ -887,7 +887,18 @@ void draw_run(double now) {
     case Phase::Correction: draw_correction(now); break;
     }
 
-    if (run_active() && r.phase != Phase::Checkpoint) {
+    // Appena avviata, prima della prima stanza: si esce senza perdere niente, come se non fosse partita
+    if (run_active() && can_leave_unstarted(r) && !app->sandbox) {
+        Rectangle lb{24, H - 64, 240, 44};
+        if (btn(lb, r.quick ? "Esci dalla partita" : "Esci dalla run", true, col::panel_hi, 18)) {
+            leave_unstarted(app->game, now);
+            show_toast("Run chiusa prima di cominciare: non conta come persa", 4);
+            close_run();
+            return;
+        }
+        if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), lb))
+            ui::tooltip("Nessuna stanza ancora: uscire non conta come run persa", lb.x, lb.y - 40, col::text, 15);
+    } else if (run_active() && r.phase != Phase::Checkpoint) {
         bool confirming = now < app->confirm_until;
         std::string sure = r.quick ? "SICURO? PERDI IL PIANO" : "SICURO? PERDI TUTTO";
         if (btn({24, H - 64, confirming ? 300.f : 200.f, 44}, confirming ? sure : (r.quick ? "Abbandona piano" : "Abbandona run"), true,
