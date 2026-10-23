@@ -221,9 +221,14 @@ void verdict(const std::string& s, Color c, float x, float y) {
     ui::text(s, x + 10, y + 5, 15, c, true);
 }
 
+// La risposta data, in un riquadro del colore dell'esito
 float answer_line(const std::string& s, Color c, float x, float y) {
-    ui::text(s, x, y, 16, c, true);
-    return 26;
+    Vector2 m = ui::measure(s, 16, true);
+    Rectangle r{x, y, m.x + 28, 32};
+    DrawRectangleRounded(r, 0.3f, 6, Fade(c, 0.16f));
+    DrawRectangleRoundedLinesEx(r, 0.3f, 6, 1.5f, Fade(c, 0.7f));
+    ui::text(s, x + 14, y + 7, 16, c, true);
+    return 40;
 }
 
 float draw_evaluation(const HistoryItem& it, float x, float y, float w) {
@@ -233,7 +238,8 @@ float draw_evaluation(const HistoryItem& it, float x, float y, float w) {
     if (it.pending) {
         y += ui::text_wrapped("Le soluzioni si vedono dopo averla fatta, dal dettaglio dell'argomento.", x, y, w, 16, col::dim, 2) + 12;
     } else if (!has_answers) {
-        y += ui::text_wrapped("Fatta prima che lo storico tenesse le risposte: qui ci sono domande e soluzioni.", x, y, w, 16, col::dim, 2) + 12;
+        y += ui::text_wrapped("Le risposte di questa valutazione non sono state salvate: lo storico le tiene per quelle concluse dal 23/10/2026. "
+                             "Qui ci sono domande e soluzioni.", x, y, w, 16, col::orange, 3) + 12;
     }
     for (size_t i = 0; i < q.size(); ++i) {
         bool vf = q[i].value("vf", false), truth = q[i].value("answer", false);
@@ -243,12 +249,12 @@ float draw_evaluation(const HistoryItem& it, float x, float y, float w) {
         if (has_answers) {
             if (vf) {
                 int a = i < r["answers"].size() ? r["answers"][i].get<int>() : -1;
-                std::string mine = a < 0 ? "Nessuna risposta" : std::string("Hai risposto ") + (a == 1 ? "VERO" : "FALSO");
+                std::string mine = a < 0 ? "Nessuna risposta" : std::string("La tua risposta: ") + (a == 1 ? "VERO" : "FALSO");
                 bool ok = a == (truth ? 1 : 0);
-                y += answer_line(mine + (ok ? ": giusto" : ": sbagliato"), ok ? col::green : col::red, x, y);
+                y += answer_line(mine + (ok ? "  ·  giusto" : "  ·  sbagliato"), ok ? col::green : col::red, x, y);
             } else {
                 int m = i < r["marks"].size() ? r["marks"][i].get<int>() : -1;
-                y += answer_line(m == 1 ? "L'hai saputa" : "Non la sapevi", m == 1 ? col::green : col::red, x, y);
+                y += answer_line(m == 1 ? "La tua valutazione: l'hai saputa" : "La tua valutazione: non la sapevi", m == 1 ? col::green : col::red, x, y);
                 if (r.contains("notes") && i < r["notes"].size() && !r["notes"][i].get<std::string>().empty())
                     y += ui::text_wrapped("Il tuo appunto: " + r["notes"][i].get<std::string>(), x, y, w, 15, col::dim) + 6;
             }
@@ -311,11 +317,12 @@ float draw_room_exercise(const json& x, size_t idx, const HistoryItem& it, float
         if (p.vf && x.contains("vf")) {
             int a = at("vf", -1);
             bool right = a == (p.answer ? 1 : 0);
-            std::string mine = a < 0 ? "Nessuna risposta" : std::string("Hai risposto ") + (a == 1 ? "VERO" : "FALSO");
-            y += answer_line(mine + (right ? ": giusto" : ": sbagliato"), right ? col::green : col::red, px, y);
+            std::string mine = a < 0 ? "Nessuna risposta" : std::string("La tua risposta: ") + (a == 1 ? "VERO" : "FALSO");
+            y += answer_line(mine + (right ? "  ·  giusto" : "  ·  sbagliato"), right ? col::green : col::red, px, y);
         } else if (!p.vf && x.contains("self")) {
             int s = at("self", -1);
-            y += answer_line(s == 1 ? "Segnata giusta" : s == 0 ? "Segnata sbagliata" : "Non valutata", s == 1 ? col::green : col::red, px, y);
+            y += answer_line(s == 1 ? "La tua valutazione: giusta" : s == 0 ? "La tua valutazione: sbagliata" : "Non valutata",
+                             s == 1 ? col::green : col::red, px, y);
         }
         const json& notes = x.value("notes", json::array());
         if (j < notes.size() && notes[j].is_string() && !notes[j].get<std::string>().empty())
