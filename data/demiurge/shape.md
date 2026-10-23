@@ -63,7 +63,7 @@ Risolvi da capo ogni parte come se fossi lo studente, senza guardare quello che 
 
 ## LaTeX
 
-Solo il corpo del testo, niente `\documentclass` o `\begin{document}`. Pacchetti disponibili: amsmath, amssymb, enumitem. Niente comandi definiti nel testo originale (riscrivili per esteso), niente `\includegraphics`, niente TikZ, niente `\section`. Usa `$...$` e `\[...\]` per la matematica, `\textbf` per evidenziare. Niente simboli Unicode fuori dalle lettere accentate (✓, →, ≈, Ω, μ...): scrivili come comandi LaTeX. In italiano.
+Solo il corpo del testo, niente `\documentclass` o `\begin{document}`. Non si compila: l'app lo disegna da sé, con un motore di formule (MicroTeX) e il suo font per il testo. Fuori dalle formule solo testo, `\textbf`, `\emph`, `itemize`/`enumerate` e `\\`; dentro le formule tutto amsmath. Niente `\newcommand`, `tabular`, `\ref`. Niente comandi definiti nel testo originale (riscrivili per esteso), niente `\includegraphics`, niente TikZ, niente `\section`. Usa `$...$` e `\[...\]` per la matematica, `\textbf` per evidenziare. Niente simboli Unicode fuori dalle lettere accentate (✓, →, ≈, Ω, μ...): scrivili come comandi LaTeX. In italiano.
 
 `notes`: due righe su cosa hai coperto e cosa hai lasciato fuori, e perché.
 

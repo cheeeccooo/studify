@@ -19,6 +19,6 @@ Leggi le pagine indicate con Read (parametro `pages`). Non leggere altro.
 
 ## LaTeX
 
-Solo il corpo del testo, niente `\documentclass` o `\begin{document}`. Pacchetti disponibili: amsmath, amssymb, enumitem. Niente `\includegraphics`, niente TikZ, niente `\section`. Usa `$...$` e `\[...\]` per la matematica, `\textbf` per evidenziare. Trascrivi fedelmente notazione e numeri.
+Solo il corpo del testo, niente `\documentclass` o `\begin{document}`. Non si compila: l'app lo disegna da sé, con un motore di formule (MicroTeX) e il suo font per il testo. Fuori dalle formule solo testo, `\textbf`, `\emph`, `itemize`/`enumerate` e `\\`; dentro le formule tutto amsmath (`aligned`, `cases`, matrici, `\tag`). Niente `\newcommand`, `tabular`, `\ref`. Niente `\includegraphics`, niente TikZ, niente `\section`. Usa `$...$` e `\[...\]` per la matematica, `\textbf` per evidenziare. Trascrivi fedelmente notazione e numeri.
 
 Rispondi solo con il JSON richiesto.

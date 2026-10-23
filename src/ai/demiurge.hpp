@@ -138,8 +138,9 @@ private:
     // Chiama un agente con fino a 3 tentativi; salva l'uscita in out_path. false se fallisce.
     // Variabili comuni ai prompt: materia, chi lavora (Demiurgo o Enigmista), regole di scope
     std::vector<std::pair<std::string, std::string>> vars(std::vector<std::pair<std::string, std::string>> extra) const;
-    // Compila le parti trascritte in items/testi.pdf e items/soluzioni.pdf; segna le pagine in ogni esercizio
-    void compile_items(nlohmann::json& exercises, const std::map<std::string, nlohmann::json>& transcriptions);
+    // Scrive le parti trascritte in items/testi.tex e items/soluzioni.tex, un blocco per parte; segna in ogni esercizio
+    // quale blocco è di ogni parte
+    void write_items(nlohmann::json& exercises, const std::map<std::string, nlohmann::json>& transcriptions);
     bool call(const std::string& tag, const std::string& template_name, const std::string& schema_name,
               const std::vector<std::pair<std::string, std::string>>& vars, const std::string& model,
               const std::string& out_path);

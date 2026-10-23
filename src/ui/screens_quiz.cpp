@@ -17,7 +17,6 @@ void clear_current_room(double now);
 
 namespace {
 
-constexpr float kPageScale = 1.75f; // pixel per punto: testo a 10 pt intorno ai 17 px
 
 const Exercise* find_ex(const std::string& id) {
     for (const auto& e : app->world.exercises)
@@ -25,18 +24,18 @@ const Exercise* find_ex(const std::string& id) {
     return nullptr;
 }
 
-std::string items_pdf() { return app->world.resolve(app->world.items_pdf); }
-std::string solutions_pdf() { return app->world.resolve(app->world.solutions_pdf); }
+std::string items_tex() { return app->world.resolve(app->world.items_tex); }
+std::string solutions_tex() { return app->world.resolve(app->world.solutions_tex); }
 
-// I blocchi LaTeX da cui sono compilate le pagine di testi.pdf e soluzioni.pdf (uno per pagina, nello stesso
-// ordine): si disegnano con le formule dell'app. Si rileggono quando il file cambia (esercizi aggiunti).
-const std::vector<std::string>& tex_blocks(const std::string& pdf) {
+// I blocchi LaTeX delle trascrizioni (uno per parte): si disegnano con le formule dell'app. Si rileggono quando il
+// file cambia (world ricostruito).
+const std::vector<std::string>& tex_blocks(const std::string& file) {
     struct Cached {
         std::filesystem::file_time_type mtime;
         std::vector<std::string> blocks;
     };
     static std::map<std::string, Cached> cache;
-    std::filesystem::path tex = std::filesystem::path(pdf).replace_extension(".tex");
+    std::filesystem::path tex = file;
     std::error_code ec;
     auto mtime = std::filesystem::last_write_time(tex, ec);
     Cached& c = cache[tex.string()];
@@ -59,11 +58,11 @@ const std::vector<std::string>& tex_blocks(const std::string& pdf) {
     return c.blocks;
 }
 
-// Una domanda o una soluzione: dal suo blocco LaTeX; senza (trascrizioni vecchie), la pagina del PDF
-float draw_block(const std::string& pdf, int page, float x, float y, float w, float size, Color c) {
-    const auto& blocks = tex_blocks(pdf);
-    if (page >= 0 && page < int(blocks.size())) return ui::rich_text(blocks[size_t(page)], x, y + 4, w, size, c) + 8;
-    return ui::draw_pdf_page(pdf, page, x, y, kPageScale, w);
+// Una domanda o una soluzione, dal suo blocco LaTeX
+float draw_block(const std::string& file, int block, float x, float y, float w, float size, Color c) {
+    const auto& blocks = tex_blocks(file);
+    if (block >= 0 && block < int(blocks.size())) return ui::rich_text(ui::plain_math(blocks[size_t(block)]), x, y + 4, w, size, c) + 8;
+    return ui::rich_text("\\emph{Trascrizione mancante: apri il PDF originale dalla libreria.}", x, y + 4, w, size, c) + 8;
 }
 
 // Le risposte della stanza in corso (si azzerano a ogni stanza nuova)
@@ -185,7 +184,7 @@ void start_figure(const Exercise& e) {
 // Il pannello di un esercizio: testo comune, poi le parti con risposta (o con la correzione)
 void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correction) {
     ui::panel(area, Color{30, 23, 25, 255});
-    std::string qpdf = items_pdf(), spdf = solutions_pdf();
+    std::string qtex = items_tex(), stex = solutions_tex();
     float pad = 22, x = area.x + pad, w = area.width - 2 * pad - 14;
     float hover_scroll = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area) ? GetMouseWheelMove() : 0;
     q.scroll = std::clamp(q.scroll - hover_scroll * 50, 0.f, std::max(0.f, q.content_h - area.height + 40));
@@ -207,12 +206,12 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     if (e.crafted) tag("ENIGMISTA", col::blue);
     if (e.figure_page > 0 && btn({area.x + area.width - pad - 200, y, 200, 34}, "GENERA GRAFICO", true, col::blue, 16)) start_figure(e);
     y += 46;
-    if (e.intro >= 0) y += draw_block(qpdf, e.intro, x, y, w, 19, col::text) + 16;
+    if (e.intro >= 0) y += draw_block(qtex, e.intro, x, y, w, 19, col::text) + 16;
 
     for (size_t i = 0; i < e.parts.size(); ++i) {
         const ExercisePart& p = e.parts[i];
         ui::text(std::string(1, char('a' + i)) + ")", x, y + 4, 20, col::text, true);
-        y += draw_block(qpdf, p.q, x + 30, y, w - 30, 19, col::text) + 10;
+        y += draw_block(qtex, p.q, x + 30, y, w - 30, 19, col::text) + 10;
         if (p.vf) {
             int& v = q.vf[e.id][i];
             bool right = correction && part_result(q, e, i) == 1;
@@ -252,7 +251,7 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
             y += 8;
             ui::text("SOLUZIONE" + std::string(p.generated ? "  (scritta dall'AI)" : ""), sx, y, 16, col::blue, true);
             y += 24;
-            y += draw_block(spdf, p.s, sx, y, w - 30, 18, Color{200, 215, 240, 255}) + 10;
+            y += draw_block(stex, p.s, sx, y, w - 30, 18, Color{200, 215, 240, 255}) + 10;
             if (!p.vf) {
                 int& s = q.self[e.id][i];
                 ui::text("Com'è andata?", sx, y + 10, 18, col::text, true);
@@ -302,8 +301,8 @@ void draw_nav(QuizState& q, Rectangle area) {
 
 bool room_is_quiz() {
     Run& r = app->game.run;
-    if (r.room.kind == RoomKind::Theory || r.room.exercises.empty() || app->world.items_pdf.empty()) return false;
-    if (items_pdf().empty() || solutions_pdf().empty()) return false;
+    if (r.room.kind == RoomKind::Theory || r.room.exercises.empty() || app->world.items_tex.empty()) return false;
+    if (tex_blocks(items_tex()).empty() || tex_blocks(solutions_tex()).empty()) return false;
     for (const auto& id : r.room.exercises) {
         const Exercise* e = find_ex(id);
         if (!e || !e->transcribed()) return false;

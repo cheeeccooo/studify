@@ -23,8 +23,8 @@ struct Capability {
     std::string text;
 };
 
-// Una domanda di un esercizio trascritto: vero/falso o aperta. q e s sono le pagine (indice 0) di
-// items/testi.pdf e items/soluzioni.pdf dove stanno domanda e soluzione.
+// Una domanda di un esercizio trascritto: vero/falso o aperta. q e s sono i blocchi (indice 0) di
+// items/testi.tex e items/soluzioni.tex dove stanno domanda e soluzione.
 struct ExercisePart {
     bool vf = false;
     bool answer = false; // per i vero/falso
@@ -90,7 +90,7 @@ struct World {
     std::vector<Page> pages; // in ordine di lettura
     std::vector<Exercise> exercises;
     std::vector<LibraryFile> library;
-    std::string items_pdf, solutions_pdf; // trascrizioni compilate (relative al world)
+    std::string items_tex, solutions_tex; // trascrizioni in LaTeX, un blocco per parte (relative al world)
     bool quick = false;
     std::string report;      // riepilogo del Demiurgo
     bool by_demiurge = false;

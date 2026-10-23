@@ -42,7 +42,7 @@ Per ogni parte, **risolvila da capo per conto tuo prima di guardare la risposta 
 - **Ancoraggio**: la spiegazione dice dove rileggere, con i riferimenti del testo, e il riferimento è giusto.
 - **Pagine**: `from` e `to` sono quelle su cui l'esercizio si basa davvero.
 - **Valore**: niente domande banali, doppie o che si risolvono senza aver capito. Se una pagina o una capacità elencata sopra è rimasta scoperta, aggiungi una parte (o un esercizio) che la copra.
-- **LaTeX**: compila con i soli amsmath, amssymb, enumitem: niente comandi definiti nel testo originale, niente `\includegraphics`, TikZ o `\section`, niente simboli Unicode fuori dalle lettere accentate (✓, →, ≈, Ω...), ogni graffa e ogni ambiente chiusi.
+- **LaTeX** (lo disegna l'app, non si compila): solo amsmath, amssymb, enumitem, niente comandi definiti nel testo originale, niente `\includegraphics`, TikZ o `\section`, niente simboli Unicode fuori dalle lettere accentate (✓, →, ≈, Ω...), ogni graffa e ogni ambiente chiusi.
 
 Correggi ciò che è sbagliato, togli ciò che non si può salvare, tieni il resto com'è. Restituisci la lista **completa** degli esercizi, già corretta, nello stesso formato. In `notes` scrivi in breve cosa hai cambiato (es. "Polo del filtro b): era vero, è falso perché la frequenza di taglio è $1/(2\pi RC)$"), oppure "nessuna correzione".
 

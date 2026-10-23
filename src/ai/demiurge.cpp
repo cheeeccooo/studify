@@ -1429,95 +1429,22 @@ bool Demiurge::verify() {
 
 namespace {
 
-// Compila name.tex in dir (latexmk, o pdflatex due volte). In *error_line la riga del primo errore, se c'è.
-bool latex_compile(const fs::path& dir, const std::string& name, int* error_line) {
-    *error_line = 0;
-    std::string latexmk = find_latexmk(), pdflatex = find_tex("pdflatex");
-    std::string out = (dir / (name + ".out.txt")).string();
-    bool ok = false;
-    if (!latexmk.empty()) {
-        auto r = proc::run({latexmk, "-pdf", "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", name + ".tex"},
-                           dir.string(), "", out, out, nullptr, 600);
-        ok = r.started && r.exit_code == 0;
-    } else if (!pdflatex.empty()) {
-        auto r = proc::run({pdflatex, "-interaction=nonstopmode", "-halt-on-error", "-file-line-error", name + ".tex"},
-                           dir.string(), "", out, out, nullptr, 600);
-        ok = r.started && r.exit_code == 0;
-    } else {
-        return false;
-    }
-    if (ok) return fs::exists(dir / (name + ".pdf"));
-    // "./testi.tex:123: Undefined control sequence."
-    std::ifstream log(dir / (name + ".log"));
-    std::string line, key = name + ".tex:";
-    while (std::getline(log, line)) {
-        size_t pos = line.find(key);
-        if (pos == std::string::npos) continue;
-        *error_line = std::atoi(line.c_str() + pos + key.size());
-        if (*error_line > 0) break;
-    }
-    return false;
-}
-
-const char* kStandalone = "\\documentclass[multi=blk,varwidth=15cm,border=12pt]{standalone}\n"
-                          "\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n"
-                          "\\usepackage{amsmath,amssymb,enumitem}\n\\newenvironment{blk}{}{}\n\\begin{document}\n";
-
-// Simboli Unicode che i modelli scrivono spesso e pdflatex non conosce: i comandi equivalenti, validi
-// sia nel testo sia dentro una formula
-std::string tex_symbols(std::string t) {
-    static const std::pair<const char*, const char*> map[] = {
-        {"✓", "\\ensuremath{\\checkmark}"}, {"✔", "\\ensuremath{\\checkmark}"}, {"✗", "\\ensuremath{\\times}"},
-        {"→", "\\ensuremath{\\to}"},        {"⇒", "\\ensuremath{\\Rightarrow}"}, {"⇔", "\\ensuremath{\\Leftrightarrow}"},
-        {"≤", "\\ensuremath{\\le}"},        {"≥", "\\ensuremath{\\ge}"},         {"≈", "\\ensuremath{\\approx}"},
-        {"≃", "\\ensuremath{\\simeq}"},     {"≠", "\\ensuremath{\\neq}"},        {"±", "\\ensuremath{\\pm}"},
-        {"×", "\\ensuremath{\\times}"},     {"·", "\\ensuremath{\\cdot}"},       {"−", "-"},
-        {"∞", "\\ensuremath{\\infty}"},     {"°", "\\ensuremath{^\\circ}"},      {"…", "\\ensuremath{\\dots}"},
-        {"Ω", "\\ensuremath{\\Omega}"},     {"μ", "\\ensuremath{\\mu}"},         {"π", "\\ensuremath{\\pi}"},
-        {"ω", "\\ensuremath{\\omega}"},     {"τ", "\\ensuremath{\\tau}"},        {"δ", "\\ensuremath{\\delta}"},
-        {"Δ", "\\ensuremath{\\Delta}"},     {"√", "\\ensuremath{\\surd}"}};
-    for (const auto& [from, to] : map) {
-        std::string f = from, r = to;
-        for (size_t pos = t.find(f); pos != std::string::npos; pos = t.find(f, pos + r.size())) t.replace(pos, f.size(), r);
-    }
-    return t;
-}
-
-// Un documento di blocchi, uno per pagina: se un blocco non compila lo si sostituisce con un avviso
-bool compile_blocks(const fs::path& dir, const std::string& name, std::vector<std::string>& blocks,
-                    const std::string& fallback = "\\textit{Trascrizione non riuscita: apri il PDF originale dalla libreria.}") {
-    for (auto& b : blocks) b = tex_symbols(b);
-    for (int attempt = 0; attempt < 60; ++attempt) {
-        std::string tex = kStandalone;
-        std::vector<int> start(blocks.size());
-        int line = 7; // righe del preambolo
-        for (size_t i = 0; i < blocks.size(); ++i) {
-            start[i] = line + 1;
-            std::string b = "\\begin{blk}\n" + blocks[i] + "\n\\end{blk}\n";
-            tex += b;
-            line += int(std::count(b.begin(), b.end(), '\n'));
-        }
-        tex += "\\end{document}\n";
-        {
-            std::ofstream out(dir / (name + ".tex"), std::ios::binary);
-            out << tex;
-        }
-        int err = 0;
-        if (latex_compile(dir, name, &err)) return true;
-        if (err <= 0) return false;
-        // Il blocco che contiene la riga dell'errore diventa l'avviso
-        size_t bad = 0;
-        for (size_t i = 0; i < blocks.size(); ++i)
-            if (start[i] <= err) bad = i;
-        if (blocks[bad] == fallback) return false;
-        blocks[bad] = fallback;
-    }
-    return false;
+// Un documento di blocchi, uno per parte (standalone: si compila anche a mano, se serve). L'app legge i blocchi e li
+// disegna con le formule: non si compila.
+bool write_blocks(const fs::path& dir, const std::string& name, const std::vector<std::string>& blocks) {
+    std::string tex = "\\documentclass[multi=blk,varwidth=15cm,border=12pt]{standalone}\n"
+                      "\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n"
+                      "\\usepackage{amsmath,amssymb,enumitem}\n\\newenvironment{blk}{}{}\n\\begin{document}\n";
+    for (const auto& b : blocks) tex += "\\begin{blk}\n" + b + "\n\\end{blk}\n";
+    tex += "\\end{document}\n";
+    std::ofstream out(dir / (name + ".tex"), std::ios::binary);
+    out << tex;
+    return bool(out);
 }
 
 } // namespace
 
-void Demiurge::compile_items(json& exercises, const std::map<std::string, json>& tr) {
+void Demiurge::write_items(json& exercises, const std::map<std::string, json>& tr) {
     fs::path dir = fs::path(world_dir_) / "items";
     std::error_code ec;
     fs::create_directories(dir, ec);
@@ -1557,13 +1484,10 @@ void Demiurge::compile_items(json& exercises, const std::map<std::string, json>&
         ex["ui"] = ui;
     }
     if (qblocks.empty()) return;
-    bool ok = compile_blocks(dir, "testi", qblocks) && compile_blocks(dir, "soluzioni", sblocks);
-    for (const char* n : {"testi", "soluzioni"})
-        for (const char* ext : {".aux", ".fls", ".fdb_latexmk", ".out.txt"}) fs::remove(dir / (std::string(n) + ext), ec);
-    if (!ok) {
-        // Senza i PDF le trascrizioni non si possono mostrare: gli esercizi restano giocabili sul PDF originale
+    if (!write_blocks(dir, "testi", qblocks) || !write_blocks(dir, "soluzioni", sblocks)) {
+        // Senza le trascrizioni gli esercizi restano giocabili sul PDF originale
         for (auto& ex : exercises) ex.erase("ui");
-        log("Le trascrizioni non compilano: gli esercizi si faranno sul PDF originale");
+        log("Le trascrizioni non si scrivono: gli esercizi si faranno sul PDF originale");
     }
 }
 
@@ -1757,11 +1681,11 @@ bool Demiurge::assemble() {
         return false;
     }
 
-    // Testi e soluzioni trascritti, compilati per l'interfaccia
-    log("Compilo le trascrizioni con LaTeX");
+    // Testi e soluzioni trascritti, per l'interfaccia
+    log("Scrivo le trascrizioni");
     json ex_json = exercises;
-    compile_items(ex_json, transcriptions);
-    // Un esercizio plasmato senza trascrizione compilata non ha un originale su cui farlo
+    write_items(ex_json, transcriptions);
+    // Un esercizio plasmato senza trascrizione non ha un originale su cui farlo
     ex_json.erase(std::remove_if(ex_json.begin(), ex_json.end(),
                                  [&](const json& e) { return crafted_ids.count(str(e, "id")) && !e.contains("ui"); }),
                   ex_json.end());
@@ -1781,8 +1705,8 @@ bool Demiurge::assemble() {
                   {"capabilities", prog.value("capabilities", json::array())},
                   {"pages", pages},
                   {"exercises", ex_json},
-                  {"items_pdf", "items/testi.pdf"},
-                  {"solutions_pdf", "items/soluzioni.pdf"},
+                  {"items_tex", "items/testi.tex"},
+                  {"solutions_tex", "items/soluzioni.tex"},
                   {"quick", meta_.quick},
                   {"library", library},
                   {"gaps", verify.value("gaps", json::array())},

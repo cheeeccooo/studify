@@ -102,8 +102,15 @@ World load_world(const std::string& dir) {
         w.library.push_back({l.value("path", ""), l.value("title", ""), l.value("role", "altro"), l.value("original", "")});
     }
     w.report = j.value("report", "");
-    w.items_pdf = j.value("items_pdf", "");
-    w.solutions_pdf = j.value("solutions_pdf", "");
+    // I world costruiti prima indicano i PDF compilati (items/testi.pdf): il sorgente è accanto
+    auto tex = [&](const char* key, const char* old) {
+        std::string v = j.value(key, "");
+        if (v.empty()) v = j.value(old, "");
+        if (v.size() > 4 && v.compare(v.size() - 4, 4, ".pdf") == 0) v.replace(v.size() - 4, 4, ".tex");
+        return v;
+    };
+    w.items_tex = tex("items_tex", "items_pdf");
+    w.solutions_tex = tex("solutions_tex", "solutions_pdf");
     w.quick = j.value("quick", false);
     w.by_demiurge = j.value("built_by", "") == "demiurge";
     // Intervalli di pagine con le stesse caratteristiche: { "source", "from", "to", "topic", "difficulty", "est_minutes" }
