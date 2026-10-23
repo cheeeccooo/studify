@@ -6,7 +6,7 @@ Sei il revisore di {{AGENT}} ({{SUBJECT}}). Un sub-agente ha plasmato gli eserci
 
 {{ITEMS}}
 
-Leggile con Read (parametro `pages`). Se ti serve la notazione introdotta prima, puoi leggere qualche pagina precedente dello stesso file. Non leggere altro.
+{{READ}}
 
 Cosa dice l'indice di ogni pagina:
 

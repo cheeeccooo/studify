@@ -6,7 +6,7 @@ Sei {{AGENT}} ({{SUBJECT}}). Questa partita rapida ha **solo teoria**: niente es
 
 {{ITEMS}}
 
-Leggile tutte con Read (parametro `pages`): testo, formule, figure, esempi svolti, note a margine. Se ti serve la notazione introdotta prima, puoi leggere qualche pagina precedente dello stesso file. Non leggere altro.
+{{READ}}
 
 Cosa dice l'indice di ogni pagina:
 

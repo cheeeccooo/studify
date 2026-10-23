@@ -31,6 +31,7 @@ constexpr int kMaxPagesPerTask = 20;
 constexpr int kMaxExercisePages = 25;
 constexpr int kMaxExerciseFiles = 4;
 constexpr int kShapePages = 5;      // pagine di teoria per blocco della plasmatura
+constexpr int kShapePaperPages = 15; // pagine stampate per blocco di un libro di carta (le pagine non si leggono: si va per sezione)
 
 double now_s() {
     return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -158,10 +159,13 @@ int num(const json& j, const char* key) { return j.contains(key) && j[key].is_nu
 // Pagine di teoria indicizzate (contenuto, file in libreria come teoria digitale), nell'ordine di lettura del piano
 std::vector<json> theory_pages(const fs::path& dir) {
     json plan = read_json(dir / "plan.json").value_or(json::object());
-    std::set<std::string> theory;
+    std::set<std::string> theory, paper;
     for (const auto& p : plan.value("files", json::array()))
-        if (str(p, "role") == "teoria" && str(p, "exclude_reason").empty() && str(p, "duplicate_of").empty())
+        if ((str(p, "role") == "teoria" || str(p, "role") == "teoria_cartacea") && str(p, "exclude_reason").empty() &&
+            str(p, "duplicate_of").empty()) {
             theory.insert(str(p, "id"));
+            if (str(p, "role") == "teoria_cartacea") paper.insert(str(p, "id"));
+        }
     std::map<std::string, int> order;
     int k = 0;
     for (const auto& id : plan.value("theory_order", json::array()))
@@ -174,8 +178,11 @@ std::vector<json> theory_pages(const fs::path& dir) {
         if (auto j = read_json(e.path()))
             for (const auto& p : j->value("pages", json::array()))
                 if (theory.count(str(p, "file")) && str(p, "kind") == "contenuto" && p.value("est_minutes", 0.0) > 0 &&
-                    seen.insert({str(p, "file"), num(p, "page")}).second)
+                    seen.insert({str(p, "file"), num(p, "page")}).second) {
                     pages.push_back(p);
+                    // Libro di carta: la pagina è un numero stampato, di cui si conosce solo la sezione dall'indice
+                    if (paper.count(str(p, "file"))) pages.back()["paper"] = true;
+                }
     auto rank = [&](const json& p) {
         auto it = order.find(str(p, "file"));
         return std::make_pair(it == order.end() ? 1 << 20 : it->second, num(p, "page"));
@@ -1288,14 +1295,20 @@ bool Demiurge::shape(const std::string& prefix) {
     for (const auto& p : all)
         if (!shaped.count({str(p, "file"), num(p, "page")})) fresh.push_back(p);
     if (!fresh.empty()) {
-        std::vector<std::pair<std::string, std::string>> keys;
-        for (const auto& p : fresh) keys.emplace_back(str(p, "file"), str(p, "topic"));
         char id[48];
-        for (const auto& group : shape_units(keys, kShapePages)) {
-            json pages = json::array();
-            for (int i : group) pages.push_back(fresh[size_t(i)]);
-            std::snprintf(id, sizeof id, "%su%03zu", prefix.c_str(), units.size() + 1);
-            units.push_back({{"id", id}, {"pages", pages}});
+        // Ogni file a sé: i libri di carta in blocchi più grandi, una sezione dopo l'altra
+        for (size_t a = 0; a < fresh.size();) {
+            size_t b = a;
+            while (b < fresh.size() && str(fresh[b], "file") == str(fresh[a], "file")) ++b;
+            std::vector<std::pair<std::string, std::string>> keys;
+            for (size_t i = a; i < b; ++i) keys.emplace_back(str(fresh[i], "file"), str(fresh[i], "topic"));
+            for (const auto& group : shape_units(keys, fresh[a].value("paper", false) ? kShapePaperPages : kShapePages)) {
+                json pages = json::array();
+                for (int i : group) pages.push_back(fresh[a + size_t(i)]);
+                std::snprintf(id, sizeof id, "%su%03zu", prefix.c_str(), units.size() + 1);
+                units.push_back({{"id", id}, {"pages", pages}});
+            }
+            a = b;
         }
         write_json(units_path, units);
     }
@@ -1346,17 +1359,40 @@ bool Demiurge::shape(const std::string& prefix) {
         int npages = int(pages.size());
         int parts = std::clamp(int(std::lround(minutes / 3.0)), 2 * npages, 4 * npages);
         int exercises = std::max(note.empty() ? 2 : 1, int(std::lround(parts / 3.0)));
-        std::string items = "- file `" + file + "` (`" + path_of[file] + "`): pagine " + std::to_string(lo) + "-" + std::to_string(hi) + "\n";
-        return vars({{"ITEMS", items}, {"PAGES", pages_txt}, {"BEFORE", before}, {"TOPICS", topics}, {"CAPABILITIES", caps},
-                     {"N_PARTS", std::to_string(parts)}, {"N_EXERCISES", std::to_string(exercises)}});
+        bool paper = pages[0].value("paper", false);
+        std::string items = paper ? "- libro di carta, file `" + file + "` (foto del suo indice: `" + path_of[file] + "`): pagine stampate " +
+                                        std::to_string(lo) + "-" + std::to_string(hi) + "\n"
+                                  : "- file `" + file + "` (`" + path_of[file] + "`): pagine " + std::to_string(lo) + "-" +
+                                        std::to_string(hi) + "\n";
+        std::string read =
+            paper ? "Queste pagine sono di un **libro di carta**: lo studente le legge sul libro, tu non le hai. Hai le foto del suo "
+                    "indice (leggile con Read, parametro `pages`) e, qui sotto, la sezione di ogni pagina stampata. Scrivi gli esercizi "
+                    "sul contenuto di quelle sezioni come lo tratta un corso di questa materia: definizioni, enunciati, ipotesi, "
+                    "passaggi ed esempi classici della sezione. Se nel materiale ci sono schede, prove o formulari, prendine notazione "
+                    "e stile. Le spiegazioni rimandano a sezione e pagine stampate (\"§2.2, pp. 34-36\"): non citare equazioni, figure "
+                    "o esempi del libro, che non conosci, e non dare per certo un passaggio che il libro potrebbe fare diversamente."
+                  : "Leggile tutte con Read (parametro `pages`): testo, formule, figure, esempi svolti, note a margine. Se ti serve la "
+                    "notazione introdotta prima, puoi leggere qualche pagina precedente dello stesso file. Non leggere altro.";
+        return vars({{"ITEMS", items}, {"READ", read}, {"PAGES", pages_txt}, {"BEFORE", before}, {"TOPICS", topics},
+                     {"CAPABILITIES", caps}, {"N_PARTS", std::to_string(parts)}, {"N_EXERCISES", std::to_string(exercises)}});
     };
-    // Stesura e revisione di name (il blocco o la sua seconda passata)
-    auto plasma = [&](const std::string& name, std::vector<std::pair<std::string, std::string>> v) {
+    // Stesura e revisione di name (il blocco o la sua seconda passata); paper: pagine di un libro di carta
+    auto plasma = [&](const std::string& name, std::vector<std::pair<std::string, std::string>> v, bool paper) {
         fs::path written = sdir / (name + ".json"), reviewed = sdir / (name + "_rev.json");
         if (!call("plasma_" + name, "shape", "shape", v, settings_.model_think, written.string())) return false;
         // Il revisore risolve tutto da capo: un vero/falso con la risposta sbagliata costerebbe cuori allo studente
         json x = *read_json(written);
         v.push_back({"EXERCISES", json{{"exercises", x.value("exercises", json::array())}}.dump(1)});
+        // Il revisore di un libro di carta non ha le pagine nemmeno lui: controlla sul contenuto delle sezioni
+        for (auto& [k, val] : v)
+            if (k == "READ" && paper)
+                val = "Queste pagine sono di un **libro di carta**: non le hai, hai solo le foto del suo indice (leggile con Read) "
+                      "e la sezione di ogni pagina stampata qui sotto. Controlla ogni domanda sul contenuto di quelle sezioni come lo "
+                      "tratta un corso di questa materia, e togli ogni riferimento a equazioni, figure o esempi del libro: le "
+                      "spiegazioni rimandano solo a sezione e pagine stampate.";
+            else if (k == "READ")
+                val = "Leggile con Read (parametro `pages`). Se ti serve la notazione introdotta prima, puoi leggere qualche "
+                      "pagina precedente dello stesso file. Non leggere altro.";
         if (!call("revisione_" + name, "shape_review", "shape", v, settings_.model_bulk, reviewed.string())) return false;
         std::string notes = str(*read_json(reviewed), "notes");
         if (!notes.empty()) log("Revisione " + name + ": " + clip(notes, 160));
@@ -1396,7 +1432,8 @@ bool Demiurge::shape(const std::string& prefix) {
     for (const auto& u : units) {
         jobs.push_back([&, u] {
             std::string uid = str(u, "id");
-            if (!plasma(uid, unit_vars(u["pages"], ""))) return false;
+            bool paper = u["pages"][0].value("paper", false);
+            if (!plasma(uid, unit_vars(u["pages"], ""), paper)) return false;
             // Una stesura può lasciare pagine o capacità scoperte senza errori: si plasma di nuovo solo quello, una volta
             std::set<std::string> caps_left;
             json left = uncovered(u, &caps_left);
@@ -1409,7 +1446,7 @@ bool Demiurge::shape(const std::string& prefix) {
                                std::string(caps_left.empty() ? "" : " (capacità non allenate: ");
             for (auto it = caps_left.begin(); it != caps_left.end(); ++it) note += (it == caps_left.begin() ? "" : ", ") + *it;
             note += std::string(caps_left.empty() ? "" : ")") + ": scrivi esercizi solo su queste, senza ripetere quelli già fatti.\n";
-            if (!plasma(uid + "_mancanti", unit_vars(left, note))) return false;
+            if (!plasma(uid + "_mancanti", unit_vars(left, note), paper)) return false;
             left = uncovered(u, &caps_left);
             if (left.empty()) return true;
             what.clear();
