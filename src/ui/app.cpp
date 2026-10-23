@@ -565,7 +565,7 @@ const Page& page_at(int idx) {
 
 void draw_title(const std::string& title, const std::string& subtitle) {
     ui::text(title, 40, 28, 54, col::gold, true);
-    if (!subtitle.empty()) ui::text(subtitle, 44, 90, 20, col::dim);
+    if (!subtitle.empty()) ui::rich_line(subtitle, 44, 90, 20, col::dim);
 }
 
 } // namespace sapp

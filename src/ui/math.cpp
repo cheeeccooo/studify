@@ -621,6 +621,35 @@ struct Line {
 
 } // namespace
 
+bool has_latex(const std::string& s) {
+    return s.find('$') != std::string::npos || s.find("\\(") != std::string::npos || s.find("\\[") != std::string::npos;
+}
+
+float rich_line(const std::string& s, float x, float y, float size, Color c, bool bold) {
+    if (!has_latex(s)) {
+        text(s, x, y, size, c, bold);
+        return measure(s, size, bold).x;
+    }
+    float w = rich_width(bold ? "\\textbf{" + s + "}" : s, size);
+    rich_text(bold ? "\\textbf{" + s + "}" : s, x, y, w + 2, size, c, 1);
+    return w;
+}
+
+float rich_width(const std::string& s, float size) {
+    float w = 0, cursor = 0;
+    for (const Token& t : tokens(s)) {
+        if (t.kind == Tk::Space) cursor += t.amount > 0 ? t.amount * size * kMathScale : measure(" ", size).x;
+        else if (t.kind == Tk::Word) cursor += measure(t.text, size, t.bold).x;
+        else if (t.kind == Tk::Math || t.kind == Tk::Display) {
+            MathSize m = math_size(t.text, size * kMathScale, false);
+            cursor += m.ok ? m.width : measure(t.text, size).x;
+        } else {
+            w = std::max(w, cursor), cursor = 0;
+        }
+    }
+    return std::max(w, cursor);
+}
+
 std::vector<std::string> math_errors(const std::string& s) {
     // Per disegnare MicroTeX salta quello che non capisce; qui si interpreta in modo rigoroso, che lo segnala
     std::vector<std::string> bad;
@@ -708,15 +737,27 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
         if (t.kind != Tk::Word && t.kind != Tk::Math) unit = lines.back().items.size(); // dopo uno spazio: parola nuova
     }
     // Altezze delle righe: le formule possono essere più alte del testo
+    std::vector<Line*> used;
+    for (auto& L : lines)
+        if (!L.items.empty() || !L.label.empty()) used.push_back(&L);
+    bool cut = max_lines > 0 && int(used.size()) > max_lines;
+    if (cut) {
+        // L'ultima riga che si vede finisce con "…": si tolgono i pezzi che non lasciano posto
+        used.resize(size_t(max_lines));
+        Line& last = *used.back();
+        float ell = measure("…", size).x, right = width - last.indent - ell;
+        while (!last.items.empty() && (last.display || last.items.back().x + last.items.back().w > right)) {
+            last.items.pop_back();
+            last.display = false;
+        }
+        static const Token dots(Tk::Word, "…");
+        float end = last.items.empty() ? 0 : last.items.back().x + last.items.back().w;
+        last.items.push_back({&dots, end + (last.items.empty() ? 0 : size * 0.15f), ell, {}});
+    }
     float h = 0;
     int shown = 0;
-    bool cut = false;
-    for (auto& L : lines) {
-        if (L.items.empty() && L.label.empty()) continue;
-        if (max_lines > 0 && shown >= max_lines) {
-            cut = true;
-            break;
-        }
+    for (Line* lp : used) {
+        Line& L = *lp;
         L.ascent = text_base, L.descent = text_desc;
         for (const auto& p : L.items)
             if (p.tok->kind == Tk::Math || p.tok->kind == Tk::Display) {
@@ -748,7 +789,6 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
         h += L.ascent + L.descent;
         shown++;
     }
-    if (cut && draw && shown > 0) text("…", x + width - measure("…", size).x, y + h - size, size, c);
     return h;
 }
 

@@ -1,4 +1,5 @@
 #include "ui/ui.hpp"
+#include "ui/math.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -224,6 +225,14 @@ bool key_down() { return nav(KEY_DOWN, KEY_S); }
 
 void end_frame() {
     if (!g_clips.empty()) g_clips.clear(), EndScissorMode();
+    if (!g_tip.empty() && has_latex(g_tip)) { // con formule
+        float w = rich_width(g_tip, g_tip_size), h = rich_text(g_tip, 0, 0, w + 2, g_tip_size, g_tip_color, 1, false);
+        float x = std::min(g_tip_at.x, float(GetScreenWidth()) - w - 32);
+        DrawRectangleRounded({x, g_tip_at.y, w + 24, h + 14}, 0.3f, 8, col::panel_hi);
+        DrawRectangleRoundedLinesEx({x, g_tip_at.y, w + 24, h + 14}, 0.3f, 8, 1.5f, g_tip_color);
+        rich_text(g_tip, x + 12, g_tip_at.y + 7, w + 2, g_tip_size, g_tip_color, 1);
+        g_tip.clear();
+    }
     if (!g_tip.empty()) {
         Vector2 m = measure(g_tip, g_tip_size);
         float W = float(GetScreenWidth());

@@ -7,6 +7,7 @@
 
 #include "ai/process.hpp"
 #include "ui/app_state.hpp"
+#include "ui/math.hpp"
 
 namespace fs = std::filesystem;
 
@@ -175,7 +176,8 @@ bool draw_room_reader(double now) {
                  std::to_string(room.to_page - room.from_page) + " pagine",
              x, top + 70, 18, col::dim);
     float y = top + 98;
-    if (const Topic* tp = app->world.topic(last.topic)) y += ui::text_wrapped(tp->title, x, y, w, 17, col::text, 2);
+    if (const Topic* tp = app->world.topic(last.topic))
+        y += ui::has_latex(tp->title) ? ui::rich_text(tp->title, x, y, w, 17, col::text, 2) : ui::text_wrapped(tp->title, x, y, w, 17, col::text, 2);
     if (segs.size() > 1) {
         y += 6;
         for (size_t i = 0; i < segs.size(); ++i) {
@@ -719,7 +721,7 @@ void draw_room(double now, float top) {
                       (paper ? "«" + first.source.substr(9) + "»" : std::filesystem::path(first.source).filename().string());
     ui::text_center(sub, cx, top + 88, 20, col::dim);
     if (!pdf.empty() && btn({W - 210, top + 26, 180, 46}, "APRI FILE", true, col::blue, 20)) proc::open_with_system(pdf);
-    if (const Topic* tp = app->world.topic(last.topic)) ui::text_center(tp->title, cx, top + 114, 20, col::text);
+    if (const Topic* tp = app->world.topic(last.topic)) ui::rich_line(tp->title, cx - ui::rich_width(tp->title, 20) / 2, top + 114, 20, col::text);
 
     double el = room_elapsed(r, now);
     bool revealed = time_revealed(r);
@@ -1026,6 +1028,13 @@ void draw_hurt_flash(double now) {
 void draw_toast(double now) {
     if (now >= app->toast_until || app->toast.empty()) return;
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    if (ui::has_latex(app->toast)) { // nomi di argomenti con formule
+        float w = ui::rich_width(app->toast, 20), h = ui::rich_text(app->toast, 0, 0, w + 2, 20, col::text, 1, false);
+        Rectangle r{W / 2 - w / 2 - 20, H - 120, w + 40, std::max(44.f, h + 22)};
+        DrawRectangleRounded(r, 0.4f, 8, Fade(col::panel_hi, 0.95f));
+        ui::rich_text(app->toast, W / 2 - w / 2, r.y + (r.height - h) / 2, w + 2, 20, col::text, 1);
+        return;
+    }
     Vector2 m = ui::measure(app->toast, 20);
     Rectangle r{W / 2 - m.x / 2 - 20, H - 120, m.x + 40, 44};
     DrawRectangleRounded(r, 0.4f, 8, Fade(col::panel_hi, 0.95f));

@@ -27,6 +27,13 @@ float draw_math(const std::string& latex, float x, float baseline, float size, C
 // enumerate, \\, paragrafi, \medskip, virgolette e trattini). Va a capo dentro width; una formula che non si
 // interpreta resta come sorgente. Ritorna l'altezza; con draw = false misura soltanto. max_lines > 0: poi "…".
 float rich_text(const std::string& s, float x, float y, float width, float size, Color c, int max_lines = 0, bool draw = true);
+// Il testo ha formule ($...$, \(...\), \[...\])? Solo allora va disegnato con rich_text: le stringhe normali
+// dell'interfaccia hanno caratteri che in LaTeX vogliono dire altro (65% sarebbe un commento)
+bool has_latex(const std::string& s);
+// Una riga sola: con le formule se ne ha, se no il testo normale
+float rich_line(const std::string& s, float x, float y, float size, Color c, bool bold = false);
+// La larghezza su una riga sola (senza andare a capo)
+float rich_width(const std::string& s, float size);
 // Le formule di un testo che MicroTeX non interpreta (per i controlli)
 std::vector<std::string> math_errors(const std::string& s);
 

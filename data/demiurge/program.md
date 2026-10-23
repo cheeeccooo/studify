@@ -10,7 +10,7 @@ Leggi tu stesso ciò che serve per capire il programma: l'indice delle fonti di 
 
 ## 1. Argomenti
 
-`topics`: gli argomenti nell'ordine di studio della teoria. Per ognuno `id` breve (`t01`, `t02`, ...), `title`, `requires` (id degli argomenti che servono prima). Granularità: un argomento è circa un capitolo o un paragrafo importante, tipicamente 8-25 argomenti.
+`topics`: gli argomenti nell'ordine di studio della teoria. Per ognuno `id` breve (`t01`, `t02`, ...), `title`, `requires` (id degli argomenti che servono prima). Nel `title` la matematica va in LaTeX tra dollari (`$\mathbb{R}^n$`, `$C^0([a,b])$`, `$\ell^2$`), il resto è testo semplice senza comandi: l'app lo disegna con le formule. Granularità: un argomento è circa un capitolo o un paragrafo importante, tipicamente 8-25 argomenti.
 
 ## 2. Capacità
 

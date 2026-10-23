@@ -111,9 +111,11 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp) {
     }
     float rate_w = rate.empty() ? 0 : ui::measure(rate, 14).x + 16;
     if (!rate.empty()) ui::text(rate, bx - 96 - rate_w, row.y + 3, 14, col::dim);
-    std::string title = ui::ellipsize(tp.title, bx - tx - 104 - rate_w, 18);
-    ui::text(title, tx, row.y, 18, tc);
-    if (hover && title != tp.title) ui::tooltip(tp.title, row.x, row.y + row.height, tc);
+    float room_w = bx - tx - 104 - rate_w;
+    bool fits = (ui::has_latex(tp.title) ? ui::rich_width(tp.title, 18) : ui::measure(tp.title, 18).x) <= room_w;
+    if (ui::has_latex(tp.title)) ui::rich_text(tp.title, tx, row.y, room_w, 18, tc, 1);
+    else ui::text(ui::ellipsize(tp.title, room_w, 18), tx, row.y, 18, tc);
+    if (hover && !fits) ui::tooltip(tp.title, row.x, row.y + row.height, tc);
     Rectangle bar{bx, row.y + 5, bw, 10};
     if (tp.mark == kMarkDeclared) { // dichiarato: tratteggiato
         DrawRectangleRounded(bar, 0.5f, 6, col::bg);
@@ -149,7 +151,8 @@ void draw_topic_panel(double now) {
     float x = a.x + 28, w = a.width - 56, y = a.y + 22;
     int badge = eval_badge(p, id);
     if (badge != kBadgeNone) draw_eval_badge({a.x + a.width - 44, a.y + 38}, 16, badge);
-    y += ui::text_wrapped(topic_title(id), x, y, w - (badge ? 40 : 0), 26, col::text, 2) + 10;
+    if (ui::has_latex(topic_title(id))) y += ui::rich_text(topic_title(id), x, y, w - (badge ? 40 : 0), 26, col::text, 2) + 10;
+    else y += ui::text_wrapped(topic_title(id), x, y, w - (badge ? 40 : 0), 26, col::text, 2) + 10;
 
     // Stato
     int mark = topic_mark(p, id);
