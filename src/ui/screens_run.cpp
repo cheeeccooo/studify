@@ -417,11 +417,7 @@ float draw_exercise_list(float x, float y, float w, float max_h, bool correction
             ui::pdf_goto(app->room_view, c.starts[i]);
     }
     ui::clip_end();
-    float total = row * float(r.room.exercises.size());
-    if (total > h) { // si scorre: la barra lo dice
-        float th = std::max(24.f, h * h / total), ty = y + (h - th) * (app->ex_scroll / std::max(1.f, total - h));
-        DrawRectangleRounded({x + w + 5, ty, 4, th}, 1, 4, Fade(col::text, 0.35f));
-    }
+    ui::scrollbar({x + w + 4, y, 5, h}, app->ex_scroll, row * float(r.room.exercises.size()), h);
     return h;
 }
 

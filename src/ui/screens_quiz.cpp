@@ -178,10 +178,7 @@ float draw_list(QuizState& q, float x, float y, float w, float max_h, bool corre
     }
     ui::clip_end();
     // Barra di scorrimento, nello spazio tra la colonna e il pannello
-    if (total > h) {
-        float th = std::max(24.f, h * h / total), ty = y + (h - th) * (q.list_scroll / std::max(1.f, total - h));
-        DrawRectangleRounded({x + w + 5, ty, 4, th}, 1, 4, Fade(col::text, 0.35f));
-    }
+    ui::scrollbar({x + w + 4, y, 5, h}, q.list_scroll, total, h);
     return h;
 }
 
@@ -290,12 +287,8 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     }
     q.content_h = y - y0 + 20;
     ui::clip_end();
-    // Barra di scorrimento
-    if (q.content_h > area.height) {
-        float th = std::max(30.f, area.height * area.height / q.content_h);
-        float ty = area.y + (area.height - th) * (q.scroll / std::max(1.f, q.content_h - area.height + 40));
-        DrawRectangleRounded({area.x + area.width - 10, ty, 5, th}, 1, 6, Fade(col::text, 0.35f));
-    }
+    // Barra di scorrimento (lo scroll arriva a content_h - altezza + 40)
+    ui::scrollbar({area.x + area.width - 11, area.y + 8, 6, area.height - 16}, q.scroll, q.content_h, area.height - 40);
 }
 
 void draw_nav(QuizState& q, Rectangle area) {

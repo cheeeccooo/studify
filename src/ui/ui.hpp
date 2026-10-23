@@ -74,6 +74,10 @@ void begin_frame();
 void set_cursor(int cursor);
 void end_frame();
 // Suggerimento disegnato sopra tutto il resto, a fine frame (se no le scritte dopo ci finiscono sopra)
+// Barra di scorrimento verticale nella guida track: si trascina il cursore, o si clicca la guida per saltare lì (la
+// presa è più larga del tratto disegnato). content: altezza del contenuto; view: quanta se ne vede (scroll va da 0 a
+// content - view). Niente se tutto si vede.
+void scrollbar(Rectangle track, float& scroll, float content, float view);
 // Spunta e croce disegnate (il font non ha ✓ e ✗), centrate in (cx, cy), alte size
 void draw_check(float cx, float cy, float size, Color c);
 void draw_cross(float cx, float cy, float size, Color c);

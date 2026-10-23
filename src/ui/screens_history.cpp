@@ -445,8 +445,9 @@ void draw_history(double now) {
         }
         y += 66;
     }
-    h.list_h = y - y0 + h.list_scroll * 0 + 12;
+    h.list_h = y - y0 + 12;
     ui::clip_end();
+    ui::scrollbar({list.x + list.width - 9, list.y + 6, 5, list.height - 12}, h.list_scroll, h.list_h, list.height - 20);
 
     // Dettaglio a destra
     Rectangle det{list.x + list.width + 20, 190, W - list.width - 100, H - 230};
@@ -480,11 +481,7 @@ void draw_history(double now) {
     by = h.tab == 0 ? draw_evaluation(it, dx, by, dw) : draw_room(it, dx, by, dw);
     h.detail_h = by - b0 + 20;
     ui::clip_end();
-    if (h.detail_h > body.height) {
-        float th = std::max(30.f, body.height * body.height / h.detail_h);
-        float ty = body.y + (body.height - th) * (h.detail_scroll / std::max(1.f, h.detail_h - body.height + 30));
-        DrawRectangleRounded({body.x + body.width - 10, ty, 5, th}, 1, 6, Fade(col::text, 0.35f));
-    }
+    ui::scrollbar({body.x + body.width - 11, body.y + 6, 6, body.height - 12}, h.detail_scroll, h.detail_h, body.height - 30);
 }
 
 } // namespace sapp

@@ -210,6 +210,38 @@ static Vector2 g_tip_at{};
 static Color g_tip_color{};
 static float g_tip_size = 16;
 
+static const float* g_drag_bar = nullptr; // la barra che si sta trascinando (l'indirizzo del suo scroll)
+static float g_drag_grab = 0;               // dove si è preso il cursore, dalla sua cima
+
+void scrollbar(Rectangle track, float& scroll, float content, float view) {
+    float max_scroll = content - view;
+    if (max_scroll <= 0 || track.height <= 0) {
+        if (g_drag_bar == &scroll) g_drag_bar = nullptr;
+        return;
+    }
+    float th = std::clamp(track.height * view / content, 24.f, track.height);
+    auto thumb_y = [&] { return track.y + (track.height - th) * std::clamp(scroll / max_scroll, 0.f, 1.f); };
+    Vector2 m = GetMousePosition();
+    Rectangle hit{track.x - 6, track.y, track.width + 12, track.height};
+    bool live = input_enabled();
+    bool hover = live && mouse_in_clip() && CheckCollisionPointRec(m, hit);
+    if (hover) set_cursor(MOUSE_CURSOR_POINTING_HAND);
+    if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        float ty = thumb_y();
+        g_drag_bar = &scroll;
+        // Sul cursore si tiene il punto preso; sulla guida il cursore salta lì, centrato sul mouse
+        g_drag_grab = m.y >= ty && m.y <= ty + th ? m.y - ty : th / 2;
+    }
+    if (g_drag_bar == &scroll) {
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT) || !live) g_drag_bar = nullptr;
+        else scroll = std::clamp((m.y - g_drag_grab - track.y) / std::max(1.f, track.height - th), 0.f, 1.f) * max_scroll;
+    }
+    bool active = hover || g_drag_bar == &scroll;
+    if (active) DrawRectangleRounded(track, 1, 6, Fade(col::panel_hi, 0.8f));
+    float ty = thumb_y(), grow = active ? 2.f : 0.f;
+    DrawRectangleRounded({track.x - grow, ty, track.width + 2 * grow, th}, 1, 6, Fade(col::text, active ? 0.7f : 0.35f));
+}
+
 void draw_check(float cx, float cy, float size, Color c) {
     float t = std::max(2.f, size * 0.16f), s = size / 2;
     Vector2 a{cx - s * 0.85f, cy + s * 0.05f}, b{cx - s * 0.25f, cy + s * 0.65f}, d{cx + s * 0.9f, cy - s * 0.7f};

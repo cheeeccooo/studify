@@ -34,13 +34,9 @@ void scroll_begin(Rectangle area, float& scroll, float content_h) {
     ui::clip_begin(int(area.x), int(area.y), int(area.width), int(area.height));
 }
 
-void scroll_end(Rectangle area, float scroll, float content_h) {
+void scroll_end(Rectangle area, float& scroll, float content_h) {
     ui::clip_end();
-    if (content_h <= area.height) return;
-    float thumb = std::max(30.f, area.height * area.height / content_h);
-    float ty = area.y + (area.height - thumb) * scroll / (content_h - area.height);
-    DrawRectangleRounded({area.x + area.width - 2, area.y, 4, area.height}, 1, 4, col::panel_hi);
-    DrawRectangleRounded({area.x + area.width - 2, ty, 4, thumb}, 1, 4, col::line);
+    ui::scrollbar({area.x + area.width - 2, area.y, 5, area.height}, scroll, content_h, area.height);
 }
 
 void draw_back(float W) {
@@ -374,8 +370,7 @@ void draw_platinum_eta(Rectangle r, const World& w, const std::string& dir, doub
     // Una barra sola, un colore per parte; l'autocorrezione sta negli esercizi
     struct Part { const char* name; double minutes; Color color; std::string note; };
     const Part parts[] = {{"teoria", eta.theory, col::purple, ""},
-                          {"esercizi", eta.exercises + eta.correction, col::blue,
-                           eta.correction > 0 ? " (di cui " + fmt_duration(eta.correction) + " di autocorrezione)" : ""},
+                          {"esercizi", eta.exercises + eta.correction, col::blue, ""},
                           {"prova finale", eta.boss, col::gold, ""}};
     float bx = x;
     DrawRectangleRounded({x, y, rw, 12}, 0.5f, 6, col::panel_hi);
