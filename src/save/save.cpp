@@ -165,6 +165,13 @@ WorldProgress load_progress(const std::string& world_dir) {
     for (const auto& s : j->value("theory_samples", json::array()))
         p.theory_samples.push_back({s.value("ratio", 1.0), s.value("minutes", 0.0), s.value("topics", std::map<std::string, double>{}),
                                     s.value("weight", 1.0), s.value("room", std::string())});
+    // Salvataggi di prima dei campioni: le velocità per difficoltà diventano un campione, "le stanze di prima", che
+    // resta insieme ai nuovi (prima si usavano solo finché non c'era un campione, poi si perdevano)
+    if (p.theory_samples.empty()) {
+        double minutes = 0, weighted = 0;
+        for (size_t d = 0; d < 5; ++d) minutes += p.speed_minutes[d], weighted += p.speed_minutes[d] * p.speed[d];
+        if (minutes > 0) p.theory_samples.push_back({std::clamp(weighted / minutes, 0.25, 4.0), minutes, {}, 1.0, "precedenti"});
+    }
     p.exercises = j->value("exercises", std::map<std::string, bool>{});
     p.ex_speed = j->value("ex_speed", 1.0);
     p.ex_rooms = j->value("ex_rooms", 0);

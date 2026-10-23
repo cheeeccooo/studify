@@ -1616,6 +1616,23 @@ static void test_room_rate_weight() {
     CHECK(near(e.ex_speed, 1.0));
 }
 
+// Progressi salvati prima dei campioni di teoria: le vecchie velocità restano quando arriva il primo campione nuovo
+static void test_legacy_speed_kept() {
+    std::string dir = "/tmp/studify-test-legacy";
+    std::filesystem::create_directories(dir);
+    {
+        std::ofstream out(dir + "/progress.json");
+        out << R"({"next_page": 26, "speed": [1, 1, 1.2, 1.2, 1], "speed_minutes": [0, 0, 100, 60, 0]})";
+    }
+    WorldProgress p = load_progress(dir);
+    CHECK(p.theory_samples.size() == 1 && near(p.theory_samples[0].ratio, 1.2));
+    World w;
+    for (int i = 0; i < 4; ++i) w.pages.push_back({"a.pdf", i + 1, "t1", 2, 10.0, {}, ""});
+    update_speed(w, p, 0, 2, 4.0); // una lettura veloce non cancella tutto quello che c'era
+    CHECK(p.theory_samples.size() == 2 && theory_speed(p, "") > 0.6);
+    std::filesystem::remove_all(dir);
+}
+
 // Una run appena avviata si lascia senza perderla finché non si è scelto il primo nodo; poi solo abbandonandola
 static void test_leave_unstarted_run() {
     Fixture f;
@@ -1838,6 +1855,7 @@ int main() {
     test_history_roundtrip();
     test_leave_unstarted_run();
     test_room_rate_weight();
+    test_legacy_speed_kept();
     test_topic_unlock_and_missing_exercises();
     test_meal_break();
     test_pause_during_correction();
