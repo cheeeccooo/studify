@@ -111,7 +111,11 @@ const ::Font& font_for(const std::string& file, float em, float* draw_size, floa
         for (int c = 0; c < 256; ++c) cps.push_back(c);
         // Il testo dentro le formule (\text) usa i font dell'interfaccia: lettere accentate e punteggiatura tipografica
         for (int c : {0x2019, 0x201C, 0x201D, 0x2026, 0x2013, 0x2014}) cps.push_back(c);
+        // I font Computer Modern hanno glifi più alti dell'em e solo una parte dei caratteri chiesti: raylib lo segnala
+        // a ogni dimensione, ma è normale. Si tacciono gli avvisi solo qui.
+        SetTraceLogLevel(LOG_ERROR);
         ::Font f = LoadFontEx(file.c_str(), px, cps.data(), int(cps.size()));
+        SetTraceLogLevel(LOG_WARNING);
         SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
         it = fc.fonts.emplace(key, f).first;
     }
