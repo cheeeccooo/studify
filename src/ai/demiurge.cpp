@@ -193,14 +193,20 @@ json load_crafted(const fs::path& dir) {
     if (!units) return out;
     for (const auto& u : *units) {
         std::string uid = str(u, "id");
-        auto j = read_json(sdir / (uid + "_rev.json"));
-        if (!j) j = read_json(sdir / (uid + ".json"));
-        if (!j || u.value("pages", json::array()).empty()) continue;
+        if (u.value("pages", json::array()).empty()) continue;
         std::string file = str(u["pages"][0], "file");
         int lo = 1 << 20, hi = 0;
         for (const auto& p : u["pages"]) lo = std::min(lo, num(p, "page")), hi = std::max(hi, num(p, "page"));
+        // La stesura del blocco e, se è servita, la seconda passata su ciò che era rimasto scoperto (rivedute, se ci sono)
+        json exercises = json::array();
+        for (const std::string& name : {uid, uid + "_mancanti"}) {
+            auto j = read_json(sdir / (name + "_rev.json"));
+            if (!j) j = read_json(sdir / (name + ".json"));
+            if (j)
+                for (const auto& x : j->value("exercises", json::array())) exercises.push_back(x);
+        }
         int n = 0;
-        for (auto x : j->value("exercises", json::array())) {
+        for (auto x : exercises) {
             if (x.value("parts", json::array()).empty()) continue;
             char id[64];
             std::snprintf(id, sizeof id, "p%s_%02d", uid.c_str(), ++n);
@@ -1214,23 +1220,54 @@ bool Demiurge::transcribe(const std::set<std::string>* only, const std::string& 
     set_phase(Phase::Transcribe, int(batches));
     std::vector<std::function<bool()>> jobs;
     for (size_t b = 0; b < batches; ++b) {
-        std::string list;
+        std::vector<std::pair<std::string, std::string>> lines; // id, riga dell'elenco
         for (size_t i = b * kBatch; i < std::min(items.size(), (b + 1) * kBatch); ++i) {
             const json& x = items[i];
-            list += "- `" + str(x, "id") + "` (" + str(x, "label") + "): testo in `" + path_of[str(x, "file")] + "`, pagine " +
-                    std::to_string(num(x, "page")) + "-" + std::to_string(std::max(num(x, "page"), num(x, "end_page")));
+            std::string line = "- `" + str(x, "id") + "` (" + str(x, "label") + "): testo in `" + path_of[str(x, "file")] +
+                               "`, pagine " + std::to_string(num(x, "page")) + "-" +
+                               std::to_string(std::max(num(x, "page"), num(x, "end_page")));
             if (!str(x, "solution_file").empty() && num(x, "solution_page") > 0)
-                list += "; soluzione in `" + path_of[str(x, "solution_file")] + "` da pagina " + std::to_string(num(x, "solution_page")) +
+                line += "; soluzione in `" + path_of[str(x, "solution_file")] + "` da pagina " + std::to_string(num(x, "solution_page")) +
                         (num(x, "solution_end_page") > 0 ? " a " + std::to_string(num(x, "solution_end_page")) : "");
             else
-                list += "; nessuna soluzione nel materiale";
-            list += ". Sintesi: " + str(x, "statement") + "\n";
+                line += "; nessuna soluzione nel materiale";
+            lines.emplace_back(str(x, "id"), line + ". Sintesi: " + str(x, "statement") + "\n");
         }
         char tag[32];
         std::snprintf(tag, sizeof tag, "trascrizione_%03zu", b + 1);
-        jobs.push_back([this, list, tag = prefix + tag] {
-            return call(tag, "transcribe", "transcribe", vars({{"ITEMS", list}}), settings_.model_bulk,
-                        (fs::path(dir_) / "transcribe" / (tag + ".json")).string());
+        jobs.push_back([this, lines, tag = prefix + tag] {
+            fs::path dir = fs::path(dir_) / "transcribe";
+            auto ask = [&](const std::string& t, const std::vector<std::pair<std::string, std::string>>& which) {
+                std::string list;
+                for (const auto& [id, line] : which) list += line;
+                return call(t, "transcribe", "transcribe", vars({{"ITEMS", list}}), settings_.model_bulk, (dir / (t + ".json")).string());
+            };
+            // Quelli che il sub-agente non ha restituito (o ha restituito senza parti), contando anche una seconda passata
+            auto missing = [&] {
+                std::set<std::string> done;
+                for (const char* suffix : {"", "_mancanti"})
+                    if (auto j = read_json(dir / (tag + suffix + ".json")))
+                        for (const auto& t : j->value("items", json::array()))
+                            if (!t.value("parts", json::array()).empty()) done.insert(str(t, "id"));
+                std::vector<std::pair<std::string, std::string>> out;
+                for (const auto& l : lines)
+                    if (!done.count(l.first)) out.push_back(l);
+                return out;
+            };
+            if (!ask(tag, lines)) return false;
+            // Un lotto può tornare incompleto senza errori: i mancanti si chiedono di nuovo, da soli, una volta
+            auto miss = missing();
+            if (miss.empty()) return true;
+            std::string ids;
+            for (const auto& m : miss) ids += (ids.empty() ? "" : ", ") + m.first;
+            log(tag + ": mancano " + ids + ", li richiedo");
+            if (!ask(tag + "_mancanti", miss)) return false;
+            miss = missing();
+            if (miss.empty()) return true;
+            ids.clear();
+            for (const auto& m : miss) ids += (ids.empty() ? "" : ", ") + m.first;
+            log("ATTENZIONE: " + tag + ": " + ids + " non trascritti, si faranno sul PDF originale");
+            return true;
         });
     }
     return parallel(jobs);
@@ -1282,15 +1319,14 @@ bool Demiurge::shape(const std::string& prefix) {
     set_phase(Phase::Shape, int(units.size()));
     log(agent_name(true) + " plasma esercizi e domande su " + std::to_string(all.size()) + " pagine di teoria, in " +
         std::to_string(units.size()) + " blocchi");
-    std::vector<std::function<bool()>> jobs;
-    for (const auto& u : units) {
-        std::string uid = str(u, "id"), file = str(u["pages"][0], "file");
+    // I dati che il prompt vuole per un gruppo di pagine del blocco; note: in coda alle pagine (la seconda passata)
+    auto unit_vars = [&](const json& pages, const std::string& note) {
+        std::string file = str(pages[0], "file");
         int lo = 1 << 20, hi = 0;
         double minutes = 0;
         size_t first = all.size();
         std::string pages_txt;
-        std::set<std::string> unit_topics;
-        for (const auto& p : u["pages"]) {
+        for (const auto& p : pages) {
             int n = num(p, "page");
             lo = std::min(lo, n), hi = std::max(hi, n);
             minutes += p.value("est_minutes", 5.0);
@@ -1299,29 +1335,87 @@ bool Demiurge::shape(const std::string& prefix) {
             for (const auto& c : p.value("capabilities", json::array())) pc += (pc.empty() ? "" : ", ") + c.get<std::string>();
             pages_txt += "- pagina " + std::to_string(n) + ": argomento `" + str(p, "topic") + "` (" + title_of[str(p, "topic")] +
                          "); capacità " + (pc.empty() ? "nessuna" : pc) + "; " + str(p, "summary") + "\n";
-            unit_topics.insert(str(p, "topic"));
         }
+        pages_txt += note;
         std::string before;
         std::set<std::string> listed;
         for (size_t i = 0; i < std::min(first, all.size()); ++i)
             if (listed.insert(str(all[i], "topic")).second)
                 before += "- `" + str(all[i], "topic") + "` " + title_of[str(all[i], "topic")] + "\n";
         if (before.empty()) before = "Niente: questo è l'inizio della teoria.\n";
-        int npages = int(u["pages"].size());
+        int npages = int(pages.size());
         int parts = std::clamp(int(std::lround(minutes / 3.0)), 2 * npages, 4 * npages);
-        int exercises = std::max(2, int(std::lround(parts / 3.0)));
+        int exercises = std::max(note.empty() ? 2 : 1, int(std::lround(parts / 3.0)));
         std::string items = "- file `" + file + "` (`" + path_of[file] + "`): pagine " + std::to_string(lo) + "-" + std::to_string(hi) + "\n";
-        auto v = vars({{"ITEMS", items}, {"PAGES", pages_txt}, {"BEFORE", before}, {"TOPICS", topics}, {"CAPABILITIES", caps},
-                       {"N_PARTS", std::to_string(parts)}, {"N_EXERCISES", std::to_string(exercises)}});
-        jobs.push_back([this, uid, v, sdir]() mutable {
-            fs::path written = sdir / (uid + ".json"), reviewed = sdir / (uid + "_rev.json");
-            if (!call("plasma_" + uid, "shape", "shape", v, settings_.model_think, written.string())) return false;
-            // Il revisore risolve tutto da capo: un vero/falso con la risposta sbagliata costerebbe cuori allo studente
-            json x = *read_json(written);
-            v.push_back({"EXERCISES", json{{"exercises", x.value("exercises", json::array())}}.dump(1)});
-            if (!call("revisione_" + uid, "shape_review", "shape", v, settings_.model_bulk, reviewed.string())) return false;
-            std::string notes = str(*read_json(reviewed), "notes");
-            if (!notes.empty()) log("Revisione " + uid + ": " + clip(notes, 160));
+        return vars({{"ITEMS", items}, {"PAGES", pages_txt}, {"BEFORE", before}, {"TOPICS", topics}, {"CAPABILITIES", caps},
+                     {"N_PARTS", std::to_string(parts)}, {"N_EXERCISES", std::to_string(exercises)}});
+    };
+    // Stesura e revisione di name (il blocco o la sua seconda passata)
+    auto plasma = [&](const std::string& name, std::vector<std::pair<std::string, std::string>> v) {
+        fs::path written = sdir / (name + ".json"), reviewed = sdir / (name + "_rev.json");
+        if (!call("plasma_" + name, "shape", "shape", v, settings_.model_think, written.string())) return false;
+        // Il revisore risolve tutto da capo: un vero/falso con la risposta sbagliata costerebbe cuori allo studente
+        json x = *read_json(written);
+        v.push_back({"EXERCISES", json{{"exercises", x.value("exercises", json::array())}}.dump(1)});
+        if (!call("revisione_" + name, "shape_review", "shape", v, settings_.model_bulk, reviewed.string())) return false;
+        std::string notes = str(*read_json(reviewed), "notes");
+        if (!notes.empty()) log("Revisione " + name + ": " + clip(notes, 160));
+        return true;
+    };
+    // Le pagine del blocco senza un esercizio che le copra e le capacità delle sue pagine che nessun esercizio allena
+    auto uncovered = [&](const json& u, std::set<std::string>* caps_left) {
+        std::string uid = str(u, "id"), file = str(u["pages"][0], "file");
+        std::vector<std::pair<int, int>> spans;
+        std::set<std::string> trained;
+        for (const std::string& name : {uid, uid + "_mancanti"}) {
+            auto j = read_json(sdir / (name + "_rev.json"));
+            if (!j) j = read_json(sdir / (name + ".json"));
+            if (!j) continue;
+            for (const auto& x : j->value("exercises", json::array())) {
+                if (x.value("parts", json::array()).empty()) continue;
+                // Un esercizio su un altro file vale per tutto il blocco (come in load_crafted)
+                if (str(x, "file") != file) spans.push_back({0, 1 << 20});
+                else spans.push_back({num(x, "from"), std::max(num(x, "from"), num(x, "to"))});
+                for (const auto& c : x.value("capabilities", json::array()))
+                    if (c.is_string()) trained.insert(c.get<std::string>());
+            }
+        }
+        json pages = json::array();
+        caps_left->clear();
+        for (const auto& p : u["pages"]) {
+            int n = num(p, "page");
+            bool covered = std::any_of(spans.begin(), spans.end(), [&](const auto& s) { return s.first <= n && n <= s.second; });
+            bool caps_ok = true;
+            for (const auto& c : p.value("capabilities", json::array()))
+                if (c.is_string() && !trained.count(c.get<std::string>())) caps_left->insert(c.get<std::string>()), caps_ok = false;
+            if (!covered || !caps_ok) pages.push_back(p);
+        }
+        return pages;
+    };
+    std::vector<std::function<bool()>> jobs;
+    for (const auto& u : units) {
+        jobs.push_back([&, u] {
+            std::string uid = str(u, "id");
+            if (!plasma(uid, unit_vars(u["pages"], ""))) return false;
+            // Una stesura può lasciare pagine o capacità scoperte senza errori: si plasma di nuovo solo quello, una volta
+            std::set<std::string> caps_left;
+            json left = uncovered(u, &caps_left);
+            if (left.empty()) return true;
+            std::string what;
+            for (const auto& p : left) what += (what.empty() ? "pagine " : ", ") + std::to_string(num(p, "page"));
+            for (const auto& c : caps_left) what += (what.empty() ? "" : ", ") + c;
+            log("plasma_" + uid + ": scoperte " + what + ", le rifaccio");
+            std::string note = "\nNella prima stesura queste pagine sono rimaste scoperte" +
+                               std::string(caps_left.empty() ? "" : " (capacità non allenate: ");
+            for (auto it = caps_left.begin(); it != caps_left.end(); ++it) note += (it == caps_left.begin() ? "" : ", ") + *it;
+            note += std::string(caps_left.empty() ? "" : ")") + ": scrivi esercizi solo su queste, senza ripetere quelli già fatti.\n";
+            if (!plasma(uid + "_mancanti", unit_vars(left, note))) return false;
+            left = uncovered(u, &caps_left);
+            if (left.empty()) return true;
+            what.clear();
+            for (const auto& p : left) what += (what.empty() ? "pagine " : ", ") + std::to_string(num(p, "page"));
+            for (const auto& c : caps_left) what += (what.empty() ? "" : ", ") + c;
+            log("ATTENZIONE: plasma_" + uid + ": restano scoperte " + what);
             return true;
         });
     }
