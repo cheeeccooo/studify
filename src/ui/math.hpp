@@ -21,4 +21,10 @@ MathSize math_size(const std::string& latex, float size, bool display = false);
 // Disegna una formula con il bordo sinistro in x e la linea di base in baseline. Ritorna la larghezza.
 float draw_math(const std::string& latex, float x, float baseline, float size, Color c, bool display = false);
 
+// Testo con LaTeX: le parole nel font dell'interfaccia, le formule ($...$, \(...\), \[...\], $$...$$, align*...)
+// disegnate da MicroTeX sulla stessa linea di base, e i comandi di testo più comuni (\textbf, \emph, itemize e
+// enumerate, \\, paragrafi, \medskip, virgolette e trattini). Va a capo dentro width; una formula che non si
+// interpreta resta come sorgente. Ritorna l'altezza; con draw = false misura soltanto. max_lines > 0: poi "…".
+float rich_text(const std::string& s, float x, float y, float width, float size, Color c, int max_lines = 0, bool draw = true);
+
 } // namespace ui

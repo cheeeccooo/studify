@@ -7,6 +7,8 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+
+#include <nlohmann/json.hpp>
 #include <future>
 
 #include "ai/agent.hpp"
@@ -902,27 +904,35 @@ int main() {
         ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty() && !topic_modal);
         // L'overlay consuma Invio prima delle schermate sotto.
         if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
-        if (app->math_demo) { // STUDIFY_DEMO=math: formule di prova
-            float y = 30;
-            const char* samples[] = {
-                "\\|x\\|_\\infty = \\max_{i} |x_i| \\le \\|x\\|_2 \\le \\sqrt{n}\\,\\|x\\|_\\infty",
-                "\\int_0^1 f_n(x)\\,dx \\to \\int_0^1 f(x)\\,dx",
-                "\\sum_{k=1}^{\\infty} \\frac{1}{k^2} = \\frac{\\pi^2}{6}",
-                "C^0([a,b]),\\ \\ell^2,\\ \\mathbb{R}^n,\\ \\mathcal{L}(\\mathbb{R}^n)",
-                "f(x,y) = \\begin{cases} \\frac{xy}{x^2+y^2} & (x,y) \\neq (0,0) \\\\ 0 & (x,y) = (0,0) \\end{cases}",
-                "\\text{per ogni } \\varepsilon > 0\\ \\exists\\, \\delta > 0 : \\|x - x_0\\| < \\delta \\Rightarrow |f(x) - f(x_0)| < \\varepsilon",
-                "\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}\\begin{pmatrix} x \\\\ y \\end{pmatrix}",
-            };
-            for (const char* s : samples) {
-                for (int k = 0; k < 2; ++k) {
-                    bool display = k == 1;
-                    ui::MathSize m = ui::math_size(s, 22, display);
-                    float x = 40 + float(k) * float(GetScreenWidth()) / 2;
-                    if (!m.ok) ui::text("non si interpreta", x, y, 18, col::red);
-                    else ui::draw_math(s, x, y + m.ascent, 22, col::text, display);
+        if (app->math_demo) { // STUDIFY_DEMO=math: testo con formule, da worlds/<world>/tests/<argomento>.json
+            static std::vector<std::string> samples = [&] {
+                std::vector<std::string> out;
+                namespace fs = std::filesystem;
+                for (const auto& w : fs::directory_iterator(app->root + "/worlds")) {
+                    std::error_code ec;
+                    for (const auto& f : fs::directory_iterator(w.path() / "tests", ec)) {
+                        if (f.path().extension() != ".json") continue;
+                        try {
+                            std::ifstream in(f.path());
+                            auto j = nlohmann::json::parse(in);
+                            for (const auto& q : j["questions"])
+                                out.push_back(q.value("text", "") + "\\par " + q.value("solution", ""));
+                        } catch (const nlohmann::json::exception&) {
+                        }
+                    }
                 }
-                ui::MathSize m0 = ui::math_size(s, 22, false), m1 = ui::math_size(s, 22, true);
-                y += std::max(m0.height, m1.height) + 24;
+                out.push_back("Si ha \\textbf{per ogni} $x$:\\begin{itemize}\\item $\\|x\\|_\\infty \\le \\|x\\|_2$;\\item "
+                              "$\\|x\\|_2 \\le \\sqrt{n}\\,\\|x\\|_\\infty$.\\end{itemize}\\begin{align*} f(x) &= x^3 - 3x \\\\ "
+                              "f'(x) &= 3x^2 - 3 \\end{align*} e quindi \\emph{il massimo} è in $x = 1$.");
+                return out;
+            }();
+            float x = 40, y = 30, w = float(GetScreenWidth()) / 2 - 80;
+            for (const auto& t : samples) {
+                if (y > float(GetScreenHeight()) - 100) {
+                    if (x > 100) break;
+                    x += float(GetScreenWidth()) / 2, y = 30;
+                }
+                y += ui::rich_text(t, x, y, w, 20, col::text) + 26;
             }
         } else
         switch (app->screen) {

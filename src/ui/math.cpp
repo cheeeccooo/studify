@@ -2,7 +2,10 @@
 // primitive di raylib, più una cache delle formule interpretate.
 #include "ui/math.hpp"
 
+#include <cctype>
 #include <cmath>
+#include <cstring>
+#include <set>
 #include <cstdint>
 #include <fstream>
 #include <list>
@@ -297,6 +300,8 @@ struct Entry {
     std::list<std::string>::iterator lru;
 };
 constexpr size_t kMaxFormulas = 600;
+// Le formule un po' più grandi del testo: Computer Modern ha la x più bassa di Fira Sans
+constexpr float kMathScale = 1.0f;
 std::unordered_map<std::string, Entry> formulas;
 std::list<std::string> lru; // la più recente in testa
 bool ready = false;
@@ -326,6 +331,7 @@ tex::TeXRender* get(const std::string& latex, float size, bool display) {
         f.setLaTeX(widen(latex));
         tex::TeXRenderBuilder b;
         e.render.reset(b.setStyle(display ? tex::TexStyle::display : tex::TexStyle::text).setTextSize(size).build(f));
+        e.render->setInsets(tex::Insets(), true); // senza il bordo che MicroTeX mette intorno: si allinea al testo
     } catch (const std::exception&) {
         e.render.reset();
     }
@@ -377,8 +383,337 @@ float draw_math(const std::string& latex, float x, float baseline, float size, C
     RlGraphics g;
     r->setForeground(tex::argb(int(c.a), int(c.r), int(c.g), int(c.b)));
     float top = baseline - (float(r->getHeight()) - float(r->getDepth()));
-    r->draw(g, int(std::lround(x)), int(std::lround(top)));
+    // draw vuole interi: la parte frazionaria va nella trasformazione (sugli schermi ad alta densità conta)
+    float ix = std::floor(x), iy = std::floor(top);
+    g.translate(x - ix, top - iy);
+    r->draw(g, int(ix), int(iy));
     return float(r->getWidth());
+}
+
+
+// --- Testo misto: parole nel font dell'interfaccia, formule di MicroTeX, i comandi di testo più comuni
+
+namespace {
+
+enum class Tk { Word, Space, Math, Display, Break, Para, VSpace, Item, ListBegin, ListEnd };
+struct Token {
+    Tk kind = Tk::Word;
+    std::string text; // parola, formula, etichetta dell'elenco
+    bool bold = false, emph = false;
+    float amount = 0; // VSpace: frazione della riga; Space: larghezza in em (0: spazio normale)
+    Token(Tk k, std::string t = {}, bool b = false, bool e = false, float a = 0)
+        : kind(k), text(std::move(t)), bold(b), emph(e), amount(a) {}
+};
+
+bool starts(const std::string& s, size_t i, const char* w) { return s.compare(i, std::strlen(w), w) == 0; }
+
+// Il contenuto tra le graffe che aprono in s[i] ('{'), con le graffe annidate; i si sposta dopo la chiusa
+std::string group(const std::string& s, size_t& i) {
+    if (i >= s.size() || s[i] != '{') return "";
+    int depth = 0;
+    size_t start = i + 1;
+    for (; i < s.size(); ++i) {
+        if (s[i] == '\\') {
+            ++i;
+            continue;
+        }
+        if (s[i] == '{') depth++;
+        else if (s[i] == '}' && --depth == 0) return s.substr(start, i++ - start);
+    }
+    return s.substr(start);
+}
+
+const std::set<std::string> kMathEnvs = {"equation", "equation*", "align", "align*", "gather", "gather*", "multline",
+                                         "multline*", "eqnarray", "eqnarray*", "displaymath", "flalign", "flalign*"};
+
+void tokenize(const std::string& s, std::vector<Token>& out, bool bold, bool emph, std::vector<int>& lists) {
+    std::string word;
+    auto flush = [&] {
+        if (!word.empty()) out.push_back({Tk::Word, word, bold, emph, 0});
+        word.clear();
+    };
+    auto space = [&](float em = 0) {
+        flush();
+        if (!out.empty() && out.back().kind == Tk::Space && em == 0) return;
+        out.push_back({Tk::Space, "", false, false, em});
+    };
+    auto math_until = [&](size_t& i, const char* close, Tk kind) {
+        size_t end = s.find(close, i);
+        if (end == std::string::npos) end = s.size();
+        flush();
+        out.push_back({kind, s.substr(i, end - i), bold, emph, 0});
+        i = std::min(s.size(), end + std::strlen(close));
+    };
+    for (size_t i = 0; i < s.size();) {
+        char ch = s[i];
+        if (starts(s, i, "$$")) {
+            i += 2;
+            math_until(i, "$$", Tk::Display);
+        } else if (ch == '$') {
+            i += 1;
+            math_until(i, "$", Tk::Math);
+        } else if (starts(s, i, "\\[")) {
+            i += 2;
+            math_until(i, "\\]", Tk::Display);
+        } else if (starts(s, i, "\\(")) {
+            i += 2;
+            math_until(i, "\\)", Tk::Math);
+        } else if (ch == '\\') {
+            size_t j = i + 1;
+            while (j < s.size() && std::isalpha(static_cast<unsigned char>(s[j]))) ++j;
+            std::string cmd = s.substr(i + 1, j - i - 1);
+            if (cmd.empty()) { // \\, \%, \&, \,, ...
+                char c = j < s.size() ? s[j] : ' ';
+                i = j + 1;
+                if (c == '\\') {
+                    flush();
+                    out.push_back({Tk::Break});
+                    if (i < s.size() && s[i] == '[') i = std::min(s.size(), s.find(']', i) + 1);
+                } else if (c == ',' || c == ';' || c == ':' || c == ' ') {
+                    space(c == ' ' ? 0 : 0.2f);
+                } else if (c == '!') {
+                } else {
+                    word += c;
+                }
+                continue;
+            }
+            i = j;
+            while (i < s.size() && cmd != "item" && s[i] == ' ' && (i + 1 >= s.size() || s[i + 1] != '{')) break;
+            if (cmd == "begin" || cmd == "end") {
+                std::string env = group(s, i);
+                if (cmd == "begin" && kMathEnvs.count(env)) {
+                    std::string close = "\\end{" + env + "}";
+                    size_t end = s.find(close, i);
+                    if (end == std::string::npos) end = s.size();
+                    flush();
+                    // MicroTeX conosce gli allineamenti dentro una formula: align* diventa aligned
+                    std::string body = s.substr(i, end - i);
+                    bool aligned = env.rfind("align", 0) == 0 || env.rfind("flalign", 0) == 0 || env.rfind("eqnarray", 0) == 0;
+                    out.push_back({Tk::Display, aligned ? "\\begin{aligned}" + body + "\\end{aligned}" : body});
+                    i = std::min(s.size(), end + close.size());
+                } else if (env == "itemize" || env == "enumerate") {
+                    flush();
+                    if (cmd == "begin") {
+                        lists.push_back(env == "enumerate" ? 0 : -1);
+                        out.push_back({Tk::ListBegin});
+                        if (i < s.size() && s[i] == '[') i = std::min(s.size(), s.find(']', i) + 1); // enumitem: [label=...]
+                    } else {
+                        if (!lists.empty()) lists.pop_back();
+                        out.push_back({Tk::ListEnd});
+                    }
+                }
+                continue; // gli altri ambienti (center, quote...) non cambiano niente
+            }
+            if (cmd == "item") {
+                flush();
+                std::string label;
+                if (i < s.size() && s[i] == '[') {
+                    size_t end = s.find(']', i);
+                    label = s.substr(i + 1, end == std::string::npos ? std::string::npos : end - i - 1);
+                    i = end == std::string::npos ? s.size() : end + 1;
+                } else if (!lists.empty() && lists.back() >= 0) {
+                    label = std::to_string(++lists.back()) + ".";
+                } else {
+                    label = "•";
+                }
+                out.push_back({Tk::Item, label});
+                continue;
+            }
+            if (cmd == "textbf" || cmd == "textit" || cmd == "emph" || cmd == "text" || cmd == "textrm" || cmd == "textsf" ||
+                cmd == "mbox" || cmd == "underline" || cmd == "textsc" || cmd == "texttt" || cmd == "textnormal") {
+                flush();
+                std::string inner = group(s, i);
+                tokenize(inner, out, bold || cmd == "textbf", emph || cmd == "textit" || cmd == "emph", lists);
+                continue;
+            }
+            if (cmd == "par") flush(), out.push_back({Tk::Para});
+            else if (cmd == "newline" || cmd == "linebreak") flush(), out.push_back({Tk::Break});
+            else if (cmd == "smallskip") flush(), out.push_back({Tk::VSpace, "", false, false, 0.25f});
+            else if (cmd == "medskip") flush(), out.push_back({Tk::VSpace, "", false, false, 0.5f});
+            else if (cmd == "bigskip") flush(), out.push_back({Tk::VSpace, "", false, false, 1.0f});
+            else if (cmd == "quad") space(1);
+            else if (cmd == "qquad") space(2);
+            else if (cmd == "ldots" || cmd == "dots") word += "…";
+            else if (cmd == "S") word += "§";
+            else if (cmd == "textendash") word += "–";
+            else if (cmd == "textemdash") word += "—";
+            else if (cmd == "LaTeX") word += "LaTeX";
+            else if (cmd == "TeX") word += "TeX";
+            // altri comandi (\noindent, \centering, \hfill, \label...): si tolgono, il contenuto tra graffe resta
+            if (cmd == "label" || cmd == "vspace" || cmd == "hspace" || cmd == "setlength") group(s, i);
+            if (i < s.size() && s[i] == ' ') ++i; // lo spazio dopo un comando non conta
+        } else if (ch == '{' || ch == '}') {
+            ++i;
+        } else if (ch == '\n') {
+            size_t j = i + 1;
+            while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) ++j;
+            if (j < s.size() && s[j] == '\n') {
+                flush();
+                out.push_back({Tk::Para});
+                while (j < s.size() && std::isspace(static_cast<unsigned char>(s[j]))) ++j;
+            } else {
+                space();
+            }
+            i = j;
+        } else if (ch == ' ' || ch == '\t') {
+            space();
+            ++i;
+        } else if (ch == '~') {
+            word += " ";
+            ++i;
+        } else if (starts(s, i, "---")) {
+            word += "—", i += 3;
+        } else if (starts(s, i, "--")) {
+            word += "–", i += 2;
+        } else if (starts(s, i, "``")) {
+            word += "“", i += 2;
+        } else if (starts(s, i, "''")) {
+            word += "”", i += 2;
+        } else if (ch == '%') { // commento fino a fine riga
+            while (i < s.size() && s[i] != '\n') ++i;
+        } else {
+            word += ch;
+            ++i;
+        }
+    }
+    flush();
+}
+
+const std::vector<Token>& tokens(const std::string& s) {
+    static std::unordered_map<std::string, std::vector<Token>> cache;
+    auto it = cache.find(s);
+    if (it != cache.end()) return it->second;
+    if (cache.size() > 2000) cache.clear();
+    std::vector<Token> out;
+    std::vector<int> lists;
+    tokenize(s, out, false, false, lists);
+    return cache.emplace(s, std::move(out)).first->second;
+}
+
+// Un pezzo già messo su una riga
+struct Placed {
+    const Token* tok;
+    float x, w;
+    MathSize m; // per le formule
+};
+struct Line {
+    std::vector<Placed> items;
+    float ascent = 0, descent = 0, gap_before = 0;
+    bool display = false;
+    float indent = 0;
+    std::string label; // etichetta di un elemento d'elenco
+};
+
+} // namespace
+
+float rich_text(const std::string& s, float x, float y, float width, float size, Color c, int max_lines, bool draw) {
+    static TtfMetrics fm = read_metrics(font_file(false));
+    const float text_base = size * fm.ascent / (fm.ascent - fm.descent), text_desc = size - text_base;
+    const float msize = size * kMathScale, line_gap = size * 0.28f;
+    std::vector<Line> lines(1);
+    float indent = 0, cursor = 0;
+    auto new_line = [&](float gap = 0) {
+        if (!lines.back().items.empty() || !lines.back().label.empty() || lines.back().display) lines.push_back(Line{});
+        lines.back().gap_before = std::max(lines.back().gap_before, gap);
+        lines.back().indent = indent;
+        cursor = 0;
+    };
+    lines.back().indent = 0;
+    // I pezzi senza spazio in mezzo (una formula e la virgola dopo) vanno a capo insieme: unit è il primo della riga
+    // che appartiene alla parola in corso
+    size_t unit = 0;
+    auto place = [&](const Token& t, float w, MathSize m) {
+        Line& L = lines.back();
+        if (cursor > 0 && cursor + w > width - L.indent) {
+            std::vector<Placed> carry(L.items.begin() + long(std::min(unit, L.items.size())), L.items.end());
+            if (unit == 0) carry.clear(); // la parola occupa già tutta la riga: si spezza qui
+            else L.items.resize(unit);
+            new_line();
+            float shift = carry.empty() ? 0 : carry.front().x;
+            for (auto& p : carry) p.x -= shift, lines.back().items.push_back(p);
+            cursor = carry.empty() ? 0 : carry.back().x + carry.back().w;
+            unit = 0;
+        }
+        lines.back().items.push_back({&t, cursor, w, m});
+        cursor += w;
+    };
+    for (const Token& t : tokens(s)) {
+        switch (t.kind) {
+        case Tk::Space:
+            if (cursor > 0) cursor += t.amount > 0 ? t.amount * msize : measure(" ", size).x;
+            break;
+        case Tk::Word: place(t, measure(t.text, size, t.bold).x, {}); break;
+        case Tk::Math: {
+            MathSize m = math_size(t.text, msize, false);
+            place(t, m.ok ? m.width : measure("$" + t.text + "$", size).x, m);
+            break;
+        }
+        case Tk::Display: {
+            new_line(size * 0.3f);
+            MathSize m = math_size(t.text, msize, true);
+            float w = m.ok ? m.width : measure(t.text, size).x;
+            lines.back().display = true;
+            lines.back().items.push_back({&t, 0, w, m});
+            new_line(size * 0.3f);
+            break;
+        }
+        case Tk::Break: new_line(); break;
+        case Tk::Para: new_line(size * 0.5f); break;
+        case Tk::VSpace: new_line(size * t.amount * 1.2f); break;
+        case Tk::ListBegin:
+            indent += size * 1.4f;
+            new_line(size * 0.15f);
+            break;
+        case Tk::ListEnd:
+            indent = std::max(0.f, indent - size * 1.4f);
+            new_line(size * 0.15f);
+            break;
+        case Tk::Item:
+            new_line(size * 0.1f);
+            lines.back().label = t.text;
+            break;
+        }
+        if (t.kind != Tk::Word && t.kind != Tk::Math) unit = lines.back().items.size(); // dopo uno spazio: parola nuova
+    }
+    // Altezze delle righe: le formule possono essere più alte del testo
+    float h = 0;
+    int shown = 0;
+    bool cut = false;
+    for (auto& L : lines) {
+        if (L.items.empty() && L.label.empty()) continue;
+        if (max_lines > 0 && shown >= max_lines) {
+            cut = true;
+            break;
+        }
+        L.ascent = text_base, L.descent = text_desc;
+        for (const auto& p : L.items)
+            if (p.tok->kind == Tk::Math || p.tok->kind == Tk::Display) {
+                if (!p.m.ok) continue;
+                L.ascent = std::max(L.ascent, p.m.ascent);
+                L.descent = std::max(L.descent, p.m.height - p.m.ascent);
+            }
+        if (shown > 0) h += L.gap_before + line_gap;
+        float base = y + h + L.ascent;
+        if (draw) {
+            float lx = x + L.indent;
+            if (!L.label.empty()) text(L.label, lx - measure(L.label, size).x - size * 0.4f, base - text_base, size, c);
+            for (const auto& p : L.items) {
+                const Token& t = *p.tok;
+                float px = L.display ? lx + std::max(0.f, (width - L.indent - p.w) / 2) : lx + p.x;
+                if (t.kind == Tk::Word) {
+                    text(t.text, px, base - text_base, size, t.emph ? Color{245, 205, 120, c.a} : c, t.bold);
+                } else if (p.m.ok) {
+                    draw_math(t.text, px, base, msize, c, t.kind == Tk::Display);
+                } else { // non si interpreta: il sorgente, così com'è
+                    text((t.kind == Tk::Math ? "$" + t.text + "$" : t.text), px, base - text_base, size, Color{230, 140, 120, c.a});
+                }
+            }
+        }
+        h += L.ascent + L.descent;
+        shown++;
+    }
+    if (cut && draw && shown > 0) text("…", x + width - measure("…", size).x, y + h - size, size, c);
+    return h;
 }
 
 } // namespace ui
