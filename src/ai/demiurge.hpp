@@ -45,6 +45,9 @@ struct WorldMeta {
 std::string slugify(const std::string& name);
 // Chi costruisce: il Demiurgo per i world, l'Enigmista per le partite rapide (che sono run, non world)
 std::string agent_name(bool quick, bool capital = true); // "Il Demiurgo" / "L'Enigmista"
+// Scrive dir/name.tex: blocchi LaTeX (solo il corpo), uno per domanda o soluzione, in un documento standalone che
+// si compila anche a mano. L'app non lo compila: legge i blocchi e li disegna con le formule.
+bool write_latex_blocks(const std::filesystem::path& dir, const std::string& name, const std::vector<std::string>& blocks);
 // Chi è l'agente e in cosa differisce dall'altro (data/demiurge/identity_*.md), da mettere in testa ai prompt
 std::string agent_identity(const std::string& root, bool quick, const std::string& subject);
 // Crea worlds/<slug>/demiurge/meta.json. Ritorna la cartella del world, o "" con *error.

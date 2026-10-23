@@ -1582,6 +1582,25 @@ static void test_progress_roundtrip() {
     std::filesystem::remove_all(dir);
 }
 
+// Le trascrizioni si leggono dai blocchi LaTeX: i world vecchi indicano i PDF (il sorgente è accanto), gli esercizi
+// AGGIUNTI hanno i loro file di blocchi
+static void test_transcription_blocks_paths() {
+    std::string dir = "/tmp/studify-test-blocks";
+    std::filesystem::create_directories(dir);
+    {
+        std::ofstream out(dir + "/world.json");
+        out << R"({"name": "x", "items_pdf": "items/testi.pdf", "solutions_pdf": "items/soluzioni.pdf",
+                   "exercises": [{"id": "e1", "ui": {"intro": -1, "parts": [{"type": "open", "q": 0, "s": 0}]}},
+                                 {"id": "g1_1", "generated": true, "ui": {"intro": -1, "tex": "generated/lotto_1.tex",
+                                  "solutions_tex": "generated/lotto_1_soluzioni.tex", "parts": [{"type": "open", "q": 0, "s": 0}]}}]})";
+    }
+    World w = load_world(dir);
+    CHECK(w.items_tex == "items/testi.tex" && w.solutions_tex == "items/soluzioni.tex");
+    CHECK(w.exercises.size() == 2 && w.exercises[0].items_tex.empty() && w.exercises[0].transcribed());
+    CHECK(w.exercises[1].items_tex == "generated/lotto_1.tex" && w.exercises[1].solutions_tex == "generated/lotto_1_soluzioni.tex");
+    std::filesystem::remove_all(dir);
+}
+
 // Un argomento letto all'80% è studiato (una pagina sparsa più avanti non blocca), e se non ha esercizi da fare
 // la forgia viene chiamata una volta
 static void test_topic_unlock_and_missing_exercises() {
@@ -1743,6 +1762,7 @@ int main() {
     test_theory_speed_adapts();
     test_evaluation_badges();
     test_progress_roundtrip();
+    test_transcription_blocks_paths();
     test_topic_unlock_and_missing_exercises();
     test_meal_break();
     test_pause_during_correction();

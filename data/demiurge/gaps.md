@@ -33,7 +33,7 @@ Sei {{AGENT}} ({{SUBJECT}}). Quando hai costruito {{SPACE}} hai trovato delle la
 Per ogni esercizio:
 
 - `label`: titolo breve (es. "Contrazioni in uno spazio di funzioni")
-- `statement_tex`: il testo in LaTeX, **solo il corpo** (niente `\documentclass`, niente `\begin{document}`); puoi usare `amsmath`, `amssymb`, `enumitem`
+- `statement_tex`: il testo in LaTeX, **solo il corpo** (niente `\documentclass`, niente `\begin{document}`). Non si compila: l'app lo disegna da sé, con un motore di formule (MicroTeX) e il suo font per il testo. Fuori dalle formule solo testo, `\textbf`, `\emph`, `itemize`/`enumerate` e `\\`; dentro le formule tutto amsmath. Niente `\newcommand`, `tabular`, `\ref`, TikZ
 - `solution_tex`: la soluzione, stesso formato
 - `topics`, `capabilities`: id dagli elenchi sopra
 - `difficulty` da 1 a 5, `est_minutes` per risolverlo bene

@@ -334,47 +334,6 @@ void BossForge::run() {
 
 namespace {
 
-const char* kPreamble = "\\documentclass[11pt]{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n"
-                        "\\usepackage{amsmath,amssymb,amsthm,enumitem}\n\\usepackage[margin=2.2cm]{geometry}\n"
-                        "\\pagestyle{plain}\n\\begin{document}\n";
-
-// Pagine dove iniziano e finiscono le etichette ex:N / exend:N, lette dal file .aux
-std::vector<std::pair<int, int>> pages_from_aux(const std::string& aux, size_t n, const std::string& prefix) {
-    std::vector<std::pair<int, int>> out(n, {0, 0});
-    auto find_page = [&](const std::string& label) {
-        std::string key = "\\newlabel{" + label + "}{{";
-        size_t pos = aux.find(key);
-        if (pos == std::string::npos) return 0;
-        pos = aux.find("}{", pos + key.size());
-        if (pos == std::string::npos) return 0;
-        return std::atoi(aux.c_str() + pos + 2);
-    };
-    for (size_t i = 0; i < n; ++i) {
-        out[i].first = find_page(prefix + ":" + std::to_string(i + 1));
-        out[i].second = std::max(out[i].first, find_page(prefix + "end:" + std::to_string(i + 1)));
-    }
-    return out;
-}
-
-std::string assemble(const json& exercises, bool solutions, int batch) {
-    std::string tex = kPreamble;
-    tex += "\\begin{center}{\\Large Esercizi AGGIUNTI dal Demiurgo -- lotto " + std::to_string(batch) + "}\\\\[2pt]";
-    tex += solutions ? "Soluzioni" : "Testi";
-    tex += "\\end{center}\n";
-    int i = 0;
-    for (const auto& e : exercises) {
-        ++i;
-        std::string id = std::to_string(i);
-        if (i > 1) tex += "\\clearpage\n";
-        tex += "\\section*{AGGIUNTO " + id + ". " + e.value("label", std::string("Esercizio")) + "}\\label{" +
-               std::string(solutions ? "sol" : "ex") + ":" + id + "}\n";
-        tex += e.value(solutions ? "solution_tex" : "statement_tex", std::string()) + "\n";
-        tex += "\\label{" + std::string(solutions ? "solend" : "exend") + ":" + id + "}\n";
-    }
-    tex += "\\end{document}\n";
-    return tex;
-}
-
 } // namespace
 
 void BossForge::run_gaps() {
@@ -435,7 +394,9 @@ void BossForge::run_gaps() {
         for (const auto& t : allowed_) allowed += (allowed.empty() ? "`" : ", `") + t + "`";
 
         int batch = 1;
-        while (fs::exists(fs::path(dir_) / ("lotto_" + std::to_string(batch) + ".pdf"))) batch++;
+        while (fs::exists(fs::path(dir_) / ("lotto_" + std::to_string(batch) + ".tex")) ||
+               fs::exists(fs::path(dir_) / ("lotto_" + std::to_string(batch) + ".pdf")))
+            batch++;
         std::string name = "lotto_" + std::to_string(batch), sname = name + "_soluzioni";
 
         AgentCall call;
@@ -468,78 +429,59 @@ void BossForge::run_gaps() {
             if (!cancel_ && !status().failed) fail("Claude non ha prodotto gli esercizi");
             return;
         }
-        json j = *out;
-        for (int fix = 0; fix <= 2 && !cancel_; ++fix) {
-            json ex = j.value("exercises", json::array());
-            write_text(fs::path(dir_) / (name + ".tex"), assemble(ex, false, batch));
-            write_text(fs::path(dir_) / (sname + ".tex"), assemble(ex, true, batch));
-            set_step("Compilo il PDF con LaTeX");
-            std::string log, broken;
-            if (!compile(name, &log)) broken = name;
-            else if (!compile(sname, &log)) broken = sname;
-            if (broken.empty()) {
-                auto ex_pages = pages_from_aux(read_text(fs::path(dir_) / (name + ".aux")), ex.size(), "ex");
-                auto sol_pages = pages_from_aux(read_text(fs::path(dir_) / (sname + ".aux")), ex.size(), "sol");
-                std::set<std::string> topic_ids, cap_ids;
-                for (const auto& t : w.topics) topic_ids.insert(t.id);
-                for (const auto& c : w.capabilities) cap_ids.insert(c.id);
-                int added = 0;
-                for (size_t i = 0; i < ex.size(); ++i) {
-                    if (ex_pages[i].first <= 0) continue;
-                    json req = json::array(), cps = json::array();
-                    for (const auto& t : ex[i].value("topics", json::array()))
-                        if (t.is_string() && topic_ids.count(t.get<std::string>()) &&
-                            (allowed_.empty() || std::find(allowed_.begin(), allowed_.end(), t.get<std::string>()) != allowed_.end()))
-                            req.push_back(t);
-                    for (const auto& c : ex[i].value("capabilities", json::array()))
-                        if (c.is_string() && cap_ids.count(c.get<std::string>())) cps.push_back(c);
-                    json e = {{"id", "g" + std::to_string(batch) + "_" + std::to_string(i + 1)},
-                              {"source", "generated/" + name + ".pdf"},
-                              {"page", ex_pages[i].first},
-                              {"end_page", ex_pages[i].second},
-                              {"label", "AGGIUNTO: " + ex[i].value("label", std::string("esercizio"))},
-                              {"kind", "esercizio"},
-                              {"statement", ex[i].value("label", std::string())},
-                              {"requires", req},
-                              {"capabilities", cps},
-                              {"difficulty", std::clamp(ex[i].value("difficulty", 3), 1, 5)},
-                              {"est_minutes", ex[i].value("est_minutes", 15.0)},
-                              {"generated", true}};
-                    if (sol_pages[i].first > 0)
-                        e["solution"] = {{"source", "generated/" + sname + ".pdf"}, {"page", sol_pages[i].first},
-                                         {"end_page", sol_pages[i].second}};
-                    wj["exercises"].push_back(e);
-                    added++;
-                }
-                std::error_code ec;
-                for (const std::string& n : {name, sname})
-                    for (const char* ext : {".aux", ".fls", ".fdb_latexmk", ".out.txt", ".out"}) fs::remove(fs::path(dir_) / (n + ext), ec);
-                fs::path tmp = wpath;
-                tmp += ".tmp";
-                write_text(tmp, wj.dump(1));
-                fs::rename(tmp, wpath);
-                std::lock_guard lk(mu_);
-                st_.ready = true;
-                st_.step = std::to_string(added) + " esercizi AGGIUNTI nel world";
-                return;
-            }
-            if (log.rfind("TeX Live non trovato", 0) == 0 || fix == 2) {
-                fail("Gli esercizi non compilano: " + last_lines(log, 6));
-                return;
-            }
-            set_step("Il LaTeX non compila: lo correggo");
-            AgentCall fixcall = call;
-            fixcall.tag = name + "_correzione_" + std::to_string(fix + 1);
-            fixcall.prompt = fill(read_text(fs::path(root_) / "data" / "demiurge" / "gaps_fix.md"),
-                                  {{"TEX", read_text(fs::path(dir_) / (broken + ".tex"))}, {"LOG", log}, {"PREVIOUS", j.dump(1)}});
-            fixcall.model = settings_.model_bulk;
-            auto fixed = ask(fixcall);
-            if (!fixed) {
-                if (!cancel_ && !status().failed) fail("Claude non è riuscito a correggere il LaTeX");
-                return;
-            }
-            j = *fixed;
+        // Ogni esercizio è un blocco di testo e uno di soluzione in generated/lotto_N.tex e lotto_N_soluzioni.tex: l'app
+        // li disegna con le formule, come le trascrizioni. Non si compila niente.
+        json ex = out->value("exercises", json::array());
+        std::vector<std::string> qblocks, sblocks;
+        std::set<std::string> topic_ids, cap_ids;
+        for (const auto& t : w.topics) topic_ids.insert(t.id);
+        for (const auto& c : w.capabilities) cap_ids.insert(c.id);
+        json added = json::array();
+        for (size_t i = 0; i < ex.size(); ++i) {
+            std::string text = ex[i].value("statement_tex", std::string()), sol = ex[i].value("solution_tex", std::string());
+            if (text.empty()) continue;
+            json req = json::array(), cps = json::array();
+            for (const auto& t : ex[i].value("topics", json::array()))
+                if (t.is_string() && topic_ids.count(t.get<std::string>()) &&
+                    (allowed_.empty() || std::find(allowed_.begin(), allowed_.end(), t.get<std::string>()) != allowed_.end()))
+                    req.push_back(t);
+            for (const auto& c : ex[i].value("capabilities", json::array()))
+                if (c.is_string() && cap_ids.count(c.get<std::string>())) cps.push_back(c);
+            json part = {{"type", "open"}, {"answer", false}, {"q", int(qblocks.size())}, {"s", int(sblocks.size())}, {"generated", true}};
+            qblocks.push_back(text);
+            sblocks.push_back(sol); // che sia scritta dall'AI lo dice l'intestazione della soluzione
+            added.push_back({{"id", "g" + std::to_string(batch) + "_" + std::to_string(i + 1)},
+                             {"source", "generated/" + name + ".tex"},
+                             {"page", 0},
+                             {"label", "AGGIUNTO: " + ex[i].value("label", std::string("esercizio"))},
+                             {"kind", "esercizio"},
+                             {"statement", ex[i].value("label", std::string())},
+                             {"requires", req},
+                             {"capabilities", cps},
+                             {"difficulty", std::clamp(ex[i].value("difficulty", 3), 1, 5)},
+                             {"est_minutes", ex[i].value("est_minutes", 15.0)},
+                             {"generated", true},
+                             {"ui", {{"intro", -1},
+                                     {"tex", "generated/" + name + ".tex"},
+                                     {"solutions_tex", "generated/" + sname + ".tex"},
+                                     {"parts", json::array({part})}}}});
         }
+        if (added.empty()) {
+            fail("Claude non ha prodotto esercizi");
+            return;
+        }
+        if (!write_latex_blocks(dir_, name, qblocks) || !write_latex_blocks(dir_, sname, sblocks)) {
+            fail("Non riesco a scrivere gli esercizi in " + dir_);
+            return;
+        }
+        for (const auto& e : added) wj["exercises"].push_back(e);
+        fs::path tmp = wpath;
+        tmp += ".tmp";
+        write_text(tmp, wj.dump(1));
+        fs::rename(tmp, wpath);
+        std::lock_guard lk(mu_);
+        st_.ready = true;
+        st_.step = std::to_string(added.size()) + " esercizi AGGIUNTI nel world";
     } catch (const std::exception& e) {
         fail(e.what());
     }
@@ -651,7 +593,7 @@ void archive_placement(const std::string& world_dir, const std::string& topic) {
     std::time_t t = std::time(nullptr);
     char stamp[32];
     std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", std::localtime(&t));
-    for (const char* suffix : {".json", "_domande.pdf", "_soluzioni.pdf", "_domande.tex", "_soluzioni.tex"})
+    for (const char* suffix : {".json"})
         if (fs::exists(dir / (topic + suffix)))
             fs::rename(dir / (topic + suffix), done / (topic + "_" + stamp + suffix), ec);
 }

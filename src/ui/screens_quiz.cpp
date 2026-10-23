@@ -24,8 +24,11 @@ const Exercise* find_ex(const std::string& id) {
     return nullptr;
 }
 
-std::string items_tex() { return app->world.resolve(app->world.items_tex); }
-std::string solutions_tex() { return app->world.resolve(app->world.solutions_tex); }
+// I blocchi di un esercizio: i suoi (lotti AGGIUNTI) o quelli delle trascrizioni del world
+std::string items_tex(const Exercise& e) { return app->world.resolve(e.items_tex.empty() ? app->world.items_tex : e.items_tex); }
+std::string solutions_tex(const Exercise& e) {
+    return app->world.resolve(e.solutions_tex.empty() ? app->world.solutions_tex : e.solutions_tex);
+}
 
 // I blocchi LaTeX delle trascrizioni (uno per parte): si disegnano con le formule dell'app. Si rileggono quando il
 // file cambia (world ricostruito).
@@ -184,7 +187,7 @@ void start_figure(const Exercise& e) {
 // Il pannello di un esercizio: testo comune, poi le parti con risposta (o con la correzione)
 void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correction) {
     ui::panel(area, Color{30, 23, 25, 255});
-    std::string qtex = items_tex(), stex = solutions_tex();
+    std::string qtex = items_tex(e), stex = solutions_tex(e);
     float pad = 22, x = area.x + pad, w = area.width - 2 * pad - 14;
     float hover_scroll = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area) ? GetMouseWheelMove() : 0;
     q.scroll = std::clamp(q.scroll - hover_scroll * 50, 0.f, std::max(0.f, q.content_h - area.height + 40));
@@ -208,10 +211,11 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     y += 46;
     if (e.intro >= 0) y += draw_block(qtex, e.intro, x, y, w, 19, col::text) + 16;
 
+    float ind = e.parts.size() > 1 ? 30.f : 0.f; // le parti a), b)... rientrano; una sola no
     for (size_t i = 0; i < e.parts.size(); ++i) {
         const ExercisePart& p = e.parts[i];
-        ui::text(std::string(1, char('a' + i)) + ")", x, y + 4, 20, col::text, true);
-        y += draw_block(qtex, p.q, x + 30, y, w - 30, 19, col::text) + 10;
+        if (e.parts.size() > 1) ui::text(std::string(1, char('a' + i)) + ")", x, y + 4, 20, col::text, true);
+        y += draw_block(qtex, p.q, x + ind, y, w - ind, 19, col::text) + 10;
         if (p.vf) {
             int& v = q.vf[e.id][i];
             bool right = correction && part_result(q, e, i) == 1;
@@ -220,13 +224,13 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
                 if (btn({bx, y, 130, 40}, label, !correction, c, 18)) v = value;
                 if (correction && v == value) DrawRectangleRoundedLinesEx({bx, y, 130, 40}, 0.25f, 8, 3, col::text);
             };
-            vf_btn(x + 30, "VERO", 1);
-            vf_btn(x + 170, "FALSO", 0);
+            vf_btn(x + ind, "VERO", 1);
+            vf_btn(x + ind + 140, "FALSO", 0);
             if (correction) {
                 std::string verdict = v < 0 ? "NESSUNA RISPOSTA" : right ? "GIUSTO" : "SBAGLIATO";
                 Color vc = right ? col::green : col::red;
                 Vector2 m = ui::measure(verdict, 19, true);
-                Rectangle vb{x + 316, y, m.x + 32, 40};
+                Rectangle vb{x + ind + 286, y, m.x + 32, 40};
                 DrawRectangleRounded(vb, 0.3f, 8, Fade(vc, 0.18f));
                 DrawRectangleRoundedLinesEx(vb, 0.3f, 8, 3, vc);
                 ui::text(verdict, vb.x + 16, vb.y + 10, 19, vc, true);
@@ -235,23 +239,23 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
         } else {
             ui::TextField& f = q.open[e.id][i];
             if (!correction) {
-                ui::text("Svolgilo sul quaderno. Qui, se vuoi, un appunto:", x + 30, y, 15, col::dim);
+                ui::text("Svolgilo sul quaderno. Qui, se vuoi, un appunto:", x + ind, y, 15, col::dim);
                 y += 22;
-                y += ui::text_area({x + 30, y, w - 30, 54}, f, "Appunti (facoltativi): risultato, idea, dubbio...", 16) + 12;
+                y += ui::text_area({x + ind, y, w - ind, 54}, f, "Appunti (facoltativi): risultato, idea, dubbio...", 16) + 12;
             } else if (!f.text.empty()) {
-                ui::text("I tuoi appunti:", x + 30, y, 15, col::dim, true);
+                ui::text("I tuoi appunti:", x + ind, y, 15, col::dim, true);
                 y += 20;
-                y += ui::text_wrapped(f.text, x + 30, y, w - 30, 16, col::text) + 10;
+                y += ui::text_wrapped(f.text, x + ind, y, w - ind, 16, col::text) + 10;
             }
         }
         if (correction) {
             // Soluzione e spiegazione
-            float sx = x + 30;
+            float sx = x + ind;
             DrawRectangleRounded({sx - 8, y - 4, w - 22, 4}, 1, 4, col::blue);
             y += 8;
             ui::text("SOLUZIONE" + std::string(p.generated ? "  (scritta dall'AI)" : ""), sx, y, 16, col::blue, true);
             y += 24;
-            y += draw_block(stex, p.s, sx, y, w - 30, 18, Color{200, 215, 240, 255}) + 10;
+            y += draw_block(stex, p.s, sx, y, w - ind, 18, Color{200, 215, 240, 255}) + 10;
             if (!p.vf) {
                 int& s = q.self[e.id][i];
                 ui::text("Com'è andata?", sx, y + 10, 18, col::text, true);
@@ -301,11 +305,10 @@ void draw_nav(QuizState& q, Rectangle area) {
 
 bool room_is_quiz() {
     Run& r = app->game.run;
-    if (r.room.kind == RoomKind::Theory || r.room.exercises.empty() || app->world.items_tex.empty()) return false;
-    if (tex_blocks(items_tex()).empty() || tex_blocks(solutions_tex()).empty()) return false;
+    if (r.room.kind == RoomKind::Theory || r.room.exercises.empty()) return false;
     for (const auto& id : r.room.exercises) {
         const Exercise* e = find_ex(id);
-        if (!e || !e->transcribed()) return false;
+        if (!e || !e->transcribed() || tex_blocks(items_tex(*e)).empty() || tex_blocks(solutions_tex(*e)).empty()) return false;
     }
     return true;
 }

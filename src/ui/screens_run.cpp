@@ -245,6 +245,8 @@ void prepare_exercise_pdfs() {
         const Exercise* e = exercise_by_id(id);
         if (!e) continue;
         std::string src = app->world.resolve(e->source);
+        // Un esercizio AGGIUNTO esiste solo in LaTeX, senza pagine: nel PDF della stanza non c'è (si fa dall'elenco)
+        if (fs::path(src).extension() != ".pdf") continue;
         int span = std::max(0, e->end_page - e->page);
         ex.push_back({src, e->page, e->page + span});
         if (!e->solution_source.empty() && e->solution_page > 0)

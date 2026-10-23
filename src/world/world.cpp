@@ -80,6 +80,8 @@ World load_world(const std::string& dir) {
         if (x.contains("ui")) {
             const auto& ui = x["ui"];
             e.intro = ui.value("intro", -1);
+            e.items_tex = ui.value("tex", "");
+            e.solutions_tex = ui.value("solutions_tex", "");
             for (const auto& p : ui.value("parts", json::array()))
                 e.parts.push_back({p.value("type", "open") == "vf", p.value("answer", false), p.value("q", -1), p.value("s", -1),
                                    p.value("generated", false)});

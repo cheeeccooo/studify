@@ -52,6 +52,7 @@ struct Exercise {
     bool crafted = false;   // plasmato dall'Enigmista su una partita rapida di sola teoria: conta come gli altri
     bool core = false;      // nel set essenziale scelto dal Demiurgo o dall'Enigmista: serve per il platino
     // Trascrizione per l'interfaccia (vuota: si fa sul PDF originale)
+    std::string items_tex, solutions_tex; // file dei blocchi suoi (lotti AGGIUNTI); vuoti: quelli del world
     int intro = -1;
     std::vector<ExercisePart> parts;
     int figure_page = 0; // pagina fisica della figura nel PDF originale (0: nessuna)

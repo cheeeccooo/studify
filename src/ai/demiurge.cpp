@@ -1429,9 +1429,9 @@ bool Demiurge::verify() {
 
 namespace {
 
-// Un documento di blocchi, uno per parte (standalone: si compila anche a mano, se serve). L'app legge i blocchi e li
-// disegna con le formule: non si compila.
-bool write_blocks(const fs::path& dir, const std::string& name, const std::vector<std::string>& blocks) {
+} // namespace
+
+bool write_latex_blocks(const fs::path& dir, const std::string& name, const std::vector<std::string>& blocks) {
     std::string tex = "\\documentclass[multi=blk,varwidth=15cm,border=12pt]{standalone}\n"
                       "\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n"
                       "\\usepackage{amsmath,amssymb,enumitem}\n\\newenvironment{blk}{}{}\n\\begin{document}\n";
@@ -1442,14 +1442,13 @@ bool write_blocks(const fs::path& dir, const std::string& name, const std::vecto
     return bool(out);
 }
 
-} // namespace
 
 void Demiurge::write_items(json& exercises, const std::map<std::string, json>& tr) {
     fs::path dir = fs::path(world_dir_) / "items";
     std::error_code ec;
     fs::create_directories(dir, ec);
     std::vector<std::string> qblocks, sblocks;
-    std::string author = meta_.quick ? "l'Enigmista" : "il Demiurgo";
+    std::string author = meta_.quick ? "dall'Enigmista" : "dal Demiurgo";
     for (auto& ex : exercises) {
         auto it = tr.find(str(ex, "id"));
         if (it == tr.end()) continue;
@@ -1470,7 +1469,7 @@ void Demiurge::write_items(json& exercises, const std::map<std::string, json>& t
             qblocks.push_back(str(p, "text_tex"));
             std::string sol;
             if (p.value("solution_generated", false))
-                sol += "\\textit{Soluzione scritta da " + author + " (AGGIUNTO): non era nel materiale.}\\par\\medskip\n";
+                sol += "\\textit{Soluzione scritta " + author + " (AGGIUNTO): non era nel materiale.}\\par\\medskip\n";
             if (vf) sol += std::string("\\textbf{Risposta: ") + (answer ? "vero" : "falso") + ".}\\par\\smallskip\n" + str(p, "explanation_tex");
             else sol += str(p, "solution_tex") + "\n\\par\\medskip\\textit{In breve:} " + str(p, "explanation_tex");
             if (vf && !str(p, "solution_tex").empty()) sol += "\n\\par\\medskip " + str(p, "solution_tex");
@@ -1484,7 +1483,7 @@ void Demiurge::write_items(json& exercises, const std::map<std::string, json>& t
         ex["ui"] = ui;
     }
     if (qblocks.empty()) return;
-    if (!write_blocks(dir, "testi", qblocks) || !write_blocks(dir, "soluzioni", sblocks)) {
+    if (!write_latex_blocks(dir, "testi", qblocks) || !write_latex_blocks(dir, "soluzioni", sblocks)) {
         // Senza le trascrizioni gli esercizi restano giocabili sul PDF originale
         for (auto& ex : exercises) ex.erase("ui");
         log("Le trascrizioni non si scrivono: gli esercizi si faranno sul PDF originale");
