@@ -183,8 +183,8 @@ void refresh_inflation() {
         } catch (const std::exception&) {
         }
     }
-    app->inflation = combine_pressures(worlds, actual);
-    if (app->settings.auto_rate) app->profile.exchange_rate = exchange_rate_for(app->inflation.pressure);
+    app->inflation = combine_pressures(worlds, actual, app->settings.awake_hours);
+    if (app->settings.auto_rate) app->profile.exchange_rate = app->inflation.rate;
     app->game.coin_multiplier = coin_multiplier_for(app->inflation.pressure);
 }
 

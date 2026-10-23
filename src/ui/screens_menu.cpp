@@ -1310,6 +1310,11 @@ void draw_settings(double now) {
         save_all();
     }
     y += row;
+    label("Ore da sveglio", "al giorno: il tempo che lo studio si divide con lo svago");
+    if (btn({cx, y, 44, 44}, "-", s.awake_hours > 10, col::panel_hi)) s.awake_hours--, save_settings_now(), refresh_inflation(), save_all();
+    ui::text_center(std::to_string(s.awake_hours) + " h", cx + 80, y + 8, 26, col::text, true);
+    if (btn({cx + 116, y, 44, 44}, "+", s.awake_hours < 20, col::panel_hi)) s.awake_hours++, save_settings_now(), refresh_inflation(), save_all();
+    y += row;
     label("Tasso di cambio", "minuti di studio per un minuto di svago");
     double& rate = app->profile.exchange_rate;
     bool manual = !s.auto_rate;
@@ -1368,7 +1373,7 @@ void draw_shop(double now) {
     // Il tasso di cambio e da dove viene: tutti i world con una data d'esame, sommati
     const Inflation& inf = app->inflation;
     bool automatic = app->settings.auto_rate && !inf.worlds.empty();
-    float bh = automatic ? 136 + 26 * float(inf.worlds.size()) + (inf.needed_per_day > inf.counted_per_day + 1 ? 24 : 0) : 92;
+    float bh = automatic ? 162 + 26 * float(inf.worlds.size()) + (inf.unrealistic ? 24 : 0) : 92;
     Rectangle box{40, 136, W - 80, bh};
     ui::panel(box);
     float bx = box.x + 24, by = box.y + 16, bw = box.width - 48;
@@ -1392,28 +1397,33 @@ void draw_shop(double now) {
         }
         DrawRectangle(int(bx), int(by + 2), int(bw), 1, col::line);
         by += 10;
-        std::string total = "In tutto servono " + fmt_duration(inf.needed_per_day) + " al giorno; il tuo ritmo (ultimi 5 giorni, " +
-                            "i più recenti pesano di più) è " + (inf.actual_per_day < 1 ? std::string("0") : fmt_duration(inf.actual_per_day)) +
-                            " al giorno.";
-        ui::text(total, bx, by, 18, col::text, true);
+        // Da dove viene il tasso: il tempo libero che resta, per il ritardo sul ritmo
+        double free = inf.awake_per_day - inf.needed_per_day;
+        std::string base = "Servono " + fmt_duration(inf.needed_per_day) + " di studio al giorno su " + fmt_duration(inf.awake_per_day) +
+                           " da sveglio: " + (free > 0 ? "restano " + fmt_duration(free) + " di tempo libero" : "non resta tempo libero") +
+                           ", base 1:" + ui::fmt_num(inf.base, 1) + ".";
+        ui::text(base, bx, by, 18, col::text, true);
         by += 26;
-        if (inf.needed_per_day > inf.counted_per_day + 1) {
-            ui::text("Più di " + fmt_duration(kMaxNeededPerDay) + " al giorno non si recuperano studiando di più: per i prezzi ne contano " +
-                         fmt_duration(kMaxNeededPerDay) + ". Conviene rivedere il programma (meno materiale, o una data più in là).",
+        std::string lag = "Il tuo ritmo (ultimi 5 giorni, i più recenti pesano di più) è " +
+                          (inf.actual_per_day < 1 ? std::string("0") : fmt_duration(inf.actual_per_day)) + " al giorno: " +
+                          (inf.pressure > 1.02 ? "in ritardo, ×" : inf.pressure < 0.98 ? "in anticipo, ×" : "in pari, ×") +
+                          ui::fmt_num(inf.pressure, 1) + ". Tasso 1:" + ui::fmt_num(rate, 1) + ".";
+        ui::text(lag, bx, by, 18, col::text);
+        by += 26;
+        if (inf.unrealistic) {
+            ui::text("Più di " + fmt_duration(0.75 * inf.awake_per_day) + " di studio al giorno non sono un programma sostenibile: "
+                     "conviene rivedere il piano (meno materiale, o una data più in là).",
                      bx, by, 17, col::orange);
             by += 24;
         }
-        // Ogni minuto in più al giorno abbassa il tasso: qualche esempio a ritmi tondi
-        std::string hint;
-        if (rate > kBaseExchangeRate + 0.05) {
-            hint = "Studiando di più il tasso scende subito:";
-            for (double m : {60.0, 120.0, 240.0})
-                if (m > inf.actual_per_day + 5 && m < inf.counted_per_day)
-                    hint += " con " + fmt_duration(m) + " al giorno sarebbe 1:" + ui::fmt_num(rate_at_pace(inf, m), 1) + ",";
-            hint += " e alla parità (1:1) con " + fmt_duration(inf.counted_per_day) + " al giorno.";
-        } else {
-            hint = "Studi quanto serve o di più: prezzi alla parità (1:1) o in calo.";
-        }
+        // Qualche esempio: quanto scende il tasso studiando di più
+        std::string hint = "Con più studio il tasso scende:";
+        bool any = false;
+        for (double m : {60.0, 120.0, 240.0, 360.0, 480.0})
+            if (m > inf.actual_per_day + 5 && m < inf.needed_per_day - 5)
+                hint += std::string(any ? "," : "") + " " + fmt_duration(m) + " al giorno 1:" + ui::fmt_num(rate_at_pace(inf, m), 1), any = true;
+        hint += std::string(any ? ";" : "") + " in pari (" + fmt_duration(inf.needed_per_day) + ") 1:" +
+                ui::fmt_num(rate_at_pace(inf, inf.needed_per_day), 1) + ".";
         ui::text(hint, bx, by, 17, rc);
     }
     if (!app->shop_error.empty()) ui::text(app->shop_error, 44, box.y + bh + 8, 20, col::red);

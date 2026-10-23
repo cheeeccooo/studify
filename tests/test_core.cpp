@@ -1416,10 +1416,9 @@ static void test_inflation() {
     Pressure pr = world_pressure(w, p, 30, now);
     CHECK(pr.days_left == 10 || pr.days_left == 11);
     CHECK(pr.needed_per_day > 60 && pr.needed_per_day < 80);
-    CHECK(pr.pressure > 2); // 75 contro 30
-    CHECK(exchange_rate_for(pr.pressure) > kBaseExchangeRate);
-    CHECK(near(exchange_rate_for(1), kBaseExchangeRate));
-    CHECK(exchange_rate_for(0.5) < kBaseExchangeRate);
+    CHECK(pr.pressure > 1.5); // ~70 contro 30, all'esponente 0,7
+    // Tasso = base (tempo libero che resta) × ritardo. 75 minuti su 16 ore lasciano molto tempo libero: tasso basso
+    CHECK(combine_pressures({pr}, 30).rate < kBaseExchangeRate);
     CHECK(coin_multiplier_for(3) <= 1.5);
     // Chi studia più del necessario vede i prezzi scendere
     CHECK(world_pressure(w, p, 200, now).pressure < 1);
@@ -1518,20 +1517,29 @@ static void test_weighted_pace_and_cap() {
     // (si studia da 9 giorni): il peso dei 5 giorni è 5·5 - 5²/2 = 12,5
     CHECK(near(study_pace(log, now), (4.5 * 100 + 0.5 * 100) / 12.5));
     std::remove(log.c_str());
-    // Tetto: servirebbero 12 ore al giorno, per i prezzi ne contano 8
+    // 12 ore al giorno su 16 da sveglio: restano 4 ore di tempo libero, base 3; con 4 ore di studio al giorno il
+    // ritardo è (720/240)^0,7
     Pressure a;
     a.days_left = 5;
     a.needed_per_day = 720;
-    Inflation in = combine_pressures({a}, 120);
-    CHECK(near(in.needed_per_day, 720) && near(in.counted_per_day, 480));
-    CHECK(near(in.pressure, 4));
-    // Niente zone piatte: ogni minuto in più al giorno abbassa il tasso, dai 20 minuti fino al necessario
-    for (double m = 20; m < 480; m += 10) CHECK(rate_at_pace(in, m + 10) < rate_at_pace(in, m));
-    CHECK(near(rate_at_pace(in, 480), 1) && rate_at_pace(in, 20) < kMaxExchangeRate);
+    Inflation in = combine_pressures({a}, 240, 16);
+    CHECK(near(in.base, 3));
+    CHECK(near(in.pressure, std::pow(3.0, 0.7)));
+    CHECK(near(in.rate, 3 * std::pow(3.0, 0.7)) && !in.unrealistic);
+    CHECK(near(combine_pressures({a}, 60, 16).rate, kMaxExchangeRate)); // un'ora al giorno: al tetto
+    CHECK(near(rate_at_pace(in, 720), 3)); // in pari: resta la base
+    // Niente zone piatte: ogni minuto in più al giorno abbassa il tasso
+    for (double m = 20; m < 720; m += 10) CHECK(rate_at_pace(in, m + 10) <= rate_at_pace(in, m));
+    // 8 ore su 16 in pari: la parità
+    a.needed_per_day = 480;
+    CHECK(near(combine_pressures({a}, 480, 16).rate, 1));
     // Due world con una data si sommano
     Pressure b = a;
-    a.needed_per_day = b.needed_per_day = 60;
-    CHECK(near(combine_pressures({a, b}, 60).pressure, 2));
+    a.needed_per_day = b.needed_per_day = 240;
+    CHECK(near(combine_pressures({a, b}, 480, 16).needed_per_day, 480));
+    // Un programma oltre i tre quarti della giornata è irrealistico
+    a.needed_per_day = 13 * 60;
+    CHECK(combine_pressures({a}, 60, 16).unrealistic);
 }
 
 // Velocità di lettura: si adatta in fretta e impara quanto è denso ogni argomento

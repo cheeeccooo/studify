@@ -81,7 +81,7 @@ Pressure world_pressure(const World& w, const WorldProgress& p, double actual_pe
     if (pr.days_left < 0) return pr; // senza data d'esame la pressione è neutra
     pr.needed_per_day = pr.remaining_minutes / pr.days_left;
     // Chi non ha ancora studiato non viene schiacciato: si parte da un ritmo minimo di 20 minuti al giorno
-    pr.pressure = std::clamp(pr.needed_per_day / std::max(20.0, actual_per_day), kMinPressure, kMaxPressure);
+    pr.pressure = std::pow(pr.needed_per_day / std::max(20.0, actual_per_day), kRateExponent);
     return pr;
 }
 
@@ -165,27 +165,28 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
     return eta;
 }
 
-Inflation combine_pressures(std::vector<Pressure> worlds, double actual_per_day) {
+Inflation combine_pressures(std::vector<Pressure> worlds, double actual_per_day, double awake_hours) {
     Inflation in;
     in.actual_per_day = actual_per_day;
+    in.awake_per_day = awake_hours * 60;
     for (const auto& p : worlds)
         if (p.days_left >= 0) in.worlds.push_back(p), in.needed_per_day += p.needed_per_day;
     std::sort(in.worlds.begin(), in.worlds.end(), [](const Pressure& a, const Pressure& b) { return a.days_left < b.days_left; });
     if (in.worlds.empty()) return in;
-    // Oltre 8 ore al giorno il ritardo non si recupera studiando di più: per i prezzi conta al più quello
-    in.counted_per_day = std::min(in.needed_per_day, kMaxNeededPerDay);
-    // Chi non ha ancora studiato non viene schiacciato: si parte da un ritmo minimo di 20 minuti al giorno
-    in.pressure = std::clamp(in.counted_per_day / std::max(20.0, actual_per_day), kMinPressure, kMaxPressure);
+    in.unrealistic = in.needed_per_day > 0.75 * in.awake_per_day;
+    in.rate = rate_at_pace(in, actual_per_day);
+    // Il tempo libero che resta (almeno un'ora, se no il conto esplode) e il ritardo sul ritmo
+    in.base = in.needed_per_day / std::max(60.0, in.awake_per_day - in.needed_per_day);
+    in.pressure = std::pow(in.needed_per_day / std::max(20.0, actual_per_day), kRateExponent);
     return in;
 }
 
 double rate_at_pace(const Inflation& in, double minutes) {
     if (in.worlds.empty()) return kBaseExchangeRate;
-    return exchange_rate_for(std::clamp(in.counted_per_day / std::max(20.0, minutes), kMinPressure, kMaxPressure));
-}
-
-double exchange_rate_for(double pressure) {
-    return std::clamp(kBaseExchangeRate * std::pow(pressure, kRateExponent), kMinExchangeRate, kMaxExchangeRate);
+    double base = in.needed_per_day / std::max(60.0, in.awake_per_day - in.needed_per_day);
+    // Chi non ha ancora studiato non viene schiacciato: il ritmo conta almeno 20 minuti al giorno
+    double lag = std::pow(in.needed_per_day / std::max(20.0, minutes), kRateExponent);
+    return std::clamp(base * lag, kMinExchangeRate, kMaxExchangeRate);
 }
 
 double coin_multiplier_for(double pressure) { return std::clamp(pressure, 1.0, 1.5); }

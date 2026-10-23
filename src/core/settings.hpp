@@ -16,6 +16,7 @@ struct Settings {
     bool auto_rate = true;              // tasso di cambio del meta shop calcolato dall'inflazione
     bool debug = false;                 // tasti per saltare le attese (per provare il gioco)
     bool pdf_spread = false;            // PDF in vista doppia: due pagine affiancate
+    int awake_hours = 16;               // ore da sveglio in un giorno: il tempo che lo studio si divide con lo svago
 };
 
 } // namespace st
