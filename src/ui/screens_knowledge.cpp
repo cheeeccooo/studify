@@ -284,8 +284,8 @@ void draw_placement(double now) {
         const auto& q = s.test.questions[i];
         ui::text(std::to_string(i + 1) + (q.vf ? ".  Vero o falso?" : ".  Rispondi"), x, y, 16, col::purple, true);
         y += 24;
-        // Domande e soluzioni in LaTeX, con le formule disegnate dall'app
-        y += ui::rich_text(ui::plain_math(q.text), x, y, w, 19, col::text) + 12;
+        // Domande e soluzioni in LaTeX, con le formule disegnate dall'app, su fogli color carta
+        y += ui::sheet(ui::plain_math(q.text), x, y, w, 19, ui::Sheet::Question) + 12;
         if (q.vf) {
             bool vt = s.answers[i] == 1, vf = s.answers[i] == 0;
             if (btn({x, y, 130, 40}, "VERO", !s.checked, vt ? col::blue : col::panel_hi, 17)) s.answers[i] = 1;
@@ -305,9 +305,7 @@ void draw_placement(double now) {
             }
         }
         if (s.checked) {
-            ui::text("SOLUZIONE", x, y, 15, Color{120, 170, 235, 255}, true);
-            y += 24;
-            y += ui::rich_text(ui::plain_math(q.solution), x, y, w, 18, Color{170, 200, 240, 255}) + 8;
+            y += ui::sheet(ui::plain_math(q.solution), x + 24, y, w - 24, 18, ui::Sheet::Solution, "", "SOLUZIONE") + 8;
         }
         y += 18;
         DrawLineEx({x, y - 9}, {x + w, y - 9}, 1, col::line);

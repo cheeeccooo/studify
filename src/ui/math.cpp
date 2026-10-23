@@ -760,6 +760,10 @@ std::vector<std::string> math_errors(const std::string& s) {
 }
 
 float rich_text(const std::string& s, float x, float y, float width, float size, Color c, int max_lines, bool draw) {
+    // Corsivo evidenziato e formule che non si interpretano: chiari sul fondo scuro, scuri sulla carta dei fogli
+    bool dark_ink = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b < 128;
+    const Color emph = dark_ink ? Color{150, 88, 10, c.a} : Color{245, 205, 120, c.a};
+    const Color broken = dark_ink ? Color{170, 50, 40, c.a} : Color{230, 140, 120, c.a};
     static TtfMetrics fm = read_metrics(font_file(false));
     const float text_base = size * fm.ascent / (fm.ascent - fm.descent), text_desc = size - text_base;
     const float msize = size * kMathScale, line_gap = size * 0.28f;
@@ -871,17 +875,53 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
                 float px = L.display ? lx + (avail >= p.w ? (avail - p.w) / 2 + (tw > 0 ? tw + size : 0) : 0) : lx + p.x;
                 if (!tags.empty()) draw_math(tags, x + width - tw, base, msize, c, true);
                 if (t.kind == Tk::Word) {
-                    text(t.text, px, base - text_base, size, t.emph ? Color{245, 205, 120, c.a} : c, t.bold);
+                    text(t.text, px, base - text_base, size, t.emph ? emph : c, t.bold);
                 } else if (p.m.ok) {
                     draw_math(t.text, px, base, msize, c, t.kind == Tk::Display);
                 } else { // non si interpreta: il sorgente, così com'è
-                    text((t.kind == Tk::Math ? "$" + t.text + "$" : t.text), px, base - text_base, size, Color{230, 140, 120, c.a});
+                    text((t.kind == Tk::Math ? "$" + t.text + "$" : t.text), px, base - text_base, size, broken);
                 }
             }
         }
         h += L.ascent + L.descent;
         shown++;
     }
+    return h;
+}
+
+// --- Fogli: il testo di esercizi e soluzioni su carta chiara, staccato dallo sfondo scuro dell'app
+
+namespace {
+struct SheetLook {
+    Color paper, edge, ink, accent;
+};
+SheetLook look(Sheet kind) {
+    if (kind == Sheet::Solution) return {{232, 239, 249, 255}, {178, 196, 224, 255}, {26, 32, 44, 255}, {38, 92, 178, 255}};
+    return {{247, 242, 232, 255}, {216, 205, 186, 255}, {36, 31, 29, 255}, {150, 98, 24, 255}};
+}
+} // namespace
+
+float sheet(const std::string& latex, float x, float y, float w, float size, Sheet kind, const std::string& label,
+            const std::string& header) {
+    const SheetLook L = look(kind);
+    const float padx = 20, pady = 16, badge = label.empty() ? 0 : size * 1.5f + 12;
+    float tx = x + padx + badge, tw = w - 2 * padx - badge;
+    float head_h = header.empty() ? 0 : size * 0.8f + 12;
+    float text_h = rich_text(latex, tx, 0, tw, size, L.ink, 0, false);
+    float h = pady + head_h + text_h + pady;
+    // Ombra, carta, bordo; la soluzione ha una striscia del suo colore a sinistra
+    float r = std::min(1.f, 2 * 10 / std::max(1.f, std::min(w, h)));
+    DrawRectangleRounded({x + 1, y + 4, w, h}, r, 8, Color{0, 0, 0, 90});
+    DrawRectangleRounded({x, y, w, h}, r, 8, L.paper);
+    DrawRectangleRoundedLinesEx({x, y, w, h}, r, 8, 1.5f, L.edge);
+    if (kind == Sheet::Solution) DrawRectangleRounded({x + 6, y + 10, 4, h - 20}, 1, 4, L.accent);
+    if (!label.empty()) { // la lettera della parte, in un tondo
+        float d = size * 1.5f, cx = x + padx + d / 2, cy = y + pady + head_h + d / 2 - 2;
+        DrawCircleV({cx, cy}, d / 2, Fade(L.accent, 0.16f));
+        text_center(label, cx, cy - size * 0.45f, size * 0.85f, L.accent, true);
+    }
+    if (!header.empty()) text(header, x + padx + (kind == Sheet::Solution ? 4 : 0), y + pady - 2, size * 0.8f, L.accent, true);
+    rich_text(latex, tx + (kind == Sheet::Solution && label.empty() ? 4 : 0), y + pady + head_h, tw, size, L.ink);
     return h;
 }
 

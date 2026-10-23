@@ -62,10 +62,10 @@ const std::vector<std::string>& tex_blocks(const std::string& file) {
 }
 
 // Una domanda o una soluzione, dal suo blocco LaTeX
-float draw_block(const std::string& file, int block, float x, float y, float w, float size, Color c) {
+std::string block(const std::string& file, int i) {
     const auto& blocks = tex_blocks(file);
-    if (block >= 0 && block < int(blocks.size())) return ui::rich_text(ui::plain_math(blocks[size_t(block)]), x, y + 4, w, size, c) + 8;
-    return ui::rich_text("\\emph{Trascrizione mancante: apri il PDF originale dalla libreria.}", x, y + 4, w, size, c) + 8;
+    if (i >= 0 && i < int(blocks.size())) return ui::plain_math(blocks[size_t(i)]);
+    return "\\emph{Trascrizione mancante: apri il PDF originale dalla libreria.}";
 }
 
 // Le risposte della stanza in corso (si azzerano a ogni stanza nuova)
@@ -209,13 +209,12 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     if (e.crafted) tag("ENIGMISTA", col::blue);
     if (e.figure_page > 0 && btn({area.x + area.width - pad - 200, y, 200, 34}, "GENERA GRAFICO", true, col::blue, 16)) start_figure(e);
     y += 46;
-    if (e.intro >= 0) y += draw_block(qtex, e.intro, x, y, w, 19, col::text) + 16;
-
-    float ind = e.parts.size() > 1 ? 30.f : 0.f; // le parti a), b)... rientrano; una sola no
+    // Testo comune e domande su fogli color carta; risposte e appunti sotto, nello stile dell'app
+    if (e.intro >= 0) y += ui::sheet(block(qtex, e.intro), x, y, w, 19, ui::Sheet::Question) + 16;
     for (size_t i = 0; i < e.parts.size(); ++i) {
         const ExercisePart& p = e.parts[i];
-        if (e.parts.size() > 1) ui::text(std::string(1, char('a' + i)) + ")", x, y + 4, 20, col::text, true);
-        y += draw_block(qtex, p.q, x + ind, y, w - ind, 19, col::text) + 10;
+        std::string letter = e.parts.size() > 1 ? std::string(1, char('a' + i)) : "";
+        y += ui::sheet(block(qtex, p.q), x, y, w, 19, ui::Sheet::Question, letter) + 12;
         if (p.vf) {
             int& v = q.vf[e.id][i];
             bool right = correction && part_result(q, e, i) == 1;
@@ -224,13 +223,13 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
                 if (btn({bx, y, 130, 40}, label, !correction, c, 18)) v = value;
                 if (correction && v == value) DrawRectangleRoundedLinesEx({bx, y, 130, 40}, 0.25f, 8, 3, col::text);
             };
-            vf_btn(x + ind, "VERO", 1);
-            vf_btn(x + ind + 140, "FALSO", 0);
+            vf_btn(x, "VERO", 1);
+            vf_btn(x + 140, "FALSO", 0);
             if (correction) {
                 std::string verdict = v < 0 ? "NESSUNA RISPOSTA" : right ? "GIUSTO" : "SBAGLIATO";
                 Color vc = right ? col::green : col::red;
                 Vector2 m = ui::measure(verdict, 19, true);
-                Rectangle vb{x + ind + 286, y, m.x + 32, 40};
+                Rectangle vb{x + 286, y, m.x + 32, 40};
                 DrawRectangleRounded(vb, 0.3f, 8, Fade(vc, 0.18f));
                 DrawRectangleRoundedLinesEx(vb, 0.3f, 8, 3, vc);
                 ui::text(verdict, vb.x + 16, vb.y + 10, 19, vc, true);
@@ -239,23 +238,20 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
         } else {
             ui::TextField& f = q.open[e.id][i];
             if (!correction) {
-                ui::text("Svolgilo sul quaderno. Qui, se vuoi, un appunto:", x + ind, y, 15, col::dim);
+                ui::text("Svolgilo sul quaderno. Qui, se vuoi, un appunto:", x, y, 15, col::dim);
                 y += 22;
-                y += ui::text_area({x + ind, y, w - ind, 54}, f, "Appunti (facoltativi): risultato, idea, dubbio...", 16) + 12;
+                y += ui::text_area({x, y, w, 54}, f, "Appunti (facoltativi): risultato, idea, dubbio...", 16) + 12;
             } else if (!f.text.empty()) {
-                ui::text("I tuoi appunti:", x + ind, y, 15, col::dim, true);
+                ui::text("I tuoi appunti:", x, y, 15, col::dim, true);
                 y += 20;
-                y += ui::text_wrapped(f.text, x + ind, y, w - ind, 16, col::text) + 10;
+                y += ui::text_wrapped(f.text, x, y, w, 16, col::text) + 10;
             }
         }
         if (correction) {
-            // Soluzione e spiegazione
-            float sx = x + ind;
-            DrawRectangleRounded({sx - 8, y - 4, w - 22, 4}, 1, 4, col::blue);
-            y += 8;
-            ui::text("SOLUZIONE" + std::string(p.generated ? "  (scritta dall'AI)" : ""), sx, y, 16, col::blue, true);
-            y += 24;
-            y += draw_block(stex, p.s, sx, y, w - ind, 18, Color{200, 215, 240, 255}) + 10;
+            // La soluzione, su un foglio suo, un po' rientrato sotto la domanda
+            float sx = x + 24;
+            y += ui::sheet(block(stex, p.s), sx, y, w - 24, 18, ui::Sheet::Solution, "",
+                           "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : "")) + 12;
             if (!p.vf) {
                 int& s = q.self[e.id][i];
                 ui::text("Com'è andata?", sx, y + 10, 18, col::text, true);
@@ -324,7 +320,8 @@ void draw_quiz_room(double now) {
     ui::text(std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi"), x, top + 28, 30,
              room.boss ? col::purple : col::gold, true);
     float y = top + 70;
-    y += draw_list(q, x, y, w, H - y - 420, false) + 10;
+    // Sotto l'elenco: cronometro (fino a 116, quello della prova finale), conferma (78), le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
+    y += draw_list(q, x, y, w, std::max(46.f, H - y - (10 + 116 + 78 + 152 + 126)), false) + 10;
 
     double el = room_elapsed(r, now);
     if (r.final_boss) {
@@ -377,7 +374,10 @@ void draw_quiz_correction(double now) {
     ui::text(room_title(room), x, top + 4, 18, col::dim, true);
     ui::text("Com'è andata?", x, top + 28, 30, col::gold, true);
     float y = top + 70;
-    y += draw_list(q, x, y, w, H - y - 470, true) + 12; // sotto: tempo, conferma ed emergenza, megatoken, pasto
+    // Sotto l'elenco: tempo per correggere (54), esito e istruzioni (80, più 26 per il costo delle vite), CONCLUDI (80),
+    // le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
+    float below = 12 + 54 + 80 + (room.kind == RoomKind::Lives ? 26 : 0) + 80 + 152 + 126;
+    y += draw_list(q, x, y, w, std::max(46.f, H - y - below), true) + 12;
     y += draw_correction_timer(x, y, w, now) + 10;
 
     int pending = 0, wrong = 0;
