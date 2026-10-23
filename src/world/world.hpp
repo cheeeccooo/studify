@@ -228,8 +228,8 @@ bool topic_read(const World& w, const WorldProgress& p, const std::string& topic
 //   ripasso veloce, sotto il segno si toglie. L'icona già guadagnata resta.
 enum class EvalOutcome { Passed, Review, QuickReview, Unmarked, ToStudy };
 EvalOutcome record_evaluation(const World& w, WorldProgress& p, const std::string& topic, double fraction, double now);
-// Azzera valutazione: niente segno, niente icona, niente ripasso
-void reset_evaluation(WorldProgress& p, const std::string& topic);
+// Azzera valutazione: niente segno, niente icona, niente ripasso, e la padronanza delle sue capacità riparte da capo
+void reset_evaluation(const World& w, WorldProgress& p, const std::string& topic);
 // Pagine da rileggere per un argomento da ripassare: quelle delle sue capacità deboli, o tutte
 std::vector<int> review_pages(const World& w, const WorldProgress& p, const std::string& topic);
 // Argomenti studiati (con pagine di teoria) su cui non c'è nessun esercizio che si possa fare adesso, e per cui non si

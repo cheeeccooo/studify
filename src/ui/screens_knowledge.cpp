@@ -94,7 +94,24 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp) {
         draw_eval_badge({row.x + 8, row.y + 10}, 8, tp.badge);
         tx += 22;
     }
-    std::string title = ui::ellipsize(tp.title, bx - tx - 70, 18);
+    // Quanto ci metti su questo argomento, alla tua velocità: minuti a pagina e a esercizio
+    std::string rate;
+    {
+        const WorldProgress& pr = app->progress;
+        double pages = 0, pmin = 0, exs = 0, emin = 0;
+        for (const auto& pg : app->world.pages)
+            if (pg.topic == tp.id) pages++, pmin += pg.est_minutes;
+        for (const auto& e : app->world.exercises) {
+            auto ts = exercise_topics(app->world, e);
+            if (std::find(ts.begin(), ts.end(), tp.id) != ts.end()) exs++, emin += e.est_minutes;
+        }
+        auto mins = [](double m) { return std::to_string(std::max(1, int(std::lround(m)))) + "'"; };
+        if (pages > 0) rate = mins(pmin / pages * theory_speed(pr, tp.id)) + "/pag";
+        if (exs > 0) rate += (rate.empty() ? "" : "  ") + mins(emin / exs * pr.ex_speed) + "/es";
+    }
+    float rate_w = rate.empty() ? 0 : ui::measure(rate, 14).x + 16;
+    if (!rate.empty()) ui::text(rate, bx - 96 - rate_w, row.y + 3, 14, col::dim);
+    std::string title = ui::ellipsize(tp.title, bx - tx - 104 - rate_w, 18);
     ui::text(title, tx, row.y, 18, tc);
     if (hover && title != tp.title) ui::tooltip(tp.title, row.x, row.y + row.height, tc);
     Rectangle bar{bx, row.y + 5, bw, 10};
@@ -110,7 +127,11 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp) {
     ui::text_right(right, bx - 10, row.y, 16, tp.review ? col::orange : tp.mark ? col::green : col::dim);
     if (tp.mastery >= 0) { // padronanza delle sue capacità
         Color mc = tp.mastery >= 0.7 ? col::green : tp.mastery >= 0.4 ? col::gold : col::red;
-        DrawCircleV({bx - 70 - 8, row.y + 10}, 5, mc);
+        Vector2 dot{bx - 70 - 8, row.y + 10};
+        DrawCircleV(dot, 5, mc);
+        if (hover && CheckCollisionPointCircle(GetMousePosition(), dot, 9))
+            ui::tooltip("Padronanza " + std::to_string(int(std::lround(tp.mastery * 100))) + "%: come vanno esercizi e valutazioni",
+                        dot.x - 200, row.y + row.height, mc);
     }
 }
 
@@ -222,7 +243,7 @@ void draw_topic_panel(double now) {
                                            : "CONFERMA: AZZERA";
         if (btn({x, a.y + a.height - 64, 300, 44}, label, true, stage ? col::red : col::panel_hi, 16)) {
             if (stage == stages) {
-                reset_evaluation(p, id);
+                reset_evaluation(app->world, p, id);
                 app->confirm_dir.clear();
                 save_all();
             } else {

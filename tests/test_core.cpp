@@ -1208,8 +1208,11 @@ static void test_evaluation_badges() {
     CHECK(record_evaluation(f.world, p, "t1", 0.3, now) == EvalOutcome::Review);
     CHECK(eval_badge(p, "t1") == kBadgeDiamond && p.review.count("t1"));
     // Azzera valutazione: niente segno, icona o ripasso
-    reset_evaluation(p, "t1");
+    p.mastery["c1"] = {0.65, 3, now};
+    f.world.capabilities = {{"c1", "t1", "Uno"}};
+    reset_evaluation(f.world, p, "t1");
     CHECK(eval_badge(p, "t1") == kBadgeNone && topic_mark(p, "t1") == kMarkNone && !p.review.count("t1"));
+    CHECK(!p.mastery.count("c1")); // anche la padronanza riparte da capo
     // Argomento solo dichiarato: sotto il 40% il segno si toglie, dal 40% ripasso veloce
     WorldProgress q;
     mark_topic(q, "t1", kMarkDeclared);

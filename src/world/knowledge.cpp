@@ -102,10 +102,13 @@ std::vector<std::string> topics_without_exercises(const World& w, const WorldPro
     return out;
 }
 
-void reset_evaluation(WorldProgress& p, const std::string& topic) {
+void reset_evaluation(const World& w, WorldProgress& p, const std::string& topic) {
     mark_topic(p, topic, kMarkNone);
     p.eval_badges.erase(topic);
     p.review.erase(topic);
+    // La padronanza delle sue capacità riparte da capo: viene anche dalle risposte delle valutazioni
+    for (const auto& c : w.capabilities)
+        if (c.topic == topic) p.mastery.erase(c.id);
 }
 
 double mastery_of(const WorldProgress& p, const std::string& capability) {
