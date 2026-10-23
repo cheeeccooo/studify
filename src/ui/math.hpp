@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 
 #include <raylib.h>
 
@@ -26,5 +27,7 @@ float draw_math(const std::string& latex, float x, float baseline, float size, C
 // enumerate, \\, paragrafi, \medskip, virgolette e trattini). Va a capo dentro width; una formula che non si
 // interpreta resta come sorgente. Ritorna l'altezza; con draw = false misura soltanto. max_lines > 0: poi "…".
 float rich_text(const std::string& s, float x, float y, float width, float size, Color c, int max_lines = 0, bool draw = true);
+// Le formule di un testo che MicroTeX non interpreta (per i controlli)
+std::vector<std::string> math_errors(const std::string& s);
 
 } // namespace ui

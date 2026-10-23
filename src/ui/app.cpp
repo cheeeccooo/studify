@@ -610,6 +610,7 @@ int main() {
             try {
                 std::ifstream in(fs::path(app->run_path).parent_path() / "room_ui.json");
                 if (in) app->room_ui = nlohmann::json::parse(in);
+                if (!app->room_ui.is_object()) app->room_ui = nlohmann::json::object(); // value() vuole un oggetto
             } catch (const nlohmann::json::exception&) {
             }
             // L'app era chiusa (o è caduta): quel tempo è un'uscita di emergenza, prima di far scorrere qualsiasi timer
@@ -669,6 +670,23 @@ int main() {
         app->overlay_t0 = now - 3;
         if (d == "math") {
             app->math_demo = true;
+        } else if (d == "mathcheck") { // ogni blocco LaTeX dei world: quante formule MicroTeX non interpreta
+            namespace fs = std::filesystem;
+            int blocks = 0, formulas_bad = 0;
+            for (const auto& w : fs::directory_iterator(app->root + "/worlds"))
+                for (const char* name : {"testi.tex", "soluzioni.tex"}) {
+                    std::ifstream in(w.path() / "items" / name);
+                    std::string s((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    for (size_t a = s.find("\\begin{blk}"); a != std::string::npos; a = s.find("\\begin{blk}", a + 1)) {
+                        size_t b = s.find("\\end{blk}", a);
+                        if (b == std::string::npos) break;
+                        blocks++;
+                        for (const auto& f : ui::math_errors(s.substr(a + 11, b - a - 11)))
+                            formulas_bad++, std::printf("NON SI INTERPRETA (%s): %s\n", name, f.c_str());
+                    }
+                }
+            std::printf("blocchi %d, formule che non si interpretano %d\n", blocks, formulas_bad);
+            std::fflush(stdout);
         } else if (d == "clear") {
             app->overlay = Overlay::Clear;
             app->last_clear = RoomResult{};
@@ -921,9 +939,10 @@ int main() {
                         }
                     }
                 }
-                out.push_back("Si ha \\textbf{per ogni} $x$:\\begin{itemize}\\item $\\|x\\|_\\infty \\le \\|x\\|_2$;\\item "
+                out.insert(out.begin(), "Si ha \\textbf{per ogni} $x$:\\begin{itemize}\\item $\\|x\\|_\\infty \\le \\|x\\|_2$;\\item "
                               "$\\|x\\|_2 \\le \\sqrt{n}\\,\\|x\\|_\\infty$.\\end{itemize}\\begin{align*} f(x) &= x^3 - 3x \\\\ "
-                              "f'(x) &= 3x^2 - 3 \\end{align*} e quindi \\emph{il massimo} è in $x = 1$.");
+                              "f'(x) &= 3x^2 - 3 \\end{align*} e quindi \\emph{il massimo} è in $x = 1$."
+                              "\\[ y'(t) = \\frac{3t^2}{2y(t) + 2}, \\qquad y(0) = 1. \\tag{1} \\]");
                 return out;
             }();
             float x = 40, y = 30, w = float(GetScreenWidth()) / 2 - 80;

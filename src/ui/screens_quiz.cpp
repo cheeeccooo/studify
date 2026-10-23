@@ -1,9 +1,13 @@
 // Stanze di esercizi trascritti: le domande si fanno dentro l'app. Vero/falso con i loro tasti, risposte
 // aperte scritte; alla conferma i vero/falso si correggono da soli e le aperte si autocorreggono sulla soluzione.
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <map>
 
 #include "ai/forge.hpp"
 #include "ui/app_state.hpp"
+#include "ui/math.hpp"
 
 
 namespace sapp {
@@ -23,6 +27,44 @@ const Exercise* find_ex(const std::string& id) {
 
 std::string items_pdf() { return app->world.resolve(app->world.items_pdf); }
 std::string solutions_pdf() { return app->world.resolve(app->world.solutions_pdf); }
+
+// I blocchi LaTeX da cui sono compilate le pagine di testi.pdf e soluzioni.pdf (uno per pagina, nello stesso
+// ordine): si disegnano con le formule dell'app. Si rileggono quando il file cambia (esercizi aggiunti).
+const std::vector<std::string>& tex_blocks(const std::string& pdf) {
+    struct Cached {
+        std::filesystem::file_time_type mtime;
+        std::vector<std::string> blocks;
+    };
+    static std::map<std::string, Cached> cache;
+    std::filesystem::path tex = std::filesystem::path(pdf).replace_extension(".tex");
+    std::error_code ec;
+    auto mtime = std::filesystem::last_write_time(tex, ec);
+    Cached& c = cache[tex.string()];
+    if (ec) {
+        c.blocks.clear();
+        return c.blocks;
+    }
+    if (c.mtime == mtime && !c.blocks.empty()) return c.blocks;
+    c.mtime = mtime;
+    c.blocks.clear();
+    std::ifstream in(tex);
+    std::string s((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string open = "\\begin{blk}", close = "\\end{blk}";
+    for (size_t a = s.find(open); a != std::string::npos; a = s.find(open, a)) {
+        size_t b = s.find(close, a);
+        if (b == std::string::npos) break;
+        c.blocks.push_back(s.substr(a + open.size(), b - a - open.size()));
+        a = b + close.size();
+    }
+    return c.blocks;
+}
+
+// Una domanda o una soluzione: dal suo blocco LaTeX; senza (trascrizioni vecchie), la pagina del PDF
+float draw_block(const std::string& pdf, int page, float x, float y, float w, float size, Color c) {
+    const auto& blocks = tex_blocks(pdf);
+    if (page >= 0 && page < int(blocks.size())) return ui::rich_text(blocks[size_t(page)], x, y + 4, w, size, c) + 8;
+    return ui::draw_pdf_page(pdf, page, x, y, kPageScale, w);
+}
 
 // Le risposte della stanza in corso (si azzerano a ogni stanza nuova)
 QuizState& quiz() {
@@ -165,12 +207,12 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     if (e.crafted) tag("ENIGMISTA", col::blue);
     if (e.figure_page > 0 && btn({area.x + area.width - pad - 200, y, 200, 34}, "GENERA GRAFICO", true, col::blue, 16)) start_figure(e);
     y += 46;
-    if (e.intro >= 0) y += ui::draw_pdf_page(qpdf, e.intro, x, y, kPageScale, w) + 16;
+    if (e.intro >= 0) y += draw_block(qpdf, e.intro, x, y, w, 19, col::text) + 16;
 
     for (size_t i = 0; i < e.parts.size(); ++i) {
         const ExercisePart& p = e.parts[i];
         ui::text(std::string(1, char('a' + i)) + ")", x, y + 4, 20, col::text, true);
-        y += ui::draw_pdf_page(qpdf, p.q, x + 30, y, kPageScale, w - 30) + 10;
+        y += draw_block(qpdf, p.q, x + 30, y, w - 30, 19, col::text) + 10;
         if (p.vf) {
             int& v = q.vf[e.id][i];
             bool right = correction && part_result(q, e, i) == 1;
@@ -210,7 +252,7 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
             y += 8;
             ui::text("SOLUZIONE" + std::string(p.generated ? "  (scritta dall'AI)" : ""), sx, y, 16, col::blue, true);
             y += 24;
-            y += ui::draw_pdf_page(spdf, p.s, sx, y, kPageScale, w - 30) + 10;
+            y += draw_block(spdf, p.s, sx, y, w - 30, 18, Color{200, 215, 240, 255}) + 10;
             if (!p.vf) {
                 int& s = q.self[e.id][i];
                 ui::text("Com'è andata?", sx, y + 10, 18, col::text, true);

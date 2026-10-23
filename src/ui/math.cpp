@@ -401,6 +401,7 @@ struct Token {
     std::string text; // parola, formula, etichetta dell'elenco
     bool bold = false, emph = false;
     float amount = 0; // VSpace: frazione della riga; Space: larghezza in em (0: spazio normale)
+    std::string tag;  // Display: il numero dell'equazione (\tag), disegnato a destra
     Token(Tk k, std::string t = {}, bool b = false, bool e = false, float a = 0)
         : kind(k), text(std::move(t)), bold(b), emph(e), amount(a) {}
 };
@@ -587,6 +588,20 @@ const std::vector<Token>& tokens(const std::string& s) {
     std::vector<Token> out;
     std::vector<int> lists;
     tokenize(s, out, false, false, lists);
+    // MicroTeX non conosce \tag, \notag e \nonumber: il numero si disegna a parte, a destra
+    for (Token& t : out) {
+        if (t.kind != Tk::Display && t.kind != Tk::Math) continue;
+        for (const char* cmd : {"\\tag*", "\\tag"})
+            for (size_t p = t.text.find(cmd); p != std::string::npos; p = t.text.find(cmd)) {
+                size_t i = p + std::strlen(cmd);
+                while (i < t.text.size() && t.text[i] == ' ') ++i;
+                std::string label = group(t.text, i);
+                t.tag = std::strcmp(cmd, "\\tag") == 0 ? "(" + label + ")" : label;
+                t.text.erase(p, i - p);
+            }
+        for (const char* cmd : {"\\notag", "\\nonumber"})
+            for (size_t p = t.text.find(cmd); p != std::string::npos; p = t.text.find(cmd)) t.text.erase(p, std::strlen(cmd));
+    }
     return cache.emplace(s, std::move(out)).first->second;
 }
 
@@ -605,6 +620,23 @@ struct Line {
 };
 
 } // namespace
+
+std::vector<std::string> math_errors(const std::string& s) {
+    // Per disegnare MicroTeX salta quello che non capisce; qui si interpreta in modo rigoroso, che lo segnala
+    std::vector<std::string> bad;
+    if (!ready) return bad;
+    for (const Token& t : tokens(s)) {
+        if (t.kind != Tk::Math && t.kind != Tk::Display) continue;
+        try {
+            tex::Formula base;
+            tex::TeXParser strict(false, L"", &base);
+            tex::Formula f(strict, widen(t.text));
+        } catch (const std::exception&) {
+            bad.push_back(t.text);
+        }
+    }
+    return bad;
+}
 
 float rich_text(const std::string& s, float x, float y, float width, float size, Color c, int max_lines, bool draw) {
     static TtfMetrics fm = read_metrics(font_file(false));
@@ -700,6 +732,10 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
             for (const auto& p : L.items) {
                 const Token& t = *p.tok;
                 float px = L.display ? lx + std::max(0.f, (width - L.indent - p.w) / 2) : lx + p.x;
+                if (!t.tag.empty()) {
+                    float tw = measure(t.tag, size).x;
+                    text(t.tag, x + width - tw, base - text_base, size, c);
+                }
                 if (t.kind == Tk::Word) {
                     text(t.text, px, base - text_base, size, t.emph ? Color{245, 205, 120, c.a} : c, t.bold);
                 } else if (p.m.ok) {

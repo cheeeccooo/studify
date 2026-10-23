@@ -7,6 +7,7 @@
 
 #include "save/save.hpp"
 #include "ui/app_state.hpp"
+#include "ui/math.hpp"
 
 namespace sapp {
 
@@ -41,7 +42,6 @@ void tri(Vector2 a, Vector2 b, Vector2 c, Color col) {
     DrawTriangle(a, c, b, col);
 }
 
-constexpr float kPageScale = 1.6f; // domande e soluzioni compilate: testo a 10 pt intorno ai 16 px
 
 } // namespace
 
@@ -210,10 +210,8 @@ void draw_topic_panel(double now) {
         s.error = t.ok ? "" : t.error;
     }
     {
-        // Una valutazione pronta e non ancora fatta si usa; se no (o se è di quelle vecchie, in testo semplice) se ne
-        // prepara una nuova
+        // Una valutazione pronta e non ancora fatta si usa; se no se ne prepara una nuova
         auto cached = ai::load_placement(app->world.dir, id);
-        if (cached && cached->questions_pdf.empty()) cached.reset();
         std::string label = preparing ? std::string(app->world.quick ? "L'ENIGMISTA" : "IL DEMIURGO") + " PREPARA LA VALUTAZIONE..."
                                       : "VALUTA CONOSCENZE";
         bool ok = !preparing && (cached || !app->claude_version.empty()) && !app->placement_job.valid();
@@ -283,9 +281,8 @@ void draw_placement(double now) {
         const auto& q = s.test.questions[i];
         ui::text(std::to_string(i + 1) + (q.vf ? ".  Vero o falso?" : ".  Rispondi"), x, y, 16, col::purple, true);
         y += 24;
-        // Domande e soluzioni compilate in LaTeX (le valutazioni vecchie sono in testo semplice)
-        if (!s.test.questions_pdf.empty()) y += ui::draw_pdf_page(s.test.questions_pdf, int(i), x, y, kPageScale, w) + 10;
-        else y += ui::text_wrapped(ui::plain_math(q.text), x, y, w, 18, col::text) + 10;
+        // Domande e soluzioni in LaTeX, con le formule disegnate dall'app
+        y += ui::rich_text(ui::plain_math(q.text), x, y, w, 19, col::text) + 12;
         if (q.vf) {
             bool vt = s.answers[i] == 1, vf = s.answers[i] == 0;
             if (btn({x, y, 130, 40}, "VERO", !s.checked, vt ? col::blue : col::panel_hi, 17)) s.answers[i] = 1;
@@ -305,13 +302,9 @@ void draw_placement(double now) {
             }
         }
         if (s.checked) {
-            if (!s.test.solutions_pdf.empty()) {
-                ui::text("SOLUZIONE", x, y, 15, Color{120, 170, 235, 255}, true);
-                y += 22;
-                y += ui::draw_pdf_page(s.test.solutions_pdf, int(i), x, y, kPageScale, w) + 8;
-            } else {
-                y += ui::text_wrapped("SOLUZIONE  ·  " + ui::plain_math(q.solution), x, y, w, 16, Color{120, 170, 235, 255}) + 8;
-            }
+            ui::text("SOLUZIONE", x, y, 15, Color{120, 170, 235, 255}, true);
+            y += 24;
+            y += ui::rich_text(ui::plain_math(q.solution), x, y, w, 18, Color{170, 200, 240, 255}) + 8;
         }
         y += 18;
         DrawLineEx({x, y - 9}, {x + w, y - 9}, 1, col::line);
