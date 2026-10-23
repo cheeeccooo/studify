@@ -220,7 +220,7 @@ Ogni piano è fatto di **strade separate**: 10 strati da sinistra a destra. Si p
 ### 4.5 Uscita di emergenza
 
 - Pausa gratuita che congela tutti i timer, per un massimo di **5 minuti**. Se non si torna entro 5 minuti, la run è persa.
-- Al più **3 uscite di emergenza di fila** senza una stanza completata in mezzo: alla terza il tasto si spegne (opaco, non cliccabile). Una stanza completata azzera la serie.
+- Al più **3 uscite di emergenza di fila** senza una stanza completata in mezzo. Il tasto dice quante ne **restano** (3/3 all'inizio, come l'uscita pasto); a 0/3 si spegne (opaco, non cliccabile). Una stanza completata le ricarica tutte.
 - **Chiudere l'app, un crash, un blackout o il computer in stop contano come un'uscita di emergenza**, cominciata quando l'app ha dato l'ultimo segno di vita (lo salva ogni 5 secondi, e alla chiusura): al ritorno la serie sale, i tempi sono rimasti fermi da quel momento e si trova la schermata dell'emergenza, con un avviso. Più di 5 minuti di assenza fanno perdere la run, come un'emergenza non chiusa in tempo; con la serie già a 3, chiudere l'app fa perdere la run. Un'assenza di pochi secondi (riavvio veloce) non conta. Durante un break l'assenza non conta: il tempo del break scorre comunque.
 - **Al ritorno tutto riprende com'era**: la run (salvata con timestamp a ogni evento e ogni 5 secondi) e anche quello che si stava facendo nella stanza, salvato a parte in `save/room_ui.json`: la pagina del PDF, l'esercizio aperto, le risposte vero/falso, gli appunti, l'autocorrezione già segnata.
 

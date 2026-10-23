@@ -800,8 +800,9 @@ int main() {
             const Run& ar = app->game.run;
             if (ar.phase == Phase::Lost) show_toast("Run persa: " + ar.end_reason, 8);
             else
-                show_toast("L'app era chiusa (o il computer in stop): conta come uscita di emergenza " + std::to_string(ar.emergency_streak) +
-                               "/" + std::to_string(kEmergencyStreakLimit) + ". I tempi erano fermi: torna quando sei pronto.",
+                show_toast("L'app era chiusa (o il computer in stop): conta come un'uscita di emergenza, ne restano " +
+                               std::to_string(kEmergencyStreakLimit - ar.emergency_streak) + "/" + std::to_string(kEmergencyStreakLimit) +
+                               ". I tempi erano fermi: torna quando sei pronto.",
                            8);
         }
         // Un salto nel tempo con l'app aperta (computer in stop, finestra congelata): stessa regola della chiusura

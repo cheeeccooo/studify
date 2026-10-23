@@ -67,7 +67,9 @@ void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, 
     Rectangle b = stacked ? Rectangle{x, y + 54, w, 44} : Rectangle{W / 2 + 10, y, 320, 48};
     // Finite le uscite di fila il tasto si spegne: a quel punto anche chiudere l'app fa perdere la run
     bool left = r.emergency_streak < kEmergencyStreakLimit;
-    std::string em = "USCITA DI EMERGENZA (" + std::to_string(r.emergency_streak) + "/" + std::to_string(kEmergencyStreakLimit) + ")";
+    // Come l'uscita pasto: quante ne restano (3/3 all'inizio, 0/3 quando sono finite)
+    std::string em = "USCITA DI EMERGENZA (" + std::to_string(kEmergencyStreakLimit - r.emergency_streak) + "/" +
+                     std::to_string(kEmergencyStreakLimit) + ")";
     if (btn(a, em, left, col::orange, stacked ? 17 : 19)) {
         emergency(app->game, now);
         if (r.phase == Phase::Lost) PlaySound(app->snd.death);
@@ -771,9 +773,10 @@ void draw_emergency(double now, float top) {
     ui::text_center("USCITA DI EMERGENZA", cx, top + 10, 34, col::orange, true);
     ui::text_center(ui::fmt_left(left), cx, top + 56, 120, col::orange, true);
     ui::text_center("Tutto è in pausa. Se non torni entro il tempo, la run è persa.", cx, top + 190, 20, col::dim);
-    ui::text_center("Uscite di fila: " + std::to_string(r.emergency_streak) + "/" + std::to_string(kEmergencyStreakLimit) +
+    ui::text_center("Uscite di emergenza rimaste: " + std::to_string(kEmergencyStreakLimit - r.emergency_streak) + "/" +
+                        std::to_string(kEmergencyStreakLimit) +
                         (r.emergency_streak >= kEmergencyStreakLimit ? "  ·  finite: se chiudi l'app adesso la run è persa"
-                                                                     : "  ·  anche chiudere l'app conta come un'uscita"),
+                                                                     : "  ·  anche chiudere l'app ne usa una"),
                     cx, top + 218, 20, r.emergency_streak >= kEmergencyStreakLimit ? col::red : col::dim);
     if (btn({cx - 200, top + 262, 400, 80}, "RIPRENDI", true, col::green, 30) || enter_pressed()) {
         resume_from_emergency(app->game, now);
