@@ -157,7 +157,7 @@ constexpr double kTopicPrior = 1.0;     // "stanze" di fiducia nella velocità g
 // Peso di un campione: più recente pesa di più, e una stanza brevissima conta meno
 double sample_weight(const WorldProgress& p, size_t i) {
     double age = double(p.theory_samples.size() - 1 - i);
-    return std::pow(kRecency, age) * std::clamp(p.theory_samples[i].minutes / 20.0, 0.25, 1.5);
+    return std::pow(kRecency, age) * std::clamp(p.theory_samples[i].minutes / 20.0, 0.25, 1.5) * p.theory_samples[i].weight;
 }
 
 double general_speed(const WorldProgress& p) {
@@ -173,7 +173,7 @@ double general_speed(const WorldProgress& p) {
         sum += w * std::log(p.theory_samples[i].ratio);
         weights += w;
     }
-    return std::exp(sum / weights);
+    return weights > 0 ? std::exp(sum / weights) : 1.0; // tutte le stanze escluse: niente da misurare
 }
 
 } // namespace
@@ -204,7 +204,7 @@ double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to
     return sum;
 }
 
-void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes) {
+void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes, double weight, const std::string& room) {
     double raw = 0;
     TheorySample s;
     for (int i = std::max(0, from); i < to && i < int(w.pages.size()); ++i) {
@@ -215,8 +215,25 @@ void update_speed(const World& w, WorldProgress& p, int from, int to, double act
     for (auto& [t, m] : s.topics) m /= raw;
     s.ratio = std::clamp(actual_minutes / raw, 0.25, 4.0);
     s.minutes = actual_minutes;
+    s.weight = std::clamp(weight, 0.0, 1.0);
+    s.room = room;
+    // Una stanza esclusa resta solo finché è l'ultima (dal riepilogo si può ancora farla contare): poi non serve più
+    p.theory_samples.erase(std::remove_if(p.theory_samples.begin(), p.theory_samples.end(), [](const TheorySample& t) { return t.weight <= 0; }),
+                           p.theory_samples.end());
     p.theory_samples.push_back(s);
     if (p.theory_samples.size() > kTheorySamples) p.theory_samples.erase(p.theory_samples.begin());
+}
+
+void set_room_rate_weight(WorldProgress& p, const std::string& room, double weight) {
+    if (room.empty()) return;
+    weight = std::clamp(weight, 0.0, 1.0);
+    for (auto& s : p.theory_samples)
+        if (s.room == room) s.weight = weight;
+    LastRate& l = p.last_rate;
+    if (l.room != room) return;
+    l.weight = weight;
+    if (l.ex) p.ex_speed = std::clamp(l.ex_before * (1 + l.ex_alpha * weight * (l.ex_ratio - 1)), 0.3, 4.0);
+    if (l.corr) p.correction_speed = std::clamp(l.corr_before + l.corr_alpha * weight * (l.corr_ratio - l.corr_before), 0.05, 3.0);
 }
 
 std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p) {

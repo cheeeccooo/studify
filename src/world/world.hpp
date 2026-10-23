@@ -121,6 +121,21 @@ struct TheorySample {
     double ratio = 1;    // minuti reali / minuti stimati dal Demiurgo (senza correzioni)
     double minutes = 0;  // minuti reali
     std::map<std::string, double> topics; // argomento -> quota della stanza (0..1)
+    double weight = 1;   // quanto conta per la velocità: 1, poco (kRateLow) o niente (stanza di ripasso, lettura veloce)
+    std::string room;    // la stanza da cui viene ("seed_stanza"), per cambiarne il peso dal riepilogo
+};
+
+// Quanto conta una stanza per le velocità personali: lo sceglie lo studente (una stanza letta di corsa non deve
+// sballare tutto); le stanze di ripasso partono da zero
+inline constexpr double kRateFull = 1.0, kRateLow = 0.15, kRateNone = 0.0;
+
+// L'ultima stanza di esercizi: le velocità di prima e le misure, per ricalcolarle se cambia quanto conta
+struct LastRate {
+    std::string room;
+    double weight = 1;
+    bool ex = false, corr = false;
+    double ex_before = 1, ex_ratio = 1, ex_alpha = 0;
+    double corr_before = 0.5, corr_ratio = 1, corr_alpha = 0;
 };
 
 // Un argomento si può segnare come già studiato (dichiarato) o verificarlo con la valutazione delle conoscenze.
@@ -146,6 +161,7 @@ struct WorldProgress {
     // Autocorrezione: tempo usato davvero / tempo largo concesso (exercise_correction_minutes). Parte da 0,5:
     // il tempo concesso è largo apposta.
     double correction_speed = 0.5;
+    LastRate last_rate;
     bool demiurge_defeated = false; // platino
     // Modello delle conoscenze
     std::map<std::string, int> topic_marks;      // argomento -> TopicMark
@@ -175,7 +191,11 @@ double exercise_correction_minutes(const Exercise& e);
 // Minuti stimati per le pagine [from, to), corretti con la velocità personale.
 double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to);
 // Registra una stanza di teoria: actual_minutes reali per le pagine [from, to).
-void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes);
+void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes, double weight = kRateFull,
+                  const std::string& room = "");
+// Cambia quanto conta una stanza già chiusa (dal riepilogo): il campione di teoria, o le velocità degli esercizi e
+// della correzione se è l'ultima stanza di esercizi
+void set_room_rate_weight(WorldProgress& p, const std::string& room, double weight);
 
 struct TopicProgress {
     std::string id;

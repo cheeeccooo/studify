@@ -130,13 +130,17 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"theory_samples", [&] {
                        json a = json::array();
                        for (const auto& s : p.theory_samples)
-                           a.push_back({{"ratio", s.ratio}, {"minutes", s.minutes}, {"topics", s.topics}});
+                           a.push_back({{"ratio", s.ratio}, {"minutes", s.minutes}, {"topics", s.topics}, {"weight", s.weight}, {"room", s.room}});
                        return a;
                    }()},
                   {"exercises", p.exercises},
                   {"ex_speed", p.ex_speed},
                   {"ex_rooms", p.ex_rooms},
                   {"correction_speed", p.correction_speed},
+                  {"last_rate", {{"room", p.last_rate.room}, {"weight", p.last_rate.weight}, {"ex", p.last_rate.ex},
+                                 {"corr", p.last_rate.corr}, {"ex_before", p.last_rate.ex_before}, {"ex_ratio", p.last_rate.ex_ratio},
+                                 {"ex_alpha", p.last_rate.ex_alpha}, {"corr_before", p.last_rate.corr_before},
+                                 {"corr_ratio", p.last_rate.corr_ratio}, {"corr_alpha", p.last_rate.corr_alpha}}},
                   {"demiurge_defeated", p.demiurge_defeated},
                   {"topic_marks", p.topic_marks},
                   {"eval_badges", p.eval_badges},
@@ -159,11 +163,18 @@ WorldProgress load_progress(const std::string& world_dir) {
     else // salvataggi di prima: una velocità diversa da 1 è stata misurata
         for (size_t d = 0; d < 5; ++d) p.speed_minutes[d] = p.speed[d] != 1.0 ? 1.0 : 0.0;
     for (const auto& s : j->value("theory_samples", json::array()))
-        p.theory_samples.push_back({s.value("ratio", 1.0), s.value("minutes", 0.0), s.value("topics", std::map<std::string, double>{})});
+        p.theory_samples.push_back({s.value("ratio", 1.0), s.value("minutes", 0.0), s.value("topics", std::map<std::string, double>{}),
+                                    s.value("weight", 1.0), s.value("room", std::string())});
     p.exercises = j->value("exercises", std::map<std::string, bool>{});
     p.ex_speed = j->value("ex_speed", 1.0);
     p.ex_rooms = j->value("ex_rooms", 0);
     p.correction_speed = j->value("correction_speed", 0.5);
+    if (j->contains("last_rate")) {
+        const json& l = (*j)["last_rate"];
+        p.last_rate = {l.value("room", std::string()), l.value("weight", 1.0), l.value("ex", false), l.value("corr", false),
+                       l.value("ex_before", 1.0), l.value("ex_ratio", 1.0), l.value("ex_alpha", 0.0),
+                       l.value("corr_before", 0.5), l.value("corr_ratio", 1.0), l.value("corr_alpha", 0.0)};
+    }
     p.demiurge_defeated = j->value("demiurge_defeated", false);
     p.topic_marks = j->value("topic_marks", std::map<std::string, int>{});
     p.eval_badges = j->value("eval_badges", std::map<std::string, int>{});
@@ -200,7 +211,7 @@ void save_run(const std::string& path, const Run& r) {
         {"est_minutes", r.room.est_minutes}, {"hidden_seconds", r.room.hidden_seconds},
         {"calibration", r.room.calibration}, {"clock", timer_to_json(r.room.clock)},
         {"halves_lost", r.room.halves_lost}, {"revealed", r.room.revealed}, {"damage", r.room.damage},
-        {"points", r.room.points}, {"hardcore", r.room.hardcore}, {"review_topic", r.room.review_topic},
+        {"points", r.room.points}, {"hardcore", r.room.hardcore}, {"review_topic", r.room.review_topic}, {"rate_weight", r.room.rate_weight},
         {"correction_start", r.room.correction_start}, {"correction_seconds", r.room.correction_seconds},
         {"correction_paused", r.room.correction_paused},
     };
@@ -380,6 +391,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.room.points = room.value("points", std::vector<int>{});
     r.room.hardcore = room.value("hardcore", false);
     r.room.review_topic = room.value("review_topic", std::string());
+    r.room.rate_weight = room.value("rate_weight", 1.0);
     r.room.correction_start = room.value("correction_start", 0.0);
     r.room.correction_paused = room.value("correction_paused", 0.0);
     r.room.correction_seconds = room.value("correction_seconds", 0.0);

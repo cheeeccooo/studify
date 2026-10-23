@@ -751,6 +751,9 @@ int main() {
             app->last_clear.score_gain = 20.6;
             app->last_clear.tokens = 2;
             app->last_clear.megatoken = true;
+            app->last_clear.room = "demo_1"; // ha misurato una velocità: c'è lo switch
+            app->last_clear.measured = true;
+            app->last_clear.rate_weight = kRateLow;
             spawn_confetti(180);
         } else if (d == "death") {
             app->overlay = Overlay::Death;

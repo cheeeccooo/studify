@@ -94,6 +94,8 @@ struct QuizState {
     int current = 0; // esercizio mostrato
     float scroll = 0;
     float content_h = 0;
+    float list_scroll = 0; // l'elenco degli esercizi nella colonna
+    int list_follow = -1;  // l'esercizio che l'elenco ha già portato in vista
     std::map<std::string, std::vector<int>> vf;   // -1 senza risposta, 0 falso, 1 vero
     std::map<std::string, std::vector<ui::TextField>> open;
     std::map<std::string, std::vector<int>> self; // risposte aperte: -1 da valutare, 0 sbagliata, 1 giusta
@@ -153,6 +155,7 @@ struct App {
     std::future<ai::PlacementTest> placement_job;
     PlacementState placement;
     HistoryState history;
+    bool rate_switch_in_hud = false; // lo switch delle velocità non sta accanto al cartellino della stanza
     bool absence_notice = false;
     bool math_demo = false; // STUDIFY_DEMO=math
     // Cosa si stava facendo nella stanza (pagina del PDF, risposte, appunti, autocorrezione): salvato a parte in

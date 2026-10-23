@@ -1573,14 +1573,47 @@ static void test_progress_roundtrip() {
     p.mastery["c2"] = {0.3, 2, 456};
     p.ex_stats["e1"] = {3, 2, 789};
     p.eval_badges["t1"] = kBadgeDiamond;
-    p.theory_samples.push_back({1.5, 30, {{"t1", 1.0}}});
+    p.theory_samples.push_back({1.5, 30, {{"t1", 1.0}}, 0.15, "7_3"});
     save_progress(dir, p);
     WorldProgress q = load_progress(dir);
     CHECK(q.mastery.size() == 2 && near(q.mastery["c1"].score, 0.8) && q.mastery["c2"].attempts == 2);
     CHECK(q.ex_stats.size() == 1 && q.ex_stats["e1"].streak == 2);
     CHECK(q.eval_badges["t1"] == kBadgeDiamond);
     CHECK(q.theory_samples.size() == 1 && near(q.theory_samples[0].ratio, 1.5) && near(q.theory_samples[0].topics["t1"], 1));
+    CHECK(near(q.theory_samples[0].weight, 0.15) && q.theory_samples[0].room == "7_3");
     std::filesystem::remove_all(dir);
+}
+
+// Quanto conta una stanza per le velocità: una lettura di corsa esclusa non sposta niente, una "poco" sposta poco, e
+// dal riepilogo si cambia a posteriori (anche per gli esercizi, dalle velocità di prima)
+static void test_room_rate_weight() {
+    World w;
+    for (int i = 0; i < 10; ++i) w.pages.push_back({"a.pdf", i + 1, "t1", 2, 6.0, {}, ""});
+    WorldProgress p;
+    for (int k = 0; k < 4; ++k) update_speed(w, p, 0, 2, 12.0, kRateFull, "r" + std::to_string(k)); // a velocità 1
+    CHECK(near(theory_speed(p, "t1"), 1.0));
+    update_speed(w, p, 2, 4, 1.0, kRateNone, "veloce"); // 12 minuti stimati letti in 1
+    CHECK(near(theory_speed(p, "t1"), 1.0));
+    set_room_rate_weight(p, "veloce", kRateLow);
+    double low = theory_speed(p, "t1");
+    CHECK(low < 1.0 && low > 0.85);
+    set_room_rate_weight(p, "veloce", kRateFull);
+    CHECK(theory_speed(p, "t1") < low);
+    update_speed(w, p, 4, 6, 12.0, kRateNone, "dopo"); // una esclusa più vecchia, non più l'ultima, se ne va
+    CHECK(p.theory_samples.size() == 6 && p.theory_samples.back().room == "dopo");
+    update_speed(w, p, 6, 8, 12.0, kRateFull, "altra");
+    CHECK(p.theory_samples.size() == 6 && p.theory_samples[4].room == "veloce");
+
+    // Esercizi: la stanza misura un rapporto 2 sulla velocità 1; contata per intero si va verso 2, esclusa si resta a 1
+    WorldProgress e;
+    e.ex_speed = 1.0;
+    e.last_rate = {"es", 1.0, true, false, 1.0, 2.0, 0.3, 0.5, 1.0, 0.0};
+    set_room_rate_weight(e, "es", kRateFull);
+    CHECK(near(e.ex_speed, 1.3));
+    set_room_rate_weight(e, "es", kRateNone);
+    CHECK(near(e.ex_speed, 1.0));
+    set_room_rate_weight(e, "altra", kRateFull); // non è l'ultima stanza di esercizi: niente
+    CHECK(near(e.ex_speed, 1.0));
 }
 
 // Una run appena avviata si lascia senza perderla finché non si è scelto il primo nodo; poi solo abbandonandola
@@ -1804,6 +1837,7 @@ int main() {
     test_transcription_blocks_paths();
     test_history_roundtrip();
     test_leave_unstarted_run();
+    test_room_rate_weight();
     test_topic_unlock_and_missing_exercises();
     test_meal_break();
     test_pause_during_correction();

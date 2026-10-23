@@ -132,38 +132,55 @@ int exercise_result(QuizState& q, const Exercise& e) {
 // Colonna con l'elenco degli esercizi: clic per mostrarne uno
 float draw_list(QuizState& q, float x, float y, float w, float max_h, bool correction) {
     Run& r = app->game.run;
-    float row = 46;
-    float h = std::min(max_h, row * float(r.room.exercises.size()));
+    float row = 46, total = row * float(r.room.exercises.size());
+    // Al più max_h (ma almeno una riga): il resto si scorre con la rotella, e l'esercizio aperto resta in vista
+    float h = std::min(std::max(max_h, row), total);
+    Rectangle area{x, y, w, h};
+    bool over = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area);
+    if (over) q.list_scroll -= GetMouseWheelMove() * row;
+    if (q.current != q.list_follow) {
+        q.list_follow = q.current;
+        float cy = row * float(q.current);
+        if (cy < q.list_scroll) q.list_scroll = cy;
+        if (cy + row > q.list_scroll + h) q.list_scroll = cy + row - h;
+    }
+    q.list_scroll = std::clamp(q.list_scroll, 0.f, std::max(0.f, total - h));
+    ui::clip_begin(int(x), int(y), int(w), int(h));
     for (size_t i = 0; i < r.room.exercises.size(); ++i) {
-        float ry = y + float(i) * row;
-        if (ry + row - 6 > y + h + 1) break;
+        float ry = y + float(i) * row - q.list_scroll;
+        if (ry + row < y || ry > y + h) continue;
         const Exercise* e = find_ex(r.room.exercises[i]);
         if (!e) continue;
         Rectangle rr{x, ry, w, row - 6};
         bool sel = int(i) == q.current;
-        bool hover = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), rr);
+        bool hover = over && CheckCollisionPointRec(GetMousePosition(), rr);
         DrawRectangleRounded(rr, 0.2f, 6, sel ? col::panel_hi : hover ? Fade(col::panel_hi, 0.6f) : col::panel);
         if (sel) DrawRectangleRounded({rr.x, rr.y, 4, rr.height}, 1, 4, col::gold);
-        ui::clip_begin(int(x + 12), int(ry), int(w - 60), int(row));
+        ui::clip_begin(int(x + 12), int(std::max(ry, y)), int(w - 60), int(std::min(row, y + h - std::max(ry, y))));
         std::string label = std::to_string(i + 1) + ". " + (e->label.empty() ? "Esercizio" : e->label);
         ui::text(label, x + 14, ry + 11, 17, col::text, sel);
         ui::clip_end();
-        // A destra: risposte date, o l'esito dopo la correzione
-        std::string badge;
-        Color bc = col::dim;
+        // A destra: risposte date, o l'esito dopo la correzione (spunta o croce)
         if (correction) {
             int res = exercise_result(q, *e);
-            badge = res < 0 ? "?" : res ? "V" : "X";
-            bc = res < 0 ? col::orange : res ? col::green : col::red;
+            if (res < 0) ui::text_right("?", x + w - 14, ry + 11, 18, col::orange, true);
+            else if (res) ui::draw_check(x + w - 22, ry + (row - 6) / 2, 18, col::green);
+            else ui::draw_cross(x + w - 22, ry + (row - 6) / 2, 18, col::red);
         } else {
-            badge = std::to_string(answered(q, *e)) + "/" + std::to_string(e->parts.size());
-            bc = answered(q, *e) == int(e->parts.size()) ? col::green : col::dim;
+            std::string badge = std::to_string(answered(q, *e)) + "/" + std::to_string(e->parts.size());
+            Color bc = answered(q, *e) == int(e->parts.size()) ? col::green : col::dim;
+            ui::text_right(badge, x + w - 12, ry + 11, 17, bc, true);
         }
-        ui::text_right(badge, x + w - 12, ry + 11, 17, bc, true);
         if (hover) {
             ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
             if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) q.current = int(i), q.scroll = 0;
         }
+    }
+    ui::clip_end();
+    // Barra di scorrimento, nello spazio tra la colonna e il pannello
+    if (total > h) {
+        float th = std::max(24.f, h * h / total), ty = y + (h - th) * (q.list_scroll / std::max(1.f, total - h));
+        DrawRectangleRounded({x + w + 5, ty, 4, th}, 1, 4, Fade(col::text, 0.35f));
     }
     return h;
 }

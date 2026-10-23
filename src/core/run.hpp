@@ -73,6 +73,7 @@ struct Room {
     bool hardcore = false; // meno tempo (o un cuore intero per errore), più premi
     std::vector<int> points; // boss finale: punti di ogni quesito
     std::string review_topic;      // teoria: stanza di ripasso di questo argomento (non sposta il segno di lettura)
+    double rate_weight = 1;        // quanto conta per le velocità personali (kRateFull/Low/None); il ripasso parte da 0
     double correction_start = 0;   // inizio dell'autocorrezione (orario assoluto; si sposta in avanti dopo una pausa)
     double correction_paused = 0;  // >0: autocorrezione in pausa (emergenza, megatoken, pasto) da quest'istante
     double correction_seconds = 0; // tempo ragionevole per correggere (0: senza limite)
@@ -195,6 +196,9 @@ struct Event {
 
 struct RoomResult {
     RoomKind kind = RoomKind::Theory;
+    std::string room;           // "seed_stanza": per cambiare dal riepilogo quanto conta per le velocità
+    double rate_weight = 1;
+    bool measured = false;      // la stanza ha misurato una velocità (teoria o esercizi)
     bool boss = false;
     bool needs_correction = false; // esercizi: prima dei premi c'è l'autocorrezione
     int questions = 0, correct = 0;

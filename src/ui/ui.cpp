@@ -210,6 +210,20 @@ static Vector2 g_tip_at{};
 static Color g_tip_color{};
 static float g_tip_size = 16;
 
+void draw_check(float cx, float cy, float size, Color c) {
+    float t = std::max(2.f, size * 0.16f), s = size / 2;
+    Vector2 a{cx - s * 0.85f, cy + s * 0.05f}, b{cx - s * 0.25f, cy + s * 0.65f}, d{cx + s * 0.9f, cy - s * 0.7f};
+    DrawLineEx(a, b, t, c);
+    DrawLineEx(b, d, t, c);
+    DrawCircleV(b, t / 2, c); // giunto arrotondato
+}
+
+void draw_cross(float cx, float cy, float size, Color c) {
+    float t = std::max(2.f, size * 0.16f), s = size * 0.36f;
+    DrawLineEx({cx - s, cy - s}, {cx + s, cy + s}, t, c);
+    DrawLineEx({cx - s, cy + s}, {cx + s, cy - s}, t, c);
+}
+
 void tooltip(const std::string& s, float x, float y, Color c, float size) {
     g_tip = s, g_tip_at = {x, y}, g_tip_color = c, g_tip_size = size;
 }

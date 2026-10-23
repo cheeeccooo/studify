@@ -15,6 +15,45 @@ namespace sapp {
 
 // ---------------------------------------------------------------- run
 
+// Quanto conta una stanza per le velocità personali: tre posizioni (CONTA, POCO, NO). always: anche quando l'input
+// dell'interfaccia è sospeso (sopra il riepilogo). Ritorna true se si è cambiato.
+constexpr float kRateSwitchW = 198;
+bool rate_switch(float x, float y, double& weight, bool always = false) {
+    static const char* labels[3] = {"CONTA", "POCO", "NO"};
+    static const double values[3] = {kRateFull, kRateLow, kRateNone};
+    static const Color colors[3] = {col::green, col::orange, col::red};
+    const float sw = kRateSwitchW / 3, sh = 28;
+    bool live = always || ui::input_enabled();
+    Rectangle all{x, y, kRateSwitchW, sh};
+    DrawRectangleRounded(all, 0.5f, 8, col::panel);
+    bool changed = false;
+    for (int i = 0; i < 3; ++i) {
+        Rectangle b{x + float(i) * sw, y, sw, sh};
+        bool on = std::fabs(weight - values[i]) < 1e-6;
+        bool hover = live && CheckCollisionPointRec(GetMousePosition(), b);
+        if (on) DrawRectangleRounded(b, 0.5f, 8, colors[i]);
+        else if (hover) DrawRectangleRounded(b, 0.5f, 8, col::panel_hi);
+        ui::text_center(labels[i], b.x + sw / 2, b.y + 7, 14, on ? Color{24, 18, 20, 255} : col::dim, true);
+        if (hover) {
+            ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !on) weight = values[i], changed = true;
+        }
+    }
+    DrawRectangleRoundedLinesEx(all, 0.5f, 8, 1.5f, col::line);
+    if (live && CheckCollisionPointRec(GetMousePosition(), all))
+        ui::tooltip("Quanto conta questa stanza per le tue velocità (pagine, esercizi, correzione): CONTA per intero, POCO al 15%, "
+                    "NO per niente. Il tempo studiato conta sempre.",
+                    x, y + sh + 8, col::text, 15);
+    return changed;
+}
+
+// Lo switch durante la stanza, con la sua etichetta sopra; lo cambia nella stanza in corso
+void room_rate_switch(float x, float y) {
+    Room& room = app->game.run.room;
+    ui::text(room.review_topic.empty() ? "CONTA PER LE VELOCITÀ" : "RIPASSO: CONTA PER LE VELOCITÀ?", x, y - 2, 13, col::dim, true);
+    if (rate_switch(x, y + 16, room.rate_weight)) save_all();
+}
+
 void draw_hud(double now) {
     const Run& r = app->game.run;
     float W = float(GetScreenWidth());
@@ -40,6 +79,12 @@ void draw_hud(double now) {
     ui::text(std::to_string(r.coins), x, 40, 34, col::gold, true);
     if (r.keys || r.bombs) ui::text("chiavi " + std::to_string(r.keys) + "  ·  bombe " + std::to_string(r.bombs), x, 78, 15, col::dim);
     x += 150;
+    // Finestra stretta: lo switch delle velocità non sta accanto al cartellino della stanza, sta qui
+    if (app->rate_switch_in_hud && x + kRateSwitchW < W - 300) {
+        room_rate_switch(x, 24);
+        x += kRateSwitchW + 20;
+    }
+    app->rate_switch_in_hud = false;
     // L'attivo si usa dentro le stanze: lì il tasto sta qui in alto
     if (!r.active.empty() && (r.phase == Phase::Room) && x + 180 < W - 200) draw_active_button({x, 26, 180, 60}, now);
 
@@ -309,6 +354,14 @@ float draw_room_banner(float x, float w, const std::string& title_in) {
     ui::text(title, bx + 56, y + (h - m.y) / 2, 30, c, true);
     draw_room_symbol(sym, {bx + 56 + m.x + 28, y + h / 2}, 10);
     if (room.hardcore) draw_hardcore_badge(bx + 56 + m.x + 56, y + 14);
+    // Quanto conta la stanza per le velocità: accanto al cartellino, dove c'è posto (o in alto, dopo i coins)
+    const Run& rr = app->game.run;
+    if ((rr.phase == Phase::Room || rr.phase == Phase::Correction) && !rr.final_boss) {
+        float need = kRateSwitchW + 24;
+        if (bx - x >= need) room_rate_switch(x + 4, y);
+        else if (x + w - (bx + bw) >= need) room_rate_switch(x + w - kRateSwitchW - 4, y);
+        else app->rate_switch_in_hud = true;
+    }
     return y + h + 10;
 }
 
@@ -353,8 +406,10 @@ float draw_exercise_list(float x, float y, float w, float max_h, bool correction
         ui::clip_end();
         if (correction) {
             int& m = app->marks[i];
-            if (btn({x + w - 92, ry + 10, 40, 38}, "V", true, m == 1 ? col::green : col::panel_hi, 18)) m = 1;
-            if (btn({x + w - 46, ry + 10, 40, 38}, "X", true, m == 0 ? col::red : col::panel_hi, 18)) m = 0;
+            if (btn({x + w - 92, ry + 10, 40, 38}, "", true, m == 1 ? col::green : col::panel_hi, 18)) m = 1;
+            if (btn({x + w - 46, ry + 10, 40, 38}, "", true, m == 0 ? col::red : col::panel_hi, 18)) m = 0;
+            ui::draw_check(x + w - 72, ry + 29, 18, m == 1 ? col::text : col::green);
+            ui::draw_cross(x + w - 26, ry + 29, 18, m == 0 ? col::text : col::red);
             if (e && (e->solution_source.empty() || e->solution_page <= 0))
                 ui::text("senza soluzione", x + 10, ry + 44, 13, col::orange);
         }
@@ -362,6 +417,11 @@ float draw_exercise_list(float x, float y, float w, float max_h, bool correction
             ui::pdf_goto(app->room_view, c.starts[i]);
     }
     ui::clip_end();
+    float total = row * float(r.room.exercises.size());
+    if (total > h) { // si scorre: la barra lo dice
+        float th = std::max(24.f, h * h / total), ty = y + (h - th) * (app->ex_scroll / std::max(1.f, total - h));
+        DrawRectangleRounded({x + w + 5, ty, 4, th}, 1, 4, Fade(col::text, 0.35f));
+    }
     return h;
 }
 
@@ -976,7 +1036,8 @@ void draw_overlay(double now) {
     float extra = app->overlay == Overlay::Clear
                       ? 38.f * float(lc.megatoken + lc.checkpoint + (lc.questions > 0) + (lc.bonus > 0) + (lc.coins > 0) +
                                      (lc.kind == RoomKind::Lives ? -1 : 0)) +
-                            (lc.loot.empty() ? 0.f : 30.f * float(std::min<size_t>(3, 1 + lc.loot.size() / 4)) + 8)
+                            (lc.loot.empty() ? 0.f : 30.f * float(std::min<size_t>(3, 1 + lc.loot.size() / 4)) + 8) +
+                            (lc.measured && !lc.room.empty() ? 50.f : 0.f)
                       : 0.f;
     Rectangle box{cx - 330, H / 2 - 210 - extra / 2, 660, 420 + extra};
 
@@ -1018,11 +1079,25 @@ void draw_overlay(double now) {
         if (!res.loot.empty()) {
             y += 4;
             ui::text_wrapped("Trovato: " + loot_text(res.loot), box.x + 70, y, box.width - 140, 19, col::green, 3);
+            y += 30.f * float(std::min<size_t>(3, 1 + res.loot.size() / 4)) + 8;
+        }
+        // Quanto conta la stanza per le velocità: si può ancora cambiare (le velocità si ricalcolano)
+        Rectangle rate{box.x + box.width - 70 - kRateSwitchW, y + 6, kRateSwitchW, 28};
+        if (res.measured && !res.room.empty()) {
+            y += 6;
+            ui::text("Conta per le velocità", box.x + 70, y + 2, 22, col::dim);
+            double w = app->last_clear.rate_weight;
+            if (rate_switch(rate.x, y, w, true)) {
+                app->last_clear.rate_weight = w;
+                set_room_rate_weight(app->progress, res.room, w);
+                save_all();
+            }
         }
         if (t > 0.8f)
             ui::text_center(res.run_completed ? "Clicca per vedere il riepilogo della run" : "Clicca o premi Invio per continuare",
                             cx, box.y + box.height - 36, 18, col::dim);
-        if (overlay_dismissed(now)) {
+        bool on_switch = res.measured && CheckCollisionPointRec(GetMousePosition(), rate); // non chiude il riepilogo
+        if (!on_switch && overlay_dismissed(now)) {
             app->overlay = Overlay::None;
             if (res.run_completed) {
                 PlaySound(app->snd.complete);

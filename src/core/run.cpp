@@ -932,6 +932,7 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
                 g.progress->review.erase(oldest);
             } else {
                 room.review_topic = oldest->first;
+                room.rate_weight = kRateNone; // un ripasso si legge di corsa: non misura la velocità
                 from = to = pages.front();
                 total = pages.back() + 1;
                 target *= 0.7; // il ripasso è più corto
@@ -1107,7 +1108,10 @@ RoomResult clear_room(Game& g, double now) {
     }
 
     res.score_gain = res.actual_seconds / 60.0;
-    update_speed(*g.world, *g.progress, room.from_page, room.to_page, res.actual_seconds / 60.0);
+    res.room = std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated);
+    res.rate_weight = room.rate_weight;
+    res.measured = true;
+    update_speed(*g.world, *g.progress, room.from_page, room.to_page, res.actual_seconds / 60.0, room.rate_weight, res.room);
     if (!room.review_topic.empty()) review_done(*g.world, *g.progress, room.review_topic); // il segno di lettura resta
     else g.progress->next_page = room.to_page;
     g.progress->rooms_cleared++;
@@ -1170,19 +1174,27 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     double est_raw = 0;
     for (const auto& id : room.exercises)
         if (const Exercise* e = find_exercise(*g.world, id)) est_raw += e->est_minutes;
+    // Si tengono le velocità di prima e le misure: dal riepilogo si può cambiare quanto conta la stanza
+    LastRate& lr = g.progress->last_rate;
+    lr = LastRate{};
+    lr.room = res.room = std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated);
+    res.rate_weight = room.rate_weight;
     if (est_raw > 0 && minutes > 0) {
-        double ratio = std::clamp(minutes / (est_raw * g.progress->ex_speed), 0.25, 4.0);
-        double alpha = g.progress->ex_rooms < kCalibrationRooms ? 0.6 : 0.3;
-        g.progress->ex_speed = std::clamp(g.progress->ex_speed * (1 + alpha * (ratio - 1)), 0.3, 4.0);
+        lr.ex = res.measured = true;
+        lr.ex_before = g.progress->ex_speed;
+        lr.ex_ratio = std::clamp(minutes / (est_raw * g.progress->ex_speed), 0.25, 4.0);
+        lr.ex_alpha = g.progress->ex_rooms < kCalibrationRooms ? 0.6 : 0.3;
     }
     g.progress->ex_rooms++;
     // Velocità di correzione: il tempo usato davvero rispetto a quello largo concesso (un'assenza lunga non conta)
     if (room.correction_seconds > 0) {
         res.correction_seconds = std::clamp(now - room.correction_start, 0.0, 3 * room.correction_seconds);
-        double ratio = std::clamp(res.correction_seconds / room.correction_seconds, 0.05, 3.0);
-        double alpha = g.progress->ex_rooms <= kCalibrationRooms ? 0.6 : 0.3;
-        g.progress->correction_speed = std::clamp(g.progress->correction_speed + alpha * (ratio - g.progress->correction_speed), 0.05, 3.0);
+        lr.corr = res.measured = true;
+        lr.corr_before = g.progress->correction_speed;
+        lr.corr_ratio = std::clamp(res.correction_seconds / room.correction_seconds, 0.05, 3.0);
+        lr.corr_alpha = g.progress->ex_rooms <= kCalibrationRooms ? 0.6 : 0.3;
     }
+    set_room_rate_weight(*g.progress, lr.room, room.rate_weight);
     // Oltre il tempo ragionevole per correggere, lo score della stanza cala
     res.correction_factor = correction_factor(r, now);
     res.score_gain *= res.correction_factor;

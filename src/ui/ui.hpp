@@ -74,6 +74,9 @@ void begin_frame();
 void set_cursor(int cursor);
 void end_frame();
 // Suggerimento disegnato sopra tutto il resto, a fine frame (se no le scritte dopo ci finiscono sopra)
+// Spunta e croce disegnate (il font non ha ✓ e ✗), centrate in (cx, cy), alte size
+void draw_check(float cx, float cy, float size, Color c);
+void draw_cross(float cx, float cy, float size, Color c);
 void tooltip(const std::string& s, float x, float y, Color c = col::text, float size = 16);
 // Navigazione da tastiera (frecce o WASD, con ripetizione tenendo premuto); mai mentre si scrive in un campo
 bool key_prev();  // sinistra, A

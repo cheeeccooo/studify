@@ -347,6 +347,7 @@ tempo_nascosto = somma dei minuti stimati dell'obiettivo
 - Obiettivo di bilanciamento: battere il tempo nel 70-75% delle stanze (*da tarare*).
 - Al **Cleared room** viene sempre mostrato qual era il tempo da battere.
 - Il limite si rivela di fatto al primo mezzo cuore perso.
+- **Quanto conta una stanza per le velocità personali** (pagine, esercizi, correzione): uno switch accanto al cartellino della stanza (o nella barra in alto, se la finestra è stretta), anche in autocorrezione, e di nuovo nel riepilogo di fine stanza: CONTA (per intero), POCO (15%), NO (niente). Le **stanze di ripasso** partono da NO: si leggono di corsa. Dal riepilogo la scelta si cambia a posteriori: il campione di teoria cambia peso, e per una stanza di esercizi le velocità si ricalcolano da quelle di prima (`last_rate`). Il tempo studiato conta sempre, per score, cronometri e ritmo.
 
 ---
 
