@@ -322,7 +322,7 @@ float draw_room_banner(float x, float w, const std::string& title = "");
 void draw_room_symbol(int kind, Vector2 c, float r); // 1 libro, 2 orologio, 3 cuore
 void prepare_exercise_pdfs(); // testi e soluzioni della stanza in corso
 void announce_review(const RoomResult& res); // avvisa degli argomenti tornati da ripassare
-float draw_exam_clock(float x, float y, float w, double elapsed); // boss finale: il tempo dell'esame, ritorna l'altezza
+float draw_exam_text(float x, float y, float w); // boss finale senza prova scritta: i testi degli esercizi, ritorna l'altezza
 float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza
 void draw_gamble_panel(Rectangle a, double now); // screens_casino.cpp
 void casino_demo(const std::string& what, double now); // per gli screenshot

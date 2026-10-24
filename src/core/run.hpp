@@ -189,7 +189,7 @@ struct Run {
 };
 
 // Cosa è successo dentro update(), per suoni e animazioni.
-enum class EventType { HalfHeartLost, Death, TimeRevealed, BreakAlarm, RunLost, FloorLost, ShieldUsed };
+enum class EventType { HalfHeartLost, Death, TimeRevealed, BreakAlarm, RunLost, FloorLost, ShieldUsed, ExamOver };
 struct Event {
     EventType type;
     double value = 0;
@@ -268,9 +268,8 @@ bool can_clear(const Game& g, double now);
 void debug_skip(Game& g, double now, double seconds);
 // Autocorrezione: tempo ragionevole (dipende da quanti quesiti e parti ci sono) e fattore sullo score della stanza
 double correction_budget(const Game& g, const Room& room);
-// Boss finale (§5.5): è un esame. Il tempo della prova si vede; oltre, mezzo cuore ogni 10 minuti. Il voto (0-30,
-// dato dal Demiurgo o dall'Enigmista sull'elaborato caricato) costa mezzo cuore ogni 5 punti persi.
-constexpr double kFinalOvertimeStep = 10 * 60;
+// Boss finale (§5.5): è un esame. Il tempo della prova si vede; allo scadere la prova si consegna (ExamOver). Il voto
+// (0-30, dato dal Demiurgo o dall'Enigmista sull'elaborato caricato) costa mezzo cuore ogni 5 punti persi.
 int final_grade_halves(double grade);
 RoomResult submit_final_grade(Game& g, double now, double grade, std::vector<Event>* events = nullptr);
 double correction_factor(const Run& r, double now);

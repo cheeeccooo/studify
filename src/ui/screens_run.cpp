@@ -437,7 +437,78 @@ void draw_exercise_view(Rectangle area, const std::string& pdf, const st::pdf::C
     ui::pdf_draw(app->room_view, area);
 }
 
+// Il boss finale: la stanza della prova. Il tempo che resta, grande; accanto la prova (il PDF scritto dal Demiurgo, o i
+// testi degli esercizi se la prova non è ancora stata evocata). Allo scadere suona la sveglia e si consegna (ExamOver)
+void draw_final_room(double now) {
+    Run& r = app->game.run;
+    const Room& room = r.room;
+    prepare_exercise_pdfs();
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float sw = 340, x = 24, top = 116, w = sw - 24;
+    float ct = draw_room_banner(sw + 16, W - sw - 32);
+    Rectangle area{sw + 16, ct, W - sw - 32, H - ct - 16};
+    if (!r.final_dir.empty()) {
+        draw_exercise_view(area, app->ex_pdf, composed_of(app->ex_pdf));
+    } else {
+        static float scroll = 0, content = 0;
+        ui::panel(area, Color{30, 23, 25, 255});
+        if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area)) scroll -= GetMouseWheelMove() * 50;
+        scroll = std::clamp(scroll, 0.f, std::max(0.f, content - area.height + 40));
+        ui::clip_begin(int(area.x), int(area.y + 2), int(area.width), int(area.height - 4));
+        content = draw_exam_text(area.x + 22, area.y + 18 - scroll, area.width - 58) + 36;
+        ui::clip_end();
+        ui::scrollbar({area.x + area.width - 11, area.y + 8, 6, area.height - 16}, scroll, content, area.height - 40);
+    }
+
+    ui::text("voto minimo " + std::to_string(r.final_target) + "/30", x, top + 28, 28, col::purple, true);
+    float y = top + 78;
+    double el = room_elapsed(r, now), left = std::max(0.0, room.hidden_seconds - el);
+    Color cc = left < 5 * 60 ? col::red : left < 15 * 60 ? col::orange : col::text;
+    // Lo spazio sotto: consegna (78), le tre uscite (152) e Menu e Abbandona (126); se è poco, tutto più compatto
+    float room_left = H - y - (78 + 152 + 126);
+    bool tight = room_left < 330;
+    float big = tight ? 60.f : 76.f;
+    ui::text("TEMPO RIMANENTE", x, y, 15, col::dim, true);
+    y += 22;
+    ui::clock(ui::fmt_time(left), x, y, big, cc);
+    y += big + 12;
+    float frac = room.hidden_seconds > 0 ? float(std::clamp(left / room.hidden_seconds, 0.0, 1.0)) : 0.f;
+    ui::progress_bar({x, y, w, 10}, frac, cc);
+    y += 22;
+    ui::text("Durata della prova: " + ui::fmt_time(room.hidden_seconds), x, y, 16, col::dim);
+    y += 24;
+    if (!tight) {
+        ui::text_wrapped("Allo scadere suona la sveglia e la prova si consegna.", x, y, w, 15, col::dim, 2);
+        y += 46;
+    }
+    // Gli esercizi della prova, con i punti, se ci stanno (i punti sono anche nella prova)
+    bool list = H - y - (12 + 78 + 152 + 126) >= 26.f * float(room.exercises.size());
+    for (size_t i = 0; list && i < room.exercises.size(); ++i) {
+        const Exercise* e = exercise_by_id(room.exercises[i]);
+        std::string label = e ? "Esercizio " + std::to_string(i + 1) : room.exercises[i];
+        int pts = i < room.points.size() ? room.points[i] : 0;
+        ui::text(label, x, y, 17, col::text);
+        if (pts) ui::text_right(std::to_string(pts) + " punti", x + w, y, 17, col::dim);
+        y += 26;
+    }
+    y += 12;
+    bool ok = can_clear(app->game, now);
+    std::string label = ok ? "CONSEGNA ORA" : "CONSEGNA (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
+    if (btn({x, y, w, 64}, label, ok, col::green, 22)) {
+        clear_room(app->game, now);
+        app->room_view.path.clear();
+        PlaySound(app->snd.click);
+        save_all();
+    }
+    y += 78;
+    draw_secondary_actions(now, y, true, x, w);
+}
+
 void draw_exercise_room(double now) {
+    if (app->game.run.final_boss) {
+        draw_final_room(now);
+        return;
+    }
     if (room_is_quiz()) {
         draw_quiz_room(now);
         return;
@@ -453,15 +524,12 @@ void draw_exercise_room(double now) {
     float ct = draw_room_banner(sw + 16, W - sw - 32);
     draw_exercise_view({sw + 16, ct, W - sw - 32, H - ct - 16}, app->ex_pdf, c);
     std::string head = std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi");
-    if (r.final_boss) head = "voto minimo " + std::to_string(r.final_target) + "/30";
     ui::text(head, x, top + 28, 32, room.boss ? col::purple : col::gold, true);
     float y = top + 72;
     y += draw_exercise_list(x, y, w, H - y - 420, false, c) + 10;
 
     double el = room_elapsed(r, now);
-    if (r.final_boss) {
-        y += draw_exam_clock(x, y, w, el);
-    } else if (room.kind == RoomKind::Lives) {
+    if (room.kind == RoomKind::Lives) {
         ui::clock(ui::fmt_time(el), x, y, 60, col::text);
         y += 70;
         ui::text_wrapped("Nessun tempo da battere: ogni errore costa mezzo cuore.", x, y, w, 16, col::orange, 2);
@@ -530,20 +598,6 @@ float draw_correction_timer(float x, float y, float w, double now) {
     return 44 + extra;
 }
 
-float draw_exam_clock(float x, float y, float w, double el) {
-    const Room& room = app->game.run.room;
-    double left = room.hidden_seconds - el;
-    ui::clock(ui::fmt_time(el), x, y, 60, left < 0 ? col::red : col::text);
-    if (left >= 0) {
-        ui::text("Durata della prova: " + ui::fmt_time(room.hidden_seconds), x, y + 70, 17, col::text, true);
-        ui::text("restano " + ui::fmt_left(left), x, y + 92, 16, left < 10 * 60 ? col::orange : col::dim);
-    } else {
-        double next = kFinalOvertimeStep - std::fmod(-left, kFinalOvertimeStep);
-        ui::text_wrapped("Tempo scaduto: mezzo cuore ogni 10 minuti (prossimo tra " + ui::fmt_left(next) + ")", x, y + 70, w, 16,
-                         col::red, 2);
-    }
-    return 116;
-}
 
 // Boss finale: si consegna l'elaborato e il Demiurgo (o l'Enigmista) lo corregge con un voto in trentesimi
 void draw_final_correction(double now) {

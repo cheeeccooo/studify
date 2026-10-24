@@ -763,13 +763,8 @@ std::vector<Event> update(Game& g, double now) {
     case Phase::Room: {
         if (r.room.hidden_seconds <= 0) break; // a vite: nessun tempo da battere
         double elapsed = r.room.clock.elapsed(now);
-        if (r.final_boss) { // come all'esame: finito il tempo, mezzo cuore ogni 10 minuti
-            double over = elapsed - r.room.hidden_seconds;
-            int halves = over < 0 ? 0 : 1 + int(std::floor(over / kFinalOvertimeStep));
-            while (r.room.halves_lost < halves && r.phase == Phase::Room) {
-                r.room.halves_lost++;
-                lose_half(g, events);
-            }
+        if (r.final_boss) { // come all'esame: finito il tempo si consegna (lo fa l'app, con la sveglia)
+            if (elapsed >= r.room.hidden_seconds) events.push_back({EventType::ExamOver, r.room.hidden_seconds});
             break;
         }
         int intervals = int(std::floor(elapsed / r.room.hidden_seconds));

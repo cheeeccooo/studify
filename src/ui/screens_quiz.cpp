@@ -552,6 +552,29 @@ bool room_is_quiz() {
     return true;
 }
 
+// La prova finta del boss finale (quella del Demiurgo non è ancora stata evocata): i testi degli esercizi, come su un
+// compito, senza tasti per rispondere. Ritorna l'altezza
+float draw_exam_text(float x, float y, float w) {
+    const Room& room = app->game.run.room;
+    float y0 = y;
+    for (size_t i = 0; i < room.exercises.size(); ++i) {
+        int pts = i < room.points.size() ? room.points[i] : 0;
+        ui::text("Esercizio " + std::to_string(i + 1) + (pts ? "  (" + std::to_string(pts) + " punti)" : ""), x, y, 22, col::gold, true);
+        y += 34;
+        const Exercise* e = find_ex(room.exercises[i]);
+        if (!e) continue;
+        ui::text("da: " + source_title(*e), x, y - 6, 14, col::dim);
+        y += 20;
+        std::string qtex = items_tex(*e);
+        if (e->intro >= 0) y += ui::sheet(block(qtex, e->intro), x, y, w, 19, ui::Sheet::Question) + 12;
+        for (size_t k = 0; k < e->parts.size(); ++k)
+            y += ui::sheet(block(qtex, e->parts[k].q), x, y, w, 19, ui::Sheet::Question,
+                           e->parts.size() > 1 ? std::string(1, char('a' + k)) : "") + 12;
+        y += 22;
+    }
+    return y - y0;
+}
+
 void draw_quiz_room(double now) {
     Run& r = app->game.run;
     const Room& room = r.room;
@@ -567,9 +590,7 @@ void draw_quiz_room(double now) {
     y += draw_list(q, x, y, w, std::max(58.f, H - y - (10 + 116 + 78 + 152 + 126)), false) + 10;
 
     double el = room_elapsed(r, now);
-    if (r.final_boss) {
-        y += draw_exam_clock(x, y, w, el);
-    } else if (room.kind == RoomKind::Lives) {
+    if (room.kind == RoomKind::Lives) {
         ui::clock(ui::fmt_time(el), x, y, 56, col::text);
         y += 64;
         ui::text_wrapped("Nessun tempo da battere: ogni esercizio sbagliato costa mezzo cuore.", x, y, w, 16, col::orange, 2);

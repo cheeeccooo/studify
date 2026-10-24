@@ -109,6 +109,14 @@ void run_test(const std::string& what, double now) {
         }
     }
     else if (what == "boss_tempo") ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
+    else if (what == "boss_correzione") { // boss del piano finito: l'autocorrezione classica, come nelle altre stanze
+        ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
+        if (ok) {
+            r.room.clock.accumulated += 10 * 60;
+            clear_room(app->game, now);
+            app->quiz = QuizState{};
+        }
+    }
     else if (what == "boss_vite") ok = room(RoomKind::Lives, true, RoomSize::Big, now);
     else if (what == "shop") ok = place(NodeType::Shop, now);
     else if (what == "tesoro") ok = place(NodeType::Treasure, now, 0.9f);
@@ -128,7 +136,7 @@ void run_test(const std::string& what, double now) {
     } else if (what.rfind("evento:", 0) == 0) {
         ok = place(NodeType::Event, now);
         if (ok) r.event = what.substr(7), r.event_result.clear();
-    } else if (what == "finale" || what == "consegna") {
+    } else if (what == "finale" || what == "finale_scadenza" || what == "consegna") {
         auto fb = ai::load_final_boss(app->world.dir);
         if (!fb) {
             // La prova vera non è ancora stata evocata: una prova finta con i quesiti d'esame del world (senza
@@ -151,6 +159,8 @@ void run_test(const std::string& what, double now) {
         if (ok) {
             start_final_boss(app->game, 42, now, *fb);
             if (fb->dir.empty()) show_toast("Prova finta, con i quesiti d'esame: quella vera non è ancora stata evocata", 6);
+            if (what == "finale_scadenza") // a 10 secondi dalla fine: si sente la sveglia e si passa alla consegna
+                r.room.clock.accumulated += std::max(0.0, r.room.hidden_seconds - 10);
             if (what == "consegna") { // prova già finita: si va dritti alla consegna
                 r.room.clock.accumulated += 90 * 60;
                 clear_room(app->game, now);
@@ -195,7 +205,7 @@ void run_test(const std::string& what, double now) {
         app->death_lost = 41.5;
     }
     if (!ok) {
-        s.error = what == "finale" ? "Questo world non ha ancora la prova del boss finale."
+        s.error = what == "finale" || what == "finale_scadenza" || what == "consegna" ? "Questo world non ha ancora la prova del boss finale."
                                    : "Il gioco non ha potuto preparare questa stanza (manca il materiale?).";
         sandbox_end();
         app->screen = Screen::DebugRooms;
@@ -269,7 +279,7 @@ void draw_debug_rooms(double now) {
     y += 50;
     if (!s.error.empty()) ui::text(s.error, x, y - 8, 17, col::red), y += 20;
 
-    struct Item { const char* label; const char* what; Color c; };
+    struct Item { std::string label; const char* what; Color c; };
     auto grid = [&](const char* title, std::initializer_list<Item> items) {
         ui::text(title, x, y, 20, col::gold, true);
         y += 32;
@@ -288,11 +298,17 @@ void draw_debug_rooms(double now) {
                     {"Teoria, stanza grande", "grande", col::orange},
                     {"Esercizi a tempo", "tempo", col::red},
                     {"Esercizi a vite", "vite", col::red},
-                    {"Autocorrezione", "correzione", col::green},
-                    {"Boss a tempo", "boss_tempo", col::purple},
-                    {"Boss a vite", "boss_vite", col::purple},
-                    {"Boss finale", "finale", col::purple},
-                    {"Consegna del boss finale", "consegna", col::purple}});
+                    {"Autocorrezione", "correzione", col::green}});
+    // Due boss diversi: quello di fine piano (una stanza di quesiti d'esame, con l'autocorrezione classica) e il boss
+    // finale, il Demiurgo (o l'Enigmista): una prova a tempo con la consegna dell'elaborato
+    std::string fin = app->world.quick ? "Enigmista" : "Demiurgo";
+    grid("Boss del piano (autocorrezione)", {{"Boss a tempo", "boss_tempo", col::purple},
+                                             {"Boss a vite", "boss_vite", col::purple},
+                                             {"Autocorrezione del boss", "boss_correzione", col::green}});
+    grid(("Boss finale: il " + fin + " (consegna dell'elaborato)").c_str(),
+         {{"La prova", "finale", Color{120, 60, 170, 255}},
+          {"Allo scadere del tempo", "finale_scadenza", Color{120, 60, 170, 255}},
+          {"La consegna", "consegna", Color{120, 60, 170, 255}}});
     grid("Nodi", {{"Mappa del piano", "mappa", col::panel_hi},
                   {"Shop", "shop", col::panel_hi},
                   {"Tesoro", "tesoro", col::panel_hi},

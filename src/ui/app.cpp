@@ -402,6 +402,14 @@ void handle_events(const std::vector<Event>& events) {
             break;
         case EventType::BreakAlarm:
             break; // l'allarme suona in loop finché il break è sforato
+        case EventType::ExamOver: // boss finale: tempo scaduto, sveglia e consegna
+            if (app->game.run.phase != Phase::Room) break;
+            PlaySound(app->snd.alarm);
+            show_toast("Tempo scaduto: penne giù, si consegna", 8);
+            clear_room(app->game, now_s());
+            app->room_view.path.clear();
+            save_all();
+            break;
         case EventType::RunLost:
             PlaySound(app->snd.death);
             break;
