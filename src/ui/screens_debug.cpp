@@ -170,6 +170,7 @@ void run_test(const std::string& what, double now) {
         ok = fb.has_value();
         if (ok) {
             start_final_boss(app->game, 42, now, *fb);
+            if (std::getenv("STUDIFY_EXAM_APP")) app->exam_pdf = false; // per le prove: la prova nell'app
             if (fb->dir.empty()) show_toast("Prova finta, con i quesiti d'esame: quella vera non è ancora stata evocata", 6);
             if (what == "finale_scadenza") // a 10 secondi dalla fine: si sente la sveglia e si passa alla consegna
                 r.room.clock.accumulated += std::max(0.0, r.room.hidden_seconds - 10);

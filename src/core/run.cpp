@@ -1186,17 +1186,12 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     res.hidden_seconds = room.hidden_seconds;
     res.beaten = room.kind == RoomKind::Lives || res.actual_seconds <= room.hidden_seconds;
     res.questions = int(room.exercises.size());
-    if (r.final_boss) {
-        // Autocorrezione (senza Claude): il voto in trentesimi, pesato sui punti di ogni quesito
-        int got = 0, all = 0;
-        for (size_t i = 0; i < room.exercises.size(); ++i) {
-            int p = i < room.points.size() ? room.points[i] : 1;
-            bool ok = i < correct.size() && correct[i];
-            all += p;
-            got += ok ? p : 0;
-        }
-        return submit_final_grade(g, now, all ? 30.0 * got / all : 0, events);
-    }
+    // Per ogni esercizio la parte azzeccata (le sue parti, o i punti dati nell'autocorrezione): senza, vale giusto/sbagliato
+    std::vector<double> part;
+    for (size_t i = 0; i < room.exercises.size(); ++i)
+        part.push_back(credit && i < credit->size() ? std::clamp((*credit)[i], 0.0, 1.0) : i < correct.size() && correct[i] ? 1.0 : 0.0);
+    if (r.final_boss) // autocorrezione (senza Claude): il voto in trentesimi, sui punti di ogni quesito e le sue parti
+        return submit_final_grade(g, now, exam_grade(room, part), events);
     for (size_t i = 0; i < room.exercises.size(); ++i) {
         bool ok = i < correct.size() && correct[i];
         res.correct += ok;
@@ -1221,17 +1216,16 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
         res.score_gain = capped / n * res.correct;
         res.flawless = res.questions > 0 && res.correct == res.questions;
         if (res.flawless) res.bonus = res.score_gain * 0.5;
-    } else {
+    } else { // il bonus conta anche le parti azzeccate degli esercizi non giusti del tutto
+        double got = 0;
+        for (double p : part) got += p;
         res.score_gain = minutes;
-        res.bonus = minutes * 0.5 * res.correct / n;
+        res.bonus = minutes * 0.5 * got / n;
     }
     if (room.boss) res.bonus += res.score_gain * 0.25;
     if (room.exam) { // l'Enigmista: il voto; bocciati niente bonus, promossi a salire col voto
-        std::vector<double> c;
-        for (size_t i = 0; i < room.exercises.size(); ++i)
-            c.push_back(credit && i < credit->size() ? (*credit)[i] : i < correct.size() && correct[i] ? 1.0 : 0.0);
         res.exam = true;
-        res.grade = exam_grade(room, c);
+        res.grade = exam_grade(room, part);
         res.bonus = res.grade < kPassGrade ? 0 : res.score_gain * (0.25 + 0.75 * (res.grade - kPassGrade) / (30 - kPassGrade));
     }
     res.score_gain += res.bonus;

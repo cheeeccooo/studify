@@ -1,8 +1,12 @@
 // Schermate della run: HUD, stanze, break, emergenza, fine run, overlay.
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <future>
+#include <map>
+#include <sstream>
 #include <vector>
 
 #include "ai/process.hpp"
@@ -277,6 +281,7 @@ void prepare_exercise_pdfs() {
         app->ex_pdf = (fs::path(r.final_dir) / "prova.pdf").string();
         app->sol_pdf = (fs::path(r.final_dir) / "soluzioni.pdf").string();
         app->marks.assign(r.room.exercises.size(), -1);
+        app->self_points.assign(r.room.exercises.size(), -1);
         app->ex_scroll = 0;
         app->show_solutions = true;
         return;
@@ -302,6 +307,7 @@ void prepare_exercise_pdfs() {
             sol.push_back({src, e->page, e->page + span}); // senza soluzione: si rivede il testo
     }
     app->marks.assign(r.room.exercises.size(), -1);
+    app->self_points.assign(r.room.exercises.size(), -1);
     // Autocorrezione già segnata prima di una chiusura: torna com'era
     if (app->room_ui.value("key", std::string()) == room_key(r)) {
         auto saved = app->room_ui.value("marks", std::vector<int>{});
@@ -398,15 +404,24 @@ float draw_exercise_list(float x, float y, float w, float max_h, bool correction
         Rectangle rr{x, ry, w, row - 6};
         bool hover = hover_area && CheckCollisionPointRec(GetMousePosition(), rr);
         DrawRectangleRounded(rr, 0.15f, 6, hover ? col::panel_hi : col::panel);
-        float bw = correction ? 92 : 0;
+        bool points = correction && r.final_boss; // la prova del Demiurgo: i punti, anche a metà
+        float bw = points ? 132 : correction ? 92 : 0;
         std::string label = e ? (e->label.empty() ? "Esercizio" : e->label) : r.room.exercises[i];
         // Ritaglio del testo dentro la riga (e dentro l'elenco, che lo contiene)
         ui::clip_begin(int(x + 10), int(ry), int(w - 20 - bw), int(row));
         ui::text(std::to_string(i + 1) + ". " + label, x + 10, ry + 6, 17, col::text, true);
-        if (e) ui::text(fs::path(e->source).stem().string(), x + 10, ry + 28, 14, col::dim);
+        if (e) ui::text(exercise_source(*e), x + 10, ry + 28, 14, col::dim);
         else if (i < r.room.points.size()) ui::text(std::to_string(r.room.points[i]) + " punti", x + 10, ry + 28, 14, col::dim);
         ui::clip_end();
-        if (correction) {
+        if (points && i < app->self_points.size()) { // [-] 3,5 / 6 [+], a mezzi punti
+            double& p = app->self_points[i];
+            double mx = i < r.room.points.size() ? r.room.points[i] : 1;
+            if (btn({x + w - 132, ry + 10, 36, 38}, "-", p > 0, col::panel_hi, 20)) p = std::max(0.0, p - 0.5);
+            if (btn({x + w - 40, ry + 10, 36, 38}, "+", p < mx, col::panel_hi, 20)) p = p < 0 ? 0.5 : std::min(mx, p + 0.5);
+            std::string v = p < 0 ? "?" : ui::fmt_num(p, p == std::floor(p) ? 0 : 1);
+            ui::text_center(v + "/" + ui::fmt_num(mx, 0), x + w - 68, ry + 18, 17,
+                            p < 0 ? col::orange : p >= mx ? col::green : p <= 0 ? col::red : col::text, true);
+        } else if (correction) {
             int& m = app->marks[i];
             if (btn({x + w - 92, ry + 10, 40, 38}, "", true, m == 1 ? col::green : col::panel_hi, 18)) m = 1;
             if (btn({x + w - 46, ry + 10, 40, 38}, "", true, m == 0 ? col::red : col::panel_hi, 18)) m = 0;
@@ -438,6 +453,62 @@ void draw_exercise_view(Rectangle area, const std::string& pdf, const st::pdf::C
     ui::pdf_draw(app->room_view, area);
 }
 
+// Il corpo di un documento LaTeX della prova (prova.tex o soluzioni.tex), per disegnarlo nell'app: ciò che sta tra
+// \begin{document} e \end{document}, con i titoli degli esercizi in grassetto su un paragrafo loro
+std::string exam_tex_body(const std::string& path) {
+    static std::map<std::string, std::string> cache;
+    if (auto it = cache.find(path); it != cache.end()) return it->second;
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    std::string t = ss.str();
+    size_t a = t.find("\\begin{document}"), b = t.rfind("\\end{document}");
+    if (a != std::string::npos) t = t.substr(a + 16, (b == std::string::npos || b < a ? t.size() : b) - a - 16);
+    for (const char* sec : {"\\section*{", "\\subsection*{", "\\section{", "\\subsection{"}) {
+        for (size_t k = t.find(sec); k != std::string::npos; k = t.find(sec, k)) {
+            size_t open = k + std::strlen(sec) - 1, i = open;
+            int depth = 0;
+            for (; i < t.size(); ++i) {
+                if (t[i] == '{') ++depth;
+                else if (t[i] == '}' && --depth == 0) break;
+            }
+            std::string title = t.substr(open + 1, i - open - 1);
+            std::string rep = "\n\n\\bigskip\\textbf{" + title + "}\n\n";
+            t.replace(k, i + 1 - k, rep);
+            k += rep.size();
+        }
+    }
+    return cache.emplace(path, t).first->second;
+}
+
+// La prova (which 0) o le soluzioni (1) nell'app: quella del Demiurgo dal suo LaTeX, su un foglio; quella finta (i
+// quesiti del world) con i testi e le soluzioni degli esercizi
+void draw_exam_app_view(Rectangle area, int which) {
+    static float scroll[2] = {0, 0}, content[2] = {0, 0};
+    const Run& r = app->game.run;
+    ui::panel(area, Color{30, 23, 25, 255});
+    if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area)) scroll[which] -= GetMouseWheelMove() * 50;
+    scroll[which] = std::clamp(scroll[which], 0.f, std::max(0.f, content[which] - area.height + 40));
+    ui::clip_begin(int(area.x), int(area.y + 2), int(area.width), int(area.height - 4));
+    float x = area.x + 22, y = area.y + 18 - scroll[which], w = area.width - 58;
+    if (!r.final_dir.empty()) {
+        std::string tex = exam_tex_body((fs::path(r.final_dir) / (which ? "soluzioni.tex" : "prova.tex")).string());
+        content[which] = ui::sheet(tex, x, y, w, 18, which ? ui::Sheet::Solution : ui::Sheet::Question) + 36;
+    } else {
+        content[which] = (which ? draw_exam_solutions(x, y, w) : draw_exam_text(x, y, w)) + 36;
+    }
+    ui::clip_end();
+    ui::scrollbar({area.x + area.width - 11, area.y + 8, 6, area.height - 16}, scroll[which], content[which], area.height - 40);
+}
+
+// Il tasto APP | PDF sopra la prova del Demiurgo (la prova finta si vede solo nell'app). Ritorna se usare il PDF
+bool exam_view_switch(float x, float y) {
+    if (app->game.run.final_dir.empty()) return false;
+    if (btn({x, y, 90, 34}, "APP", true, !app->exam_pdf ? col::purple : col::panel_hi, 15)) app->exam_pdf = false;
+    if (btn({x + 96, y, 90, 34}, "PDF", true, app->exam_pdf ? col::purple : col::panel_hi, 15)) app->exam_pdf = true, app->room_view.path.clear();
+    return app->exam_pdf;
+}
+
 // Simulazione d'esame (Demiurgo o Enigmista): il tempo che resta, grande, una barra e la consegna allo scadere.
 // Ritorna l'altezza
 float draw_exam_countdown(float x, float y, float w, double el, float size) {
@@ -464,18 +535,9 @@ void draw_final_room(double now) {
     float sw = 340, x = 24, top = 116, w = sw - 24;
     float ct = draw_room_banner(sw + 16, W - sw - 32);
     Rectangle area{sw + 16, ct, W - sw - 32, H - ct - 16};
-    if (!r.final_dir.empty()) {
-        draw_exercise_view(area, app->ex_pdf, composed_of(app->ex_pdf));
-    } else {
-        static float scroll = 0, content = 0;
-        ui::panel(area, Color{30, 23, 25, 255});
-        if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area)) scroll -= GetMouseWheelMove() * 50;
-        scroll = std::clamp(scroll, 0.f, std::max(0.f, content - area.height + 40));
-        ui::clip_begin(int(area.x), int(area.y + 2), int(area.width), int(area.height - 4));
-        content = draw_exam_text(area.x + 22, area.y + 18 - scroll, area.width - 58) + 36;
-        ui::clip_end();
-        ui::scrollbar({area.x + area.width - 11, area.y + 8, 6, area.height - 16}, scroll, content, area.height - 40);
-    }
+    if (!r.final_dir.empty()) area.y += 42, area.height -= 42; // sopra: APP | PDF
+    if (exam_view_switch(sw + 16, ct)) draw_exercise_view(area, app->ex_pdf, composed_of(app->ex_pdf));
+    else draw_exam_app_view(area, 0);
 
     ui::text("voto minimo " + std::to_string(r.final_target) + "/30", x, top + 28, 28, col::purple, true);
     float y = top + 78;
@@ -777,9 +839,11 @@ void draw_final_correction(double now) {
         yy += ui::text_wrapped(g->feedback, bx, yy, bw, 17, col::text);
         ui::clip_end();
         content = yy - y0;
-    } else {
+    } else if (exam_view_switch(area.x + area.width - 186, area.y + 1)) {
         const std::string& pdf = app->exam_view == 2 ? app->sol_pdf : app->ex_pdf;
         draw_exercise_view(body, pdf, composed_of(pdf));
+    } else { // nell'app: solo la prova usata (la prova finta non ha un PDF suo)
+        draw_exam_app_view(body, app->exam_view == 2 ? 1 : 0);
     }
 }
 
@@ -815,35 +879,39 @@ void draw_correction(double now) {
     y += draw_exercise_list(x, y, w, H - y - 410, true, c) + 10; // sotto: tempo, conferma ed emergenza, megatoken, pasto
 
     y += draw_correction_timer(x, y, w, now) + 8;
-    int marked = int(std::count_if(app->marks.begin(), app->marks.end(), [](int m) { return m >= 0; }));
+    bool final = app->game.run.final_boss;
+    int marked = final ? int(std::count_if(app->self_points.begin(), app->self_points.end(), [](double p) { return p >= 0; }))
+                       : int(std::count_if(app->marks.begin(), app->marks.end(), [](int m) { return m >= 0; }));
     int wrong = int(std::count(app->marks.begin(), app->marks.end(), 0));
-    std::string info = std::to_string(marked) + " / " + std::to_string(app->marks.size()) + " valutati";
+    // La prova del Demiurgo: per ogni quesito la parte dei punti presa, e il voto man mano
+    std::vector<double> credit;
+    for (size_t i = 0; final && i < room.exercises.size(); ++i) {
+        double mx = i < room.points.size() ? room.points[i] : 1;
+        credit.push_back(i < app->self_points.size() && app->self_points[i] > 0 ? app->self_points[i] / mx : 0);
+    }
+    std::string info = std::to_string(marked) + " / " + std::to_string(final ? app->self_points.size() : app->marks.size()) + " valutati";
+    if (final) info += "  ·  voto " + ui::fmt_num(exam_grade(room, credit), 0) + "/30";
     if (room.kind == RoomKind::Lives && wrong)
         info += "  ·  costo: " + std::to_string(wrong * (room.hardcore ? 2 : 1)) + " mezzi cuori";
     ui::text(info, x, y, 17, room.kind == RoomKind::Lives && wrong ? col::orange : col::dim);
     y += 30;
     ui::text_wrapped("Sii onesto: il gioco si fida di te.", x, y, w, 15, col::dim, 1);
     y += 30;
-    bool all = marked == int(app->marks.size());
+    bool all = marked == int(final ? app->self_points.size() : app->marks.size());
     if (btn({x, y, w, 64}, "CONFERMA", all, col::green, 24) || (all && enter_pressed())) {
         std::vector<bool> ok;
-        for (int m : app->marks) ok.push_back(m == 1);
+        if (final) for (double c : credit) ok.push_back(c >= 1 - 1e-9);
+        else for (int m : app->marks) ok.push_back(m == 1);
         std::vector<Event> events;
         nlohmann::json extra = nlohmann::json::object();
-        if (app->game.run.final_boss) { // autocorrezione della prova finale: il voto pesato sui punti
-            int got = 0, all = 0;
-            for (size_t i = 0; i < app->game.run.room.exercises.size(); ++i) {
-                int p = i < app->game.run.room.points.size() ? app->game.run.room.points[i] : 1;
-                all += p;
-                got += i < ok.size() && ok[i] ? p : 0;
-            }
-            extra = {{"grade", all ? 30.0 * got / all : 0.0}, {"target", app->game.run.final_target}, {"graded_by", "studente"}};
+        if (final) { // autocorrezione della prova finale: il voto sui punti presi in ogni quesito
+            extra = {{"grade", exam_grade(room, credit)}, {"target", app->game.run.final_target}, {"graded_by", "studente"}};
         } else if (room.exam) { // l'Enigmista: il voto sui punti dei quesiti
             std::vector<double> credit(ok.begin(), ok.end());
             extra = {{"grade", exam_grade(room, credit)}, {"target", kPassGrade}, {"graded_by", "studente"}};
         }
         record_room_history(now, ok, extra);
-        app->last_clear = submit_correction(app->game, now, ok, &events);
+        app->last_clear = submit_correction(app->game, now, ok, &events, final ? &credit : nullptr);
         announce_review(app->last_clear);
         handle_events(events);
         if (app->overlay != Overlay::Death) {

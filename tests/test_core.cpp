@@ -1884,6 +1884,21 @@ static double enigmista_coins(double share) {
     return res.coins + 10.0 * res.tokens;
 }
 
+// Prova del Demiurgo corretta da sé: ogni parte azzeccata vale (una su tre in ogni quesito: un terzo dei punti)
+static void test_final_boss_partial_credit() {
+    Fixture f;
+    FinalBoss fb;
+    fb.labels = {"Esercizio 1", "Esercizio 2", "Esercizio 3"};
+    fb.points = {10, 10, 10};
+    fb.minutes = 120;
+    start_final_boss(f.g, 1, f.t, fb);
+    f.tick(60 * 60);
+    clear_room(f.g, f.t);
+    std::vector<double> credit = {1.0 / 3, 1.0 / 3, 1.0 / 3};
+    RoomResult r = submit_correction(f.g, f.t, {false, false, false}, nullptr, &credit);
+    CHECK(near(r.grade, 10));
+}
+
 static void test_enigmista_rewards() {
     double fail = enigmista_coins(0.5), pass = enigmista_coins(0.6), top = enigmista_coins(1.0);
     CHECK(fail == 0);
@@ -2018,6 +2033,7 @@ int main() {
     test_core_set_platinum();
     test_enigmista_last_floor();
     test_enigmista_rewards();
+    test_final_boss_partial_credit();
     test_ai(failures);
     if (failures) {
         std::printf("%d check falliti\n", failures);

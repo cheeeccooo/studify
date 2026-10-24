@@ -192,6 +192,8 @@ struct App {
     std::string ex_key;
     std::string ex_pdf, sol_pdf;
     std::vector<int> marks; // autocorrezione: -1 da valutare, 0 sbagliato, 1 giusto
+    std::vector<double> self_points; // autocorrezione della prova del Demiurgo: i punti di ogni quesito (-1 da valutare)
+    bool exam_pdf = true;            // la prova del Demiurgo: nel PDF (true) o nell'interfaccia dell'app
     bool show_solutions = true;
     QuizState quiz;
     // Finestra "genera grafico"
@@ -325,7 +327,8 @@ void draw_demiurgo(Vector2 c, float s, bool dim);    // il Demiurgo, nel tasto d
 void prepare_exercise_pdfs(); // testi e soluzioni della stanza in corso
 void announce_review(const RoomResult& res); // avvisa degli argomenti tornati da ripassare
 float draw_exam_countdown(float x, float y, float w, double elapsed, float size); // simulazione d'esame: il tempo che resta
-float draw_exam_text(float x, float y, float w); // boss finale senza prova scritta: i testi degli esercizi, ritorna l'altezza
+float draw_exam_text(float x, float y, float w);
+float draw_exam_solutions(float x, float y, float w); // prova finta del boss finale: le soluzioni nell'app // boss finale senza prova scritta: i testi degli esercizi, ritorna l'altezza
 float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza
 void draw_gamble_panel(Rectangle a, double now); // screens_casino.cpp
 void casino_demo(const std::string& what, double now); // per gli screenshot

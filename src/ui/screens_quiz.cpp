@@ -575,6 +575,31 @@ float draw_exam_text(float x, float y, float w) {
     return y - y0;
 }
 
+// Le soluzioni della prova finta, nell'app: per ogni esercizio le domande e sotto le soluzioni. Ritorna l'altezza
+float draw_exam_solutions(float x, float y, float w) {
+    const Room& room = app->game.run.room;
+    float y0 = y;
+    for (size_t i = 0; i < room.exercises.size(); ++i) {
+        int pts = i < room.points.size() ? room.points[i] : 0;
+        ui::text("Esercizio " + std::to_string(i + 1) + (pts ? "  (" + std::to_string(pts) + " punti)" : ""), x, y, 22, col::gold, true);
+        y += 34;
+        const Exercise* e = find_ex(room.exercises[i]);
+        if (!e) continue;
+        ui::text("da: " + source_title(*e), x, y - 6, 14, col::dim);
+        y += 20;
+        std::string qtex = items_tex(*e), stex = solutions_tex(*e);
+        if (e->intro >= 0) y += ui::sheet(block(qtex, e->intro), x, y, w, 18, ui::Sheet::Question) + 10;
+        for (size_t k = 0; k < e->parts.size(); ++k) {
+            const ExercisePart& p = e->parts[k];
+            y += ui::sheet(block(qtex, p.q), x, y, w, 18, ui::Sheet::Question, e->parts.size() > 1 ? std::string(1, char('a' + k)) : "") + 8;
+            ui::SolutionOriginal orig = solution_original(*e, k);
+            y += ui::solution_sheet(block(stex, p.s), x + 24, y, w - 24, 17, "SOLUZIONE", p.vf ? int(p.answer) : -1, &orig) + 14;
+        }
+        y += 22;
+    }
+    return y - y0;
+}
+
 void draw_quiz_room(double now) {
     Run& r = app->game.run;
     const Room& room = r.room;
@@ -654,7 +679,7 @@ void draw_quiz_correction(double now) {
     float y = top + 70;
     // Sotto l'elenco: tempo per correggere (54), esito e istruzioni (80, più 26 per il costo delle vite), CONCLUDI (80),
     // le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
-    float below = 12 + 54 + 28 + 40 + (room.kind == RoomKind::Lives || room.exam ? 26 : 0) + 80 + 152 + 126;
+    float below = 12 + 54 + 28 + 40 + (room.kind == RoomKind::Lives || room.exam || r.final_boss ? 26 : 0) + 80 + 152 + 126;
     y += draw_list(q, x, y, w, std::max(58.f, H - y - below), true) + 12;
     y += draw_correction_timer(x, y, w, now) + 10;
 
@@ -678,10 +703,10 @@ void draw_quiz_correction(double now) {
     y += 30;
     if (room.kind == RoomKind::Lives && wrong)
         ui::text("Costo: " + std::to_string(wrong * (room.hardcore ? 2 : 1)) + " mezzi cuori", x, y, 17, col::orange), y += 26;
-    if (room.exam) { // il voto, man mano che si corregge
-        double grade = exam_grade(room, credit);
-        ui::text("Voto: " + ui::fmt_num(grade, 0) + "/30" + (pending ? " finora" : ""), x, y, 19,
-                 grade >= kPassGrade ? col::green : col::orange, true);
+    if (room.exam || r.final_boss) { // il voto, man mano che si corregge: ogni parte azzeccata vale
+        double grade = exam_grade(room, credit), pass = r.final_boss ? r.final_target : kPassGrade;
+        ui::text("Voto: " + ui::fmt_num(grade, grade == std::floor(grade) ? 0 : 1) + "/30" + (pending ? " finora" : ""), x, y, 19,
+                 grade >= pass ? col::green : col::orange, true);
         y += 26;
     }
     y += 10;
@@ -694,6 +719,7 @@ void draw_quiz_correction(double now) {
         std::vector<Event> events;
         nlohmann::json extra = nlohmann::json::object();
         if (room.exam) extra = {{"grade", exam_grade(room, credit)}, {"target", kPassGrade}, {"graded_by", "studente"}};
+        if (r.final_boss) extra = {{"grade", exam_grade(room, credit)}, {"target", r.final_target}, {"graded_by", "studente"}};
         record_room_history(now, ok, extra);
         app->last_clear = submit_correction(app->game, now, ok, &events, &credit);
         announce_review(app->last_clear);
