@@ -982,6 +982,14 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
         s.erase(k);
         trim(s);
         trim(brief);
+    } else if (vf_answer >= 0) {
+        // Vero/falso trascritti: prima la spiegazione breve, poi (dopo \par\medskip) la dimostrazione
+        if (size_t k = s.find("\\par\\medskip"); k != std::string::npos) {
+            brief = s.substr(0, k);
+            s.erase(0, k + 12);
+            trim(s);
+            trim(brief);
+        }
     }
     const SheetLook L = look(Sheet::Solution);
     const float padx = 22, pady = 16, inner = w - 2 * padx - 4;
