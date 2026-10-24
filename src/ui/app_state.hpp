@@ -162,7 +162,7 @@ struct App {
     HistoryState history;
     bool rate_switch_in_hud = false;
     bool correction_full_told = false;
-    std::map<std::string, bool> sol_source;   // esercizio -> la fonte (pagine del PDF) aperta sotto lo svolgimento
+    std::map<std::string, bool> sol_source;   // esercizio#parte -> la fonte (pagine del PDF) aperta sotto lo svolgimento
     // Trascrizioni 1:1 delle soluzioni originali (world costruiti prima che le trascrizioni lo fossero): già lette, in
     // coda, in corso (una alla volta), non riuscite
     std::map<std::string, std::vector<ai::OriginalPart>> originals;

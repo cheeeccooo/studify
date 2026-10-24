@@ -788,7 +788,8 @@ const std::vector<Token>& tokens(const std::string& s) {
 struct Placed {
     const Token* tok;
     float x, w;
-    MathSize m; // per le formule
+    MathSize m;        // per le formule
+    float scale = 1.f; // formula a sé più larga della riga: rimpicciolita fin che ci sta
 };
 // Stile delle formule a sé dentro un foglio: incorniciate come le eqbox di styles.sty (le imposta solution_sheet)
 struct RichStyle {
@@ -894,6 +895,18 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
         cursor += w;
     };
     bool skip_punct = false;
+    // Una formula a sé più larga dello spazio (meno il margine dell'eqbox e il numero, se c'è) si rimpicciolisce
+    // fin che ci sta, con un filo d'aria ai lati; m diventa la misura alla nuova dimensione
+    auto fit = [&](const Token& t, MathSize& m, bool display, float side) {
+        std::string tags = !t.tags.empty() ? t.tags : !t.tag.empty() ? "\\text{" + t.tag + "}" : "";
+        float tw = tags.empty() ? 0 : math_size(tags, msize, true).width;
+        float avail = width - indent - 2 * side - size * 0.6f - (tw > 0 ? 2 * (tw + size) : 0);
+        if (m.width <= avail || avail <= 0) return 1.f;
+        float k = std::max(0.5f, avail / m.width);
+        MathSize sm = math_size(t.text, msize * k, display);
+        if (sm.ok) m = sm;
+        return k;
+    };
     for (const Token& t : tokens(s)) {
         if (t.kind != Tk::Word) skip_punct = false;
         switch (t.kind) {
@@ -922,7 +935,8 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
                 if (!dm.ok) dm = m;
                 new_line(size * 0.6f);
                 lines.back().display = true;
-                lines.back().items.push_back({&d, 0, dm.width, dm});
+                float k = fit(d, dm, false, 0);
+                lines.back().items.push_back({&d, 0, dm.width, dm, k});
                 new_line(size * 0.6f);
                 skip_punct = t.spread != nullptr;
                 break;
@@ -934,10 +948,11 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
             // Come in styles.sty: le formule a sé staccate dal testo (le eqbox un po' meno, hanno il loro margine)
             new_line(size * (g_rich.eqbox ? 0.55f : 0.75f));
             MathSize m = math_size(t.text, msize, true);
+            float k = m.ok ? fit(t, m, true, g_rich.eqbox ? size * 0.64f : 0) : 1.f;
             float w = m.ok ? m.width : measure(t.text, size).x;
             lines.back().display = true;
             lines.back().boxed = g_rich.eqbox;
-            lines.back().items.push_back({&t, 0, w, m});
+            lines.back().items.push_back({&t, 0, w, m, k});
             new_line(size * (g_rich.eqbox ? 0.55f : 0.75f));
             break;
         }
@@ -1012,7 +1027,7 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
                 if (t.kind == Tk::Word) {
                     text(t.text, px, base - text_base, size, t.emph ? emph : c, t.bold);
                 } else if (p.m.ok) {
-                    draw_math(t.text, px, base, msize, c, t.kind == Tk::Display);
+                    draw_math(t.text, px, base, msize * p.scale, c, t.kind == Tk::Display);
                 } else { // non si interpreta: il sorgente, così com'è
                     text((t.kind == Tk::Math ? "$" + t.text + "$" : t.text), px, base - text_base, size, broken);
                 }

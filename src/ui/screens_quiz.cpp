@@ -434,7 +434,7 @@ ui::SolutionOriginal solution_original(const Exercise& e, size_t part) {
         o.pdf.clear();
         return o;
     }
-    o.show_source = &app->sol_source[e.id];
+    o.show_source = &app->sol_source[e.id + "#" + std::to_string(part)]; // parte per parte
     if (!needs_original(e)) return o; // il blocco è già la trascrizione 1:1
     // La trascrizione 1:1 (la si chiede da sé, in coda): finché non c'è si legge quella di prima
     want_original(e);
