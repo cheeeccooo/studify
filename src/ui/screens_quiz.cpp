@@ -61,6 +61,19 @@ const std::vector<std::string>& tex_blocks(const std::string& file) {
     return c.blocks;
 }
 
+// Da dove viene un esercizio: il titolo del file nella libreria ("Analisi vettoriale - Scheda 3"), o il nome del file.
+// Il numero nell'etichetta ("Esercizio 15") è quello del file, non la posizione nella stanza.
+std::string source_title(const Exercise& e) {
+    for (const auto& l : app->world.library)
+        if (l.path == e.source && !l.title.empty()) {
+            std::string t = l.title;
+            if (size_t p = t.find(" ("); p != std::string::npos) t.erase(p);
+            return t;
+        }
+    if (e.generated) return std::string(app->world.quick ? "Scritto dall'Enigmista" : "Scritto dal Demiurgo");
+    return std::filesystem::path(e.source).stem().string();
+}
+
 // Una domanda o una soluzione, dal suo blocco LaTeX
 std::string block(const std::string& file, int i) {
     const auto& blocks = tex_blocks(file);
@@ -141,7 +154,7 @@ int exercise_result(QuizState& q, const Exercise& e) {
 // Colonna con l'elenco degli esercizi: clic per mostrarne uno
 float draw_list(QuizState& q, float x, float y, float w, float max_h, bool correction) {
     Run& r = app->game.run;
-    float row = 46, total = row * float(r.room.exercises.size());
+    float row = 58, total = row * float(r.room.exercises.size());
     // Al più max_h (ma almeno una riga): il resto si scorre con la rotella, e l'esercizio aperto resta in vista
     float h = std::min(std::max(max_h, row), total);
     Rectangle area{x, y, w, h};
@@ -167,18 +180,19 @@ float draw_list(QuizState& q, float x, float y, float w, float max_h, bool corre
         if (sel) DrawRectangleRounded({rr.x, rr.y, 4, rr.height}, 1, 4, col::gold);
         ui::clip_begin(int(x + 12), int(std::max(ry, y)), int(w - 60), int(std::min(row, y + h - std::max(ry, y))));
         std::string label = std::to_string(i + 1) + ". " + (e->label.empty() ? "Esercizio" : e->label);
-        ui::text(label, x + 14, ry + 11, 17, col::text, sel);
+        ui::text(label, x + 14, ry + 7, 17, col::text, sel);
+        ui::text(source_title(*e), x + 14, ry + 29, 13, col::dim);
         ui::clip_end();
         // A destra: risposte date, o l'esito dopo la correzione (spunta o croce)
         if (correction) {
             int res = exercise_result(q, *e);
-            if (res < 0) ui::text_right("?", x + w - 14, ry + 11, 18, col::orange, true);
+            if (res < 0) ui::text_right("?", x + w - 14, ry + 15, 18, col::orange, true);
             else if (res) ui::draw_check(x + w - 22, ry + (row - 6) / 2, 18, col::green);
             else ui::draw_cross(x + w - 22, ry + (row - 6) / 2, 18, col::red);
         } else {
             std::string badge = std::to_string(answered(q, *e)) + "/" + std::to_string(e->parts.size());
             Color bc = answered(q, *e) == int(e->parts.size()) ? col::green : col::dim;
-            ui::text_right(badge, x + w - 12, ry + 11, 17, bc, true);
+            ui::text_right(badge, x + w - 12, ry + 15, 17, bc, true);
         }
         if (hover) {
             ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
@@ -231,7 +245,9 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     if (e.generated) tag("AGGIUNTO", col::orange);
     if (e.crafted) tag("ENIGMISTA", col::blue);
     if (e.figure_page > 0 && btn({area.x + area.width - pad - 200, y, 200, 34}, "GENERA GRAFICO", true, col::blue, 16)) start_figure(e);
-    y += 46;
+    y += 36;
+    ui::text(ui::ellipsize("da: " + source_title(e), w - 220, 15), x, y, 15, col::dim);
+    y += 28;
     // Testo comune e domande su fogli color carta; risposte e appunti sotto, nello stile dell'app
     if (e.intro >= 0) y += ui::sheet(block(qtex, e.intro), x, y, w, 19, ui::Sheet::Question) + 16;
     for (size_t i = 0; i < e.parts.size(); ++i) {
@@ -355,7 +371,7 @@ void draw_quiz_room(double now) {
              room.boss ? col::purple : col::gold, true);
     float y = top + 70;
     // Sotto l'elenco: cronometro (fino a 116, quello della prova finale), conferma (78), le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
-    y += draw_list(q, x, y, w, std::max(46.f, H - y - (10 + 116 + 78 + 152 + 126)), false) + 10;
+    y += draw_list(q, x, y, w, std::max(58.f, H - y - (10 + 116 + 78 + 152 + 126)), false) + 10;
 
     double el = room_elapsed(r, now);
     if (r.final_boss) {
@@ -414,7 +430,7 @@ void draw_quiz_correction(double now) {
     // Sotto l'elenco: tempo per correggere (54), esito e istruzioni (80, più 26 per il costo delle vite), CONCLUDI (80),
     // le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
     float below = 12 + 54 + 80 + (room.kind == RoomKind::Lives ? 26 : 0) + 80 + 152 + 126;
-    y += draw_list(q, x, y, w, std::max(46.f, H - y - below), true) + 12;
+    y += draw_list(q, x, y, w, std::max(58.f, H - y - below), true) + 12;
     y += draw_correction_timer(x, y, w, now) + 10;
 
     int pending = 0, wrong = 0;
