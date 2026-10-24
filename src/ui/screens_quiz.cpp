@@ -286,19 +286,15 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
         y += ui::sheet(block(qtex, p.q), x, y, w, 19, ui::Sheet::Question, letter) + 12;
         if (p.vf) {
             int& v = q.vf[e.id][i];
-            bool right = correction && part_result(q, e, i) == 1;
-            auto vf_btn = [&](float bx, const char* label, int value) {
-                Color c = v == value ? (correction ? (right ? col::ok : col::bad) : col::gold) : col::panel_hi;
-                if (btn({bx, y, 130, 40}, label, !correction, c, 18)) v = value;
-                if (correction && v == value) DrawRectangleRoundedLinesEx({bx, y, 130, 40}, 0.25f, 8, 3, col::text);
-            };
-            vf_btn(x, "VERO", 1);
-            vf_btn(x + 140, "FALSO", 0);
-            if (correction) {
-                std::string verdict = v < 0 ? "Nessuna risposta" : right ? "Giusto" : "Sbagliato";
-                ui::verdict_pill(verdict, x + 286, y + 6, 17, right ? col::ok : col::bad);
+            if (correction) { // al posto dei tasti: la risposta data, e l'esito
+                bool right = part_result(q, e, i) == 1;
+                y += ui::answer_row(v < 0 ? "Nessuna risposta" : v ? "Vero" : "Falso", x, y, v < 0 ? "" : right ? "Giusto" : "Sbagliato",
+                                    right ? col::ok : col::bad) + 14;
+            } else {
+                if (btn({x, y, 130, 40}, "VERO", true, v == 1 ? col::gold : col::panel_hi, 18)) v = 1;
+                if (btn({x + 140, y, 130, 40}, "FALSO", true, v == 0 ? col::gold : col::panel_hi, 18)) v = 0;
+                y += 54;
             }
-            y += 54;
         } else {
             ui::TextField& f = q.open[e.id][i];
             int& k = q.know[e.id][i];
@@ -316,12 +312,10 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
                 }
                 y += 50;
                 if (note) y += ui::text_area({x, y, w, 54}, f, "Nota: risultato, idea, dubbio...", 16) + 12;
-            } else {
-                if (!f.text.empty()) {
-                    ui::text("La tua nota:", x, y, 15, col::dim, true);
-                    y += 20;
-                    y += ui::text_wrapped(f.text, x, y, w, 16, col::text) + 10;
-                }
+            } else { // al posto dei tasti: la risposta data, e sotto la nota se c'è
+                y += ui::answer_row(k == 1 ? "La so" : k == 0 ? "Non la so" : "Nessuna risposta", x, y) + 10;
+                if (!f.text.empty()) y += ui::note_box(f.text, x, y, w) + 14;
+                else y += 4;
             }
         }
         if (correction) {
@@ -337,8 +331,6 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
                 ui::text("Azzeccata?", sx, y + 10, 18, col::text, true);
                 if (btn({sx + 130, y, 190, 40}, "L'HO AZZECCATA", true, s == 1 ? col::ok : col::panel_hi, 16)) s = 1;
                 if (btn({sx + 330, y, 190, 40}, "NON AZZECCATA", true, s == 0 ? col::bad : col::panel_hi, 16)) s = 0;
-                int k = q.know[e.id][i];
-                if (k >= 0) ui::text(k == 1 ? "avevi detto: la so" : "avevi detto: non la so", sx + 536, y + 12, 15, col::dim);
                 y += 54;
             }
         }

@@ -289,14 +289,16 @@ void draw_placement(double now) {
         // Domande e soluzioni in LaTeX, con le formule disegnate dall'app, su fogli color carta
         y += ui::sheet(ui::plain_math(q.text), x, y, w, 19, ui::Sheet::Question) + 12;
         if (q.vf) {
-            bool vt = s.answers[i] == 1, vf = s.answers[i] == 0;
-            if (btn({x, y, 130, 40}, "VERO", !s.checked, vt ? col::blue : col::panel_hi, 17)) s.answers[i] = 1;
-            if (btn({x + 140, y, 130, 40}, "FALSO", !s.checked, vf ? col::blue : col::panel_hi, 17)) s.answers[i] = 0;
-            if (s.checked) {
-                bool ok = s.answers[i] == (q.answer ? 1 : 0);
-                ui::verdict_pill(s.answers[i] < 0 ? "Nessuna risposta" : ok ? "Giusto" : "Sbagliato", x + 290, y + 6, 17, ok ? col::ok : col::bad);
+            int a = s.answers[i];
+            if (s.checked) { // al posto dei tasti: la risposta data, e l'esito
+                bool ok = a == (q.answer ? 1 : 0);
+                y += ui::answer_row(a < 0 ? "Nessuna risposta" : a ? "Vero" : "Falso", x, y, a < 0 ? "" : ok ? "Giusto" : "Sbagliato",
+                                    ok ? col::ok : col::bad) + 10;
+            } else {
+                if (btn({x, y, 130, 40}, "VERO", true, a == 1 ? col::blue : col::panel_hi, 17)) s.answers[i] = 1;
+                if (btn({x + 140, y, 130, 40}, "FALSO", true, a == 0 ? col::blue : col::panel_hi, 17)) s.answers[i] = 0;
+                y += 50;
             }
-            y += 50;
         } else {
             int& k = s.know[i];
             int& note = s.note_on[i];
@@ -309,8 +311,9 @@ void draw_placement(double now) {
                 }
                 y += 50;
                 if (note) y += ui::text_area({x, y, w, 44}, s.notes[i], "Nota: risultato, idea, dubbio...", 16) + 10;
-            } else if (!s.notes[i].text.empty()) {
-                y += ui::text_wrapped("La tua nota: " + s.notes[i].text, x, y, w, 15, col::dim) + 8;
+            } else { // al posto dei tasti: la risposta data, e sotto la nota se c'è
+                y += ui::answer_row(k == 1 ? "La so" : k == 0 ? "Non la so" : "Nessuna risposta", x, y) + 10;
+                if (!s.notes[i].text.empty()) y += ui::note_box(s.notes[i].text, x, y, w) + 10;
             }
         }
         if (s.checked) {
@@ -320,7 +323,6 @@ void draw_placement(double now) {
                 ui::text("Azzeccata?", x + 24, y + 10, 17, col::text, true);
                 if (btn({x + 144, y, 190, 38}, "L'HO AZZECCATA", true, g ? col::ok : col::panel_hi, 15)) s.marks[i] = 1;
                 if (btn({x + 344, y, 190, 38}, "NON AZZECCATA", true, b ? col::bad : col::panel_hi, 15)) s.marks[i] = 0;
-                if (s.know[i] >= 0) ui::text(s.know[i] == 1 ? "avevi detto: la so" : "avevi detto: non la so", x + 550, y + 11, 15, col::dim);
                 y += 48;
             }
         }

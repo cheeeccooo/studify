@@ -286,6 +286,25 @@ float verdict_pill(const std::string& s, float x, float y, float size, Color fil
     return r.width;
 }
 
+float answer_row(const std::string& answer, float x, float y, const std::string& outcome, Color outcome_fill) {
+    const float row = 40, fs = 19, ps = 17;
+    text("La tua risposta:", x, y + (row - fs) / 2, fs, col::text);
+    float ph = measure(answer, ps, true).y + ps * 0.7f, px = x + measure("La tua risposta:", fs).x + 14;
+    px += verdict_pill(answer, px, y + (row - ph) / 2, ps, Color{214, 208, 200, 255}) + 10;
+    if (!outcome.empty()) verdict_pill(outcome, px, y + (row - ph) / 2, ps, outcome_fill);
+    return row;
+}
+
+float note_box(const std::string& note, float x, float y, float w) {
+    const float pad = 12, fs = 16;
+    float th = text_wrapped(note, 0, 0, w - 2 * pad, fs, Color{0, 0, 0, 0});
+    Rectangle b{x, y, w, th + 2 * pad};
+    DrawRectangleRounded(b, std::min(1.f, 16 / std::max(1.f, b.height)), 8, col::panel_hi);
+    DrawRectangleRoundedLinesEx(b, std::min(1.f, 16 / std::max(1.f, b.height)), 8, 1.f, col::line);
+    text_wrapped(note, x + pad, y + pad, w - 2 * pad, fs, col::text);
+    return b.height;
+}
+
 void draw_check(float cx, float cy, float size, Color c) {
     float t = std::max(2.f, size * 0.16f), s = size / 2;
     Vector2 a{cx - s * 0.85f, cy + s * 0.05f}, b{cx - s * 0.25f, cy + s * 0.65f}, d{cx + s * 0.9f, cy - s * 0.7f};

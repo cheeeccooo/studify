@@ -705,7 +705,6 @@ struct Placed {
 // Stile delle formule a sé dentro un foglio: incorniciate come le eqbox di styles.sty (le imposta solution_sheet)
 struct RichStyle {
     bool eqbox = false;
-    float first_indent = 0; // la prima riga comincia più a destra (dopo un'etichetta)
     Color fill{255, 255, 255, 255}, frame{183, 194, 227, 255};
 };
 RichStyle g_rich;
@@ -787,7 +786,7 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
         cursor = 0;
     };
     lines.back().indent = 0;
-    cursor = g_rich.first_indent;
+    cursor = 0;
     // I pezzi senza spazio in mezzo (una formula e la virgola dopo) vanno a capo insieme: unit è il primo della riga
     // che appartiene alla parola in corso
     size_t unit = 0;
@@ -1111,7 +1110,7 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     body = sentence_breaks(body);
     errata = sentence_breaks(errata);
     const SheetLook L = look(Sheet::Solution);
-    const Color pill_sol{198, 212, 236, 255}, ans_bg{232, 222, 250, 255}, ans_frame{190, 169, 231, 255};
+    const Color ans_bg{232, 222, 250, 255}, ans_frame{190, 169, 231, 255};
     const Color rem_bg{255, 253, 236, 255}, rem_frame{206, 178, 52, 255}, rem_pill{241, 225, 137, 255};
     const Color err_bg{255, 239, 240, 255}, err_frame{214, 120, 128, 255}, err_pill{243, 174, 180, 255};
     const Color ink{30, 32, 40, 255}, soft{96, 104, 124, 255};
@@ -1139,67 +1138,66 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     g_rich.eqbox = true;
     g_rich.fill = Color{255, 255, 255, 255};
     g_rich.frame = L.edge;
-    // Box con un'etichetta e il testo che comincia alla sua destra, compatta
-    // Etichette piccole (più basse di una riga): la seconda riga del testo non le tocca
-    const float bpad = 8, bsize = size * 0.9f, bl = lsize * 0.72f;
-    auto small_pill = [&](const std::string& t, float px, float py, float fs, Color fill) {
-        Rectangle b{px, py, measure(t, fs, true).x + fs * 1.1f, fs + 7};
-        DrawRectangleRounded(b, 0.45f, 8, fill);
-        text(t, b.x + fs * 0.55f, b.y + 3.5f, fs, ink, true);
-        return b.width;
-    };
-    auto small_w = [&](const std::string& t, float fs) { return measure(t, fs, true).x + fs * 1.1f; };
-    auto inline_box_h = [&](const std::string& label, const std::string& t) {
+    // Box con l'etichetta a pillola a cavallo del bordo in alto a sinistra, come le testate di styles.sty
+    // (riempimento della palette, bordo e testo nel tono più scuro); il testo comincia sotto
+    const float bpad = 9, bsize = size * 0.9f, bl = lsize * 0.8f, bph = bl + 8;
+    const float box_top = bph / 2; // quanto l'etichetta sporge sopra la box
+    auto inline_box_h = [&](const std::string& t) {
         RichStyle keep = g_rich;
         g_rich.eqbox = false;
-        g_rich.first_indent = small_w(label, bl) + 8;
         float th = rich_text(t, 0, 0, inner - 2 * bpad, bsize, ink, 0, false);
         g_rich = keep;
-        return bpad + std::max(th, bl + 7) + bpad;
+        return bph / 2 + 4 + th + bpad;
     };
-    auto inline_box = [&](const std::string& label, const std::string& t, float bx, float by, float bh, Color bg, Color frame, Color pfill) {
+    auto inline_box = [&](const std::string& label, const std::string& t, float bx, float by, float bh, Color bg, Color frame,
+                          Color pfill, Color dark) {
         Rectangle b{bx, by, inner, bh};
         float rb = std::min(1.f, 2 * 6 / std::max(1.f, std::min(b.width, b.height)));
         DrawRectangleRounded(b, rb, 8, bg);
         DrawRectangleRoundedLinesEx(b, rb, 8, 1.6f, frame);
-        // L'etichetta sulla prima riga, centrata sulla sua linea di base
-        float th = measure("Ag", bsize).y;
-        small_pill(label, b.x + bpad, b.y + bpad + (th - (bl + 7)) / 2, bl, pfill);
+        Rectangle p{b.x + 12, b.y - bph / 2, measure(label, bl, true).x + bl * 1.1f, bph};
+        DrawRectangleRounded(p, 0.5f, 8, pfill);
+        DrawRectangleRoundedLinesEx(p, 0.5f, 8, 1.2f, dark);
+        text(label, p.x + bl * 0.55f, p.y + 4, bl, dark, true);
         RichStyle keep = g_rich;
         g_rich.eqbox = false;
-        g_rich.first_indent = small_w(label, bl) + 8;
-        rich_text(t, b.x + bpad, b.y + bpad, inner - 2 * bpad, bsize, ink);
+        rich_text(t, b.x + bpad, b.y + bph / 2 + 4, inner - 2 * bpad, bsize, ink);
         g_rich = keep;
     };
-    const float title = size * 1.05f, slabel = lsize * 0.88f; // "Soluzione" senza pillola; "Svolgimento" più piccola
-    float head_h = std::max(title, lsize * 1.15f + 12) + 12;
-    float brief_h = brief.empty() ? 0 : inline_box_h("In breve", brief);
-    float label_h = slabel + 10 + 10;
+    // "Soluzione" e "Svolgimento": titoli senza pillola, nel colore della barra a sinistra
+    const float title = size * 1.05f, stitle = size * 0.95f;
+    const float vf_fs = lsize * 1.15f, vf_h = vf_fs + 12;
+    float head_h = (vf_answer >= 0 ? std::max(title, vf_h) : title) + 8;
+    float brief_h = brief.empty() ? 0 : inline_box_h(brief);
+    float label_h = stitle + 10;
     float body_h = body.empty() ? 0 : rich_text(body, 0, 0, inner, size, ink, 0, false);
     float note_h = note.empty() ? 0 : size + 12;
-    float err_h = errata.empty() ? 0 : inline_box_h("Errata corrige", errata) + 12;
+    float err_h = errata.empty() ? 0 : box_top + inline_box_h(errata) + 12;
     float src_btn = have_src ? pill_h + 14 : 0;
-    float h = pad + head_h + (brief.empty() ? 0 : brief_h + 12) + label_h + body_h + note_h + err_h + src_btn + (source ? src_h() : 0) + pad;
+    float h = pad + head_h + (brief.empty() ? 0 : box_top + brief_h + 14) + label_h + body_h + note_h + err_h + src_btn +
+              (source ? src_h() : 0) + pad;
     float r = std::min(1.f, 2 * 10 / std::max(1.f, std::min(w, h)));
     DrawRectangleRounded({x + 1, y + 4, w, h}, r, 8, Color{0, 0, 0, 90});
     DrawRectangleRounded({x, y, w, h}, r, 8, L.paper);
     DrawRectangleRoundedLinesEx({x, y, w, h}, r, 8, 1.5f, L.edge);
     DrawRectangleRounded({x + 6, y + 10, 4, h - 20}, 1, 4, L.accent);
     float tx = x + pad + 6, ty = y + pad;
-    // Testata: [Soluzione] e, nei vero/falso, la risposta accanto (lilla: non è il verde o il rosso degli esiti)
-    text("Soluzione", tx, ty - 4, title, L.accent, true);
-    float px = tx + measure("Soluzione", title, true).x + 14;
-    if (vf_answer >= 0) pill(vf_answer ? "Vero" : "Falso", px, ty - 4 + (title - (lsize * 1.15f + 12)) / 2, lsize * 1.15f, ans_bg, ans_frame, true);
+    // Testata: Soluzione e, nei vero/falso, la risposta accanto (lilla: non è il verde o il rosso degli esiti)
+    float hy = ty - 4, hrow = vf_answer >= 0 ? std::max(title, vf_h) : title;
+    text("Soluzione", tx, hy + (hrow - title) / 2, title, L.accent, true);
+    if (vf_answer >= 0)
+        pill(vf_answer ? "Vero" : "Falso", tx + measure("Soluzione", title, true).x + 14, hy + (hrow - vf_h) / 2, vf_fs, ans_bg, ans_frame, true);
     ty += head_h;
     if (!brief.empty()) {
-        inline_box("In breve", brief, tx, ty, brief_h, rem_bg, rem_frame, rem_pill);
-        ty += brief_h + 12;
+        ty += box_top;
+        inline_box("In breve", brief, tx, ty, brief_h, rem_bg, rem_frame, rem_pill, Color{128, 100, 14, 255});
+        ty += brief_h + 14;
     }
-    // [Svolgimento] e il flag AI se la soluzione l'ha scritta l'AI (nel materiale non c'era)
-    float qx = tx + pill("Svolgimento", tx, ty, slabel, pill_sol, L.edge, true) + 8;
+    // Svolgimento e il flag AI se la soluzione l'ha scritta l'AI (nel materiale non c'era)
+    text("Svolgimento", tx, ty, stitle, L.accent, true);
     if (orig && orig->generated) { // il flag AI: piccolo, tenue
-        float fs = lsize * 0.7f;
-        Rectangle b{qx, ty + (slabel + 12 - (fs + 6)) / 2, measure("AI", fs, true).x + fs * 1.1f, fs + 6};
+        float fs = lsize * 0.7f, qx = tx + measure("Svolgimento", stitle, true).x + 10;
+        Rectangle b{qx, ty + (stitle - (fs + 6)) / 2 + 1, measure("AI", fs, true).x + fs * 1.1f, fs + 6};
         DrawRectangleRounded(b, 0.45f, 8, Color{206, 213, 230, 255});
         text("AI", b.x + fs * 0.55f, b.y + 3, fs, Color{92, 102, 128, 255}, true);
     }
@@ -1210,9 +1208,9 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
         ty += note_h;
     }
     if (!errata.empty()) { // errori del testo originale, segnalati e non corretti nello svolgimento
-        ty += 12;
-        inline_box("Errata corrige", errata, tx, ty, err_h - 12, err_bg, err_frame, err_pill);
-        ty += err_h - 12;
+        ty += 12 + box_top;
+        inline_box("Errata corrige", errata, tx, ty, err_h - 12 - box_top, err_bg, err_frame, err_pill, Color{150, 52, 62, 255});
+        ty += err_h - 12 - box_top;
     }
     if (have_src) { // in fondo: la fonte, le pagine del PDF del materiale, a richiesta
         ty += 8;
