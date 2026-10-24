@@ -47,6 +47,7 @@ FigureResult generate_figure(const std::string& root, const std::string& world_d
 struct OriginalPart {
     std::string tex;    // la soluzione, 1:1 (vuota se nel testo questa parte non ce l'ha)
     std::string errata; // gli errori del testo, segnalati (vuoto se non ce ne sono)
+    std::string brief;  // In breve: l'idea chiave della soluzione trascritta
 };
 struct OriginalResult {
     std::vector<OriginalPart> parts;

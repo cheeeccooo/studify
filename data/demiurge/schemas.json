@@ -1114,13 +1114,17 @@
      "additionalProperties": false,
      "required": [
       "tex",
-      "errata"
+      "errata",
+      "brief"
      ],
      "properties": {
       "tex": {
        "type": "string"
       },
       "errata": {
+       "type": "string"
+      },
+      "brief": {
        "type": "string"
       }
      }

@@ -24,8 +24,12 @@ Sta in `{{PDF}}`, pagine {{PAGES}} (pagine fisiche del PDF). Leggile con Read (p
 - Le formule importanti o lunghe a sé, in `\[...\]` o `\begin{align*}...\end{align*}`; quelle brevi in `$...$`.
 - LaTeX disegnato dall'app (non si compila): fuori dalle formule solo testo, `\textbf`, `\emph`, `itemize`/`enumerate` e `\\`; dentro le formule tutto amsmath. Niente `\newcommand`, `tabular`, `\ref`, TikZ, simboli Unicode fuori dalle lettere accentate.
 
+## In breve
+
+Per ogni parte anche `brief`: l'idea chiave della soluzione **trascritta** e l'errore tipico che la domanda smaschera, in 2-3 righe brevi, una frase per riga (separate da `\\`), con la notazione del testo. Si legge prima dello svolgimento: deve dire subito come si risolve, senza ripeterne i conti. Se il testo ha un errore, il `brief` dice la cosa giusta. Vuoto se la parte non ha soluzione.
+
 ## Le parti
 
-`parts` ha esattamente {{N}} elementi, nell'ordine delle domande sopra: per ognuna `tex` (la sua soluzione; vuota se il testo non ce l'ha) ed `errata`. Se la soluzione non è divisa per parti, mettila tutta nella parte che risponde.
+`parts` ha esattamente {{N}} elementi, nell'ordine delle domande sopra: per ognuna `tex` (la sua soluzione; vuota se il testo non ce l'ha), `errata` e `brief`. Se la soluzione non è divisa per parti, mettila tutta nella parte che risponde.
 
 In italiano, come il testo. Rispondi solo con il JSON richiesto.

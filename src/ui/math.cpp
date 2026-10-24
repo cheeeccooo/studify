@@ -1105,6 +1105,7 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     if (orig && orig->original) {
         body = *orig->original;
         errata = orig->errata;
+        if (orig->brief) brief = sentence_breaks(*orig->brief);
     }
     if (orig && !orig->status.empty()) note = orig->status;
     body = sentence_breaks(body);

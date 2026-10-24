@@ -491,8 +491,8 @@ namespace {
 std::vector<OriginalPart> original_parts(const json& parts) {
     std::vector<OriginalPart> out;
     for (const auto& p : parts)
-        if (p.is_string()) out.push_back({p.get<std::string>(), ""});
-        else out.push_back({p.value("tex", std::string()), p.value("errata", std::string())});
+        if (p.is_string()) out.push_back({p.get<std::string>(), "", ""});
+        else out.push_back({p.value("tex", std::string()), p.value("errata", std::string()), p.value("brief", std::string())});
     return out;
 }
 } // namespace
@@ -545,7 +545,7 @@ OriginalResult transcribe_original(const std::string& root, const std::string& w
         res.parts = original_parts(r.output.value("parts", json::array()));
         res.parts.resize(part_texts.size());
         json out = json::array();
-        for (const auto& p : res.parts) out.push_back({{"tex", p.tex}, {"errata", p.errata}});
+        for (const auto& p : res.parts) out.push_back({{"tex", p.tex}, {"errata", p.errata}, {"brief", p.brief}});
         write_text(dir / (exercise_id + ".json"), json{{"parts", out}}.dump(1));
     } catch (const std::exception& e) {
         res.error = e.what();

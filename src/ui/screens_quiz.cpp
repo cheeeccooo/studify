@@ -437,7 +437,8 @@ void pump_originals() {
 
 ui::SolutionOriginal solution_original(const Exercise& e, size_t part) {
     ui::SolutionOriginal o;
-    o.generated = part < e.parts.size() && e.parts[part].generated;
+    // Soluzione scritta dall'AI: un esercizio AGGIUNTO o plasmato dall'Enigmista, o una parte senza soluzione nel materiale
+    o.generated = e.crafted || e.generated || (part < e.parts.size() && e.parts[part].generated);
     if (o.generated || !solution_source(e, &o.pdf, &o.first, &o.last)) {
         o.pdf.clear();
         return o;
@@ -452,17 +453,19 @@ ui::SolutionOriginal solution_original(const Exercise& e, size_t part) {
         if (part < it->second.size()) {
             o.original = &it->second[part].tex;
             o.errata = it->second[part].errata;
-            if (it->second[part].tex.empty()) o.original = nullptr, o.status = "Nel testo questa parte non ha una soluzione: qui quella trascritta prima.";
+            o.brief = &it->second[part].brief;
+            if (it->second[part].tex.empty()) o.status = "Nel testo questa parte non ha una soluzione.";
         }
         return o;
     }
+    // Finché non c'è, la soluzione si legge dalla fonte (Vedi fonte)
     if (auto err = app->original_error.find(e.id); err != app->original_error.end())
-        o.status = "Trascrizione dell'originale non riuscita (" + err->second + "): qui quella di prima.";
+        o.status = "Trascrizione non riuscita (" + err->second + "): la soluzione è nella fonte.";
     else if (app->claude_version.empty())
-        o.status = "Serve Claude Code per la trascrizione dell'originale: qui quella di prima.";
+        o.status = "Serve Claude Code per trascrivere la soluzione: intanto è nella fonte.";
     else
-        o.status = app->original_job_ex == e.id ? "Trascrivo la soluzione originale (circa un minuto): intanto quella di prima."
-                                                 : "Trascrizione dell'originale in coda: intanto quella di prima.";
+        o.status = app->original_job_ex == e.id ? "Trascrivo la soluzione dal materiale (circa un minuto)..."
+                                                 : "Trascrizione della soluzione in coda: intanto è nella fonte.";
     return o;
 }
 
