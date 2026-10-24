@@ -324,6 +324,7 @@ void draw_enigmista(Vector2 c, float s, bool dim);   // il boss di fine run (e d
 void draw_demiurgo(Vector2 c, float s, bool dim);    // il Demiurgo, nel tasto della sfida, largo circa 2*s
 void prepare_exercise_pdfs(); // testi e soluzioni della stanza in corso
 void announce_review(const RoomResult& res); // avvisa degli argomenti tornati da ripassare
+float draw_exam_countdown(float x, float y, float w, double elapsed, float size); // simulazione d'esame: il tempo che resta
 float draw_exam_text(float x, float y, float w); // boss finale senza prova scritta: i testi degli esercizi, ritorna l'altezza
 float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza
 void draw_gamble_panel(Rectangle a, double now); // screens_casino.cpp

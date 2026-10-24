@@ -217,7 +217,7 @@ void save_run(const std::string& path, const Run& r) {
         {"from_page", r.room.from_page}, {"to_page", r.room.to_page}, {"size", int(r.room.size)},
         {"est_minutes", r.room.est_minutes}, {"hidden_seconds", r.room.hidden_seconds},
         {"calibration", r.room.calibration}, {"clock", timer_to_json(r.room.clock)},
-        {"halves_lost", r.room.halves_lost}, {"revealed", r.room.revealed}, {"damage", r.room.damage},
+        {"halves_lost", r.room.halves_lost}, {"revealed", r.room.revealed}, {"exam", r.room.exam}, {"damage", r.room.damage},
         {"points", r.room.points}, {"hardcore", r.room.hardcore}, {"review_topic", r.room.review_topic}, {"rate_weight", r.room.rate_weight},
         {"correction_start", r.room.correction_start}, {"correction_seconds", r.room.correction_seconds},
         {"correction_paused", r.room.correction_paused}, {"correction_study", r.room.correction_study},
@@ -394,6 +394,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.room.clock = timer_from_json(room.at("clock"));
     r.room.halves_lost = room.value("halves_lost", 0);
     r.room.revealed = room.value("revealed", false);
+    r.room.exam = room.value("exam", false);
     r.room.damage = room.value("damage", 0);
     r.room.points = room.value("points", std::vector<int>{});
     r.room.hardcore = room.value("hardcore", false);

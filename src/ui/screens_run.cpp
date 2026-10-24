@@ -330,10 +330,8 @@ st::pdf::Composed composed_of(const std::string& pdf) {
 
 std::string room_title(const Room& room) {
     if (app->game.run.final_boss) return app->game.run.final_enigmista ? "L'ENIGMISTA" : "IL DEMIURGO";
-    if (room.boss) {
-        std::string who = last_floor(app->game.run) ? "L'ENIGMISTA" : "BOSS";
-        return who + (room.kind == RoomKind::Lives ? " · A VITE" : " · A TEMPO");
-    }
+    if (room.exam) return "L'ENIGMISTA"; // simulazione d'esame: per forza a tempo
+    if (room.boss) return room.kind == RoomKind::Lives ? "BOSS · A VITE" : "BOSS · A TEMPO";
     std::string big = room.size == RoomSize::Big ? " · GRANDE" : "";
     if (room.kind == RoomKind::Lives) return "ESERCIZI A VITE" + big;
     if (room.kind == RoomKind::Exercises) return "ESERCIZI A TEMPO" + big;
@@ -440,6 +438,22 @@ void draw_exercise_view(Rectangle area, const std::string& pdf, const st::pdf::C
     ui::pdf_draw(app->room_view, area);
 }
 
+// Simulazione d'esame (Demiurgo o Enigmista): il tempo che resta, grande, una barra e la consegna allo scadere.
+// Ritorna l'altezza
+float draw_exam_countdown(float x, float y, float w, double el, float size) {
+    const Room& room = app->game.run.room;
+    double left = std::max(0.0, room.hidden_seconds - el);
+    Color cc = left < 5 * 60 ? col::red : left < 15 * 60 ? col::orange : col::text;
+    float y0 = y;
+    ui::clock(ui::fmt_time(left), x, y, size, cc);
+    y += size + 10;
+    float frac = room.hidden_seconds > 0 ? float(std::clamp(left / room.hidden_seconds, 0.0, 1.0)) : 0.f;
+    ui::progress_bar({x, y, w, 8}, frac, cc);
+    y += 16;
+    ui::text(ui::ellipsize("Allo scadere si consegna  ·  durata " + ui::fmt_time(room.hidden_seconds), w, 15), x, y, 15, col::dim);
+    return y + 22 - y0;
+}
+
 // Il boss finale: la stanza della prova. Il tempo che resta, grande; accanto la prova (il PDF scritto dal Demiurgo, o i
 // testi degli esercizi se la prova non è ancora stata evocata). Allo scadere suona la sveglia e si consegna (ExamOver)
 void draw_final_room(double now) {
@@ -465,25 +479,14 @@ void draw_final_room(double now) {
 
     ui::text("voto minimo " + std::to_string(r.final_target) + "/30", x, top + 28, 28, col::purple, true);
     float y = top + 78;
-    double el = room_elapsed(r, now), left = std::max(0.0, room.hidden_seconds - el);
-    Color cc = left < 5 * 60 ? col::red : left < 15 * 60 ? col::orange : col::text;
+    double el = room_elapsed(r, now);
     // Lo spazio sotto: consegna (78), le tre uscite (152) e Menu e Abbandona (126); se è poco, tutto più compatto
     float room_left = H - y - (78 + 152 + 126);
     bool tight = room_left < 330;
     float big = tight ? 60.f : 76.f;
     ui::text("TEMPO RIMANENTE", x, y, 15, col::dim, true);
     y += 22;
-    ui::clock(ui::fmt_time(left), x, y, big, cc);
-    y += big + 12;
-    float frac = room.hidden_seconds > 0 ? float(std::clamp(left / room.hidden_seconds, 0.0, 1.0)) : 0.f;
-    ui::progress_bar({x, y, w, 10}, frac, cc);
-    y += 22;
-    ui::text("Durata della prova: " + ui::fmt_time(room.hidden_seconds), x, y, 16, col::dim);
-    y += 24;
-    if (!tight) {
-        ui::text_wrapped("Allo scadere suona la sveglia e la prova si consegna.", x, y, w, 15, col::dim, 2);
-        y += 46;
-    }
+    y += draw_exam_countdown(x, y, w, el, big) + (tight ? 6 : 18);
     // Gli esercizi della prova, con i punti, se ci stanno (i punti sono anche nella prova)
     bool list = H - y - (12 + 78 + 152 + 126) >= 26.f * float(room.exercises.size());
     for (size_t i = 0; list && i < room.exercises.size(); ++i) {
@@ -532,7 +535,9 @@ void draw_exercise_room(double now) {
     y += draw_exercise_list(x, y, w, H - y - 420, false, c) + 10;
 
     double el = room_elapsed(r, now);
-    if (room.kind == RoomKind::Lives) {
+    if (room.exam) {
+        y += draw_exam_countdown(x, y, w, el, 60);
+    } else if (room.kind == RoomKind::Lives) {
         ui::clock(ui::fmt_time(el), x, y, 60, col::text);
         y += 70;
         ui::text_wrapped("Nessun tempo da battere: ogni errore costa mezzo cuore.", x, y, w, 16, col::orange, 2);
@@ -551,7 +556,8 @@ void draw_exercise_room(double now) {
         y += 46;
     }
     bool ok = can_clear(app->game, now);
-    std::string label = ok ? "FINITO: CORREGGI" : "FINITO (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
+    std::string label = ok ? (room.exam ? "CONSEGNA" : "FINITO: CORREGGI")
+                           : std::string(room.exam ? "CONSEGNA" : "FINITO") + " (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
     if (btn({x, y, w, 64}, label, ok, col::green, 22) || (ok && enter_pressed())) {
         clear_room(app->game, now);
         app->room_view.path.clear(); // passa alle soluzioni

@@ -763,7 +763,7 @@ std::vector<Event> update(Game& g, double now) {
     case Phase::Room: {
         if (r.room.hidden_seconds <= 0) break; // a vite: nessun tempo da battere
         double elapsed = r.room.clock.elapsed(now);
-        if (r.final_boss) { // come all'esame: finito il tempo si consegna (lo fa l'app, con la sveglia)
+        if (r.final_boss || r.room.exam) { // come all'esame: finito il tempo si consegna (lo fa l'app, con la sveglia)
             if (elapsed >= r.room.hidden_seconds) events.push_back({EventType::ExamOver, r.room.hidden_seconds});
             break;
         }
@@ -891,7 +891,8 @@ RoomKind decide_kind(const Game& g, const Node& n, bool& boss) {
     double roll = n.roll;
     boss = n.type == NodeType::Boss;
     if (boss) {
-        if (any) return roll < 0.5 ? RoomKind::Lives : RoomKind::Exercises;
+        // L'Enigmista di fine run è una simulazione d'esame: sempre a tempo
+        if (any) return last_floor(g.run) || roll >= 0.5 ? RoomKind::Exercises : RoomKind::Lives;
         boss = false;
         return RoomKind::Theory;
     }
@@ -994,7 +995,11 @@ bool enter_room(Game& g, double now) {
     room.hardcore = n->hardcore;
     room.kind = decide_kind(g, *n, room.boss);
     if (n->type == NodeType::Boss && !room.boss) room.size = RoomSize::Big;
+    // L'Enigmista: il tempo si vede ed è quello della consegna; allo scadere non si risponde più
+    room.exam = room.boss && last_floor(r);
+    room.revealed = room.revealed || room.exam;
     build_room(g, room, rng, now);
+    if (room.exam) room.hidden_seconds = std::max(15.0, std::ceil(room.hidden_seconds / 300) * 5) * 60; // come un esame: a 5 minuti
     double est = room.est_minutes;
     bool calibration = room.calibration;
     room.clock.start(now);

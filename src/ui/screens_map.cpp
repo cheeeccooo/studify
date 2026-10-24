@@ -51,6 +51,7 @@ NodeLook look(const Node& n) {
     }
     if (!known) {
         if (n.type == NodeType::Enemy) l.info += "  ·  teoria o esercizi?";
+        if (l.enigmista) l.info = "Simulazione d'esame su quello che hai fatto  ·  a tempo, allo scadere si consegna";
         return l;
     }
     switch (predict_kind(app->game, n)) {
@@ -59,6 +60,11 @@ NodeLook look(const Node& n) {
     case RoomKind::Lives: l.label = "a vite", l.info += "  ·  esercizi a vite", l.eyes = 3; break;
     }
     l.hardcore = n.hardcore;
+    if (l.enigmista) { // simulazione d'esame: per forza a tempo, l'etichetta non serve
+        l.label.clear();
+        l.eyes = 0;
+        l.info = "Simulazione d'esame su quello che hai fatto  ·  a tempo, allo scadere si consegna";
+    }
     if (n.hardcore) l.info += "  ·  HARDCORE";
     return l;
 }

@@ -69,6 +69,7 @@ struct Room {
     PausableTimer clock; // tempo effettivo nella stanza (fermo durante emergenza e megatoken)
     int halves_lost = 0;
     bool revealed = false; // Clessidra: tempo da battere visibile
+    bool exam = false;     // l'Enigmista di fine run: simulazione d'esame, il tempo è quello della consegna (ExamOver)
     int damage = 0;        // mezzi cuori persi davvero (l'angel room richiede zero nel boss)
     bool hardcore = false; // meno tempo (o un cuore intero per errore), più premi
     std::vector<int> points; // boss finale: punti di ogni quesito

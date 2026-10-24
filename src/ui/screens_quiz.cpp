@@ -590,7 +590,9 @@ void draw_quiz_room(double now) {
     y += draw_list(q, x, y, w, std::max(58.f, H - y - (10 + 116 + 78 + 152 + 126)), false) + 10;
 
     double el = room_elapsed(r, now);
-    if (room.kind == RoomKind::Lives) {
+    if (room.exam) { // l'Enigmista: il tempo della consegna
+        y += draw_exam_countdown(x, y, w, el, 56);
+    } else if (room.kind == RoomKind::Lives) {
         ui::clock(ui::fmt_time(el), x, y, 56, col::text);
         y += 64;
         ui::text_wrapped("Nessun tempo da battere: ogni esercizio sbagliato costa mezzo cuore.", x, y, w, 16, col::orange, 2);
@@ -609,7 +611,8 @@ void draw_quiz_room(double now) {
         y += 46;
     }
     bool ok = can_clear(app->game, now);
-    std::string label = ok ? "CONFERMA RISPOSTE" : "CONFERMA (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
+    std::string label = ok ? (room.exam ? "CONSEGNA" : "CONFERMA RISPOSTE")
+                           : std::string(room.exam ? "CONSEGNA" : "CONFERMA") + " (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
     if (btn({x, y, w, 64}, label, ok, col::green, 21) || (ok && enter_pressed())) {
         clear_room(app->game, now); // il tempo si ferma: si passa alla correzione
         for (auto& [id, ks] : q.know) // "non la so": già non azzeccata (si può cambiare)

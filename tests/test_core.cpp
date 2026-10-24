@@ -1834,6 +1834,22 @@ static void test_enigmista_last_floor() {
     CHECK(!last_floor(two.g.run));
     two.g.run.floor = 1;
     CHECK(last_floor(two.g.run));
+    // È una simulazione d'esame: allo scadere si consegna (ExamOver), senza cuori persi
+    Run& r = two.g.run;
+    r.phase = Phase::Room;
+    r.in_room = true;
+    r.room = Room{};
+    r.room.kind = RoomKind::Exercises;
+    r.room.boss = r.room.exam = r.room.revealed = true;
+    r.room.hidden_seconds = 30 * 60;
+    r.room.clock.start(two.t);
+    int hearts = r.hearts;
+    auto over = [](const std::vector<Event>& ev) {
+        return std::any_of(ev.begin(), ev.end(), [](const Event& e) { return e.type == EventType::ExamOver; });
+    };
+    CHECK(!over(two.tick(30 * 60 - 1)));
+    CHECK(over(two.tick(2)));
+    CHECK(r.hearts == hearts);
 }
 
 static void test_core_set_platinum() {

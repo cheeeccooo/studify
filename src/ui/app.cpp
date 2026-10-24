@@ -402,14 +402,22 @@ void handle_events(const std::vector<Event>& events) {
             break;
         case EventType::BreakAlarm:
             break; // l'allarme suona in loop finché il break è sforato
-        case EventType::ExamOver: // boss finale: tempo scaduto, sveglia e consegna
+        case EventType::ExamOver: { // simulazione d'esame (Demiurgo o Enigmista): tempo scaduto, sveglia e consegna
             if (app->game.run.phase != Phase::Room) break;
+            bool final = app->game.run.final_boss;
             PlaySound(app->snd.alarm);
-            show_toast("Tempo scaduto: penne giù, si consegna", 8);
+            show_toast(final ? "Tempo scaduto: penne giù, si consegna" : "Tempo scaduto: le risposte sono consegnate", 8);
             clear_room(app->game, now_s());
+            QuizState& q = app->quiz; // come alla conferma: "non la so" è già non azzeccata (si può cambiare)
+            for (auto& [id, ks] : q.know)
+                for (size_t i = 0; i < ks.size(); ++i)
+                    if (ks[i] == 0 && i < q.self[id].size()) q.self[id][i] = 0;
+            q.current = 0;
+            q.scroll = 0;
             app->room_view.path.clear();
             save_all();
             break;
+        }
         case EventType::RunLost:
             PlaySound(app->snd.death);
             break;
