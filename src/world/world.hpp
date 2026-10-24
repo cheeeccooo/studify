@@ -68,7 +68,11 @@ struct LibraryFile {
     std::string title;
     std::string role; // teoria, esercizi, esame, soluzioni, formulario, programma, altro
     std::string original;
+    std::string label; // il nome breve per ritrovarla: "Esonero 1 - 15/11/2016 - Lanzara", "Scheda 4 - Montefusco"
 };
+
+// Il nome breve di una fonte; per i world costruiti prima che il Demiurgo lo scrivesse, ricavato dal percorso
+std::string library_label(const LibraryFile& f);
 
 struct Topic {
     std::string id;

@@ -4,6 +4,7 @@
 #include <future>
 #include <memory>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -29,7 +30,7 @@ enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, 
 
 // Lo storico del world (screens_history.cpp): valutazioni, stanze di esercizi ed esami, da rivedere o togliere
 struct HistoryItem {
-    std::string group;     // valutazioni: l'argomento
+    std::string group;     // valutazioni: l'argomento; libreria: la fonte
     std::string title, subtitle;
     std::string status;    // il riquadro a destra della riga ("DA FARE", "4/7", "24/30")
     Color status_color{};
@@ -46,8 +47,11 @@ struct HistoryState {
     std::string confirm; // l'elemento in attesa della conferma di eliminazione
     double confirm_until = 0;
     bool dirty = true;   // da rileggere dal disco
-    bool by_exercise = false; // stanze di esercizi: una riga per esercizio del world, con l'ultima risposta
-    std::vector<HistoryItem> items[4]; // valutazioni, stanze, esami, esercizi del world
+    bool by_exercise = false; // esercizi: la libreria, una riga per esercizio del world con l'ultima risposta
+    std::vector<HistoryItem> items[4]; // valutazioni, stanze, esami, esercizi del world (per fonte)
+    std::set<std::string> open_sources; // libreria: le fonti aperte
+    std::string reveal;                 // libreria: l'esercizio da mostrare (cliccato in una stanza)
+    bool scroll_to_selected = false;    // libreria: l'elenco scorre fino all'esercizio scelto
 };
 
 // Test d'ingresso in corso (screens_knowledge.cpp)

@@ -1672,6 +1672,7 @@ bool Demiurge::assemble() {
                       {"original", original.string().rfind(dir_, 0) == 0 ? "aggiunto/" + original.filename().string()
                                                                          : fs::relative(original, meta_.material_dir).generic_string()},
                       {"title", str(inv[id], "title")},
+                      {"label", str(inv[id], "label")},
                       {"kind", str(inv[id], "kind")},
                       {"role", str(p, "role")}};
         if (!reason.empty()) {

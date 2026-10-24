@@ -177,8 +177,42 @@ void load_rooms(std::vector<HistoryItem>& out, const char* kind) {
     }
 }
 
-// Ogni esercizio del world, nell'ordine del world, con l'ultima risposta data (dalle stanze e dagli esami dello
-// storico); senza: com'era andato prima dello storico, se lo si sa, o "non incontrato"
+// L'ordine delle fonti nella libreria: le schede per numero, poi esoneri ed esami dal più recente, poi il resto
+std::string source_order(const std::string& label) {
+    auto natural = [](const std::string& t) { // i numeri a 6 cifre: "Scheda 2" prima di "Scheda 10"
+        std::string out;
+        for (size_t i = 0; i < t.size();) {
+            if (std::isdigit(static_cast<unsigned char>(t[i]))) {
+                size_t j = i;
+                while (j < t.size() && std::isdigit(static_cast<unsigned char>(t[j]))) ++j;
+                out += std::string(j - i < 6 ? 6 - (j - i) : 0, '0') + t.substr(i, j - i);
+                i = j;
+            } else {
+                out += t[i++];
+            }
+        }
+        return out;
+    };
+    if (label.rfind("Scheda", 0) == 0) { // per docente, poi per numero e anno ("Scheda 5 - Montefusco (2024/25)")
+        size_t dash = label.find(" - "), par = label.find(" (");
+        std::string who = dash == std::string::npos ? "" : label.substr(dash + 3, par == std::string::npos ? std::string::npos : par - dash - 3);
+        std::string year = par == std::string::npos ? "" : label.substr(par);
+        return "0" + who + "|" + natural(label.substr(0, std::min(dash, par))) + year;
+    }
+    if (label.rfind("Esonero", 0) == 0 || label.rfind("Esame", 0) == 0) {
+        size_t d = label.find('/');
+        if (d != std::string::npos && d >= 2 && d + 8 <= label.size()) { // GG/MM/AAAA: dal più recente
+            int v = std::atoi(label.substr(d + 4, 4).c_str()) * 10000 + std::atoi(label.substr(d + 1, 2).c_str()) * 100 +
+                    std::atoi(label.substr(d - 2, 2).c_str());
+            return "1" + std::to_string(99999999 - v) + label;
+        }
+        return "1z" + label;
+    }
+    return "2" + natural(label);
+}
+
+// La libreria: ogni esercizio del world, raggruppato per fonte, con l'ultima risposta data (dalle stanze e dagli esami
+// dello storico); senza: com'era andato prima dello storico, se lo si sa, o "non incontrato"
 void load_exercises(std::vector<HistoryItem>& out) {
     std::map<std::string, std::pair<double, json>> last;
     for (const char* kind : {kHistoryRooms, kHistoryExams})
@@ -192,7 +226,8 @@ void load_exercises(std::vector<HistoryItem>& out) {
     for (const auto& ex : app->world.exercises) {
         HistoryItem it;
         it.title = ex.label.empty() ? "Esercizio" : ex.label;
-        it.subtitle = exercise_source(ex);
+        it.group = exercise_source(ex);
+        it.subtitle = it.group;
         auto f = last.find(ex.id);
         if (f != last.end()) {
             it.t = f->second.first;
@@ -213,6 +248,8 @@ void load_exercises(std::vector<HistoryItem>& out) {
         it.path = "ex:" + ex.id;
         out.push_back(std::move(it));
     }
+    std::stable_sort(out.begin(), out.end(),
+                     [](const HistoryItem& a, const HistoryItem& b) { return source_order(a.group) < source_order(b.group); });
 }
 
 void load_items() {
@@ -321,6 +358,14 @@ float draw_room_exercise(const json& x, size_t idx, const HistoryItem& it, float
     std::string label = e ? (e->label.empty() ? "Esercizio" : e->label) : x.value("label", x.value("id", ""));
     std::string head = (idx == size_t(-1) ? "" : std::to_string(idx + 1) + ".  ") + label;
     ui::text(head, px, y + 3, 19, col::gold, true);
+    if (e && idx != size_t(-1)) { // in una stanza o in un esame: il nome apre l'esercizio nella libreria
+        Rectangle hit{px, y, ui::measure(head, 19, true).x, 28};
+        if (ui::input_enabled() && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), hit)) {
+            DrawLineEx({hit.x, hit.y + 26}, {hit.x + hit.width, hit.y + 26}, 1.5f, col::gold);
+            ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) hs().reveal = e->id;
+        }
+    }
     verdict(!met ? "NON INCONTRATO" : ok ? "GIUSTO" : "SBAGLIATO", !met ? col::dim : ok ? col::green : col::red,
             px + ui::measure(head, 19, true).x + 14, y);
     y += 36;
@@ -440,6 +485,18 @@ void draw_history(double now) {
         return;
     }
 
+    // Un esercizio cliccato in una stanza o in un esame: si apre nella libreria, con la sua fonte aperta
+    if (!h.reveal.empty()) {
+        h.tab = 1, h.by_exercise = true, h.detail_scroll = 0, h.confirm.clear();
+        for (size_t i = 0; i < h.items[3].size(); ++i)
+            if (h.items[3][i].path == "ex:" + h.reveal) {
+                h.selected = int(i);
+                h.open_sources.insert(h.items[3][i].group);
+                h.scroll_to_selected = true;
+            }
+        h.reveal.clear();
+    }
+
     // Le tre schede
     const char* names[3] = {"VALUTAZIONI", "ESERCIZI", "ESAMI"};
     float tx = 40;
@@ -451,17 +508,21 @@ void draw_history(double now) {
             h.tab = i, h.selected = -1, h.list_scroll = h.detail_scroll = 0, h.confirm.clear();
         tx += tw + 10;
     }
-    // Stanze di esercizi: per stanza, o per esercizio (tutti gli esercizi del world, con l'ultima risposta)
+    // Esercizi: le stanze fatte, o la libreria (tutti gli esercizi del world per fonte, con l'ultima risposta)
     if (h.tab == 1) {
-        if (btn({tx + 20, 130, 170, 44}, "PER STANZA", true, !h.by_exercise ? col::blue : col::panel_hi, 15) && h.by_exercise)
+        if (btn({tx + 20, 130, 170, 44}, "STANZE", true, !h.by_exercise ? col::blue : col::panel_hi, 15) && h.by_exercise)
             h.by_exercise = false, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
-        if (btn({tx + 200, 130, 190, 44}, "PER ESERCIZIO", true, h.by_exercise ? col::blue : col::panel_hi, 15) && !h.by_exercise)
+        if (btn({tx + 200, 130, 190, 44}, "LIBRERIA", true, h.by_exercise ? col::blue : col::panel_hi, 15) && !h.by_exercise)
             h.by_exercise = true, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
     }
     bool per_ex = h.tab == 1 && h.by_exercise;
     std::vector<HistoryItem>& items = h.items[per_ex ? 3 : h.tab];
     if (h.selected >= int(items.size())) h.selected = -1;
-    if (h.selected < 0 && !items.empty()) h.selected = 0;
+    if (h.selected < 0 && !items.empty() && !per_ex) h.selected = 0;
+    // Libreria: per ogni fonte quanti esercizi e quanti giusti
+    std::map<std::string, std::pair<int, int>> tally;
+    if (per_ex)
+        for (const auto& it : items) tally[it.group].first++, tally[it.group].second += it.status == "GIUSTO";
 
     // Elenco a sinistra
     Rectangle list{40, 190, std::min(460.f, W * 0.34f), H - 230};
@@ -485,6 +546,31 @@ void draw_history(double now) {
             y += 6;
             ui::rich_text(topic_name(group), lx, y, lw, 16, col::gold, 1);
             y += 30;
+        }
+        if (per_ex && it.group != group) { // la fonte: si apre e si chiude
+            group = it.group;
+            bool open = h.open_sources.count(group) > 0;
+            Rectangle hr{lx, y, lw, 40};
+            bool hov = over_list && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), hr);
+            DrawRectangleRounded(hr, 0.25f, 6, Fade(col::panel_hi, hov ? 0.9f : 0.5f));
+            float cx = hr.x + 18, cy = hr.y + 20;
+            if (open) DrawLineEx({cx - 5, cy - 3}, {cx, cy + 3}, 2, col::dim), DrawLineEx({cx, cy + 3}, {cx + 5, cy - 3}, 2, col::dim);
+            else DrawLineEx({cx - 2, cy - 6}, {cx + 4, cy}, 2, col::dim), DrawLineEx({cx + 4, cy}, {cx - 2, cy + 6}, 2, col::dim);
+            auto [n, ok] = tally[group];
+            std::string count = std::to_string(ok) + "/" + std::to_string(n);
+            float cw = ui::measure(count, 14, true).x;
+            ui::text(ui::ellipsize(group, lw - cw - 60, 15, true), hr.x + 34, hr.y + 11, 15, col::text, true);
+            ui::text(count, hr.x + hr.width - cw - 12, hr.y + 12, 14, ok == n ? col::green : col::dim, true);
+            if (hov) {
+                ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) open ? (void)h.open_sources.erase(group) : (void)h.open_sources.insert(group);
+            }
+            y += 46;
+        }
+        if (per_ex && !h.open_sources.count(it.group)) continue; // fonte chiusa
+        if (h.scroll_to_selected && int(i) == h.selected) { // arrivati dall'esercizio di una stanza: in vista
+            h.list_scroll = std::max(0.f, h.list_scroll + (y - list.y) - 80);
+            h.scroll_to_selected = false;
         }
         Rectangle row{lx, y, lw, 58};
         if (y + 66 < list.y || y > list.y + list.height) { // fuori vista (centinaia di esercizi): solo lo spazio
@@ -513,7 +599,11 @@ void draw_history(double now) {
     // Dettaglio a destra
     Rectangle det{list.x + list.width + 20, 190, W - list.width - 100, H - 230};
     ui::panel(det, Color{30, 23, 25, 255});
-    if (h.selected < 0) return;
+    if (h.selected < 0) {
+        if (per_ex) ui::text_wrapped("Apri una fonte e scegli un esercizio: si vede con l'ultima risposta che gli hai dato.", det.x + 24,
+                                     det.y + 24, det.width - 48, 16, col::dim, 3);
+        return;
+    }
     const HistoryItem& it = items[size_t(h.selected)];
     float dx = det.x + 24, dw = det.width - 48 - 14;
     // Intestazione fissa: cosa è, e il tasto per toglierlo (con conferma)

@@ -850,7 +850,8 @@ int main() {
             std::string rest = d.substr(8);
             open_world(app->root + "/worlds/" + rest.substr(0, rest.find(':')));
             if (rest.find(':') != std::string::npos) app->history.tab = std::atoi(rest.c_str() + rest.find(':') + 1);
-            if (app->history.tab == 3) app->history.tab = 1, app->history.by_exercise = true; // :3 = per esercizio
+            if (app->history.tab == 3) app->history.tab = 1, app->history.by_exercise = true; // :3 = la libreria
+            if (const char* r = std::getenv("STUDIFY_REVEAL")) app->history.reveal = r; // come un clic su un esercizio in una stanza
             app->detail_dir = app->world.dir;
             app->screen = Screen::History;
         } else if (d.rfind("detail:", 0) == 0) {

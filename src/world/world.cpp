@@ -1,7 +1,9 @@
 #include "world/world.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -102,7 +104,7 @@ World load_world(const std::string& dir) {
     }
     for (const auto& l : j.value("library", json::array())) {
         if (l.value("excluded", false) || !l.contains("path")) continue;
-        w.library.push_back({l.value("path", ""), l.value("title", ""), l.value("role", "altro"), l.value("original", "")});
+        w.library.push_back({l.value("path", ""), l.value("title", ""), l.value("role", "altro"), l.value("original", ""), l.value("label", "")});
     }
     w.report = j.value("report", "");
     // I world costruiti prima indicano i PDF compilati (items/testi.pdf): il sorgente è accanto
@@ -372,6 +374,28 @@ std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p
         if (n) tp.mastery = sum / n;
     }
     return out;
+}
+
+std::string library_label(const LibraryFile& f) {
+    if (!f.label.empty()) return f.label;
+    std::string name = std::filesystem::path(f.path).stem().string();
+    // esami/2023-06-21_esonero_1.pdf, esami/2023-06-21_scritto.pdf
+    if (name.size() > 11 && std::isdigit(static_cast<unsigned char>(name[0])) && name[4] == '-' && name[7] == '-' && name[10] == '_') {
+        std::string date = name.substr(8, 2) + "/" + name.substr(5, 2) + "/" + name.substr(0, 4), kind = name.substr(11);
+        if (kind.rfind("esonero", 0) == 0) {
+            std::string n = kind.size() > 8 && std::isdigit(static_cast<unsigned char>(kind[8])) ? " " + kind.substr(8, 1) : "";
+            return "Esonero" + n + " - " + date;
+        }
+        return "Esame - " + date;
+    }
+    // esercizi/schede/scheda_04.pdf: il primo numero
+    if (f.role == "esercizi" || f.role == "soluzioni") {
+        size_t d = name.find_first_of("0123456789");
+        if (d != std::string::npos) return "Scheda " + std::to_string(std::atoi(name.c_str() + d));
+    }
+    std::string t = f.title;
+    if (size_t p = t.find(" ("); p != std::string::npos) t.erase(p);
+    return t.empty() ? name : t;
 }
 
 } // namespace st

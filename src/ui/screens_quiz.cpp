@@ -65,11 +65,7 @@ const std::vector<std::string>& tex_blocks(const std::string& file) {
 // Il numero nell'etichetta ("Esercizio 15") è quello del file, non la posizione nella stanza.
 std::string source_title(const Exercise& e) {
     for (const auto& l : app->world.library)
-        if (l.path == e.source && !l.title.empty()) {
-            std::string t = l.title;
-            if (size_t p = t.find(" ("); p != std::string::npos) t.erase(p);
-            return t;
-        }
+        if (l.path == e.source) return library_label(l);
     if (e.generated) return std::string(app->world.quick ? "Scritto dall'Enigmista" : "Scritto dal Demiurgo");
     return std::filesystem::path(e.source).stem().string();
 }
