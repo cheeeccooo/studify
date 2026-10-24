@@ -87,6 +87,7 @@ QuizState& quiz() {
     std::string key = room_key(r);
     QuizState& q = app->quiz;
     if (q.key != key) {
+        if (!q.key.empty()) app->theory_topic.clear(); // stanza nuova: la teoria aperta accanto si chiude
         q = QuizState{};
         q.key = key;
         for (const auto& id : r.room.exercises)
@@ -131,7 +132,8 @@ QuizState& quiz() {
 int answered(QuizState& q, const Exercise& e) {
     int n = 0;
     for (size_t i = 0; i < e.parts.size(); ++i)
-        n += e.parts[i].vf ? q.vf[e.id][i] >= 0 : q.know[e.id][i] >= 0 || !q.open[e.id][i].text.empty();
+        n += e.parts[i].vf ? q.vf[e.id].size() > i && q.vf[e.id][i] >= 0
+                           : (q.know[e.id].size() > i && q.know[e.id][i] >= 0) || (q.open[e.id].size() > i && !q.open[e.id][i].text.empty());
     return n;
 }
 
@@ -244,10 +246,36 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     if (e.core) tag("ESSENZIALE", col::gold);
     if (e.generated) tag("AGGIUNTO", col::orange);
     if (e.crafted) tag("ENIGMISTA", col::blue);
-    if (e.figure_page > 0 && btn({area.x + area.width - pad - 200, y, 200, 34}, "GENERA GRAFICO", true, col::blue, 16)) start_figure(e);
+    float rb = area.x + area.width - pad;
+    if (e.figure_page > 0) {
+        if (btn({rb - 200, y, 200, 34}, "GENERA GRAFICO", true, col::blue, 16)) start_figure(e);
+        rb -= 210;
+    }
+    // Il capitolo di teoria dell'esercizio, accanto (o chiuso, se è già quello aperto)
+    std::vector<std::string> topics;
+    for (const auto& t : exercise_topics(app->world, e))
+        for (const auto& p : app->world.pages)
+            if (p.topic == t) {
+                topics.push_back(t);
+                break;
+            }
+    float ty = y + 36; // sulla riga della fonte, a destra
+    if (!topics.empty()) {
+        bool open = !app->theory_topic.empty();
+        if (btn({area.x + area.width - pad - 14 - 200, ty - 4, 200, 30}, open ? "CHIUDI LA TEORIA" : "VAI AL CAPITOLO", true,
+                open ? col::panel_hi : col::purple, 15)) {
+            if (open) {
+                app->theory_topic.clear();
+            } else {
+                app->theory_topics = topics;
+                app->theory_topic = topics[0];
+                app->theory_full = false;
+            }
+        }
+    }
     y += 36;
-    ui::text(ui::ellipsize("da: " + source_title(e), w - 220, 15), x, y, 15, col::dim);
-    y += 28;
+    ui::text(ui::ellipsize("da: " + source_title(e), w - (topics.empty() ? 0 : 220), 15), x, y, 15, col::dim);
+    y += 34;
     // Testo comune e domande su fogli color carta; risposte e appunti sotto, nello stile dell'app
     if (e.intro >= 0) y += ui::sheet(block(qtex, e.intro), x, y, w, 19, ui::Sheet::Question) + 16;
     for (size_t i = 0; i < e.parts.size(); ++i) {
@@ -280,9 +308,12 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
             int& note = q.note_on[e.id][i];
             if (!correction) {
                 // Svolta sul quaderno: qui si dice se la si sa, e volendo si lascia un appunto
-                if (btn({x, y, 150, 40}, "LA SO", true, k == 1 ? col::green : col::panel_hi, 17)) k = k == 1 ? -1 : 1;
-                if (btn({x + 160, y, 170, 40}, "NON LA SO", true, k == 0 ? col::red : col::panel_hi, 17)) k = k == 0 ? -1 : 0;
-                if (btn({x + 340, y, 200, 40}, note ? "TOGLI NOTA" : "AGGIUNGI NOTA", true, note ? col::blue : col::panel_hi, 16)) {
+                // Larghi 150/170/200, o in proporzione se il pannello è stretto (teoria aperta accanto)
+                float k1 = std::min(150.f, w * 0.27f), k2 = std::min(170.f, w * 0.31f), k3 = std::min(200.f, w * 0.36f);
+                float fs = k3 < 180 ? 14.f : 16.f;
+                if (btn({x, y, k1, 40}, "LA SO", true, k == 1 ? col::green : col::panel_hi, fs + 1)) k = k == 1 ? -1 : 1;
+                if (btn({x + k1 + 10, y, k2, 40}, "NON LA SO", true, k == 0 ? col::red : col::panel_hi, fs + 1)) k = k == 0 ? -1 : 0;
+                if (btn({x + k1 + k2 + 20, y, k3, 40}, note ? "TOGLI NOTA" : "AGGIUNGI NOTA", true, note ? col::blue : col::panel_hi, fs)) {
                     note = !note;
                     if (!note) f.text.clear();
                 }
@@ -351,6 +382,90 @@ std::string exercise_source(const Exercise& e) { return source_title(e); }
 
 std::string exercise_block(const Exercise& e, int i, bool solution) { return block(solution ? solutions_tex(e) : items_tex(e), i); }
 
+// Il capitolo di teoria accanto all'esercizio: divide l'area (metà ciascuno) e ritorna quella della teoria; a tutto
+// schermo prende tutta la finestra sotto la barra in alto. Chiuso: area vuota, l'esercizio resta com'era.
+Rectangle theory_split(Rectangle& area) {
+    if (app->theory_topic.empty()) {
+        app->theory_full = false;
+        return {0, 0, 0, 0};
+    }
+    // Tutto schermo: sotto la barra in alto, sopra i tasti Menu e Abbandona
+    if (app->theory_full) return {16, 112, float(GetScreenWidth()) - 32, float(GetScreenHeight()) - 112 - 132};
+    float half = std::floor(area.width * 0.5f);
+    Rectangle side{area.x + half + 6, area.y - 46, area.width - half - 6, area.height + 46};
+    area.width = half - 6;
+    return side;
+}
+
+// Il PDF dell'argomento con le sue pagine incorniciate e i tasti per andare all'inizio e alla fine, come nelle stanze
+// di teoria; sopra, gli argomenti dell'esercizio (se più d'uno), tutto schermo e chiudi.
+void draw_theory_side(Rectangle r) {
+    if (app->theory_topic.empty() || r.width <= 0) return;
+    ui::panel(r, Color{24, 19, 21, 255});
+    // Le pagine dell'argomento, nel file che ne ha di più
+    std::map<std::string, std::pair<int, int>> span; // file -> pagine fisiche (prima, ultima)
+    std::map<std::string, int> count;
+    for (const auto& p : app->world.pages)
+        if (p.topic == app->theory_topic) {
+            auto& s = span.try_emplace(p.source, p.page, p.page).first->second;
+            s.first = std::min(s.first, p.page), s.second = std::max(s.second, p.page);
+            count[p.source]++;
+        }
+    std::string source;
+    for (const auto& [f, n] : count)
+        if (source.empty() || n > count[source]) source = f;
+    float x = r.x + 14, y = r.y + 10;
+    // Intestazione: argomento (o i tasti per scegliere fra quelli dell'esercizio), tutto schermo, chiudi
+    float bx = r.x + r.width - 14;
+    if (btn({bx - 110, y, 110, 34}, "CHIUDI", true, col::panel_hi, 15) || IsKeyPressed(KEY_ESCAPE)) {
+        app->theory_topic.clear();
+        app->theory_full = false;
+        return;
+    }
+    bx -= 120;
+    if (btn({bx - 170, y, 170, 34}, app->theory_full ? "RIDUCI" : "TUTTO SCHERMO", true, col::blue, 15)) app->theory_full = !app->theory_full;
+    bx -= 180;
+    // Seconda riga: inizio e fine dell'argomento (come nelle stanze di teoria), poi gli argomenti dell'esercizio
+    Rectangle go_first{r.x + 14, y + 42, 104, 32}, go_last{r.x + 124, y + 42, 100, 32};
+    if (const Topic* tp = app->world.topic(app->theory_topic))
+        ui::rich_text(tp->title, x, y + 6, bx - x - 10, 17, col::gold, 1);
+    y += 42;
+    x = r.x + 236;
+    bx = r.x + r.width - 14;
+    if (app->theory_topics.size() > 1) {
+        for (size_t i = 0; i < app->theory_topics.size() && x + 140 < bx; ++i) {
+            const std::string& t = app->theory_topics[i];
+            const Topic* tp = app->world.topic(t);
+            std::string name = "Argomento " + std::to_string(i + 1);
+            if (btn({x, y, 130, 32}, name, true, t == app->theory_topic ? col::purple : col::panel_hi, 14)) app->theory_topic = t;
+            if (tp && ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), {x, y, 130, 32}))
+                ui::tooltip(tp->title, x, y + 40, col::text, 15);
+            x += 138;
+        }
+    }
+    y += 42;
+    std::string pdf = source.empty() ? "" : app->world.resolve(source);
+    if (pdf.empty() || std::filesystem::path(pdf).extension() != ".pdf") {
+        ui::text_wrapped("La teoria di questo argomento è su carta: " + (source.empty() ? std::string("pagine non trovate") : source) + ".",
+                         r.x + 14, y + 10, r.width - 28, 17, col::dim, 3);
+        return;
+    }
+    auto [first, last] = span[source];
+    std::string key = app->theory_topic + "|" + source;
+    if (app->theory_key != key) {
+        app->theory_key = key;
+        ui::pdf_open(app->theory_view, pdf, first - 1, first - 1, last - 1);
+    }
+    app->theory_view.hl_from = first - 1;
+    app->theory_view.hl_to = last - 1;
+    Rectangle view{r.x + 4, y, r.width - 8, r.y + r.height - y - 4};
+    ui::clip_begin(int(view.x), int(view.y), int(view.width), int(view.height)); // la barra del PDF non esce dal pannello
+    ui::pdf_draw(app->theory_view, view);
+    ui::clip_end();
+    if (btn(go_first, "< INIZIO", true, col::green, 14)) ui::pdf_goto(app->theory_view, first - 1);
+    if (btn(go_last, "FINE >", true, col::gold, 14)) ui::pdf_goto(app->theory_view, last - 1);
+}
+
 bool room_is_quiz() {
     Run& r = app->game.run;
     if (r.room.kind == RoomKind::Theory || r.room.exercises.empty()) return false;
@@ -413,8 +528,12 @@ void draw_quiz_room(double now) {
     draw_secondary_actions(now, y, true, x, w);
 
     Rectangle area{sw + 16, ct + 46, W - sw - 32, H - ct - 62};
-    draw_nav(q, area);
-    if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, false);
+    Rectangle side = theory_split(area);
+    if (!app->theory_full) {
+        draw_nav(q, area);
+        if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, false);
+    }
+    draw_theory_side(side);
 }
 
 void draw_quiz_correction(double now) {
@@ -473,8 +592,12 @@ void draw_quiz_correction(double now) {
 
 
     Rectangle area{sw + 16, ct + 46, W - sw - 32, H - ct - 62};
-    draw_nav(q, area);
-    if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
+    Rectangle side = theory_split(area);
+    if (!app->theory_full) {
+        draw_nav(q, area);
+        if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
+    }
+    draw_theory_side(side);
 }
 
 void draw_figure_window() {

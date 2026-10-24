@@ -168,6 +168,11 @@ struct App {
     nlohmann::json room_ui = nlohmann::json::object(); // al ritorno da un'assenza (app chiusa, crash, stop) va detto che è un'emergenza
 
     ui::PdfView room_view;     // il PDF della stanza in corso
+    // Stanza di esercizi: il capitolo di teoria aperto accanto (argomento; vuoto = chiuso), o a tutto schermo
+    std::string theory_topic, theory_key;
+    std::vector<std::string> theory_topics; // gli argomenti dell'esercizio da cui lo si è aperto
+    bool theory_full = false;
+    ui::PdfView theory_view;
     std::string room_view_key; // stanza a cui si riferisce
     int room_segment = 0;      // file mostrato, se la stanza ne attraversa più d'uno
     // Stanza di esercizi: PDF composti dei testi e delle soluzioni

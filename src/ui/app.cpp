@@ -823,6 +823,13 @@ int main() {
             if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
         } else if (d == "run" && app->has_run) {
             app->screen = Screen::Run;
+            // STUDIFY_THEORY=<argomento>[:full]: la teoria aperta accanto agli esercizi
+            if (const char* t = std::getenv("STUDIFY_THEORY")) {
+                std::string v = t;
+                app->theory_full = v.find(":full") != std::string::npos;
+                app->theory_topic = v.substr(0, v.find(':'));
+                app->theory_topics = {app->theory_topic};
+            }
         } else if (d == "resetall") {
             // resetall: azzera tutto (provare solo su una copia) e mostra i settings
             std::string error;
