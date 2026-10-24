@@ -7,7 +7,6 @@
 #include <future>
 #include <map>
 #include <sstream>
-#include <tuple>
 #include <vector>
 
 #include "ai/process.hpp"
@@ -278,6 +277,21 @@ void prepare_exercise_pdfs() {
     app->grade.reset();
     app->self_grade = false;
     app->exam_view = 1;
+    if (r.final_boss && r.final_dir.empty()) { // la prova finta: solo i quesiti usati, in LaTeX, compilati in PDF
+        fs::path dir = fs::path(app->world.dir) / "boss" / "prova_finta";
+        write_exam_tex(dir.string());
+        app->ex_pdf = (dir / "prova_finta.pdf").string();
+        app->sol_pdf = (dir / "soluzioni_finte.pdf").string();
+        app->fake_exam_job = std::async(std::launch::async, [d = dir.string()] {
+            bool a = ai::compile_tex(d, "prova_finta"), b = ai::compile_tex(d, "soluzioni_finte");
+            return a && b;
+        });
+        app->marks.assign(r.room.exercises.size(), -1);
+        app->self_points.assign(r.room.exercises.size(), -1);
+        app->ex_scroll = 0;
+        app->show_solutions = true;
+        return;
+    }
     if (r.final_boss && !r.final_dir.empty()) { // la prova è già scritta e compilata
         app->ex_pdf = (fs::path(r.final_dir) / "prova.pdf").string();
         app->sol_pdf = (fs::path(r.final_dir) / "soluzioni.pdf").string();
@@ -324,8 +338,10 @@ void prepare_exercise_pdfs() {
 
 // Stato del PDF di una stanza: quelli del boss finale sono già pronti su disco.
 st::pdf::Composed composed_of(const std::string& pdf) {
-    if (app->game.run.final_boss && !app->game.run.final_dir.empty()) {
+    if (app->game.run.final_boss) {
         st::pdf::Composed c;
+        if (app->fake_exam_job.valid() && app->fake_exam_job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return c; // la prova finta si sta compilando
         c.done = true;
         c.ok = fs::exists(pdf);
         if (!c.ok) c.error = "file mancante";
@@ -352,6 +368,11 @@ float draw_room_banner(float x, float w, const std::string& title_in) {
     std::string title = title_in.empty() ? room_title(room) : title_in;
     int sym = room.kind == RoomKind::Theory ? 1 : room.kind == RoomKind::Exercises ? 2 : 3;
     Color c = r.final_boss || room.boss ? col::purple : room.hardcore ? Color{235, 70, 60, 255} : col::gold;
+    // Il Demiurgo (oro che scintilla) e l'Enigmista (verde): accanto al titolo il loro simbolo, non gli orologi
+    bool demiurgo = r.final_boss && !r.final_enigmista, enigmista = room.exam || (r.final_boss && r.final_enigmista);
+    float t = float(GetTime());
+    if (enigmista) c = col::green;
+    if (demiurgo) c = ColorLerp(col::gold, Color{255, 246, 200, 255}, 0.5f + 0.5f * std::sin(t * 2.6f));
     float y = 112, h = 46;
     Vector2 m = ui::measure(title, 30, true);
     float hc = room.hardcore ? ui::measure("HARDCORE", 16, true).x + 30 : 0;
@@ -359,9 +380,25 @@ float draw_room_banner(float x, float w, const std::string& title_in) {
     float bx = x + (w - bw) / 2;
     DrawRectangleRounded({bx, y, bw, h}, 0.4f, 8, col::panel);
     DrawRectangleRoundedLinesEx({bx, y, bw, h}, 0.4f, 8, 2, Fade(c, 0.7f));
-    draw_room_symbol(sym, {bx + 30, y + h / 2}, 10);
+    auto symbol = [&](Vector2 p) {
+        if (demiurgo) draw_demiurgo(p, 15, false);
+        else if (enigmista) draw_enigmista({p.x, p.y + 3}, 13, false);
+        else draw_room_symbol(sym, p, 10);
+    };
+    symbol({bx + 30, y + h / 2});
     ui::text(title, bx + 56, y + (h - m.y) / 2, 30, c, true);
-    draw_room_symbol(sym, {bx + 56 + m.x + 28, y + h / 2}, 10);
+    symbol({bx + 56 + m.x + 28, y + h / 2});
+    if (demiurgo) // le scintille: stelline a quattro punte che si accendono e si spengono lungo il cartellino
+        for (int k = 0; k < 6; ++k) {
+            float a = std::sin(t * 1.7f + float(k) * 1.9f);
+            if (a <= 0) continue;
+            float s = 3 + 5 * a * a, sx = bx + 50 + std::fmod(float(k) * 97.f + 31.f, std::max(1.f, bw - 100)), sy = k % 2 ? y + 5 : y + h - 5;
+            Color sc = Fade(Color{255, 248, 210, 255}, a);
+            DrawTriangle({sx, sy - s}, {sx - s * 0.22f, sy}, {sx + s * 0.22f, sy}, sc);
+            DrawTriangle({sx, sy + s}, {sx + s * 0.22f, sy}, {sx - s * 0.22f, sy}, sc);
+            DrawTriangle({sx - s, sy}, {sx, sy + s * 0.22f}, {sx, sy - s * 0.22f}, sc);
+            DrawTriangle({sx + s, sy}, {sx, sy - s * 0.22f}, {sx, sy + s * 0.22f}, sc);
+        }
     if (room.hardcore) draw_hardcore_badge(bx + 56 + m.x + 56, y + 14);
     // Quanto conta la stanza per le velocità: accanto al cartellino, dove c'è posto (o in alto, dopo i coins)
     const Run& rr = app->game.run;
@@ -502,12 +539,49 @@ void draw_exam_app_view(Rectangle area, int which) {
     ui::scrollbar({area.x + area.width - 11, area.y + 8, 6, area.height - 16}, scroll[which], content[which], area.height - 40);
 }
 
-// Il tasto APP | PDF sopra la prova del Demiurgo (la prova finta si vede solo nell'app). Ritorna se usare il PDF
+// Il tasto APP | PDF sopra la prova del Demiurgo (anche quella finta, compilata con i soli quesiti usati); vale per
+// la prova e per le soluzioni. Ritorna se usare il PDF
 bool exam_view_switch(float x, float y) {
-    if (app->game.run.final_dir.empty()) return false;
-    if (btn({x, y, 90, 34}, "APP", true, !app->exam_pdf ? col::purple : col::panel_hi, 15)) app->exam_pdf = false;
-    if (btn({x + 96, y, 90, 34}, "PDF", true, app->exam_pdf ? col::purple : col::panel_hi, 15)) app->exam_pdf = true, app->room_view.path.clear();
-    return app->exam_pdf;
+    bool compiling = app->fake_exam_job.valid() && app->fake_exam_job.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+    bool has_pdf = !compiling && fs::exists(app->ex_pdf);
+    if (btn({x, y, 90, 34}, "APP", true, !app->exam_pdf || !has_pdf ? col::purple : col::panel_hi, 15)) app->exam_pdf = false;
+    if (btn({x + 96, y, 90, 34}, compiling ? "PDF..." : "PDF", has_pdf, app->exam_pdf && has_pdf ? col::purple : col::panel_hi, 15))
+        app->exam_pdf = true, app->room_view.path.clear();
+    return app->exam_pdf && has_pdf;
+}
+
+// La finestra per scegliere l'elaborato: i file scelti vanno alla consegna; uscendo dalla consegna (o dall'app) si
+// chiude da sola; chiusa, torna lo schermo intero
+void exam_picker_watch(bool closing) {
+    if (!app->exam_picker.valid()) return;
+    const Run& r = app->game.run;
+    bool delivery = !closing && app->screen == Screen::Run && app->has_run && r.final_boss && r.phase == Phase::Correction && !app->self_grade;
+    if (!delivery && app->exam_picker_cancel) *app->exam_picker_cancel = true;
+    if (app->exam_picker.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        if (!closing) return;
+        app->exam_picker.wait();
+    }
+    std::vector<std::string> files = app->exam_picker.get();
+    if (delivery) app->exam_files.insert(app->exam_files.end(), files.begin(), files.end());
+}
+
+std::shared_ptr<std::atomic<bool>> picker_open() {
+    if (app->settings.fullscreen && !app->picker_left_fullscreen) ToggleBorderlessWindowed(), app->picker_left_fullscreen = true;
+    return std::make_shared<std::atomic<bool>>(false);
+}
+
+void picker_watch(bool closing) {
+    if (closing) { // con l'app si chiudono anche le finestre aperte
+        if (app->picker_cancel) *app->picker_cancel = true;
+        if (app->picker.valid()) app->picker.wait();
+        exam_picker_watch(true);
+        return;
+    }
+    exam_picker_watch(false);
+    if (app->picker_left_fullscreen && !app->picker.valid() && !app->exam_picker.valid()) {
+        ToggleBorderlessWindowed();
+        app->picker_left_fullscreen = false;
+    }
 }
 
 // Simulazione d'esame (Demiurgo o Enigmista): il tempo che resta, grande, una barra e la consegna allo scadere.
@@ -535,8 +609,7 @@ void draw_final_room(double now) {
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
     float ct = draw_room_banner(sw + 16, W - sw - 32);
-    Rectangle area{sw + 16, ct, W - sw - 32, H - ct - 16};
-    if (!r.final_dir.empty()) area.y += 42, area.height -= 42; // sopra: APP | PDF
+    Rectangle area{sw + 16, ct + 42, W - sw - 32, H - ct - 58}; // sopra: APP | PDF
     if (exam_view_switch(sw + 16, ct)) draw_exercise_view(area, app->ex_pdf, composed_of(app->ex_pdf));
     else draw_exam_app_view(area, 0);
 
@@ -681,9 +754,7 @@ void draw_final_correction(double now) {
     std::string who = r.final_enigmista ? "L'Enigmista" : "Il Demiurgo";
     float ct = draw_room_banner(sw + 16, W - sw - 32, "CONSEGNA");
 
-    // L'elaborato: finestra di sistema o trascinamento
-    if (app->exam_picker.valid() && app->exam_picker.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-        for (const auto& f : app->exam_picker.get()) app->exam_files.push_back(f);
+    // L'elaborato: finestra di sistema (la segue exam_picker_watch) o trascinamento
     if (IsFileDropped()) {
         FilePathList dropped = LoadDroppedFiles();
         for (unsigned i = 0; i < dropped.count; ++i) app->exam_files.push_back(dropped.paths[i]);
@@ -753,8 +824,11 @@ void draw_final_correction(double now) {
                               x, y, w, 15, col::dim, 5) +
              12;
         bool picking = app->exam_picker.valid();
-        if (btn({x, y, w, 44}, picking ? "SCEGLI NELLA FINESTRA..." : "AGGIUNGI FOTO O PDF", !picking && !grading, col::blue, 17))
-            app->exam_picker = std::async(std::launch::async, [] { return proc::pick_paths(false, true); });
+        if (btn({x, y, w, 44}, picking ? "SCEGLI NELLA FINESTRA..." : "AGGIUNGI FOTO O PDF", !picking && !grading, col::blue, 17)) {
+            app->exam_picker_cancel = picker_open();
+            auto cancel = app->exam_picker_cancel;
+            app->exam_picker = std::async(std::launch::async, [cancel] { return proc::pick_paths(false, true, cancel.get()); });
+        }
         y += 54;
         for (size_t i = 0; i < app->exam_files.size() && y < H - 260; ++i) {
             std::string name = fs::path(app->exam_files[i]).filename().string();
@@ -787,8 +861,10 @@ void draw_final_correction(double now) {
                 app->grade.reset();
                 // La prova finta (quesiti del world): a chi corregge solo i quesiti usati, non le pagine intere delle fonti
                 std::string prova_file = app->ex_pdf, sol_file = app->sol_pdf;
-                if (r.final_dir.empty())
-                    std::tie(prova_file, sol_file) = write_exam_tex((fs::path(app->world.dir) / "boss" / "prova_finta").string());
+                if (r.final_dir.empty()) { // il LaTeX scritto all'inizio della prova (leggibile anche senza PDF)
+                    fs::path dir = fs::path(app->world.dir) / "boss" / "prova_finta";
+                    prova_file = (dir / "prova_finta.tex").string(), sol_file = (dir / "soluzioni_finte.tex").string();
+                }
                 app->grade_job = std::async(std::launch::async,
                                             [root = app->root, world = app->world.dir, settings = app->settings, quick = r.final_enigmista,
                                              prova = prova_file, sol = sol_file, labels, points = room.points,
@@ -875,6 +951,8 @@ void draw_correction(double now) {
 
     ui::text(room_title(room), x, top + 4, 18, col::dim, true);
     ui::text("Com'è andata?", x, top + 28, 30, col::gold, true);
+    // La prova del Demiurgo corretta da sé: si può tornare alla consegna (e farla correggere a lui)
+    if (r.final_boss && btn({x + w - 130, top, 130, 30}, "< CONSEGNA", true, col::panel_hi, 14)) app->self_grade = false;
     float y = top + 70;
     if (btn({x, y, w / 2 - 4, 36}, "SOLUZIONI", true, app->show_solutions ? col::gold : col::panel_hi, 16))
         app->show_solutions = true, app->room_view.path.clear();

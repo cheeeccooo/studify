@@ -760,7 +760,7 @@ void draw_world_detail(double now) {
             ui::text_center(step, fb.x + fb.width / 2, by - 26, 16, col::purple);
         } else if (ready) {
             bool can = !other_run && !session;
-            bool go_now = btn(fb, "     SFIDA " + who, can, col::purple, 22);
+            bool go_now = btn(fb, "     SFIDA " + who, can, quick_world ? col::green : col::gold, 22);
             boss_icon(fb, !can);
             if (go_now) {
                 FinalBoss boss = *ready;
@@ -775,7 +775,7 @@ void draw_world_detail(double now) {
                             col::purple);
         } else {
             bool claude = !app->claude_version.empty();
-            bool evoke = btn(fb, "     SFIDA " + who, claude, col::purple, 22);
+            bool evoke = btn(fb, "     SFIDA " + who, claude, quick_world ? col::green : col::gold, 22);
             boss_icon(fb, !claude);
             if (evoke) { // prima il Demiurgo scrive la sua prova
                 if (!app->forge || !app->forge->status().running) {
@@ -946,11 +946,13 @@ void draw_new_world(double now) {
     bool picking = app->picker.valid();
     if (btn({fx + tw + 8, y + 3, 118, 44}, "Cartella...", !picking, col::blue, 17)) {
         app->picker_folder = true;
-        app->picker = std::async(std::launch::async, [] { return proc::pick_paths(true); });
+        app->picker_cancel = picker_open();
+        app->picker = std::async(std::launch::async, [c = app->picker_cancel] { return proc::pick_paths(true, false, c.get()); });
     }
     if (btn({fx + tw + 134, y + 3, 118, 44}, "File...", !picking, col::blue, 17)) {
         app->picker_folder = false;
-        app->picker = std::async(std::launch::async, [] { return proc::pick_paths(false); });
+        app->picker_cancel = picker_open();
+        app->picker = std::async(std::launch::async, [c = app->picker_cancel] { return proc::pick_paths(false, false, c.get()); });
     }
     if (picking && app->picker.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         auto chosen = app->picker.get();
@@ -1115,11 +1117,13 @@ void draw_world_edit(double now) {
     label("Aggiungi materiale", "trascina qui file o cartelle");
     if (btn({fx, y + 3, 130, 44}, "Cartella...", !picking, col::blue, 17)) {
         app->picker_folder = true;
-        app->picker = std::async(std::launch::async, [] { return proc::pick_paths(true); });
+        app->picker_cancel = picker_open();
+        app->picker = std::async(std::launch::async, [c = app->picker_cancel] { return proc::pick_paths(true, false, c.get()); });
     }
     if (btn({fx + 140, y + 3, 130, 44}, "File...", !picking, col::blue, 17)) {
         app->picker_folder = false;
-        app->picker = std::async(std::launch::async, [] { return proc::pick_paths(false); });
+        app->picker_cancel = picker_open();
+        app->picker = std::async(std::launch::async, [c = app->picker_cancel] { return proc::pick_paths(false, false, c.get()); });
     }
     if (picking) ui::text("Scegli nella finestra che si è aperta...", fx + 290, y + 14, 16, col::dim);
     else if (f.material.empty()) ui::text("libri, dispense, esami, soluzioni, foto di pagine di carta", fx + 290, y + 14, 16, col::dim);

@@ -28,6 +28,7 @@ void open_with_system(const std::string& path);
 
 // Finestra di sistema per scegliere una cartella o più file (Esplora file, Finder, zenity/kdialog).
 // Blocca finché l'utente non sceglie: va chiamata fuori dal thread grafico. Vuoto se annullata.
-std::vector<std::string> pick_paths(bool folder, bool exam = false); // exam: foto o PDF dello svolgimento
+// exam: foto o PDF dello svolgimento. cancel: chiude la finestra (si è usciti dalla consegna o dall'app)
+std::vector<std::string> pick_paths(bool folder, bool exam = false, std::atomic<bool>* cancel = nullptr);
 
 } // namespace st::proc

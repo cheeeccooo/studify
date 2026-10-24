@@ -206,6 +206,17 @@ void BossForge::set_step(const std::string& s) {
     st_.step = s;
 }
 
+bool compile_tex(const std::string& dir, const std::string& name) {
+    std::string pdflatex = find_tex("pdflatex");
+    if (pdflatex.empty()) return false;
+    std::error_code ec;
+    fs::remove(fs::path(dir) / (name + ".pdf"), ec);
+    fs::path out = fs::path(dir) / (name + ".out.txt");
+    for (int pass = 0; pass < 2; ++pass)
+        proc::run({pdflatex, "-interaction=nonstopmode", name + ".tex"}, dir, "", out.string(), out.string(), nullptr, 300);
+    return fs::exists(fs::path(dir) / (name + ".pdf"));
+}
+
 bool BossForge::compile(const std::string& name, std::string* log_tail) {
     std::string latexmk = find_latexmk(), pdflatex = find_tex("pdflatex");
     fs::path out = fs::path(dir_) / (name + ".out.txt");

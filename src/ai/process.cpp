@@ -222,7 +222,7 @@ Result run(const std::vector<std::string>& argv, const std::string& cwd, const s
 
 namespace st::proc {
 
-std::vector<std::string> pick_paths(bool folder, bool exam) {
+std::vector<std::string> pick_paths(bool folder, bool exam, std::atomic<bool>* cancel) {
     std::vector<std::string> argv;
     std::string title = exam ? "Foto o PDF dello svolgimento" : "File del materiale";
 #if defined(_WIN32)
@@ -239,10 +239,11 @@ std::vector<std::string> pick_paths(bool folder, bool exam) {
               "|Tutti i file|*.*'; if ($d.ShowDialog() -eq 'OK') { $d.FileNames -join \"`n\" }";
     argv = {find_executable("powershell"), "-NoProfile", "-STA", "-Command", ps};
 #elif defined(__APPLE__)
+    // activate: la finestra davanti a tutto, anche all'app a schermo intero
     if (folder)
-        argv = {"/usr/bin/osascript", "-e", "POSIX path of (choose folder with prompt \"Cartella del materiale\")"};
+        argv = {"/usr/bin/osascript", "-e", "activate", "-e", "POSIX path of (choose folder with prompt \"Cartella del materiale\")"};
     else
-        argv = {"/usr/bin/osascript", "-e", "set fs to choose file with prompt \"" + title + "\" with multiple selections allowed",
+        argv = {"/usr/bin/osascript", "-e", "activate", "-e", "set fs to choose file with prompt \"" + title + "\" with multiple selections allowed",
                 "-e", "set out to \"\"", "-e", "repeat with f in fs", "-e", "set out to out & POSIX path of f & linefeed",
                 "-e", "end repeat", "-e", "return out"};
 #else
@@ -258,7 +259,7 @@ std::vector<std::string> pick_paths(bool folder, bool exam) {
     if (argv.empty() || argv[0].empty()) return out;
     fs::path tmp = fs::temp_directory_path() / "studify_pick.txt";
     fs::path err = fs::temp_directory_path() / "studify_pick.err";
-    Result r = run(argv, "", "", tmp.string(), err.string(), nullptr, 0);
+    Result r = run(argv, "", "", tmp.string(), err.string(), cancel, 0);
     if (!r.started || r.exit_code != 0) return out;
     std::ifstream in(tmp, std::ios::binary);
     std::string line;

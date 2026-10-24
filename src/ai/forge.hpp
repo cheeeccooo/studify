@@ -31,6 +31,8 @@ void discard_final_boss(const std::string& world_dir);
 std::string find_tex(const std::string& name);
 // latexmk solo se funziona davvero: quello di MiKTeX senza Perl c'è ma non parte (allora si usa pdflatex)
 std::string find_latexmk();
+// Compila <dir>/<name>.tex in <dir>/<name>.pdf con pdflatex (due passate, senza fermarsi ai primi errori). Bloccante
+bool compile_tex(const std::string& dir, const std::string& name);
 
 // Ridisegna in TikZ la figura di un esercizio (tasto "genera grafico"). Bloccante: va chiamata in un thread.
 // Il risultato resta in <world>/figures/<id>.pdf e le volte dopo viene solo riletto.

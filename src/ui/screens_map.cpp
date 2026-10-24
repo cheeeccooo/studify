@@ -31,6 +31,7 @@ NodeLook look(const Node& n) {
     case NodeType::Boss:
         l = {col::purple, "", "Boss del piano", "Prova d'esame  ·  token e ricompense grandi"};
         if (last_floor(app->game.run)) {
+            l.color = col::green; // l'Enigmista è verde
             l.title = "L'Enigmista";
             l.info = "Il boss di fine run: prova d'esame  ·  token e ricompense grandi";
             l.enigmista = true;
@@ -119,13 +120,13 @@ void draw_room_symbol(int kind, Vector2 c, float r) { draw_eye(c, r, kind, Color
 
 // L'Enigmista: un giullare con la maschera, il cappello a due punte con i sonagli e un punto di domanda sulla fronte
 void draw_enigmista(Vector2 p, float s, bool dim) {
-    Color dark = dim ? Color{60, 55, 70, 255} : Color{46, 26, 74, 255}, teal = dim ? Color{70, 90, 90, 255} : Color{36, 160, 160, 255};
+    Color dark = dim ? Color{60, 55, 70, 255} : Color{46, 26, 74, 255}, violet = dim ? Color{90, 70, 100, 255} : Color{150, 70, 200, 255};
     Color face = dim ? Color{150, 145, 140, 255} : Color{246, 238, 222, 255}, ink{28, 20, 22, 255};
     Color bell = dim ? Color{120, 110, 80, 255} : col::gold;
-    // Il cappello a due punte, una scura e una verde acqua, che si piegano verso l'esterno con il sonaglio in cima
+    // Il cappello a due punte, una scura e una viola, che si piegano verso l'esterno con il sonaglio in cima
     for (int side = -1; side <= 1; side += 2) {
         float d = float(side);
-        Color c = side < 0 ? dark : teal;
+        Color c = side < 0 ? dark : violet;
         Vector2 in{p.x, p.y - s * 0.5f}, out{p.x + d * s * 0.72f, p.y - s * 0.32f};
         Vector2 mid{p.x + d * s * 0.62f, p.y - s * 1.0f}, tip{p.x + d * s * 1.08f, p.y - s * 0.86f};
         tri(in, out, mid, c);

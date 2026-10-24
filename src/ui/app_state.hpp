@@ -194,6 +194,7 @@ struct App {
     std::vector<int> marks; // autocorrezione: -1 da valutare, 0 sbagliato, 1 giusto
     std::vector<double> self_points; // autocorrezione della prova del Demiurgo: i punti di ogni quesito (-1 da valutare)
     bool exam_pdf = true;            // la prova del Demiurgo: nel PDF (true) o nell'interfaccia dell'app
+    std::future<bool> fake_exam_job; // la prova finta (quesiti del world) che si compila in PDF
     bool show_solutions = true;
     QuizState quiz;
     // Finestra "genera grafico"
@@ -209,6 +210,9 @@ struct App {
     bool self_grade = false; // senza Claude: autocorrezione come nelle altre stanze
     int exam_view = 0;       // a destra: 0 correzione, 1 prova, 2 soluzioni
     std::future<std::vector<std::string>> exam_picker;
+    std::shared_ptr<std::atomic<bool>> exam_picker_cancel; // chiude la finestra se si esce dalla consegna o dall'app
+    std::shared_ptr<std::atomic<bool>> picker_cancel;      // la finestra del materiale: si chiude con l'app
+    bool picker_left_fullscreen = false;                   // lo schermo intero tolto per la finestra, da rimettere
     std::string node_text; // esito dell'ultima azione in un evento o in sala giochi
     std::string node_loot;
     ui::PdfView lib_view;      // libreria del world
@@ -328,6 +332,11 @@ void prepare_exercise_pdfs(); // testi e soluzioni della stanza in corso
 void announce_review(const RoomResult& res); // avvisa degli argomenti tornati da ripassare
 float draw_exam_countdown(float x, float y, float w, double elapsed, float size); // simulazione d'esame: il tempo che resta
 float draw_exam_text(float x, float y, float w);
+void exam_picker_watch(bool closing); // la finestra per l'elaborato: ogni frame, e alla chiusura dell'app
+// Le finestre di sistema per scegliere file: a schermo intero finirebbero sotto l'app, quindi finché sono aperte lo
+// schermo intero si toglie (picker_watch lo rimette). picker_open ritorna il segnale per chiuderle
+std::shared_ptr<std::atomic<bool>> picker_open();
+void picker_watch(bool closing);
 float draw_exam_solutions(float x, float y, float w); // prova finta del boss finale: le soluzioni nell'app
 std::pair<std::string, std::string> write_exam_tex(const std::string& dir); // prova finta: testo e soluzioni per chi corregge // boss finale senza prova scritta: i testi degli esercizi, ritorna l'altezza
 float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza

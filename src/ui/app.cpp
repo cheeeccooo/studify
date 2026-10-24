@@ -904,6 +904,7 @@ int main() {
         app->enter_consumed = false;
         ui::begin_frame();
         pump_originals(); // le trascrizioni 1:1 delle soluzioni in coda vanno avanti anche fuori dalle stanze
+        picker_watch(false); // le finestre per scegliere i file: lo schermo intero e la consegna
         if (claude_check.valid() && claude_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             app->claude_version = claude_check.get();
         if (pdf_check.valid() && pdf_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
@@ -1084,6 +1085,7 @@ int main() {
         if (app->quit) break;
     }
 
+    picker_watch(true); // le finestre per scegliere i file, se aperte, si chiudono con l'app
     save_all();
     if (app->demiurge) app->demiurge->stop(); // riprenderà al prossimo avvio
     if (app->forge) app->forge->stop();

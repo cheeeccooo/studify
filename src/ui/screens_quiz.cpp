@@ -598,11 +598,23 @@ std::pair<std::string, std::string> write_exam_tex(const std::string& dir) {
             sol += letter + block(qtex, p.q) + "\n\n\\textbf{Soluzione.} " + s + "\n\n";
         }
     }
+    // Documenti completi: li legge chi corregge e li compila pdflatex (il PDF della prova finta). Le macro degli appunti
+    // che l'app capisce da sé qui si definiscono
+    const std::string pre =
+        "\\documentclass[11pt]{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n"
+        "\\usepackage{amsmath,amssymb,amsthm}\n\\usepackage[margin=2.2cm]{geometry}\n\\usepackage{enumitem}\n"
+        "\\providecommand{\\R}{\\mathbb{R}}\\providecommand{\\N}{\\mathbb{N}}\\providecommand{\\Z}{\\mathbb{Z}}\n"
+        "\\providecommand{\\Q}{\\mathbb{Q}}\\providecommand{\\C}{\\mathbb{C}}\n"
+        "\\providecommand{\\norm}[1]{\\left\\|#1\\right\\|}\\providecommand{\\abs}[1]{\\left|#1\\right|}\n"
+        "\\providecommand{\\vv}[1]{\\boldsymbol{#1}}\\providecommand{\\bm}[1]{\\boldsymbol{#1}}\n"
+        "\\providecommand{\\rot}{\\operatorname{rot}}\\providecommand{\\diver}{\\operatorname{div}}\n"
+        "\\providecommand{\\errata}[1]{}\\providecommand{\\sentencebreak}{\\par}\n"
+        "\\setlength{\\parindent}{0pt}\\setlength{\\parskip}{4pt}\n\\begin{document}\n";
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     std::string a = (std::filesystem::path(dir) / "prova_finta.tex").string(), b = (std::filesystem::path(dir) / "soluzioni_finte.tex").string();
-    std::ofstream(a, std::ios::binary) << prova;
-    std::ofstream(b, std::ios::binary) << sol;
+    std::ofstream(a, std::ios::binary) << pre << prova << "\n\\end{document}\n";
+    std::ofstream(b, std::ios::binary) << pre << sol << "\n\\end{document}\n";
     return {a, b};
 }
 
@@ -707,6 +719,8 @@ void draw_quiz_correction(double now) {
 
     ui::text(room_title(room), x, top + 4, 18, col::dim, true);
     ui::text("Com'è andata?", x, top + 28, 30, col::gold, true);
+    // La prova del Demiurgo corretta da sé: si può tornare alla consegna (e farla correggere a lui)
+    if (r.final_boss && btn({x + w - 130, top, 130, 30}, "< CONSEGNA", true, col::panel_hi, 14)) app->self_grade = false;
     float y = top + 70;
     // Sotto l'elenco: tempo per correggere (54), esito e istruzioni (80, più 26 per il costo delle vite), CONCLUDI (80),
     // le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
