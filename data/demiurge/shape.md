@@ -18,7 +18,7 @@ Quando arrivano questi esercizi ha letto le pagine sopra e quelle degli argoment
 
 {{BEFORE}}
 
-Tutto ciò che chiedi deve stare in queste pagine o in quelle precedenti. Niente teoria esterna, niente argomenti che vengono dopo (non li conosce ancora), niente notazione diversa da quella del testo: stessi simboli, stessi nomi, stesse convenzioni.
+Tutto ciò che chiedi deve stare in queste pagine o in quelle precedenti. Niente teoria esterna, niente argomenti che vengono dopo (non li conosce ancora), niente notazione diversa da quella del testo: stessi simboli, stessi nomi, stesse convenzioni (scritti con le regole di notazione in fondo).
 
 ## Argomenti (usa solo questi id)
 
@@ -67,4 +67,5 @@ Solo il corpo del testo, niente `\documentclass` o `\begin{document}`. Non si co
 
 `notes`: due righe su cosa hai coperto e cosa hai lasciato fuori, e perché.
 
+{{NOTATION}}
 Rispondi solo con il JSON richiesto.

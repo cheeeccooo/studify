@@ -28,4 +28,5 @@ Regole:
 
 L'app disegna questo LaTeX da sé, con un motore di formule (MicroTeX) e il suo font per il testo: fuori dalle formule usa solo testo semplice, `\textbf`, `\emph`, `itemize`/`enumerate` e `\\`; dentro le formule va bene tutto amsmath (`aligned`, `cases`, `pmatrix`, `\tfrac`, `\operatorname`). Niente `\newcommand`, `tabular`, `\ref` o `\cite`.
 
+{{NOTATION}}
 Rispondi solo con il JSON richiesto: `questions`.

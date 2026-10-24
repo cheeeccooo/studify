@@ -271,10 +271,8 @@ void verdict(const std::string& s, Color c, float x, float y) {
 
 // La risposta data come nella stanza: "La tua risposta:" e la pillola neutra, accanto l'esito; sotto la nota
 float answer_line(int vf, int answer, int outcome, const std::string& note, float x, float y, float w) {
-    std::string a = answer < 0 ? (vf || answer == -1 ? "Nessuna risposta" : "Non registrata")
-                   : vf ? (answer ? "Vero" : "Falso") : (answer ? "La so" : "Non la so");
-    std::string o = outcome < 0 ? "" : vf ? (outcome ? "Giusto" : "Sbagliato") : (outcome ? "Azzeccata" : "Non azzeccata");
-    float h = ui::answer_row(a, x, y, o, outcome == 1 ? col::ok : col::bad) + 10;
+    std::string a = answer < 0 ? "" : vf ? (answer ? "Vero" : "Falso") : (answer ? "La so" : "Non la so");
+    float h = ui::answer_row(a, x, y, outcome) + 10;
     if (!note.empty()) h += ui::note_box(note, x, y + h, w) + 10;
     return h;
 }
@@ -305,8 +303,7 @@ float draw_evaluation(const HistoryItem& it, float x, float y, float w) {
                 int a = at("answers", -1);
                 y += answer_line(1, a, a < 0 ? -1 : a == (truth ? 1 : 0), "", x, y, w);
             } else {
-                // "know" (la so / non la so) c'è nelle valutazioni salvate dal 24/10/2026
-                y += answer_line(0, at("know", r.contains("know") ? -1 : -2), at("marks", -1), note, x, y, w);
+                y += answer_line(0, at("know", -1), at("marks", -1), note, x, y, w);
             }
         }
         if (!it.pending) {
@@ -374,7 +371,7 @@ float draw_room_exercise(const json& x, size_t idx, const HistoryItem& it, float
             int a = at("vf", -1);
             y += answer_line(1, a, a < 0 ? -1 : a == (p.answer ? 1 : 0), note, px, y, w);
         } else if (!p.vf && (x.contains("self") || x.contains("know"))) {
-            y += answer_line(0, at("know", x.contains("know") ? -1 : -2), at("self", -1), note, px, y, w);
+            y += answer_line(0, at("know", -1), at("self", -1), note, px, y, w);
         } else if (!note.empty()) {
             y += ui::note_box(note, px, y, w) + 10;
         }
@@ -444,7 +441,7 @@ void draw_history(double now) {
     }
 
     // Le tre schede
-    const char* names[3] = {"VALUTAZIONI", "STANZE DI ESERCIZI", "ESAMI"};
+    const char* names[3] = {"VALUTAZIONI", "ESERCIZI", "ESAMI"};
     float tx = 40;
     for (int i = 0; i < 3; ++i) {
         std::string label = std::string(names[i]) + "  " + std::to_string(h.items[i].size());

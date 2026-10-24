@@ -14,7 +14,7 @@ Sta in `{{PDF}}`, pagine {{PAGES}} (pagine fisiche del PDF). Leggile con Read (p
 
 ## Il contenuto non si tocca
 
-- Le parole, i passaggi, i numeri, la notazione e l'ordine sono quelli del testo. Niente aggiunte, niente commenti tuoi, niente riassunti, niente passaggi saltati.
+- Le parole, i passaggi, i numeri, i simboli e l'ordine sono quelli del testo; le formule si scrivono con le regole di notazione qui sotto. Niente aggiunte, niente commenti tuoi, niente riassunti, niente passaggi saltati.
 - **Errori**: se il testo ha un errore (un conto, un segno, una conclusione sbagliata), nella trascrizione resta com'è; lo segnali in `errata`, in poche righe: dove, cosa non va, qual è il valore giusto. Se non ci sono errori, `errata` è vuoto. Segnala solo errori veri, non scelte di stile.
 
 ## La leggibilità sì
@@ -24,9 +24,10 @@ Sta in `{{PDF}}`, pagine {{PAGES}} (pagine fisiche del PDF). Leggile con Read (p
 - Le formule importanti o lunghe a sé, in `\[...\]` o `\begin{align*}...\end{align*}`; quelle brevi in `$...$`.
 - LaTeX disegnato dall'app (non si compila): fuori dalle formule solo testo, `\textbf`, `\emph`, `itemize`/`enumerate` e `\\`; dentro le formule tutto amsmath. Niente `\newcommand`, `tabular`, `\ref`, TikZ, simboli Unicode fuori dalle lettere accentate.
 
+{{NOTATION}}
 ## In breve
 
-Per ogni parte anche `brief`: l'idea chiave della soluzione **trascritta** e l'errore tipico che la domanda smaschera, in 2-3 righe brevi, una frase per riga (separate da `\\`), con la notazione del testo. Si legge prima dello svolgimento: deve dire subito come si risolve, senza ripeterne i conti. Se il testo ha un errore, il `brief` dice la cosa giusta. Vuoto se la parte non ha soluzione.
+Per ogni parte anche `brief`: l'idea chiave della soluzione **trascritta** e l'errore tipico che la domanda smaschera, in 2-3 righe brevi, una frase per riga (separate da `\\`), con la stessa notazione dello svolgimento. Si legge prima dello svolgimento: deve dire subito come si risolve, senza ripeterne i conti. Se il testo ha un errore, il `brief` dice la cosa giusta. Vuoto se la parte non ha soluzione.
 
 ## Le parti
 

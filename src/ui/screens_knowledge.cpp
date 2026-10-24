@@ -292,8 +292,7 @@ void draw_placement(double now) {
             int a = s.answers[i];
             if (s.checked) { // al posto dei tasti: la risposta data, e l'esito
                 bool ok = a == (q.answer ? 1 : 0);
-                y += ui::answer_row(a < 0 ? "Nessuna risposta" : a ? "Vero" : "Falso", x, y, a < 0 ? "" : ok ? "Giusto" : "Sbagliato",
-                                    ok ? col::ok : col::bad) + 10;
+                y += ui::answer_row(a < 0 ? "" : a ? "Vero" : "Falso", x, y, a < 0 ? -1 : int(ok)) + 10;
             } else {
                 if (btn({x, y, 130, 40}, "VERO", true, a == 1 ? col::blue : col::panel_hi, 17)) s.answers[i] = 1;
                 if (btn({x + 140, y, 130, 40}, "FALSO", true, a == 0 ? col::blue : col::panel_hi, 17)) s.answers[i] = 0;
@@ -312,7 +311,7 @@ void draw_placement(double now) {
                 y += 50;
                 if (note) y += ui::text_area({x, y, w, 44}, s.notes[i], "Nota: risultato, idea, dubbio...", 16) + 10;
             } else { // al posto dei tasti: la risposta data, e sotto la nota se c'è
-                y += ui::answer_row(k == 1 ? "La so" : k == 0 ? "Non la so" : "Nessuna risposta", x, y) + 10;
+                y += ui::answer_row(k == 1 ? "La so" : k == 0 ? "Non la so" : "", x, y) + 10;
                 if (!s.notes[i].text.empty()) y += ui::note_box(s.notes[i].text, x, y, w) + 10;
             }
         }

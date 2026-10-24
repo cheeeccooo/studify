@@ -38,4 +38,5 @@ Per ogni esercizio:
 - `topics`, `capabilities`: id dagli elenchi sopra
 - `difficulty` da 1 a 5, `est_minutes` per risolverlo bene
 
+{{NOTATION}}
 Rispondi solo con il JSON richiesto.

@@ -288,8 +288,7 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
             int& v = q.vf[e.id][i];
             if (correction) { // al posto dei tasti: la risposta data, e l'esito
                 bool right = part_result(q, e, i) == 1;
-                y += ui::answer_row(v < 0 ? "Nessuna risposta" : v ? "Vero" : "Falso", x, y, v < 0 ? "" : right ? "Giusto" : "Sbagliato",
-                                    right ? col::ok : col::bad) + 14;
+                y += ui::answer_row(v < 0 ? "" : v ? "Vero" : "Falso", x, y, v < 0 ? -1 : int(right)) + 14;
             } else {
                 if (btn({x, y, 130, 40}, "VERO", true, v == 1 ? col::gold : col::panel_hi, 18)) v = 1;
                 if (btn({x + 140, y, 130, 40}, "FALSO", true, v == 0 ? col::gold : col::panel_hi, 18)) v = 0;
@@ -313,7 +312,7 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
                 y += 50;
                 if (note) y += ui::text_area({x, y, w, 54}, f, "Nota: risultato, idea, dubbio...", 16) + 12;
             } else { // al posto dei tasti: la risposta data, e sotto la nota se c'è
-                y += ui::answer_row(k == 1 ? "La so" : k == 0 ? "Non la so" : "Nessuna risposta", x, y) + 10;
+                y += ui::answer_row(k == 1 ? "La so" : k == 0 ? "Non la so" : "", x, y) + 10;
                 if (!f.text.empty()) y += ui::note_box(f.text, x, y, w) + 14;
                 else y += 4;
             }

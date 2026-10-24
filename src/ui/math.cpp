@@ -323,6 +323,67 @@ std::wstring widen(const std::string& s) {
     return w;
 }
 
+// Le macro degli appunti (convenzioni di /convert) che MicroTeX non conosce, e nelle formule a sé i limiti sotto
+// \lim, \max... come in TeX (MicroTeX li mette accanto)
+std::string expand(const std::string& in, bool display) {
+    auto letter = [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; };
+    auto arg = [&](size_t& i) { // l'argomento in s[i]: {gruppo} o un carattere
+        while (i < in.size() && in[i] == ' ') ++i;
+        if (i < in.size() && in[i] == '{') {
+            int d = 0;
+            size_t a = i;
+            for (; i < in.size(); ++i) {
+                if (in[i] == '{') ++d;
+                else if (in[i] == '}' && --d == 0) break;
+            }
+            ++i;
+            return in.substr(a + 1, i - a - 2);
+        }
+        return i < in.size() ? std::string(1, in[i++]) : std::string();
+    };
+    std::string out;
+    int depth = 0;
+    for (size_t i = 0; i < in.size();) {
+        char c = in[i];
+        if (c == '{') ++depth;
+        if (c == '}') --depth;
+        if (c != '\\' || i + 1 >= in.size() || !letter(in[i + 1])) {
+            out += c;
+            if (c == '\\' && i + 1 < in.size()) out += in[++i];
+            ++i;
+            continue;
+        }
+        size_t j = i + 1;
+        while (j < in.size() && letter(in[j])) ++j;
+        std::string cmd = in.substr(i + 1, j - i - 1);
+        if (cmd == "R" || cmd == "N" || cmd == "Z" || cmd == "Q" || cmd == "C") {
+            out += "\\mathbb{" + cmd + "}";
+            i = j;
+        } else if (cmd == "norm" || cmd == "abs") {
+            std::string a = expand(arg(j), display);
+            out += cmd == "norm" ? "\\left\\|" + a + "\\right\\|" : "\\left|" + a + "\\right|";
+            i = j;
+        } else if (cmd == "vv" || cmd == "bm") {
+            std::string a = arg(j);
+            bool latin = !a.empty() && a[0] != '\\';
+            out += (cmd == "vv" && latin ? "\\mathbf{" : "\\boldsymbol{") + expand(a, display) + "}";
+            i = j;
+        } else if (cmd == "rot" || cmd == "diver" || cmd == "Erf") {
+            out += std::string("\\operatorname{") + (cmd == "diver" ? "div" : cmd) + "}";
+            i = j;
+        } else {
+            out += in.substr(i, j - i);
+            i = j;
+            static const char* ops[] = {"lim", "max", "min", "sup", "inf", "limsup", "liminf"};
+            bool op = std::any_of(std::begin(ops), std::end(ops), [&](const char* o) { return cmd == o; });
+            size_t k = i;
+            while (k < in.size() && in[k] == ' ') ++k;
+            if (display && op && depth == 0 && k < in.size() && in[k] == '_') out += "\\limits";
+        }
+    }
+    return out;
+}
+
 tex::TeXRender* get(const std::string& latex, float size, bool display) {
     if (!ready) return nullptr;
     std::string key = std::to_string(int(std::lround(size * 10))) + (display ? "D" : "T") + latex;
@@ -334,7 +395,7 @@ tex::TeXRender* get(const std::string& latex, float size, bool display) {
     Entry e;
     try {
         tex::Formula f;
-        f.setLaTeX(widen(latex));
+        f.setLaTeX(widen(expand(latex, display)));
         tex::TeXRenderBuilder b;
         e.render.reset(b.setStyle(display ? tex::TexStyle::display : tex::TexStyle::text).setTextSize(size).build(f));
         e.render->setInsets(tex::Insets(), true); // senza il bordo che MicroTeX mette intorno: si allinea al testo
@@ -409,6 +470,9 @@ struct Token {
     float amount = 0; // VSpace: frazione della riga; Space: larghezza in em (0: spazio normale)
     std::string tag;  // Display su una riga: il numero dell'equazione (\tag), disegnato a destra
     std::string tags; // Display su più righe: una formula con i soli numeri, riga per riga, da mettere a destra
+    // Math seguita da punteggiatura (".", ","...): la stessa formula con la punteggiatura dentro, per quando va su
+    // una riga sua (la punteggiatura dopo allora non si scrive)
+    std::shared_ptr<Token> spread;
     Token(Tk k, std::string t = {}, bool b = false, bool e = false, float a = 0)
         : kind(k), text(std::move(t)), bold(b), emph(e), amount(a) {}
 };
@@ -693,6 +757,30 @@ const std::vector<Token>& tokens(const std::string& s) {
     tokenize(s, out, false, false, lists);
     for (Token& t : out)
         if (t.kind == Tk::Display || t.kind == Tk::Math) extract_tags(t);
+    // La punteggiatura che segue una formula a sé va dentro la formula: da sola andrebbe su una riga vuota
+    auto punct = [](const Token& t) {
+        return t.kind == Tk::Word && !t.text.empty() && t.text.find_first_not_of(".,;:") == std::string::npos;
+    };
+    auto as_math = [](const std::string& p) { // ":" in una formula è una relazione: tra graffe resta punteggiatura
+        std::string m;
+        for (char c : p) m += c == ':' ? std::string("{:}") : std::string(1, c);
+        return m;
+    };
+    for (size_t i = 0; i < out.size(); ++i) {
+        if (out[i].kind == Tk::Math && i + 1 < out.size() && punct(out[i + 1])) {
+            out[i].spread = std::make_shared<Token>(Tk::Math, out[i].text + as_math(out[i + 1].text));
+        } else if (out[i].kind == Tk::Display) {
+            size_t j = i + 1;
+            while (j < out.size() && out[j].kind == Tk::Space) ++j;
+            if (j >= out.size() || !punct(out[j])) continue;
+            std::string& f = out[i].text;
+            // Negli ambienti su più righe, in fondo all'ultima riga
+            size_t end = f.size();
+            if (f.size() > 5 && f.back() == '}' && f.rfind("\\end{") != std::string::npos) end = f.rfind("\\end{");
+            f.insert(end, as_math(out[j].text));
+            out.erase(out.begin() + long(i + 1), out.begin() + long(j + 1));
+        }
+    }
     return cache.emplace(s, std::move(out)).first->second;
 }
 
@@ -760,7 +848,7 @@ std::vector<std::string> math_errors(const std::string& s) {
             try {
                 tex::Formula base;
                 tex::TeXParser strict(false, L"", &base);
-                tex::Formula f(strict, widen(latex));
+                tex::Formula f(strict, widen(expand(latex, t.kind == Tk::Display)));
             } catch (const std::exception&) {
                 bad.push_back(latex);
             }
@@ -805,12 +893,18 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
         lines.back().items.push_back({&t, cursor, w, m});
         cursor += w;
     };
+    bool skip_punct = false;
     for (const Token& t : tokens(s)) {
+        if (t.kind != Tk::Word) skip_punct = false;
         switch (t.kind) {
         case Tk::Space:
             if (cursor > 0) cursor += t.amount > 0 ? t.amount * msize : measure(" ", size).x;
             break;
         case Tk::Word: {
+            if (skip_punct) { // già dentro la formula andata su una riga sua
+                skip_punct = false;
+                break;
+            }
             // Punteggiatura attaccata a una formula: un filo di spazio, se no la virgola tocca l'indice ("\|x\|_2,")
             const Line& L = lines.back();
             if (!L.items.empty() && L.items.back().tok->kind == Tk::Math && std::fabs(cursor - (L.items.back().x + L.items.back().w)) < 0.01f &&
@@ -823,10 +917,14 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
             MathSize m = math_size(t.text, msize, false);
             // In una soluzione una formula in linea molto lunga va su una riga sua, centrata (senza eqbox)
             if (g_rich.eqbox && m.ok && m.width > width * 0.5f) {
+                const Token& d = t.spread ? *t.spread : t;
+                MathSize dm = t.spread ? math_size(d.text, msize, false) : m;
+                if (!dm.ok) dm = m;
                 new_line(size * 0.6f);
                 lines.back().display = true;
-                lines.back().items.push_back({&t, 0, m.width, m});
+                lines.back().items.push_back({&d, 0, dm.width, dm});
                 new_line(size * 0.6f);
+                skip_punct = t.spread != nullptr;
                 break;
             }
             place(t, m.ok ? m.width : measure("$" + t.text + "$", size).x, m);

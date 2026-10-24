@@ -90,8 +90,10 @@ void scrollbar(Rectangle track, float& scroll, float content, float view);
 // Una pillola d'esito: fondo pastello (col::ok, col::bad o altro), testo scuro. Ritorna la larghezza.
 float verdict_pill(const std::string& s, float x, float y, float size, Color fill);
 // "La tua risposta:" e sulla stessa riga la risposta in una pillola neutra, alta quanto i tasti per rispondere
-// (40); accanto l'esito, se c'è. Restituisce l'altezza della riga
-float answer_row(const std::string& answer, float x, float y, const std::string& outcome = "", Color outcome_fill = {});
+// (40); vuota: "Assente", tenue e tratteggiata. Accanto l'esito, se c'è (1: spunta, 0: croce). Restituisce l'altezza
+float answer_row(const std::string& answer, float x, float y, int outcome = -1);
+// Il contorno tratteggiato di un rettangolo arrotondato (raggio in pixel)
+void dashed_rounded(Rectangle r, float radius, float dash, float gap, float thick, Color c);
 // La nota scritta durante la stanza, in un riquadro sotto la risposta; restituisce l'altezza
 float note_box(const std::string& note, float x, float y, float w);
 // Spunta e croce disegnate (il font non ha ✓ e ✗), centrate in (cx, cy), alte size

@@ -46,4 +46,5 @@ Per ogni parte, **risolvila da capo per conto tuo prima di guardare la risposta 
 
 Correggi ciò che è sbagliato, togli ciò che non si può salvare, tieni il resto com'è. Restituisci la lista **completa** degli esercizi, già corretta, nello stesso formato. In `notes` scrivi in breve cosa hai cambiato (es. "Polo del filtro b): era vero, è falso perché la frequenza di taglio è $1/(2\pi RC)$"), oppure "nessuna correzione".
 
+{{NOTATION}}
 Rispondi solo con il JSON richiesto.

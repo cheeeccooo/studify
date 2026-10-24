@@ -35,7 +35,11 @@ std::string read_text(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
     std::stringstream ss;
     ss << in.rdbuf();
-    return ss.str();
+    std::string text = ss.str();
+    // {{NOTATION}} nei prompt: le regole di notazione comuni, in notation.md accanto
+    if (size_t k = text.find("{{NOTATION}}"); k != std::string::npos && p.filename() != "notation.md")
+        text.replace(k, 12, read_text(p.parent_path() / "notation.md"));
+    return text;
 }
 
 void write_text(const fs::path& p, const std::string& s) {

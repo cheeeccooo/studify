@@ -286,12 +286,54 @@ float verdict_pill(const std::string& s, float x, float y, float size, Color fil
     return r.width;
 }
 
-float answer_row(const std::string& answer, float x, float y, const std::string& outcome, Color outcome_fill) {
+void dashed_rounded(Rectangle r, float radius, float dash, float gap, float thick, Color c) {
+    // Il perimetro come spezzata (gli angoli in 6 tratti), poi tratti e vuoti lungo di essa
+    radius = std::min(radius, std::min(r.width, r.height) / 2);
+    std::vector<Vector2> pts;
+    const Vector2 centers[4] = {{r.x + r.width - radius, r.y + radius}, {r.x + r.width - radius, r.y + r.height - radius},
+                                {r.x + radius, r.y + r.height - radius}, {r.x + radius, r.y + radius}};
+    for (int k = 0; k < 4; ++k)
+        for (int j = 0; j <= 6; ++j) {
+            float a = (-90.f + 90.f * k + 15.f * j) * DEG2RAD;
+            pts.push_back({centers[k].x + radius * std::cos(a), centers[k].y + radius * std::sin(a)});
+        }
+    pts.push_back(pts.front());
+    float pos = 0; // dove si è nel ciclo tratto + vuoto
+    for (size_t i = 0; i + 1 < pts.size(); ++i) {
+        Vector2 p = pts[i], q = pts[i + 1];
+        float len = std::hypot(q.x - p.x, q.y - p.y), done = 0;
+        while (done < len) {
+            float left = pos < dash ? dash - pos : dash + gap - pos, step = std::min(left, len - done);
+            if (pos < dash) {
+                float t0 = done / len, t1 = (done + step) / len;
+                DrawLineEx({p.x + (q.x - p.x) * t0, p.y + (q.y - p.y) * t0}, {p.x + (q.x - p.x) * t1, p.y + (q.y - p.y) * t1}, thick, c);
+            }
+            done += step;
+            pos = std::fmod(pos + step, dash + gap);
+        }
+    }
+}
+
+float answer_row(const std::string& answer, float x, float y, int outcome) {
     const float row = 40, fs = 19, ps = 17;
+    const Color neutral{214, 208, 200, 255};
     text("La tua risposta:", x, y + (row - fs) / 2, fs, col::text);
-    float ph = measure(answer, ps, true).y + ps * 0.7f, px = x + measure("La tua risposta:", fs).x + 14;
-    px += verdict_pill(answer, px, y + (row - ph) / 2, ps, Color{214, 208, 200, 255}) + 10;
-    if (!outcome.empty()) verdict_pill(outcome, px, y + (row - ph) / 2, ps, outcome_fill);
+    float ph = measure("Ag", ps, true).y + ps * 0.7f, px = x + measure("La tua risposta:", fs).x + 14, py = y + (row - ph) / 2;
+    if (answer.empty()) { // non data: tenue, con il bordo tratteggiato
+        Rectangle r{px, py, measure("Assente", ps, true).x + 2 * ps * 0.75f, ph};
+        DrawRectangleRounded(r, 0.5f, 8, Fade(neutral, 0.16f));
+        dashed_rounded(r, ph / 2, 5, 4, 1.5f, Fade(neutral, 0.7f));
+        text("Assente", r.x + ps * 0.75f, r.y + ps * 0.35f, ps, Fade(neutral, 0.75f), true);
+        px += r.width + 10;
+    } else {
+        px += verdict_pill(answer, px, py, ps, neutral) + 10;
+    }
+    if (outcome >= 0) { // l'esito: una spunta o una croce in una pillola pastello
+        Rectangle r{px, py, ph * 1.5f, ph};
+        DrawRectangleRounded(r, 0.5f, 8, outcome ? col::ok : col::bad);
+        if (outcome) draw_check(r.x + r.width / 2, r.y + r.height / 2, ph * 0.6f, col::ink);
+        else draw_cross(r.x + r.width / 2, r.y + r.height / 2, ph * 0.75f, col::ink);
+    }
     return row;
 }
 

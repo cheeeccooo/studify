@@ -33,3 +33,5 @@ Scrivi due documenti LaTeX completi e compilabili con pdflatex, solo con questi 
 - `solutions_tex`: le soluzioni complete e motivate, passo per passo, con la stessa numerazione.
 
 Rispondi con il JSON richiesto: `title`, `minutes`, `questions` (per ogni esercizio `label` come "Esercizio 1" e `points`), `exam_tex`, `solutions_tex`.
+
+{{NOTATION}}
