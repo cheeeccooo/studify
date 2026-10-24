@@ -134,8 +134,11 @@ int answered(QuizState& q, const Exercise& e) {
 }
 
 // Giusto o sbagliato di una parte dopo la conferma (-1: aperta non ancora valutata)
+// Una parte: giusta (1), sbagliata (0) o da autocorreggere (-1). Vero/falso senza risposta e aperte con "non la so" o
+// senza risposta sono sbagliate, e non si cambiano: si autocorreggono solo le aperte a cui si è detto "la so"
 int part_result(QuizState& q, const Exercise& e, size_t i) {
     if (e.parts[i].vf) return q.vf[e.id][i] == (e.parts[i].answer ? 1 : 0) ? 1 : 0;
+    if (q.know[e.id][i] != 1) return 0;
     return q.self[e.id][i];
 }
 
@@ -320,13 +323,17 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
             y += ui::solution_sheet(block(stex, p.s), sx, y, w - 24, 18,
                                     "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""), p.vf ? int(p.answer) : -1,
                                     &orig) + 12;
-            if (!p.vf) {
+            if (!p.vf && q.know[e.id][i] == 1) {
                 int& s = q.self[e.id][i];
-                // Sotto la soluzione: azzeccata o no (chi aveva detto "non la so" parte da non azzeccata)
+                // Sotto la soluzione: azzeccata o no (solo per chi aveva detto "la so")
                 ui::text("Azzeccata?", sx, y + 10, 18, col::text, true);
                 if (btn({sx + 130, y, 190, 40}, "L'HO AZZECCATA", true, s == 1 ? col::ok : col::panel_hi, 16)) s = 1;
                 if (btn({sx + 330, y, 190, 40}, "NON AZZECCATA", true, s == 0 ? col::bad : col::panel_hi, 16)) s = 0;
                 y += 54;
+            } else if (!p.vf) { // "non la so" o niente: sbagliata, non c'è niente da autocorreggere
+                ui::text(q.know[e.id][i] == 0 ? "Hai detto \"non la so\": conta come sbagliata" : "Nessuna risposta: conta come sbagliata",
+                         sx, y + 8, 17, col::orange, true);
+                y += 40;
             }
         }
         y += 18;
@@ -344,6 +351,82 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     ui::clip_end();
     // Barra di scorrimento (lo scroll arriva a content_h - altezza + 40)
     ui::scrollbar({area.x + area.width - 11, area.y + 8, 6, area.height - 16}, q.scroll, q.content_h, area.height - 40);
+}
+
+// Autocorrezione a colpo d'occhio: tutti gli esercizi, per ogni parte la risposta data, quella giusta e l'esito, senza
+// soluzioni. Un clic su un esercizio lo apre con la sua soluzione
+void draw_answers_overview(QuizState& q, Rectangle area) {
+    const Room& room = app->game.run.room;
+    ui::panel(area, Color{30, 23, 25, 255});
+    bool over = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area);
+    if (over) q.overview_scroll -= GetMouseWheelMove() * 50;
+    q.overview_scroll = std::clamp(q.overview_scroll, 0.f, std::max(0.f, q.overview_h - area.height + 30));
+    ui::clip_begin(int(area.x), int(area.y + 2), int(area.width), int(area.height - 4));
+    float x = area.x + 22, w = area.width - 58, y = area.y + 16 - q.overview_scroll, y0 = y;
+    const Color neutral{214, 208, 200, 255};
+    auto pill = [&](const std::string& t, float px, float py, Color fill) { // risposta in una pillola piccola
+        if (t.empty()) {
+            Rectangle b{px, py, ui::measure("Assente", 14, true).x + 20, 24};
+            DrawRectangleRounded(b, 0.5f, 8, Fade(neutral, 0.16f));
+            ui::dashed_rounded(b, 12, 4, 3, 1.2f, Fade(neutral, 0.7f));
+            ui::text("Assente", b.x + 10, b.y + 4, 14, Fade(neutral, 0.75f), true);
+            return b.width;
+        }
+        return ui::verdict_pill(t, px, py, 14, fill);
+    };
+    auto mark = [&](int r, float px, float py) { // l'esito: spunta, croce, o da autocorreggere
+        if (r < 0) {
+            ui::text("da autocorreggere", px, py + 4, 14, col::orange, true);
+            return;
+        }
+        Rectangle b{px, py, 36, 24};
+        DrawRectangleRounded(b, 0.5f, 8, r ? col::ok : col::bad);
+        if (r) ui::draw_check(b.x + 18, b.y + 12, 14, col::ink);
+        else ui::draw_cross(b.x + 18, b.y + 12, 16, col::ink);
+    };
+    for (size_t i = 0; i < room.exercises.size(); ++i) {
+        const Exercise* e = find_ex(room.exercises[i]);
+        if (!e) continue;
+        Rectangle head{x - 8, y - 4, w + 16, 34};
+        bool hover = over && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), head);
+        if (hover) DrawRectangleRounded(head, 0.3f, 6, Fade(col::panel_hi, 0.7f));
+        std::string label = std::to_string(i + 1) + ".  " + (e->label.empty() ? "Esercizio" : e->label);
+        ui::text(label, x, y, 19, col::gold, true);
+        ui::text(ui::ellipsize(exercise_source(*e), w - ui::measure(label, 19, true).x - 140, 14), x + ui::measure(label, 19, true).x + 14,
+                 y + 4, 14, col::dim);
+        mark(exercise_result(q, *e), x + w - 36, y);
+        if (hover) {
+            ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) q.current = int(i), q.overview = false, q.scroll = 0;
+        }
+        y += 36;
+        for (size_t k = 0; k < e->parts.size(); ++k) {
+            const ExercisePart& p = e->parts[k];
+            float px = x + 18;
+            if (e->parts.size() > 1) ui::text(std::string(1, char('a' + k)) + ")", px, y + 3, 16, col::dim, true);
+            px += 34;
+            ui::text("La tua:", px, y + 3, 16, col::text);
+            px += ui::measure("La tua:", 16).x + 10;
+            int r = part_result(q, *e, k);
+            if (p.vf) {
+                int v = q.vf[e->id][k];
+                px += pill(v < 0 ? "" : v ? "Vero" : "Falso", px, y, neutral) + 18;
+                ui::text("Giusta:", px, y + 3, 16, col::text);
+                px += ui::measure("Giusta:", 16).x + 10;
+                px += pill(p.answer ? "Vero" : "Falso", px, y, Color{232, 222, 250, 255}) + 18;
+            } else {
+                int kn = q.know[e->id][k];
+                px += pill(kn < 0 ? "" : kn ? "La so" : "Non la so", px, y, neutral) + 18;
+            }
+            mark(r, px, y);
+            y += 32;
+        }
+        y += 14;
+        DrawLineEx({x, y - 8}, {x + w, y - 8}, 1, col::line);
+    }
+    q.overview_h = y - y0 + 10;
+    ui::clip_end();
+    ui::scrollbar({area.x + area.width - 11, area.y + 8, 6, area.height - 16}, q.overview_scroll, q.overview_h, area.height - 30);
 }
 
 void draw_nav(QuizState& q, Rectangle area) {
@@ -683,9 +766,9 @@ void draw_quiz_room(double now) {
                            : std::string(room.exam ? "CONSEGNA" : "CONFERMA") + " (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
     if (btn({x, y, w, 64}, label, ok, col::green, 21) || (ok && enter_pressed())) {
         clear_room(app->game, now); // il tempo si ferma: si passa alla correzione
-        for (auto& [id, ks] : q.know) // "non la so": già non azzeccata (si può cambiare)
+        for (auto& [id, ks] : q.know) // "non la so" o niente: sbagliata (non si cambia)
             for (size_t i = 0; i < ks.size(); ++i)
-                if (ks[i] == 0 && i < q.self[id].size()) q.self[id][i] = 0;
+                if (ks[i] != 1 && i < q.self[id].size()) q.self[id][i] = 0;
         q.current = 0;
         q.scroll = 0;
         PlaySound(app->snd.click);
@@ -773,8 +856,7 @@ void draw_quiz_correction(double now) {
             app->overlay = Overlay::Clear;
             app->overlay_t0 = now;
         }
-        PlaySound(app->snd.fanfare);
-        spawn_confetti(app->last_clear.correct * 40 + 40);
+        play_clear_sound();
         save_all();
         return;
     }
@@ -785,8 +867,17 @@ void draw_quiz_correction(double now) {
     Rectangle area{sw + 16, ct + 46, W - sw - 32, H - ct - 62};
     Rectangle side = theory_split(area);
     if (!app->theory_full) {
-        draw_nav(q, area);
-        if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
+        // Le soluzioni si nascondono: tutte le risposte date e quelle giuste a colpo d'occhio
+        if (static bool once = false; !once && std::getenv("STUDIFY_OVERVIEW")) once = true, q.overview = true; // per le prove
+        if (btn({area.x, area.y - 46, 250, 38}, q.overview ? "MOSTRA LE SOLUZIONI" : "NASCONDI LE SOLUZIONI", true,
+                q.overview ? col::blue : col::panel_hi, 15))
+            q.overview = !q.overview;
+        if (q.overview) {
+            draw_answers_overview(q, area);
+        } else {
+            draw_nav(q, area);
+            if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
+        }
     }
     draw_theory_side(side);
 }

@@ -111,11 +111,44 @@ Sounds load() {
         b.tone(t, 1.2, note(C6), 0.08, Shape::Square);
         out.complete = b.to_sound();
     }
+    { // Timer scaduto: tre rintocchi di campanello
+        Buffer b(1.3);
+        for (int i = 0; i < 3; ++i) {
+            b.tone(i * 0.3, 0.45, 1318.5, 0.22, Shape::Sine);
+            b.tone(i * 0.3, 0.3, 2637, 0.06, Shape::Sine);
+            b.tone(i * 0.3, 0.12, 1318.5, 0.08, Shape::Triangle);
+        }
+        out.timeup = b.to_sound();
+    }
+    { // Vittoria: tre colpi veloci e un accordo maggiore che resta, con un luccichio in cima
+        Buffer b(2.2);
+        for (int i = 0; i < 3; ++i) b.tone(i * 0.11, 0.09, note(G5), 0.2, Shape::Square);
+        b.tone(0.33, 0.22, note(E5 + 12), 0.2, Shape::Square);
+        for (int n : {C6, E6, G6, C6 + 12}) b.tone(0.55, 1.5, note(n), 0.12, Shape::Triangle);
+        b.tone(0.55, 1.1, note(C6), 0.08, Shape::Square);
+        for (int i = 0; i < 4; ++i) b.tone(0.75 + i * 0.09, 0.07, note(G6 + 12 + (i % 2) * 5), 0.06, Shape::Square);
+        out.win = b.to_sound();
+    }
+    { // Sconfitta: il trombone triste, tre note che scivolano giù e l'ultima lunga e tremolante
+        Buffer b(2.6);
+        int seq[] = {E4, E4 - 1, E4 - 2};
+        for (int i = 0; i < 3; ++i) {
+            b.tone(i * 0.42, 0.38, note(seq[i]), 0.2, Shape::Triangle, note(seq[i]) * 0.97);
+            b.tone(i * 0.42, 0.38, note(seq[i] - 12), 0.08, Shape::Square, note(seq[i] - 12) * 0.97);
+        }
+        double t = 1.26;
+        for (int k = 0; k < 10; ++k, t += 0.11) { // il tremolo: piccole scivolate su e giù
+            double f = note(E4 - 3) * (k % 2 ? 0.985 : 1.0);
+            b.tone(t, 0.12, f, 0.2 * (1 - k / 14.0), Shape::Triangle, note(E4 - 3) * (k % 2 ? 1.0 : 0.985));
+        }
+        out.lose = b.to_sound();
+    }
     return out;
 }
 
 void unload(Sounds& s) {
-    for (Sound* snd : {&s.fanfare, &s.alarm, &s.hurt, &s.death, &s.click, &s.coin, &s.complete}) UnloadSound(*snd);
+    for (Sound* snd : {&s.fanfare, &s.alarm, &s.hurt, &s.death, &s.click, &s.coin, &s.complete, &s.timeup, &s.win, &s.lose})
+        UnloadSound(*snd);
 }
 
 } // namespace audio

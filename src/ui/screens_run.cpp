@@ -180,6 +180,19 @@ bool room_has_reader(const Room& room) {
     return !pdf.empty() && fs::path(pdf).extension() == ".pdf";
 }
 
+// Il suono della fine di una stanza; la sfida al Demiurgo (o all'Enigmista) ne ha due, uno per la vittoria e uno per
+// la sconfitta, e i coriandoli solo se si vince
+void play_clear_sound() {
+    const RoomResult& res = app->last_clear;
+    if (!app->game.run.final_boss) {
+        PlaySound(app->snd.fanfare);
+        spawn_confetti(res.correct * 40 + 40);
+        return;
+    }
+    PlaySound(res.final_won ? app->snd.win : app->snd.lose);
+    if (res.final_won) spawn_confetti(240);
+}
+
 void clear_current_room(double now) {
     app->last_clear = clear_room(app->game, now);
     app->overlay = Overlay::Clear;
@@ -595,6 +608,25 @@ void set_fullscreen(bool on) {
 #endif
 }
 
+void timer_sounds(double now) {
+    // Ogni timer, scaduto adesso: false -> true suona (una volta). Il tempo da battere e la fine della prova suonano
+    // dai loro eventi (TimeRevealed, ExamOver), il break con la sua sveglia
+    static bool first = true, prev[3] = {false, false, false};
+    const Run& r = app->game.run;
+    bool on[3] = {false, false, false};
+    if (app->has_run && run_active()) {
+        if (r.phase == Phase::Intermezzo) on[0] = between_elapsed(r, now) >= kChooseGrace; // tra le stanze: finiti i reward pieni
+        if (r.phase == Phase::Correction && r.room.correction_study > 0) // autocorrezione: finita la stima (cronometri fermi)
+            on[1] = correction_study_elapsed(r, now) >= r.room.correction_study - 0.5;
+        if (r.phase == Phase::Correction && r.room.correction_seconds > 0 && r.room.correction_paused <= 0) // e il tempo per correggere
+            on[2] = now >= r.room.correction_start + r.room.correction_seconds;
+    }
+    bool ring = false;
+    for (int i = 0; i < 3; ++i) ring = ring || (!first && on[i] && !prev[i]), prev[i] = on[i];
+    first = false;
+    if (ring) PlaySound(app->snd.timeup);
+}
+
 bool fullscreen_now() {
 #ifdef __APPLE__
     return macos::is_fullscreen(GetWindowHandle());
@@ -854,8 +886,7 @@ void draw_final_correction(double now) {
             if (app->game.run.phase != Phase::Lost && app->overlay != Overlay::Death) {
                 app->overlay = Overlay::Clear;
                 app->overlay_t0 = now;
-                PlaySound(app->snd.fanfare);
-                spawn_confetti(app->last_clear.final_won ? 220 : 60);
+                play_clear_sound();
             }
             app->grade.reset();
             app->exam_files.clear();
@@ -1049,8 +1080,7 @@ void draw_correction(double now) {
             app->overlay = Overlay::Clear;
             app->overlay_t0 = now;
         }
-        PlaySound(app->snd.fanfare);
-        spawn_confetti(app->last_clear.correct * 40 + 40);
+        play_clear_sound();
         app->room_view.path.clear();
         save_all();
     }
@@ -1150,6 +1180,19 @@ void draw_emergency(double now, float top) {
 void draw_run_end(float top) {
     Run& r = app->game.run;
     float W = float(GetScreenWidth()), cx = W / 2;
+    if (r.phase == Phase::Completed && r.final_boss) { // la sfida non è una run: hai vinto o hai perso
+        bool won = app->last_clear.final_won;
+        std::string who = r.final_enigmista ? "L'Enigmista" : "Il Demiurgo";
+        ui::text_center(won ? "HAI VINTO!" : "HAI PERSO!", cx, top + 10, 64, won ? col::gold : col::orange, true);
+        ui::text_center("Voto: " + ui::fmt_num(app->last_clear.grade, 0) + "/30", cx, top + 100, 30, col::text, true);
+        ui::text_center("Score: +" + ui::fmt_num(r.score(), 1) + "   ·   Token: +" + std::to_string(r.tokens_earned) +
+                            "   ·   Megatoken: +" + std::to_string(r.megatokens_earned),
+                        cx, top + 146, 22, col::dim);
+        ui::text_center(won ? who + " è caduto: PLATINO" : who + " ha vinto, per ora: puoi riaffrontarlo", cx, top + 190, 26,
+                        won ? col::gold : col::orange, true);
+        if (btn({cx - 160, top + 250, 320, 80}, "TORNA AL MENU", true, col::panel_hi, 26) || enter_pressed()) close_run();
+        return;
+    }
     if (r.phase == Phase::Completed) {
         ui::text_center("RUN COMPLETATA!", cx, top + 10, 64, col::gold, true);
         ui::text_center("Score incassato: " + ui::fmt_num(r.score(), 1), cx, top + 100, 30, col::text, true);
@@ -1157,14 +1200,6 @@ void draw_run_end(float top) {
                             std::to_string(r.megatokens_earned) + "   ·   Stanze: " + std::to_string(r.rooms_cleared) +
                             "   ·   Morti: " + std::to_string(r.deaths),
                         cx, top + 146, 22, col::dim);
-        if (r.final_boss) {
-            bool won = app->progress.demiurge_defeated;
-            std::string who = r.final_enigmista ? "L'Enigmista" : "Il Demiurgo";
-            ui::text_center(won ? who + " è caduto: PLATINO" : who + " ha vinto, per ora", cx, top + 190, 28,
-                            won ? col::purple : col::orange, true);
-            if (btn({cx - 160, top + 250, 320, 80}, "TORNA AL MENU", true, col::panel_hi, 26) || enter_pressed()) close_run();
-            return;
-        }
         bool more = !world_exhausted(app->world, app->progress);
         if (btn({cx - 330, top + 210, 320, 80}, "VICTORY LAP", more, col::gold, 30) || (more && enter_pressed())) {
             Run old = r;
@@ -1329,7 +1364,7 @@ void draw_overlay(double now) {
         float pop = s < 1 ? s * 1.15f : 1.f + 0.03f * std::sin(t * 6);
         std::string title = res.boss ? "BOSS SCONFITTO!" : res.flawless ? "PERFETTO!" : "ROOM CLEARED!";
         if (res.exam) title = res.grade >= kPassGrade ? (res.grade >= 30 ? "30 E LODE!" : "PROMOSSO!") : "BOCCIATO";
-        if (app->game.run.final_boss) title = res.final_won ? "PLATINO!" : "NON ANCORA...";
+        if (app->game.run.final_boss) title = res.final_won ? "HAI VINTO!" : "HAI PERSO!";
         ui::text_center(title, cx, box.y + 58, 54 * pop, res.exam && res.grade < kPassGrade ? col::orange : res.boss ? col::purple : col::gold,
                         true);
         float y = box.y + 140;
@@ -1388,7 +1423,7 @@ void draw_overlay(double now) {
         bool on_switch = res.measured && CheckCollisionPointRec(GetMousePosition(), rate); // non chiude il riepilogo
         if (!on_switch && overlay_dismissed(now)) {
             app->overlay = Overlay::None;
-            if (res.run_completed) {
+            if (res.run_completed && !app->game.run.final_boss) { // la sfida ha già avuto il suo suono
                 PlaySound(app->snd.complete);
                 spawn_confetti(250);
             }

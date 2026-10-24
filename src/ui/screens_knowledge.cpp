@@ -317,12 +317,16 @@ void draw_placement(double now) {
         }
         if (s.checked) {
             y += ui::solution_sheet(ui::plain_math(q.solution), x + 24, y, w - 24, 18, "SOLUZIONE", q.vf ? int(q.answer) : -1) + 8;
-            if (!q.vf) { // sotto la soluzione: azzeccata o no
+            if (!q.vf && s.know[i] == 1) { // sotto la soluzione: azzeccata o no (solo per chi aveva detto "la so")
                 bool g = s.marks[i] == 1, b = s.marks[i] == 0;
                 ui::text("Azzeccata?", x + 24, y + 10, 17, col::text, true);
                 if (btn({x + 144, y, 190, 38}, "L'HO AZZECCATA", true, g ? col::ok : col::panel_hi, 15)) s.marks[i] = 1;
                 if (btn({x + 344, y, 190, 38}, "NON AZZECCATA", true, b ? col::bad : col::panel_hi, 15)) s.marks[i] = 0;
                 y += 48;
+            } else if (!q.vf) {
+                ui::text(s.know[i] == 0 ? "Hai detto \"non la so\": conta come sbagliata" : "Nessuna risposta: conta come sbagliata",
+                         x + 24, y + 8, 16, col::orange, true);
+                y += 36;
             }
         }
         y += 18;
@@ -338,7 +342,7 @@ void draw_placement(double now) {
             s.checked = true;
             for (size_t i = 0; i < n; ++i)
                 if (s.test.questions[i].vf) s.marks[i] = s.answers[i] == (s.test.questions[i].answer ? 1 : 0) ? 1 : 0;
-                else if (s.know[i] == 0) s.marks[i] = 0; // "non la so": già non azzeccata (si può cambiare)
+                else if (s.know[i] != 1) s.marks[i] = 0; // "non la so" o niente: sbagliata, non si cambia
         }
         if (btn({W - 260, by, 220, 60}, "LASCIA STARE", true, col::panel_hi, 18)) go(Screen::WorldDetail);
         return;

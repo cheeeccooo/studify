@@ -393,6 +393,7 @@ void handle_events(const std::vector<Event>& events) {
             app->hurt_until = now_s() + 0.7;
             break;
         case EventType::TimeRevealed:
+            PlaySound(app->snd.timeup);
             show_toast("Tempo da battere superato: era " + ui::fmt_time(e.value));
             break;
         case EventType::Death:
@@ -406,13 +407,13 @@ void handle_events(const std::vector<Event>& events) {
         case EventType::ExamOver: { // simulazione d'esame (Demiurgo o Enigmista): tempo scaduto, sveglia e consegna
             if (app->game.run.phase != Phase::Room) break;
             bool final = app->game.run.final_boss;
-            PlaySound(app->snd.alarm);
+            PlaySound(app->snd.timeup); // la sveglia del break qui verrebbe spenta subito: questo è il suono dei timer
             show_toast(final ? "Tempo scaduto: penne giù, si consegna" : "Tempo scaduto: le risposte sono consegnate", 8);
             clear_room(app->game, now_s());
-            QuizState& q = app->quiz; // come alla conferma: "non la so" è già non azzeccata (si può cambiare)
+            QuizState& q = app->quiz; // come alla conferma: "non la so" o niente è sbagliata (non si cambia)
             for (auto& [id, ks] : q.know)
                 for (size_t i = 0; i < ks.size(); ++i)
-                    if (ks[i] == 0 && i < q.self[id].size()) q.self[id][i] = 0;
+                    if (ks[i] != 1 && i < q.self[id].size()) q.self[id][i] = 0;
             q.current = 0;
             q.scroll = 0;
             app->room_view.path.clear();
@@ -1003,6 +1004,7 @@ int main() {
             if (!app->demiurge->status().failed) show_toast("Il Demiurgo ha applicato le modifiche al world", 5);
         }
 
+        timer_sounds(now);
         bool alarm = app->has_run && app->game.run.phase == Phase::Break && break_remaining(app->game.run, now) <= 0;
         if (alarm && !IsSoundPlaying(app->snd.alarm)) PlaySound(app->snd.alarm);
         if (!alarm && IsSoundPlaying(app->snd.alarm)) StopSound(app->snd.alarm);

@@ -12,6 +12,9 @@ struct Sounds {
     Sound click;
     Sound coin;     // drop, acquisti
     Sound complete; // run completata
+    Sound timeup;   // un timer scaduto (tempo da battere, prova, stima della correzione...)
+    Sound win;      // sfida vinta: allegro
+    Sound lose;     // sfida persa: triste
 };
 
 Sounds load();

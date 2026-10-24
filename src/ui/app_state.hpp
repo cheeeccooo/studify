@@ -110,6 +110,8 @@ struct QuizState {
     std::map<std::string, std::vector<int>> self; // risposte aperte: -1 da valutare, 0 sbagliata, 1 giusta
     std::map<std::string, std::vector<int>> know; // aperte, durante la stanza: -1 niente, 0 non la so, 1 la so
     std::map<std::string, std::vector<int>> note_on; // aperte: il riquadro dell'appunto è aperto
+    bool overview = false;                           // autocorrezione: soluzioni nascoste, le risposte a colpo d'occhio
+    float overview_scroll = 0, overview_h = 0;
 };
 
 struct NewWorldForm {
@@ -345,6 +347,9 @@ void picker_watch(bool closing);
 void set_fullscreen(bool on);
 // Ogni frame: l'impostazione segue lo schermo intero vero (il tasto verde su macOS, F11 altrove lo cambiano)
 void fullscreen_sync();
+// Ogni frame: i timer che scadono suonano una volta (fine dei reward pieni, della stima e del tempo per correggere)
+void timer_sounds(double now);
+void play_clear_sound(); // fine stanza: la fanfara, o per la sfida al Demiurgo il suono della vittoria o della sconfitta
 float draw_exam_solutions(float x, float y, float w); // prova finta del boss finale: le soluzioni nell'app
 std::pair<std::string, std::string> write_exam_tex(const std::string& dir); // prova finta: testo e soluzioni per chi corregge // boss finale senza prova scritta: i testi degli esercizi, ritorna l'altezza
 float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza
