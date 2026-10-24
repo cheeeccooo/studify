@@ -1616,6 +1616,34 @@ static void test_room_rate_weight() {
     CHECK(near(e.ex_speed, 1.0));
 }
 
+// L'autocorrezione conta come studio fino al tempo stimato, poi i cronometri si fermano; le pause non contano
+static void test_correction_counts_as_study() {
+    Fixture f;
+    f.world.exercises.push_back({});
+    Exercise& e = f.world.exercises.back();
+    e.id = "e1";
+    e.est_minutes = 10;
+    e.parts.push_back({});
+    f.progress.correction_speed = 0.5;
+    start_run(f.g, 7, 0, f.t);
+    CHECK(f.enter());
+    Room& room = f.g.run.room;
+    room.kind = RoomKind::Exercises;
+    room.exercises = {"e1"};
+    f.tick(600);
+    double before = f.profile.total_study_seconds;
+    clear_room(f.g, f.t);
+    CHECK(f.g.run.phase == Phase::Correction && room.correction_study > 0);
+    double est = room.correction_study;
+    CHECK(near(est, room.correction_seconds * 0.5 * kCorrectionStudyMargin));
+    f.t += est / 2;
+    CHECK(near(correction_study_elapsed(f.g.run, f.t), est / 2));
+    f.t += est * 3; // ben oltre la stima: si conta solo la stima
+    CHECK(near(correction_study_elapsed(f.g.run, f.t), est));
+    submit_correction(f.g, f.t, {true});
+    CHECK(near(f.profile.total_study_seconds - before, 600 + est));
+}
+
 // Progressi salvati prima dei campioni di teoria: le vecchie velocità restano quando arriva il primo campione nuovo
 static void test_legacy_speed_kept() {
     std::string dir = "/tmp/studify-test-legacy";
@@ -1856,6 +1884,7 @@ int main() {
     test_leave_unstarted_run();
     test_room_rate_weight();
     test_legacy_speed_kept();
+    test_correction_counts_as_study();
     test_topic_unlock_and_missing_exercises();
     test_meal_break();
     test_pause_during_correction();

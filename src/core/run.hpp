@@ -77,6 +77,7 @@ struct Room {
     double correction_start = 0;   // inizio dell'autocorrezione (orario assoluto; si sposta in avanti dopo una pausa)
     double correction_paused = 0;  // >0: autocorrezione in pausa (emergenza, megatoken, pasto) da quest'istante
     double correction_seconds = 0; // tempo ragionevole per correggere (0: senza limite)
+    double correction_study = 0;   // tempo stimato per correggere (adattivo): conta come studio fin lì, poi i cronometri si fermano
 };
 
 // La prova del boss finale (il Demiurgo, o l'Enigmista nella partita rapida), generata in LaTeX (§5.5)
@@ -205,6 +206,7 @@ struct RoomResult {
     double bonus = 0;              // score in più per le risposte giuste o per l'hardcore senza errori
     double correction_factor = 1;  // autocorrezione oltre il tempo: lo score della stanza cala (fino a 0,5)
     double correction_seconds = 0; // tempo passato a correggere (per il ritmo di studio e la velocità di correzione)
+    double correction_study = 0;   // la parte che conta come studio (al più la stima)
     std::vector<std::string> review; // argomenti diventati da ripassare con questa correzione
     bool flawless = false;         // hardcore senza errori
     double actual_seconds = 0;
@@ -272,6 +274,10 @@ constexpr double kFinalOvertimeStep = 10 * 60;
 int final_grade_halves(double grade);
 RoomResult submit_final_grade(Game& g, double now, double grade, std::vector<Event>* events = nullptr);
 double correction_factor(const Run& r, double now);
+// L'autocorrezione conta come studio fino al tempo stimato (Room::correction_study): quanto ne è passato finora (le
+// pause non contano). Oltre la stima i cronometri si fermano.
+double correction_study_elapsed(const Run& r, double now);
+inline constexpr double kCorrectionStudyMargin = 1.25; // la stima con un po' di margine, come il tempo da battere
 // Teoria: chiude la stanza e assegna i premi. Esercizi: ferma il tempo e passa all'autocorrezione
 // (Phase::Correction, needs_correction = true).
 RoomResult clear_room(Game& g, double now);

@@ -90,7 +90,8 @@ void draw_hud(double now) {
 
     // Totale e run scattano insieme al cronometro della stanza: i secondi già salvati (con le loro frazioni) e quelli
     // della stanza aperta si contano interi, ciascuno per conto suo
-    double open = std::floor(r.in_room ? room_elapsed(r, now) : 0);
+    // In autocorrezione si conta anche il tempo per correggere, fino alla stima
+    double open = std::floor(r.in_room ? room_elapsed(r, now) : 0) + std::floor(correction_study_elapsed(r, now));
     double total = std::floor(app->profile.total_study_seconds) + open;
     ui::text_right("TOTALE", W - 40, 22, 16, col::dim, true);
     ui::clock_right(ui::fmt_time(total), W - 40, 40, 34, col::text);
@@ -494,6 +495,24 @@ float draw_correction_timer(float x, float y, float w, double now) {
     const Room& room = app->game.run.room;
     if (room.correction_seconds <= 0) return 0;
     double left = room.correction_start + room.correction_seconds - now;
+    // Il tempo che conta come studio: finita la stima i cronometri si fermano, e lo si dice
+    float extra = 0;
+    if (room.correction_study > 0) {
+        double cs = correction_study_elapsed(app->game.run, now);
+        bool full = cs >= room.correction_study - 0.5;
+        if (full) {
+            DrawRectangleRounded({x, y - 3, w, 24}, 0.4f, 6, Fade(col::orange, 0.15f));
+            ui::text("Stima finita: cronometri fermi", x + 10, y, 15, col::orange, true);
+            if (!app->correction_full_told) app->correction_full_told = true, show_toast("Tempo stimato per l'autocorrezione finito: i cronometri si fermano", 5);
+            extra = 28;
+        } else {
+            app->correction_full_told = false;
+            ui::text("Conta come studio per ~" + std::to_string(std::max(1, int(std::ceil((room.correction_study - cs) / 60)))) + " min",
+                     x, y, 15, col::dim);
+            extra = 28;
+        }
+        y += extra;
+    }
     // Niente conto alla rovescia: solo un'idea di quanto tempo c'è, senza fretta
     if (left > 0) {
         int mins = std::max(1, int(std::ceil(left / 60)));
@@ -508,7 +527,7 @@ float draw_correction_timer(float x, float y, float w, double now) {
         ui::text_right("score " + std::to_string(pct) + "%", x + w, y - 2, 18, col::orange, true);
         ui::text("Lo score cala piano, al massimo di un quarto.", x, y + 22, 14, col::dim);
     }
-    return 44;
+    return 44 + extra;
 }
 
 float draw_exam_clock(float x, float y, float w, double el) {

@@ -220,7 +220,7 @@ void save_run(const std::string& path, const Run& r) {
         {"halves_lost", r.room.halves_lost}, {"revealed", r.room.revealed}, {"damage", r.room.damage},
         {"points", r.room.points}, {"hardcore", r.room.hardcore}, {"review_topic", r.room.review_topic}, {"rate_weight", r.room.rate_weight},
         {"correction_start", r.room.correction_start}, {"correction_seconds", r.room.correction_seconds},
-        {"correction_paused", r.room.correction_paused},
+        {"correction_paused", r.room.correction_paused}, {"correction_study", r.room.correction_study},
     };
     json j = {
         {"seed", std::to_string(r.seed)}, // stringa: un uint64 non sta in un double JSON
@@ -401,6 +401,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.room.rate_weight = room.value("rate_weight", 1.0);
     r.room.correction_start = room.value("correction_start", 0.0);
     r.room.correction_paused = room.value("correction_paused", 0.0);
+    r.room.correction_study = room.value("correction_study", 0.0);
     r.room.correction_seconds = room.value("correction_seconds", 0.0);
     r.in_room = j.value("in_room", false);
     r.between = timer_from_json(j.at("between"));

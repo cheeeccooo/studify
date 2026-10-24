@@ -58,9 +58,10 @@ void resume(Run& r, Phase to, double now) {
 void lose(Game& g, const std::string& reason, double now, std::vector<Event>* events = nullptr) {
     Run& r = g.run;
     if (r.in_room) {
-        // Lo studio fatto resta studio: il cronometro totale lo conta comunque.
-        g.profile->total_study_seconds += r.room.clock.elapsed(now);
-        r.study_seconds += r.room.clock.elapsed(now);
+        // Lo studio fatto resta studio: il cronometro totale lo conta comunque (anche l'autocorrezione fatta)
+        double cs = correction_study_elapsed(r, now);
+        g.profile->total_study_seconds += r.room.clock.elapsed(now) + cs;
+        r.study_seconds += r.room.clock.elapsed(now) + cs;
         r.room.clock.stop(now);
         r.in_room = false;
     }
@@ -213,13 +214,14 @@ void finish_room(Game& g, double now, RoomResult& res) {
     if (!r.active.empty()) r.charge = std::min(active_max_charge(r), r.charge + 1);
     r.emergency_streak = 0;
     r.in_room = false;
-    g.profile->total_study_seconds += res.actual_seconds;
-    r.study_seconds += res.actual_seconds;
+    g.profile->total_study_seconds += res.actual_seconds + res.correction_study;
+    r.study_seconds += res.actual_seconds + res.correction_study;
     g.profile->rooms_cleared++;
 
     g.log("room_cleared", {{"world", r.world_dir}, {"kind", int(room.kind)}, {"boss", room.boss}, {"from_page", room.from_page},
                            {"to_page", room.to_page}, {"exercises", room.exercises}, {"correct", res.correct},
-                           {"actual_seconds", res.actual_seconds}, {"correction_seconds", res.correction_seconds}, {"hidden_seconds", room.hidden_seconds},
+                           {"actual_seconds", res.actual_seconds}, {"correction_seconds", res.correction_seconds}, {"correction_study_seconds", res.correction_study},
+                           {"hidden_seconds", room.hidden_seconds},
                            {"est_minutes", room.est_minutes}, {"beaten", res.beaten}, {"halves_lost", room.halves_lost},
                            {"score", res.score_gain}, {"tokens", res.tokens}, {"megatoken", res.megatoken},
                            {"coins", res.coins}, {"loot", res.loot.size()}});
@@ -1074,6 +1076,12 @@ RoomResult submit_final_grade(Game& g, double now, double grade, std::vector<Eve
     return res;
 }
 
+double correction_study_elapsed(const Run& r, double now) {
+    if (r.phase != Phase::Correction || r.room.correction_study <= 0) return 0;
+    double end = r.room.correction_paused > 0 ? r.room.correction_paused : now;
+    return std::clamp(end - r.room.correction_start, 0.0, r.room.correction_study);
+}
+
 double correction_factor(const Run& r, double now) {
     double budget = r.room.correction_seconds;
     if (budget <= 0) return 1;
@@ -1101,6 +1109,8 @@ RoomResult clear_room(Game& g, double now) {
         r.phase = Phase::Correction;
         room.correction_start = now;
         room.correction_seconds = correction_budget(g, room);
+        // Tempo che conta come studio: quello che di solito si usa per correggere (velocità di correzione misurata)
+        room.correction_study = room.correction_seconds * g.progress->correction_speed * kCorrectionStudyMargin;
         res.needs_correction = true;
         res.questions = int(room.exercises.size());
         g.log("correction_started", {{"exercises", room.exercises}, {"actual_seconds", res.actual_seconds}});
@@ -1189,6 +1199,7 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     // Velocità di correzione: il tempo usato davvero rispetto a quello largo concesso (un'assenza lunga non conta)
     if (room.correction_seconds > 0) {
         res.correction_seconds = std::clamp(now - room.correction_start, 0.0, 3 * room.correction_seconds);
+        res.correction_study = correction_study_elapsed(r, now);
         lr.corr = res.measured = true;
         lr.corr_before = g.progress->correction_speed;
         lr.corr_ratio = std::clamp(res.correction_seconds / room.correction_seconds, 0.05, 3.0);

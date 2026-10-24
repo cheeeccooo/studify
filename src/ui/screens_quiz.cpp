@@ -429,7 +429,7 @@ void draw_quiz_correction(double now) {
     float y = top + 70;
     // Sotto l'elenco: tempo per correggere (54), esito e istruzioni (80, più 26 per il costo delle vite), CONCLUDI (80),
     // le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
-    float below = 12 + 54 + 80 + (room.kind == RoomKind::Lives ? 26 : 0) + 80 + 152 + 126;
+    float below = 12 + 54 + 28 + 40 + (room.kind == RoomKind::Lives ? 26 : 0) + 80 + 152 + 126;
     y += draw_list(q, x, y, w, std::max(58.f, H - y - below), true) + 12;
     y += draw_correction_timer(x, y, w, now) + 10;
 
@@ -445,9 +445,7 @@ void draw_quiz_correction(double now) {
     y += 30;
     if (room.kind == RoomKind::Lives && wrong)
         ui::text("Costo: " + std::to_string(wrong * (room.hardcore ? 2 : 1)) + " mezzi cuori", x, y, 17, col::orange), y += 26;
-    ui::text_wrapped("I vero/falso si correggono da soli; le aperte le valuti tu, sulla soluzione. Sii onesto.", x, y, w, 15,
-                     col::dim, 3);
-    y += 50;
+    y += 10;
     if (btn({x, y, w, 64}, "CONCLUDI", pending == 0, col::green, 24) || (pending == 0 && enter_pressed())) {
         std::vector<bool> ok;
         for (const auto& id : room.exercises) {

@@ -34,7 +34,10 @@ double weighted_minutes(const std::string& log_path, const std::string& world, d
             double t = j.value("t", 0.0), age = (now - t) / 86400.0;
             *first = std::min(*first, t);
             if (age < 0 || age >= kPaceDays) continue;
-            sum += (kPaceDays - age) * (j["data"].value("actual_seconds", 0.0) + j["data"].value("correction_seconds", 0.0)) / 60.0;
+            // L'autocorrezione conta quanto i cronometri (fino alla stima); le stanze di prima hanno solo il tempo vero
+            const auto& d = j["data"];
+            double corr = d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0);
+            sum += (kPaceDays - age) * (d.value("actual_seconds", 0.0) + corr) / 60.0;
         } catch (const nlohmann::json::exception&) {
         }
     }

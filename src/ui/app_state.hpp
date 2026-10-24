@@ -158,7 +158,8 @@ struct App {
     std::future<ai::PlacementTest> placement_job;
     PlacementState placement;
     HistoryState history;
-    bool rate_switch_in_hud = false; // lo switch delle velocità non sta accanto al cartellino della stanza
+    bool rate_switch_in_hud = false;
+    bool correction_full_told = false; // l'avviso "tempo per correggere finito" è già stato dato // lo switch delle velocità non sta accanto al cartellino della stanza
     bool absence_notice = false;
     bool math_demo = false; // STUDIFY_DEMO=math
     // Cosa si stava facendo nella stanza (pagina del PDF, risposte, appunti, autocorrezione): salvato a parte in
