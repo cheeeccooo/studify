@@ -1140,14 +1140,22 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     g_rich.fill = Color{255, 255, 255, 255};
     g_rich.frame = L.edge;
     // Box con un'etichetta e il testo che comincia alla sua destra, compatta
-    const float bpad = 8, bsize = size * 0.9f, bl = lsize * 0.85f;
+    // Etichette piccole (più basse di una riga): la seconda riga del testo non le tocca
+    const float bpad = 8, bsize = size * 0.9f, bl = lsize * 0.72f;
+    auto small_pill = [&](const std::string& t, float px, float py, float fs, Color fill) {
+        Rectangle b{px, py, measure(t, fs, true).x + fs * 1.1f, fs + 7};
+        DrawRectangleRounded(b, 0.45f, 8, fill);
+        text(t, b.x + fs * 0.55f, b.y + 3.5f, fs, ink, true);
+        return b.width;
+    };
+    auto small_w = [&](const std::string& t, float fs) { return measure(t, fs, true).x + fs * 1.1f; };
     auto inline_box_h = [&](const std::string& label, const std::string& t) {
         RichStyle keep = g_rich;
         g_rich.eqbox = false;
-        g_rich.first_indent = pill_w(label, bl, true) + 8;
+        g_rich.first_indent = small_w(label, bl) + 8;
         float th = rich_text(t, 0, 0, inner - 2 * bpad, bsize, ink, 0, false);
         g_rich = keep;
-        return bpad + std::max(th, bl + 10) + bpad;
+        return bpad + std::max(th, bl + 7) + bpad;
     };
     auto inline_box = [&](const std::string& label, const std::string& t, float bx, float by, float bh, Color bg, Color frame, Color pfill) {
         Rectangle b{bx, by, inner, bh};
@@ -1156,19 +1164,20 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
         DrawRectangleRoundedLinesEx(b, rb, 8, 1.6f, frame);
         // L'etichetta sulla prima riga, centrata sulla sua linea di base
         float th = measure("Ag", bsize).y;
-        pill(label, b.x + bpad, b.y + bpad + (th - (bl + 10)) / 2, bl, pfill, pfill, true);
+        small_pill(label, b.x + bpad, b.y + bpad + (th - (bl + 7)) / 2, bl, pfill);
         RichStyle keep = g_rich;
         g_rich.eqbox = false;
-        g_rich.first_indent = pill_w(label, bl, true) + 8;
+        g_rich.first_indent = small_w(label, bl) + 8;
         rich_text(t, b.x + bpad, b.y + bpad, inner - 2 * bpad, bsize, ink);
         g_rich = keep;
     };
-    float head_h = pill_h + 14;
+    const float title = size * 1.05f, slabel = lsize * 0.88f; // "Soluzione" senza pillola; "Svolgimento" più piccola
+    float head_h = std::max(title, lsize * 1.15f + 12) + 12;
     float brief_h = brief.empty() ? 0 : inline_box_h("In breve", brief);
-    float label_h = pill_h + 12;
+    float label_h = slabel + 10 + 10;
     float body_h = body.empty() ? 0 : rich_text(body, 0, 0, inner, size, ink, 0, false);
     float note_h = note.empty() ? 0 : size + 12;
-    float err_h = errata.empty() ? 0 : inline_box_h("Errori nel testo", errata) + 12;
+    float err_h = errata.empty() ? 0 : inline_box_h("Errata corrige", errata) + 12;
     float src_btn = have_src ? pill_h + 14 : 0;
     float h = pad + head_h + (brief.empty() ? 0 : brief_h + 12) + label_h + body_h + note_h + err_h + src_btn + (source ? src_h() : 0) + pad;
     float r = std::min(1.f, 2 * 10 / std::max(1.f, std::min(w, h)));
@@ -1178,19 +1187,21 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     DrawRectangleRounded({x + 6, y + 10, 4, h - 20}, 1, 4, L.accent);
     float tx = x + pad + 6, ty = y + pad;
     // Testata: [Soluzione] e, nei vero/falso, la risposta accanto (lilla: non è il verde o il rosso degli esiti)
-    float px = tx + pill("Soluzione", tx, ty, lsize, pill_sol, L.edge, true) + 10;
-    if (vf_answer >= 0) pill(vf_answer ? "Vero" : "Falso", px, ty - 2, lsize * 1.15f, ans_bg, ans_frame, true);
+    text("Soluzione", tx, ty - 4, title, L.accent, true);
+    float px = tx + measure("Soluzione", title, true).x + 14;
+    if (vf_answer >= 0) pill(vf_answer ? "Vero" : "Falso", px, ty - 4 + (title - (lsize * 1.15f + 12)) / 2, lsize * 1.15f, ans_bg, ans_frame, true);
     ty += head_h;
     if (!brief.empty()) {
         inline_box("In breve", brief, tx, ty, brief_h, rem_bg, rem_frame, rem_pill);
         ty += brief_h + 12;
     }
     // [Svolgimento] e il flag AI se la soluzione l'ha scritta l'AI (nel materiale non c'era)
-    float qx = tx + pill("Svolgimento", tx, ty, lsize, pill_sol, L.edge, true) + 10;
-    if (orig && orig->generated) {
-        float bw = measure("AI", lsize * 0.9f, true).x + 22;
-        DrawRectangleRounded({qx, ty + 1, bw, pill_h - 2}, 0.45f, 8, Color{110, 128, 170, 255});
-        text("AI", qx + 11, ty + 1 + (pill_h - 2 - lsize * 0.9f) / 2, lsize * 0.9f, Color{255, 255, 255, 255}, true);
+    float qx = tx + pill("Svolgimento", tx, ty, slabel, pill_sol, L.edge, true) + 8;
+    if (orig && orig->generated) { // il flag AI: piccolo, tenue
+        float fs = lsize * 0.7f;
+        Rectangle b{qx, ty + (slabel + 12 - (fs + 6)) / 2, measure("AI", fs, true).x + fs * 1.1f, fs + 6};
+        DrawRectangleRounded(b, 0.45f, 8, Color{206, 213, 230, 255});
+        text("AI", b.x + fs * 0.55f, b.y + 3, fs, Color{92, 102, 128, 255}, true);
     }
     ty += label_h;
     if (!body.empty()) ty += rich_text(body, tx, ty, inner, size, ink);
@@ -1200,7 +1211,7 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     }
     if (!errata.empty()) { // errori del testo originale, segnalati e non corretti nello svolgimento
         ty += 12;
-        inline_box("Errori nel testo", errata, tx, ty, err_h - 12, err_bg, err_frame, err_pill);
+        inline_box("Errata corrige", errata, tx, ty, err_h - 12, err_bg, err_frame, err_pill);
         ty += err_h - 12;
     }
     if (have_src) { // in fondo: la fonte, le pagine del PDF del materiale, a richiesta
