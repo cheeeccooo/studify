@@ -858,6 +858,147 @@ std::vector<std::string> math_errors(const std::string& s) {
     return bad;
 }
 
+namespace {
+
+// --- A capo nelle formule a sé: solo sulle relazioni (=, <, \le, \Rightarrow...), mai in mezzo a un termine, con le
+// righe allineate sulla relazione come in align*
+
+// Le posizioni delle relazioni al livello più esterno (fuori da graffe, parentesi, \left...\right e ambienti); "&" se c'è
+struct Cuts {
+    std::vector<size_t> at;
+    size_t amp = std::string::npos;
+};
+Cuts top_relations(const std::string& f) {
+    static const std::set<std::string> rels = {"le", "leq", "ge", "geq", "ne", "neq", "approx", "equiv", "sim", "simeq",
+                                               "cong", "Rightarrow", "Longrightarrow", "implies", "iff", "Leftrightarrow",
+                                               "Longleftrightarrow", "leqslant", "geqslant", "ll", "gg", "propto"};
+    Cuts c;
+    int depth = 0;
+    for (size_t i = 0; i < f.size();) {
+        char ch = f[i];
+        if (ch == '\\' && i + 1 < f.size() && !std::isalpha(static_cast<unsigned char>(f[i + 1]))) { // \{, \|, \, ...
+            i += 2;
+            continue;
+        }
+        if (ch == '\\') {
+            size_t j = i + 1;
+            while (j < f.size() && std::isalpha(static_cast<unsigned char>(f[j]))) ++j;
+            std::string cmd = f.substr(i + 1, j - i - 1);
+            if (cmd == "left" || cmd == "begin") {
+                ++depth;
+                if (cmd == "left" && j < f.size() && f[j] != '\\') ++j; // il delimitatore
+            } else if (cmd == "right" || cmd == "end") {
+                depth = std::max(0, depth - 1);
+                if (cmd == "right" && j < f.size() && f[j] != '\\') ++j;
+            } else if (depth == 0 && i > 0 && rels.count(cmd)) {
+                c.at.push_back(i);
+            }
+            i = j;
+            continue;
+        }
+        if (ch == '{' || ch == '(' || ch == '[') ++depth;
+        else if (ch == '}' || ch == ')' || ch == ']') depth = std::max(0, depth - 1);
+        else if (depth == 0 && ch == '&' && c.amp == std::string::npos) c.amp = i;
+        else if (depth == 0 && i > 0 && (ch == '=' || ch == '<' || ch == '>')) {
+            size_t k = f[i - 1] == ':' ? i - 1 : i; // :=
+            if (c.at.empty() || c.at.back() + 1 < k) c.at.push_back(k);
+        }
+        ++i;
+    }
+    return c;
+}
+
+std::vector<std::string> split_at(const std::string& f, const std::vector<size_t>& at) {
+    std::vector<std::string> out;
+    size_t from = 0;
+    for (size_t a : at) {
+        if (a > from) out.push_back(f.substr(from, a - from));
+        from = a;
+    }
+    out.push_back(f.substr(from));
+    return out;
+}
+
+// La formula con gli a capo che servono perché ogni riga stia in maxw; "" se non c'è dove spezzare
+std::string break_formula(const std::string& f, float maxw, float msize, bool display) {
+    auto w = [&](const std::string& t) {
+        MathSize m = math_size(t, msize, display);
+        return m.ok ? m.width : 1e9f;
+    };
+    // Le righe che ci sono già: aligned (dagli align*) o una sola
+    std::vector<std::string> rows;
+    const std::string open = "\\begin{aligned}", close = "\\end{aligned}";
+    std::string tail; // la punteggiatura dopo \end{aligned}, se c'è
+    if (f.rfind(open, 0) == 0 && f.find(close) != std::string::npos) {
+        size_t e = f.rfind(close);
+        tail = f.substr(e + close.size());
+        std::string body = f.substr(open.size(), e - open.size());
+        int depth = 0;
+        size_t from = 0;
+        for (size_t i = 0; i + 1 < body.size(); ++i) {
+            if (body[i] == '{') {
+                ++depth;
+            } else if (body[i] == '}') {
+                --depth;
+            } else if (body[i] == '\\' && body[i + 1] == '\\' && depth == 0) {
+                rows.push_back(body.substr(from, i - from));
+                size_t k = i + 2;
+                if (k < body.size() && body[k] == '[') k = std::min(body.size(), body.find(']', k) + 1);
+                from = k;
+                i = k - 1;
+            } else if (body[i] == '\\') {
+                ++i;
+            }
+        }
+        rows.push_back(body.substr(from));
+    } else if (f.find("\\begin{") == std::string::npos) {
+        rows.push_back(f);
+    } else {
+        return ""; // cases, matrici...: non si spezzano
+    }
+    // Ogni riga: la parte a sinistra (prima di & o della prima relazione) e i pezzi che cominciano con una relazione
+    struct Row {
+        std::string lhs;
+        std::vector<std::string> pieces;
+    };
+    std::vector<Row> parsed;
+    float col1 = 0;
+    for (const std::string& r : rows) {
+        Row R;
+        Cuts c = top_relations(r);
+        std::string rest = r;
+        if (c.amp != std::string::npos) R.lhs = r.substr(0, c.amp), rest = r.substr(c.amp + 1);
+        else if (!c.at.empty()) R.lhs = r.substr(0, c.at[0]), rest = r.substr(c.at[0]);
+        R.pieces = split_at(rest, top_relations(rest).at);
+        if (R.lhs.find_first_not_of(' ') != std::string::npos) col1 = std::max(col1, w(R.lhs));
+        parsed.push_back(std::move(R));
+    }
+    // A capo prima della relazione che non ci sta più
+    bool changed = false;
+    std::string out = open;
+    for (size_t r = 0; r < parsed.size(); ++r) {
+        const Row& R = parsed[r];
+        std::vector<std::string> lines; // a destra di &
+        std::string cur;
+        for (const std::string& piece : R.pieces) {
+            if (cur.empty() || col1 + w("{}" + cur + piece) <= maxw) {
+                cur += piece;
+            } else {
+                lines.push_back(cur);
+                cur = piece;
+                changed = true;
+            }
+        }
+        lines.push_back(cur);
+        if (r > 0) out += "\\\\";
+        for (size_t k = 0; k < lines.size(); ++k) out += (k ? "\\\\&" : R.lhs + "&") + lines[k];
+    }
+    out += close + tail;
+    return changed ? out : "";
+}
+
+} // namespace
+
 float rich_text(const std::string& s, float x, float y, float width, float size, Color c, int max_lines, bool draw) {
     // Corsivo evidenziato e formule che non si interpretano: chiari sul fondo scuro, scuri sulla carta dei fogli
     bool dark_ink = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b < 128;
@@ -895,17 +1036,37 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
         cursor += w;
     };
     bool skip_punct = false;
-    // Una formula a sé più larga dello spazio (meno il margine dell'eqbox e il numero, se c'è) si rimpicciolisce
-    // fin che ci sta, con un filo d'aria ai lati; m diventa la misura alla nuova dimensione
-    auto fit = [&](const Token& t, MathSize& m, bool display, float side) {
+    // Una formula a sé più larga dello spazio (meno il margine dell'eqbox e il numero, se c'è) va a capo sulle
+    // relazioni; m diventa la sua misura. Un filo d'aria ai lati
+    auto fit = [&](const Token& t, MathSize& m, bool display, float side) -> std::pair<const Token*, float> {
         std::string tags = !t.tags.empty() ? t.tags : !t.tag.empty() ? "\\text{" + t.tag + "}" : "";
         float tw = tags.empty() ? 0 : math_size(tags, msize, true).width;
         float avail = width - indent - 2 * side - size * 0.6f - (tw > 0 ? 2 * (tw + size) : 0);
-        if (m.width <= avail || avail <= 0) return 1.f;
+        if (m.width <= avail || avail <= 0) return {&t, 1.f};
+        const Token* use = &t;
+        if (t.tags.empty()) {
+            // Le formule spezzate restano in una cache: le righe tengono puntatori ai loro token
+            static std::unordered_map<std::string, std::unique_ptr<Token>> broken;
+            if (broken.size() > 400) broken.clear();
+            std::string key = std::to_string(int(avail)) + "|" + std::to_string(int(msize * 10)) + "|" + t.text;
+            auto it = broken.find(key);
+            if (it == broken.end()) {
+                std::string b = break_formula(t.text, avail, msize, display);
+                std::unique_ptr<Token> nt;
+                if (!b.empty()) nt = std::make_unique<Token>(t), nt->text = b, nt->spread.reset();
+                it = broken.emplace(key, std::move(nt)).first;
+            }
+            if (it->second) {
+                MathSize bm = math_size(it->second->text, msize, display);
+                if (bm.ok) use = it->second.get(), m = bm;
+            }
+        }
+        // Un pezzo tra due relazioni da solo più largo della riga: solo allora si rimpicciolisce
+        if (m.width <= avail) return {use, 1.f};
         float k = std::max(0.5f, avail / m.width);
-        MathSize sm = math_size(t.text, msize * k, display);
+        MathSize sm = math_size(use->text, msize * k, display);
         if (sm.ok) m = sm;
-        return k;
+        return {use, k};
     };
     for (const Token& t : tokens(s)) {
         if (t.kind != Tk::Word) skip_punct = false;
@@ -935,8 +1096,8 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
                 if (!dm.ok) dm = m;
                 new_line(size * 0.6f);
                 lines.back().display = true;
-                float k = fit(d, dm, false, 0);
-                lines.back().items.push_back({&d, 0, dm.width, dm, k});
+                auto [u, k] = fit(d, dm, false, 0);
+                lines.back().items.push_back({u, 0, dm.width, dm, k});
                 new_line(size * 0.6f);
                 skip_punct = t.spread != nullptr;
                 break;
@@ -948,11 +1109,11 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
             // Come in styles.sty: le formule a sé staccate dal testo (le eqbox un po' meno, hanno il loro margine)
             new_line(size * (g_rich.eqbox ? 0.55f : 0.75f));
             MathSize m = math_size(t.text, msize, true);
-            float k = m.ok ? fit(t, m, true, g_rich.eqbox ? size * 0.64f : 0) : 1.f;
+            auto [u, k] = m.ok ? fit(t, m, true, g_rich.eqbox ? size * 0.64f : 0) : std::pair<const Token*, float>{&t, 1.f};
             float w = m.ok ? m.width : measure(t.text, size).x;
             lines.back().display = true;
             lines.back().boxed = g_rich.eqbox;
-            lines.back().items.push_back({&t, 0, w, m, k});
+            lines.back().items.push_back({u, 0, w, m, k});
             new_line(size * (g_rich.eqbox ? 0.55f : 0.75f));
             break;
         }
