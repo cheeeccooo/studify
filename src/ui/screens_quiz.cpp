@@ -81,6 +81,8 @@ QuizState& quiz() {
                 q.vf[id].assign(e->parts.size(), -1);
                 q.open[id].resize(e->parts.size());
                 q.self[id].assign(e->parts.size(), -1);
+                q.know[id].assign(e->parts.size(), -1);
+                q.note_on[id].assign(e->parts.size(), 0);
             }
         // Stessa stanza di prima della chiusura: risposte, appunti e autocorrezione tornano com'erano
         const auto& saved = app->room_ui;
@@ -95,10 +97,17 @@ QuizState& quiz() {
                 auto got = sq["self"].value(id, std::vector<int>{});
                 if (got.size() == v.size()) v = got;
             }
+            for (auto& [id, v] : q.know) {
+                auto got = sq.value("know", nlohmann::json::object()).value(id, std::vector<int>{});
+                if (got.size() == v.size()) v = got;
+            }
             for (auto& [id, fields] : q.open) {
                 auto got = sq["open"].value(id, std::vector<std::string>{});
                 if (got.size() == fields.size())
-                    for (size_t i = 0; i < fields.size(); ++i) fields[i].text = got[i];
+                    for (size_t i = 0; i < fields.size(); ++i) {
+                        fields[i].text = got[i];
+                        q.note_on[id][i] = !got[i].empty();
+                    }
             }
         }
     }
@@ -109,7 +118,7 @@ QuizState& quiz() {
 int answered(QuizState& q, const Exercise& e) {
     int n = 0;
     for (size_t i = 0; i < e.parts.size(); ++i)
-        n += e.parts[i].vf ? q.vf[e.id][i] >= 0 : !q.open[e.id][i].text.empty();
+        n += e.parts[i].vf ? q.vf[e.id][i] >= 0 : q.know[e.id][i] >= 0 || !q.open[e.id][i].text.empty();
     return n;
 }
 
@@ -251,26 +260,39 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
             y += 54;
         } else {
             ui::TextField& f = q.open[e.id][i];
+            int& k = q.know[e.id][i];
+            int& note = q.note_on[e.id][i];
             if (!correction) {
-                ui::text("Svolgilo sul quaderno. Qui, se vuoi, un appunto:", x, y, 15, col::dim);
-                y += 22;
-                y += ui::text_area({x, y, w, 54}, f, "Appunti (facoltativi): risultato, idea, dubbio...", 16) + 12;
-            } else if (!f.text.empty()) {
-                ui::text("I tuoi appunti:", x, y, 15, col::dim, true);
-                y += 20;
-                y += ui::text_wrapped(f.text, x, y, w, 16, col::text) + 10;
+                // Svolta sul quaderno: qui si dice se la si sa, e volendo si lascia un appunto
+                if (btn({x, y, 150, 40}, "LA SO", true, k == 1 ? col::green : col::panel_hi, 17)) k = k == 1 ? -1 : 1;
+                if (btn({x + 160, y, 170, 40}, "NON LA SO", true, k == 0 ? col::red : col::panel_hi, 17)) k = k == 0 ? -1 : 0;
+                if (btn({x + 340, y, 200, 40}, note ? "TOGLI NOTA" : "AGGIUNGI NOTA", true, note ? col::blue : col::panel_hi, 16)) {
+                    note = !note;
+                    if (!note) f.text.clear();
+                }
+                y += 50;
+                if (note) y += ui::text_area({x, y, w, 54}, f, "Nota: risultato, idea, dubbio...", 16) + 12;
+            } else {
+                if (!f.text.empty()) {
+                    ui::text("La tua nota:", x, y, 15, col::dim, true);
+                    y += 20;
+                    y += ui::text_wrapped(f.text, x, y, w, 16, col::text) + 10;
+                }
             }
         }
         if (correction) {
             // La soluzione, su un foglio suo, un po' rientrato sotto la domanda
             float sx = x + 24;
-            y += ui::sheet(block(stex, p.s), sx, y, w - 24, 18, ui::Sheet::Solution, "",
-                           "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : "")) + 12;
+            y += ui::solution_sheet(block(stex, p.s), sx, y, w - 24, 18,
+                                    "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""), p.vf ? int(p.answer) : -1) + 12;
             if (!p.vf) {
                 int& s = q.self[e.id][i];
-                ui::text("Com'è andata?", sx, y + 10, 18, col::text, true);
-                if (btn({sx + 150, y, 130, 40}, "GIUSTA", true, s == 1 ? col::green : col::panel_hi, 17)) s = 1;
-                if (btn({sx + 290, y, 130, 40}, "SBAGLIATA", true, s == 0 ? col::red : col::panel_hi, 17)) s = 0;
+                // Sotto la soluzione: azzeccata o no (chi aveva detto "non la so" parte da non azzeccata)
+                ui::text("Azzeccata?", sx, y + 10, 18, col::text, true);
+                if (btn({sx + 130, y, 190, 40}, "L'HO AZZECCATA", true, s == 1 ? col::green : col::panel_hi, 16)) s = 1;
+                if (btn({sx + 330, y, 190, 40}, "NON AZZECCATA", true, s == 0 ? col::red : col::panel_hi, 16)) s = 0;
+                int k = q.know[e.id][i];
+                if (k >= 0) ui::text(k == 1 ? "avevi detto: la so" : "avevi detto: non la so", sx + 536, y + 12, 15, col::dim);
                 y += 54;
             }
         }
@@ -339,13 +361,13 @@ void draw_quiz_room(double now) {
     if (r.final_boss) {
         y += draw_exam_clock(x, y, w, el);
     } else if (room.kind == RoomKind::Lives) {
-        ui::text(ui::fmt_time(el), x, y, 56, col::text, true);
+        ui::clock(ui::fmt_time(el), x, y, 56, col::text);
         y += 64;
         ui::text_wrapped("Nessun tempo da battere: ogni esercizio sbagliato costa mezzo cuore.", x, y, w, 16, col::orange, 2);
         y += 46;
     } else {
         bool revealed = time_revealed(r);
-        ui::text(ui::fmt_time(el), x, y, 56, revealed ? col::red : col::text, true);
+        ui::clock(ui::fmt_time(el), x, y, 56, revealed ? col::red : col::text);
         y += 64;
         if (revealed) {
             ui::text("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), x, y, 17, col::red, true);
@@ -360,6 +382,9 @@ void draw_quiz_room(double now) {
     std::string label = ok ? "CONFERMA RISPOSTE" : "CONFERMA (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
     if (btn({x, y, w, 64}, label, ok, col::green, 21) || (ok && enter_pressed())) {
         clear_room(app->game, now); // il tempo si ferma: si passa alla correzione
+        for (auto& [id, ks] : q.know) // "non la so": già non azzeccata (si può cambiare)
+            for (size_t i = 0; i < ks.size(); ++i)
+                if (ks[i] == 0 && i < q.self[id].size()) q.self[id][i] = 0;
         q.current = 0;
         q.scroll = 0;
         PlaySound(app->snd.click);

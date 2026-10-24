@@ -616,7 +616,7 @@ void draw_map_screen(double now) {
     double m = penalty_multiplier(t, kChooseGrace);
     Color c = t < kChooseGrace ? col::green : (t < kQuarterAt ? col::orange : col::red);
     ui::text("TRA LE STANZE", x, top + 4, 18, col::dim, true);
-    ui::text(ui::fmt_time(t), x, top + 28, 72, c, true);
+    ui::clock(ui::fmt_time(t), x, top + 28, 72, c);
     std::string info;
     if (t < kChooseGrace) info = "Reward pieni ancora per " + ui::fmt_left(kChooseGrace - t);
     else if (t < kQuarterAt) info = "Reward al " + std::to_string(int(m * 100)) + "%, un quarto tra " + ui::fmt_left(kQuarterAt - t);

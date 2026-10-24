@@ -32,6 +32,11 @@ bool input_enabled();
 
 Vector2 measure(const std::string& s, float size, bool bold = false);
 void text(const std::string& s, float x, float y, float size, Color c, bool bold = false);
+// Cronometri: le cifre in celle di larghezza fissa, così le altre non si spostano mentre i secondi avanzano
+float measure_clock(const std::string& s, float size, bool bold = true);
+void clock(const std::string& s, float x, float y, float size, Color c, bool bold = true);
+void clock_right(const std::string& s, float rx, float y, float size, Color c, bool bold = true);
+void clock_center(const std::string& s, float cx, float y, float size, Color c, bool bold = true);
 // Sostituisce i simboli matematici che il font non ha (ℝ, ∀, ⇒, ...) con testo semplice
 std::string plain_math(std::string s);
 void text_center(const std::string& s, float cx, float y, float size, Color c, bool bold = false);

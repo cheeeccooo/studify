@@ -66,6 +66,7 @@ void record_room_history(double now, const std::vector<bool>& ok, const nlohmann
         if (quiz) {
             if (auto it = q.vf.find(id); it != q.vf.end()) x["vf"] = it->second;
             if (auto it = q.self.find(id); it != q.self.end()) x["self"] = it->second;
+            if (auto it = q.know.find(id); it != q.know.end()) x["know"] = it->second;
             if (auto it = q.open.find(id); it != q.open.end()) {
                 std::vector<std::string> notes;
                 for (const auto& f : it->second) notes.push_back(f.text);
@@ -115,7 +116,7 @@ void save_room_ui() {
             for (const auto& f : fields) texts.push_back(f.text);
             open[id] = texts;
         }
-        j["quiz"] = {{"current", q.current}, {"vf", q.vf}, {"open", open}, {"self", q.self}};
+        j["quiz"] = {{"current", q.current}, {"vf", q.vf}, {"open", open}, {"self", q.self}, {"know", q.know}};
     }
     if (!app->ex_key.empty() && app->ex_key.rfind(room_key(r), 0) == 0) j["marks"] = app->marks;
     app->room_ui = j;

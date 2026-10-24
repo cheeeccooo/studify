@@ -48,7 +48,7 @@ void draw_profile_panel(Rectangle r, double now) {
     ui::panel(r);
     float x = r.x + 24, y = r.y + 20;
     ui::text("Cronometro totale", x, y, 20, col::dim);
-    ui::text(ui::fmt_time(app->profile.total_study_seconds), x, y + 26, 52, col::text, true);
+    ui::clock(ui::fmt_time(app->profile.total_study_seconds), x, y + 26, 52, col::text);
     y += 100;
     auto stat = [&](const std::string& k, const std::string& v, Color c) {
         ui::text(k, x, y, 22, col::dim);
@@ -69,7 +69,7 @@ void draw_profile_panel(Rectangle r, double now) {
     for (const auto& rw : app->shop)
         if (rw.id == session->reward_id) name = rw.name;
     ui::text("In corso: " + name, s.x + 20, s.y + 14, 22, col::text, true);
-    ui::text(ui::fmt_time(now - session->start), s.x + 20, s.y + 46, 40, col::blue, true);
+    ui::clock(ui::fmt_time(now - session->start), s.x + 20, s.y + 46, 40, col::blue);
     if (btn({s.x + s.width - 160, s.y + 62, 140, 44}, "TERMINA", true, col::blue)) {
         std::string id = session->reward_id;
         double mins = end_session(app->profile, now);

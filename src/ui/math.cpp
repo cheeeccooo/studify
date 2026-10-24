@@ -799,7 +799,15 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
         case Tk::Space:
             if (cursor > 0) cursor += t.amount > 0 ? t.amount * msize : measure(" ", size).x;
             break;
-        case Tk::Word: place(t, measure(t.text, size, t.bold).x, {}); break;
+        case Tk::Word: {
+            // Punteggiatura attaccata a una formula: un filo di spazio, se no la virgola tocca l'indice ("\|x\|_2,")
+            const Line& L = lines.back();
+            if (!L.items.empty() && L.items.back().tok->kind == Tk::Math && std::fabs(cursor - (L.items.back().x + L.items.back().w)) < 0.01f &&
+                !t.text.empty() && std::strchr(",.;:!?)", t.text[0]))
+                cursor += size * 0.1f;
+            place(t, measure(t.text, size, t.bold).x, {});
+            break;
+        }
         case Tk::Math: {
             MathSize m = math_size(t.text, msize, false);
             place(t, m.ok ? m.width : measure("$" + t.text + "$", size).x, m);
@@ -922,6 +930,102 @@ float sheet(const std::string& latex, float x, float y, float w, float size, She
     }
     if (!header.empty()) text(header, x + padx + (kind == Sheet::Solution ? 4 : 0), y + pady - 2, size * 0.8f, L.accent, true);
     rich_text(latex, tx + (kind == Sheet::Solution && label.empty() ? 4 : 0), y + pady + head_h, tw, size, L.ink);
+    return h;
+}
+
+namespace {
+void trim(std::string& s) {
+    auto sp = [](unsigned char c) { return std::isspace(c) != 0; };
+    while (!s.empty() && sp(s.back())) s.pop_back();
+    size_t i = 0;
+    while (i < s.size() && sp(s[i])) ++i;
+    s.erase(0, i);
+    // \par, \smallskip, \medskip rimasti in coda dopo il taglio
+    for (bool again = true; again;) {
+        again = false;
+        for (const char* tail : {"\\par", "\\smallskip", "\\medskip", "\\bigskip"})
+            if (s.size() >= std::strlen(tail) && s.compare(s.size() - std::strlen(tail), std::strlen(tail), tail) == 0) {
+                s.erase(s.size() - std::strlen(tail));
+                while (!s.empty() && sp(static_cast<unsigned char>(s.back()))) s.pop_back();
+                again = true;
+            }
+    }
+}
+} // namespace
+
+float solution_sheet(const std::string& latex_in, float x, float y, float w, float size, const std::string& header, int vf_answer) {
+    std::string s = latex_in;
+    // "Soluzione scritta dal Demiurgo (AGGIUNTO)": lo dice già l'intestazione
+    if (size_t a = s.find("\\textit{Soluzione scritta"); a != std::string::npos && a < 8) {
+        size_t b = s.find('}', a);
+        if (b != std::string::npos) s.erase(0, b + 1);
+    }
+    trim(s);
+    while (s.rfind("\\par", 0) == 0 || s.rfind("\\medskip", 0) == 0 || s.rfind("\\smallskip", 0) == 0) {
+        s.erase(0, s.rfind("\\par", 0) == 0 ? 4 : s.rfind("\\medskip", 0) == 0 ? 8 : 10);
+        trim(s);
+    }
+    // "\textbf{Risposta: vero.}" in testa: diventa il riquadro della risposta
+    if (s.rfind("\\textbf{Risposta:", 0) == 0) {
+        size_t b = s.find('}');
+        std::string ans = s.substr(18, b == std::string::npos ? std::string::npos : b - 18);
+        if (vf_answer < 0) vf_answer = ans.find("vero") != std::string::npos || ans.find("Vero") != std::string::npos ? 1 : 0;
+        s.erase(0, b == std::string::npos ? s.size() : b + 1);
+        trim(s);
+        for (const char* lead : {"\\par", "\\smallskip", "\\medskip"})
+            while (s.rfind(lead, 0) == 0) s.erase(0, std::strlen(lead)), trim(s);
+    }
+    // "\textit{In breve:} ...": l'idea chiave, in un riquadro a parte in alto
+    std::string brief;
+    if (size_t k = s.find("\\textit{In breve:}"); k != std::string::npos) {
+        brief = s.substr(k + 18);
+        s.erase(k);
+        trim(s);
+        trim(brief);
+    }
+    const SheetLook L = look(Sheet::Solution);
+    const float padx = 22, pady = 16, inner = w - 2 * padx - 4;
+    const Color good{24, 120, 60, 255}, bad{170, 40, 36, 255};
+    float head_h = header.empty() ? 0 : size * 0.8f + 14;
+    float ans_h = vf_answer >= 0 ? size * 1.9f + 12 : 0;
+    float brief_text = brief.empty() ? 0 : rich_text(brief, 0, 0, inner - 28, size * 0.95f, L.ink, 0, false);
+    float brief_h = brief.empty() ? 0 : brief_text + size * 0.8f + 34;
+    float main_label = (!brief.empty() || vf_answer >= 0) && !s.empty() ? size * 0.75f + 10 : 0;
+    float main_h = s.empty() ? 0 : rich_text(s, 0, 0, inner, size, L.ink, 0, false);
+    float h = pady + head_h + ans_h + brief_h + main_label + main_h + pady;
+    float r = std::min(1.f, 2 * 10 / std::max(1.f, std::min(w, h)));
+    DrawRectangleRounded({x + 1, y + 4, w, h}, r, 8, Color{0, 0, 0, 90});
+    DrawRectangleRounded({x, y, w, h}, r, 8, L.paper);
+    DrawRectangleRoundedLinesEx({x, y, w, h}, r, 8, 1.5f, L.edge);
+    DrawRectangleRounded({x + 6, y + 10, 4, h - 20}, 1, 4, L.accent);
+    float tx = x + padx + 4, ty = y + pady;
+    if (!header.empty()) {
+        text(header, tx, ty - 2, size * 0.8f, L.accent, true);
+        ty += head_h;
+    }
+    if (vf_answer >= 0) { // la risposta, grande, nel colore di vero o falso
+        std::string a = vf_answer ? "RISPOSTA: VERO" : "RISPOSTA: FALSO";
+        Color c = vf_answer ? good : bad;
+        float aw = measure(a, size * 1.05f, true).x + 32;
+        Rectangle b{tx, ty, aw, size * 1.9f};
+        DrawRectangleRounded(b, 0.35f, 8, Fade(c, 0.12f));
+        DrawRectangleRoundedLinesEx(b, 0.35f, 8, 2, c);
+        text(a, b.x + 16, b.y + (b.height - size * 1.05f) / 2, size * 1.05f, c, true);
+        ty += ans_h;
+    }
+    if (!brief.empty()) { // l'idea chiave, prima dello svolgimento
+        Rectangle b{tx, ty, inner, brief_h - 12};
+        DrawRectangleRounded(b, 0.12f, 8, Color{255, 255, 255, 170});
+        DrawRectangleRounded({b.x, b.y + 8, 3, b.height - 16}, 1, 4, L.accent);
+        text("IN BREVE", b.x + 14, b.y + 9, size * 0.72f, L.accent, true);
+        rich_text(brief, b.x + 14, b.y + 9 + size * 0.8f + 6, inner - 28, size * 0.95f, L.ink);
+        ty += brief_h;
+    }
+    if (main_label > 0) {
+        text("SVOLGIMENTO", tx, ty, size * 0.72f, L.accent, true);
+        ty += main_label;
+    }
+    if (!s.empty()) rich_text(s, tx, ty, inner, size, L.ink);
     return h;
 }
 

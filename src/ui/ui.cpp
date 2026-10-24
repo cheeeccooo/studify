@@ -2,6 +2,7 @@
 #include "ui/math.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <cmath>
 #include <cstdio>
@@ -101,6 +102,41 @@ std::string plain_math(std::string s) {
 
 void text(const std::string& s, float x, float y, float size, Color c, bool bold) {
     DrawTextEx(pick(size, bold), s.c_str(), {std::round(x), std::round(y)}, size, spacing(size), c);
+}
+
+static float digit_cell(float size, bool bold) {
+    float w = 0;
+    for (char d = '0'; d <= '9'; ++d) w = std::max(w, measure(std::string(1, d), size, bold).x);
+    return w;
+}
+
+float measure_clock(const std::string& s, float size, bool bold) {
+    float cell = digit_cell(size, bold), w = 0;
+    for (char ch : s) w += std::isdigit(static_cast<unsigned char>(ch)) ? cell : measure(std::string(1, ch), size, bold).x;
+    return w + spacing(size) * float(s.size() > 0 ? s.size() - 1 : 0);
+}
+
+void clock(const std::string& s, float x, float y, float size, Color c, bool bold) {
+    float cell = digit_cell(size, bold);
+    for (char ch : s) {
+        std::string one(1, ch);
+        float w = measure(one, size, bold).x;
+        if (std::isdigit(static_cast<unsigned char>(ch))) {
+            text(one, x + (cell - w) / 2, y, size, c, bold);
+            w = cell;
+        } else {
+            text(one, x, y, size, c, bold);
+        }
+        x += w + spacing(size);
+    }
+}
+
+void clock_right(const std::string& s, float rx, float y, float size, Color c, bool bold) {
+    clock(s, rx - measure_clock(s, size, bold), y, size, c, bold);
+}
+
+void clock_center(const std::string& s, float cx, float y, float size, Color c, bool bold) {
+    clock(s, cx - measure_clock(s, size, bold) / 2, y, size, c, bold);
 }
 
 void text_center(const std::string& s, float cx, float y, float size, Color c, bool bold) {

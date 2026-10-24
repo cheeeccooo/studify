@@ -29,6 +29,11 @@ enum class Sheet { Question, Solution };
 float sheet(const std::string& latex, float x, float y, float w, float size, Sheet kind, const std::string& label = "",
             const std::string& header = "");
 
+// Il foglio di una soluzione, ordinato: la risposta del vero/falso in un riquadro grande in alto (vf_answer 1 vero, 0
+// falso; -1: dal testo, "\textbf{Risposta: ...}", se c'è), poi "In breve" (l'idea chiave) in un riquadro a parte, poi
+// lo svolgimento.
+float solution_sheet(const std::string& latex, float x, float y, float w, float size, const std::string& header, int vf_answer = -1);
+
 // Testo con LaTeX: le parole nel font dell'interfaccia, le formule ($...$, \(...\), \[...\], $$...$$, align*...)
 // disegnate da MicroTeX sulla stessa linea di base, e i comandi di testo più comuni (\textbf, \emph, itemize e
 // enumerate, \\, paragrafi, \medskip, virgolette e trattini). Va a capo dentro width; una formula che non si

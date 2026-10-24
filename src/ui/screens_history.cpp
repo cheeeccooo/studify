@@ -261,8 +261,7 @@ float draw_evaluation(const HistoryItem& it, float x, float y, float w) {
             y += 4;
         }
         if (!it.pending) {
-            std::string head = vf ? std::string("SOLUZIONE  ·  ") + (truth ? "VERO" : "FALSO") : "SOLUZIONE";
-            y += ui::sheet(ui::plain_math(q[i].value("solution", "")), x + 24, y, w - 24, 17, ui::Sheet::Solution, "", head) + 8;
+            y += ui::solution_sheet(ui::plain_math(q[i].value("solution", "")), x + 24, y, w - 24, 17, "SOLUZIONE", vf ? int(truth) : -1) + 8;
         }
         y += 18;
     }
@@ -328,8 +327,8 @@ float draw_room_exercise(const json& x, size_t idx, const HistoryItem& it, float
         if (j < notes.size() && notes[j].is_string() && !notes[j].get<std::string>().empty())
             y += ui::text_wrapped("Il tuo appunto: " + notes[j].get<std::string>(), px, y, w, 15, col::dim) + 6;
         y += 4;
-        y += ui::sheet(exercise_block(*e, p.s, true), px + 24, y, w - 24, 17, ui::Sheet::Solution, "",
-                       "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : "")) + 12;
+        y += ui::solution_sheet(exercise_block(*e, p.s, true), px + 24, y, w - 24, 17,
+                                "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""), p.vf ? int(p.answer) : -1) + 12;
     }
     return y + 16;
 }

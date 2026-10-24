@@ -55,6 +55,7 @@ struct PlacementState {
     std::vector<int> answers;           // vero/falso: -1, 0, 1
     std::vector<int> marks;             // esito: -1 da valutare, 0 sbagliata, 1 giusta
     std::vector<ui::TextField> notes;   // appunti per le domande aperte
+    std::vector<int> know, note_on;     // aperte: la so (1) / non la so (0) / niente (-1); riquadro della nota aperto
     bool checked = false, done = false;
     float scroll = 0;
     double t0 = 0;
@@ -99,6 +100,8 @@ struct QuizState {
     std::map<std::string, std::vector<int>> vf;   // -1 senza risposta, 0 falso, 1 vero
     std::map<std::string, std::vector<ui::TextField>> open;
     std::map<std::string, std::vector<int>> self; // risposte aperte: -1 da valutare, 0 sbagliata, 1 giusta
+    std::map<std::string, std::vector<int>> know; // aperte, durante la stanza: -1 niente, 0 non la so, 1 la so
+    std::map<std::string, std::vector<int>> note_on; // aperte: il riquadro dell'appunto è aperto
 };
 
 struct NewWorldForm {

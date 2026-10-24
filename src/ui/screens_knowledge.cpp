@@ -22,6 +22,8 @@ void start_test(const std::string& topic, const ai::PlacementTest& t, double now
     s.answers.assign(t.questions.size(), -1);
     s.marks.assign(t.questions.size(), -1);
     s.notes.assign(t.questions.size(), ui::TextField{});
+    s.know.assign(t.questions.size(), -1);
+    s.note_on.assign(t.questions.size(), 0);
     s.checked = false;
     s.done = false;
     s.scroll = 0;
@@ -296,16 +298,31 @@ void draw_placement(double now) {
             }
             y += 50;
         } else {
-            y += ui::text_area({x, y, w, 44}, s.notes[i], "Rispondi sul quaderno; qui, se vuoi, un appunto", 16) + 10;
-            if (s.checked) {
-                bool g = s.marks[i] == 1, b = s.marks[i] == 0;
-                if (btn({x, y, 160, 38}, "L'HO SAPUTA", true, g ? col::green : col::panel_hi, 15)) s.marks[i] = 1;
-                if (btn({x + 170, y, 160, 38}, "NON LA SAPEVO", true, b ? col::red : col::panel_hi, 15)) s.marks[i] = 0;
-                y += 48;
+            int& k = s.know[i];
+            int& note = s.note_on[i];
+            if (!s.checked) { // si risponde sul quaderno: qui la so / non la so, e volendo una nota
+                if (btn({x, y, 150, 40}, "LA SO", true, k == 1 ? col::green : col::panel_hi, 17)) k = k == 1 ? -1 : 1;
+                if (btn({x + 160, y, 170, 40}, "NON LA SO", true, k == 0 ? col::red : col::panel_hi, 17)) k = k == 0 ? -1 : 0;
+                if (btn({x + 340, y, 200, 40}, note ? "TOGLI NOTA" : "AGGIUNGI NOTA", true, note ? col::blue : col::panel_hi, 16)) {
+                    note = !note;
+                    if (!note) s.notes[i].text.clear();
+                }
+                y += 50;
+                if (note) y += ui::text_area({x, y, w, 44}, s.notes[i], "Nota: risultato, idea, dubbio...", 16) + 10;
+            } else if (!s.notes[i].text.empty()) {
+                y += ui::text_wrapped("La tua nota: " + s.notes[i].text, x, y, w, 15, col::dim) + 8;
             }
         }
         if (s.checked) {
-            y += ui::sheet(ui::plain_math(q.solution), x + 24, y, w - 24, 18, ui::Sheet::Solution, "", "SOLUZIONE") + 8;
+            y += ui::solution_sheet(ui::plain_math(q.solution), x + 24, y, w - 24, 18, "SOLUZIONE", q.vf ? int(q.answer) : -1) + 8;
+            if (!q.vf) { // sotto la soluzione: azzeccata o no
+                bool g = s.marks[i] == 1, b = s.marks[i] == 0;
+                ui::text("Azzeccata?", x + 24, y + 10, 17, col::text, true);
+                if (btn({x + 144, y, 190, 38}, "L'HO AZZECCATA", true, g ? col::green : col::panel_hi, 15)) s.marks[i] = 1;
+                if (btn({x + 344, y, 190, 38}, "NON AZZECCATA", true, b ? col::red : col::panel_hi, 15)) s.marks[i] = 0;
+                if (s.know[i] >= 0) ui::text(s.know[i] == 1 ? "avevi detto: la so" : "avevi detto: non la so", x + 550, y + 11, 15, col::dim);
+                y += 48;
+            }
         }
         y += 18;
         DrawLineEx({x, y - 9}, {x + w, y - 9}, 1, col::line);
@@ -320,6 +337,7 @@ void draw_placement(double now) {
             s.checked = true;
             for (size_t i = 0; i < n; ++i)
                 if (s.test.questions[i].vf) s.marks[i] = s.answers[i] == (s.test.questions[i].answer ? 1 : 0) ? 1 : 0;
+                else if (s.know[i] == 0) s.marks[i] = 0; // "non la so": già non azzeccata (si può cambiare)
         }
         if (btn({W - 260, by, 220, 60}, "LASCIA STARE", true, col::panel_hi, 18)) go(Screen::WorldDetail);
         return;
@@ -357,7 +375,7 @@ void draw_placement(double now) {
             std::vector<std::string> notes;
             for (const auto& f : s.notes) notes.push_back(f.text);
             ai::record_placement_result(app->world.dir, s.topic,
-                                        {{"t", now}, {"answers", s.answers}, {"marks", s.marks}, {"notes", notes},
+                                        {{"t", now}, {"answers", s.answers}, {"marks", s.marks}, {"notes", notes}, {"know", s.know},
                                          {"right", right}, {"questions", n}, {"seconds", el}});
             ai::archive_placement(app->world.dir, s.topic); // la prossima valutazione avrà domande nuove
             // Il tempo del test è studio vero
