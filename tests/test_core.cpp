@@ -1372,18 +1372,25 @@ static void test_final_boss() {
     Fixture dead;
     start_final_boss(dead.g, 1, dead.t, fb);
     dead.g.run.hearts = 1;
-    dead.tick(7200 + 1);
+    dead.tick(60 * 60);
+    clear_room(dead.g, dead.t);
+    submit_final_grade(dead.g, dead.t, 0);
     CHECK(dead.g.run.phase == Phase::Lost);
 
-    // È un esame: il tempo si vede, oltre si perde mezzo cuore ogni 10 minuti
+    // È un esame: il tempo si vede; allo scadere si consegna (ExamOver), senza cuori persi
     Fixture late;
     start_final_boss(late.g, 1, late.t, fb);
     CHECK(late.g.run.room.revealed);
     int hearts = late.g.run.hearts;
-    late.tick(7200 - 1);
+    auto over = [](const std::vector<Event>& ev) {
+        return std::any_of(ev.begin(), ev.end(), [](const Event& e) { return e.type == EventType::ExamOver; });
+    };
+    CHECK(!over(late.tick(7200 - 1)));
+    CHECK(over(late.tick(2)));
     CHECK(late.g.run.hearts == hearts);
-    late.tick(2 + 10 * 60);
-    CHECK(late.g.run.hearts == hearts - 2);
+    clear_room(late.g, late.t); // la consegna
+    CHECK(late.g.run.phase == Phase::Correction);
+    CHECK(!over(late.tick(10 * 60)));
     // Il voto costa mezzo cuore ogni 5 punti persi
     CHECK(final_grade_halves(30) == 0 && final_grade_halves(25) == 1 && final_grade_halves(18) == 2 && final_grade_halves(0) == 6);
     Fixture graded;
