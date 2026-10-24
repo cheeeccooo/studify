@@ -575,6 +575,37 @@ float draw_exam_text(float x, float y, float w) {
     return y - y0;
 }
 
+// La prova finta per chi la corregge (Claude): testo e soluzioni dei soli quesiti usati, in LaTeX, in dir. Le pagine
+// intere delle fonti avrebbero dentro anche altri esercizi. Ritorna {prova, soluzioni}
+std::pair<std::string, std::string> write_exam_tex(const std::string& dir) {
+    const Room& room = app->game.run.room;
+    std::string prova = "\\section*{" + std::string("Prova") + "}\n", sol = "\\section*{Soluzioni}\n";
+    for (size_t i = 0; i < room.exercises.size(); ++i) {
+        int pts = i < room.points.size() ? room.points[i] : 0;
+        std::string head = "\n\\subsection*{Esercizio " + std::to_string(i + 1) + (pts ? " (" + std::to_string(pts) + " punti)" : "") + "}\n";
+        prova += head;
+        sol += head;
+        const Exercise* e = find_ex(room.exercises[i]);
+        if (!e) continue;
+        std::string qtex = items_tex(*e), stex = solutions_tex(*e);
+        if (e->intro >= 0) prova += block(qtex, e->intro) + "\n\n", sol += block(qtex, e->intro) + "\n\n";
+        for (size_t k = 0; k < e->parts.size(); ++k) {
+            const ExercisePart& p = e->parts[k];
+            std::string letter = e->parts.size() > 1 ? "(" + std::string(1, char('a' + k)) + ") " : "";
+            prova += letter + block(qtex, p.q) + "\n\n";
+            ui::SolutionOriginal orig = solution_original(*e, k);
+            std::string s = orig.original && !orig.original->empty() ? *orig.original : block(stex, p.s);
+            sol += letter + block(qtex, p.q) + "\n\n\\textbf{Soluzione.} " + s + "\n\n";
+        }
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    std::string a = (std::filesystem::path(dir) / "prova_finta.tex").string(), b = (std::filesystem::path(dir) / "soluzioni_finte.tex").string();
+    std::ofstream(a, std::ios::binary) << prova;
+    std::ofstream(b, std::ios::binary) << sol;
+    return {a, b};
+}
+
 // Le soluzioni della prova finta, nell'app: per ogni esercizio le domande e sotto le soluzioni. Ritorna l'altezza
 float draw_exam_solutions(float x, float y, float w) {
     const Room& room = app->game.run.room;

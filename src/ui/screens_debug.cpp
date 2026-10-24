@@ -177,6 +177,8 @@ void run_test(const std::string& what, double now) {
             if (what == "consegna") { // prova già finita: si va dritti alla consegna
                 r.room.clock.accumulated += 90 * 60;
                 clear_room(app->game, now);
+                // STUDIFY_EXAM_TEX=<cartella>: scrive lì la prova finta come la riceverebbe chi corregge
+                if (const char* d = std::getenv("STUDIFY_EXAM_TEX"); d && r.final_dir.empty()) write_exam_tex(d);
                 // STUDIFY_GRADE=voto.json: una correzione già fatta, per vedere la schermata del voto
                 if (const char* vf = std::getenv("STUDIFY_GRADE")) {
                     std::ifstream in(vf);

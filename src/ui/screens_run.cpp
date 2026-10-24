@@ -7,6 +7,7 @@
 #include <future>
 #include <map>
 #include <sstream>
+#include <tuple>
 #include <vector>
 
 #include "ai/process.hpp"
@@ -784,9 +785,13 @@ void draw_final_correction(double now) {
                     labels.push_back(label);
                 }
                 app->grade.reset();
+                // La prova finta (quesiti del world): a chi corregge solo i quesiti usati, non le pagine intere delle fonti
+                std::string prova_file = app->ex_pdf, sol_file = app->sol_pdf;
+                if (r.final_dir.empty())
+                    std::tie(prova_file, sol_file) = write_exam_tex((fs::path(app->world.dir) / "boss" / "prova_finta").string());
                 app->grade_job = std::async(std::launch::async,
                                             [root = app->root, world = app->world.dir, settings = app->settings, quick = r.final_enigmista,
-                                             prova = app->ex_pdf, sol = app->sol_pdf, labels, points = room.points,
+                                             prova = prova_file, sol = sol_file, labels, points = room.points,
                                              files = app->exam_files] {
                                                 return ai::grade_exam(root, world, settings, quick, prova, sol, labels, points, files);
                                             });
