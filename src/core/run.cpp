@@ -177,7 +177,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
     if (room.hardcore) res.tokens++;
     bool elite = room.size == RoomSize::Big && !room.boss; // la stanza grande è un'élite: un token e una cassa in più
     if (elite) res.tokens++;
-    if (r.final_boss) res.tokens = res.final_won ? 5 : 0;
+    if (r.final_boss) res.tokens = res.final_won ? 5 : 0; // la sfida al Demiurgo: 5 token e il megatoken se si vince
     // L'Enigmista: bocciati niente premi (restano i minuti di studio); promossi, premi a salire col voto (18: metà,
     // 30: una volta e mezzo, e la cassa assicurata)
     double reward = 1;
@@ -195,8 +195,10 @@ void finish_room(Game& g, double now, RoomResult& res) {
     res.to_page = room.to_page;
 
     if (r.has("quadrifoglio")) res.megatoken = res.megatoken || drop.chance((room.boss ? 0.06 : 0.02) * reward);
+    if (r.final_boss) res.megatoken = res.final_won;
 
-    // Coins: un po' per ogni stanza, di più per i minuti, le risposte giuste e il boss
+    // Coins: un po' per ogni stanza, di più per i minuti, le risposte giuste e il boss (non nella sfida al Demiurgo)
+    if (r.final_boss) reward = 0;
     double coins = 1 + res.actual_seconds / 60.0 / 8.0 + drop.irange(0, 1) + res.correct + (room.boss ? 6 : 0);
     if (r.has("calamita")) coins *= 1.5;
     if (r.has("corno")) coins *= 2;
@@ -1077,7 +1079,6 @@ double correction_budget(const Game& g, const Room& room) {
     return s;
 }
 
-int final_grade_halves(double grade) { return int(std::floor((30 - std::clamp(grade, 0.0, 30.0)) / 5 + 1e-9)); }
 
 RoomResult submit_final_grade(Game& g, double now, double grade, std::vector<Event>* events) {
     RoomResult res;
@@ -1091,15 +1092,9 @@ RoomResult submit_final_grade(Game& g, double now, double grade, std::vector<Eve
     res.beaten = res.actual_seconds <= room.hidden_seconds;
     res.questions = int(room.exercises.size());
     res.grade = std::clamp(grade, 0.0, 30.0);
-    // Ogni 5 punti persi costano mezzo cuore: con un voto troppo basso il boss ti sconfigge
-    std::vector<Event> local;
-    for (int i = 0; i < final_grade_halves(res.grade) && r.phase == Phase::Correction; ++i) {
-        room.halves_lost++;
-        lose_half(g, local);
-    }
-    if (events) events->insert(events->end(), local.begin(), local.end());
-    g.log("final_boss", {{"grade", res.grade}, {"enigmista", r.final_enigmista}, {"alive", r.phase == Phase::Correction}});
-    if (r.phase != Phase::Correction) return res; // sconfitto
+    // Una simulazione d'esame, non una run: niente cuori né oggetti, solo score, token e megatoken
+    (void)events;
+    g.log("final_boss", {{"grade", res.grade}, {"enigmista", r.final_enigmista}});
     res.final_won = res.grade >= r.final_target - 1e-9;
     double minutes = res.actual_seconds / 60.0;
     res.score_gain = minutes;
@@ -1107,7 +1102,6 @@ RoomResult submit_final_grade(Game& g, double now, double grade, std::vector<Eve
         res.bonus = minutes; // vincere raddoppia i minuti della prova
         res.score_gain += res.bonus;
         g.progress->demiurge_defeated = true;
-        gain(g, {Goods::Vault, "", 1}, &res.loot);
     }
     finish_room(g, now, res);
     return res;

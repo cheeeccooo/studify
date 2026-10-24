@@ -277,6 +277,14 @@ void load_items() {
         h.items[2].push_back(std::move(it));
     }
     load_rooms(h.items[2], kHistoryExams);
+    // Gli esami divisi: boss di fine piano, l'Enigmista (fine run e partita rapida), il Demiurgo (la sfida)
+    for (const HistoryItem& it : h.items[2]) {
+        const json& d = it.data;
+        bool enig = it.pending ? it.title.rfind("Prova dell'Enigmista", 0) == 0
+                               : d.value("final", false) ? d.value("enigmista", false) : d.contains("grade");
+        bool demi = (it.pending || d.value("final", false)) && !enig;
+        h.items[demi ? 6 : enig ? 5 : 4].push_back(it);
+    }
     h.dirty = false;
 }
 
@@ -527,8 +535,21 @@ void draw_history(double now) {
         if (btn({tx + 200, 130, 190, 44}, "LIBRERIA", true, h.by_exercise ? col::blue : col::panel_hi, 15) && !h.by_exercise)
             h.by_exercise = true, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
     }
+    // Esami: boss di fine piano, Enigmista, Demiurgo
+    if (h.tab == 2) {
+        const char* kinds[3] = {"BOSS", "ENIGMISTA", "DEMIURGO"};
+        Color kc[3] = {col::blue, col::green, col::gold};
+        float kx = tx + 20;
+        for (int k = 0; k < 3; ++k) {
+            std::string label = std::string(kinds[k]) + "  " + std::to_string(h.items[4 + k].size());
+            float kw = ui::measure(label, 15, true).x + 36;
+            if (btn({kx, 130, kw, 44}, label, true, h.exam_kind == k ? kc[k] : col::panel_hi, 15) && h.exam_kind != k)
+                h.exam_kind = k, h.selected = -1, h.list_scroll = h.detail_scroll = 0, h.confirm.clear();
+            kx += kw + 10;
+        }
+    }
     bool per_ex = h.tab == 1 && h.by_exercise;
-    std::vector<HistoryItem>& items = h.items[per_ex ? 3 : h.tab];
+    std::vector<HistoryItem>& items = h.items[per_ex ? 3 : h.tab == 2 ? 4 + h.exam_kind : h.tab];
     if (h.selected >= int(items.size())) h.selected = -1;
     if (h.selected < 0 && !items.empty() && !per_ex) h.selected = 0;
     // Libreria: per ogni fonte quanti esercizi e quanti giusti
@@ -548,7 +569,10 @@ void draw_history(double now) {
         const char* empty[3] = {"Nessuna valutazione: si fanno dal pannello di un argomento.",
                                 "Nessuna stanza di esercizi ancora: si registrano da quando c'è lo storico.",
                                 "Nessun esame ancora: boss di fine piano e prove finali si registrano qui."};
-        y += ui::text_wrapped(empty[h.tab], lx, y + 8, lw, 16, col::dim, 4) + 16;
+        const char* empty_exam[3] = {"Nessun boss di fine piano ancora.",
+                                     "Nessuna prova dell'Enigmista ancora: lo si incontra alla fine delle run da due piani in su.",
+                                     "Nessuna sfida al Demiurgo ancora: si sblocca dal dettaglio del world."};
+        y += ui::text_wrapped(h.tab == 2 ? empty_exam[h.exam_kind] : empty[h.tab], lx, y + 8, lw, 16, col::dim, 4) + 16;
     }
     std::string group;
     for (size_t i = 0; i < items.size(); ++i) {

@@ -946,13 +946,11 @@ void draw_new_world(double now) {
     bool picking = app->picker.valid();
     if (btn({fx + tw + 8, y + 3, 118, 44}, "Cartella...", !picking, col::blue, 17)) {
         app->picker_folder = true;
-        app->picker_cancel = picker_open();
-        app->picker = std::async(std::launch::async, [c = app->picker_cancel] { return proc::pick_paths(true, false, c.get()); });
+        app->picker = open_picker(true, false, &app->picker_cancel);
     }
     if (btn({fx + tw + 134, y + 3, 118, 44}, "File...", !picking, col::blue, 17)) {
         app->picker_folder = false;
-        app->picker_cancel = picker_open();
-        app->picker = std::async(std::launch::async, [c = app->picker_cancel] { return proc::pick_paths(false, false, c.get()); });
+        app->picker = open_picker(false, false, &app->picker_cancel);
     }
     if (picking && app->picker.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         auto chosen = app->picker.get();
@@ -1117,13 +1115,11 @@ void draw_world_edit(double now) {
     label("Aggiungi materiale", "trascina qui file o cartelle");
     if (btn({fx, y + 3, 130, 44}, "Cartella...", !picking, col::blue, 17)) {
         app->picker_folder = true;
-        app->picker_cancel = picker_open();
-        app->picker = std::async(std::launch::async, [c = app->picker_cancel] { return proc::pick_paths(true, false, c.get()); });
+        app->picker = open_picker(true, false, &app->picker_cancel);
     }
     if (btn({fx + 140, y + 3, 130, 44}, "File...", !picking, col::blue, 17)) {
         app->picker_folder = false;
-        app->picker_cancel = picker_open();
-        app->picker = std::async(std::launch::async, [c = app->picker_cancel] { return proc::pick_paths(false, false, c.get()); });
+        app->picker = open_picker(false, false, &app->picker_cancel);
     }
     if (picking) ui::text("Scegli nella finestra che si è aperta...", fx + 290, y + 14, 16, col::dim);
     else if (f.material.empty()) ui::text("libri, dispense, esami, soluzioni, foto di pagine di carta", fx + 290, y + 14, 16, col::dim);
@@ -1274,7 +1270,7 @@ void draw_settings(double now) {
     y += row;
     label("Schermo intero");
     if (ui::toggle({cx, y + 4, 64, 34}, s.fullscreen)) {
-        ToggleBorderlessWindowed();
+        set_fullscreen(s.fullscreen);
         save_settings_now();
     }
     y += row;

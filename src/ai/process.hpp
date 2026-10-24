@@ -23,6 +23,10 @@ Result run(const std::vector<std::string>& argv, const std::string& cwd, const s
            const std::string& stdout_path, const std::string& stderr_path, std::atomic<bool>* cancel = nullptr,
            double timeout_seconds = 0);
 
+// L'app si chiude: ogni processo avviato con run (Claude, pdflatex, finestre di sistema) si termina subito, così i
+// lavori in sottofondo non la tengono aperta
+void request_quit();
+
 // Apre un file con l'applicazione predefinita del sistema (PDF -> lettore PDF), senza aspettare.
 void open_with_system(const std::string& path);
 

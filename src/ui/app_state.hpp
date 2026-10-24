@@ -48,7 +48,9 @@ struct HistoryState {
     double confirm_until = 0;
     bool dirty = true;   // da rileggere dal disco
     bool by_exercise = false; // esercizi: la libreria, una riga per esercizio del world con l'ultima risposta
-    std::vector<HistoryItem> items[4]; // valutazioni, stanze, esami, esercizi del world (per fonte)
+    std::vector<HistoryItem> items[7]; // valutazioni, stanze, esami, esercizi del world (per fonte), esami divisi:
+                                       // boss di fine piano, Enigmista, Demiurgo
+    int exam_kind = 0;                 // esami: 0 boss, 1 Enigmista, 2 Demiurgo
     std::set<std::string> open_sources; // libreria: le fonti aperte
     std::string reveal;                 // libreria: l'esercizio da mostrare (cliccato in una stanza)
     bool scroll_to_selected = false;    // libreria: l'elenco scorre fino all'esercizio scelto
@@ -333,10 +335,13 @@ void announce_review(const RoomResult& res); // avvisa degli argomenti tornati d
 float draw_exam_countdown(float x, float y, float w, double elapsed, float size); // simulazione d'esame: il tempo che resta
 float draw_exam_text(float x, float y, float w);
 void exam_picker_watch(bool closing); // la finestra per l'elaborato: ogni frame, e alla chiusura dell'app
-// Le finestre di sistema per scegliere file: a schermo intero finirebbero sotto l'app, quindi finché sono aperte lo
-// schermo intero si toglie (picker_watch lo rimette). picker_open ritorna il segnale per chiuderle
-std::shared_ptr<std::atomic<bool>> picker_open();
+// La finestra di sistema per scegliere file (materiale o elaborato). Su macOS il pannello nativo, modale: il risultato
+// è pronto subito. Altrove in sottofondo, togliendo lo schermo intero finché è aperta (picker_watch lo rimette);
+// *cancel la chiude
+std::future<std::vector<std::string>> open_picker(bool folder, bool exam, std::shared_ptr<std::atomic<bool>>* cancel);
 void picker_watch(bool closing);
+// Lo schermo intero: su macOS una finestra che riempie lo schermo (Stage Manager la gestisce), altrove senza bordi
+void set_fullscreen(bool on);
 float draw_exam_solutions(float x, float y, float w); // prova finta del boss finale: le soluzioni nell'app
 std::pair<std::string, std::string> write_exam_tex(const std::string& dir); // prova finta: testo e soluzioni per chi corregge // boss finale senza prova scritta: i testi degli esercizi, ritorna l'altezza
 float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza

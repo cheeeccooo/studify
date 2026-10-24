@@ -12,6 +12,7 @@
 #include <future>
 
 #include "ai/agent.hpp"
+#include "ai/process.hpp"
 #include "save/save.hpp"
 #include "ui/app_state.hpp"
 #include "ui/awake.hpp"
@@ -710,7 +711,7 @@ int main() {
     InitAudioDevice();
     awake::hold();
     SetMasterVolume(app->settings.volume);
-    if (app->settings.fullscreen) ToggleBorderlessWindowed();
+    if (app->settings.fullscreen) set_fullscreen(true);
     ui::init_fonts(app->root);
     ui::math_init(STUDIFY_MICROTEX_RES);
     ui::pdf_init();
@@ -1085,6 +1086,7 @@ int main() {
         if (app->quit) break;
     }
 
+    st::proc::request_quit(); // Claude, pdflatex, finestre di sistema: si fermano subito, l'app non li aspetta
     picker_watch(true); // le finestre per scegliere i file, se aperte, si chiudono con l'app
     save_all();
     if (app->demiurge) app->demiurge->stop(); // riprenderà al prossimo avvio

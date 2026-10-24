@@ -1369,16 +1369,8 @@ static void test_final_boss() {
     CHECK(r.final_won);
     CHECK(win.progress.demiurge_defeated);
     CHECK(r.tokens == 5);
-    CHECK(win.profile.score >= 220 - 1e-6); // minuti raddoppiati, più l'eventuale score del forziere
-
-    // Contro il boss finale non si risorge
-    Fixture dead;
-    start_final_boss(dead.g, 1, dead.t, fb);
-    dead.g.run.hearts = 1;
-    dead.tick(60 * 60);
-    clear_room(dead.g, dead.t);
-    submit_final_grade(dead.g, dead.t, 0);
-    CHECK(dead.g.run.phase == Phase::Lost);
+    CHECK(win.profile.score >= 220 - 1e-6); // minuti raddoppiati
+    CHECK(r.megatoken && r.coins == 0 && r.loot.empty()); // non è una run: solo score, token e megatoken
 
     // È un esame: il tempo si vede; allo scadere si consegna (ExamOver), senza cuori persi
     Fixture late;
@@ -1394,21 +1386,16 @@ static void test_final_boss() {
     clear_room(late.g, late.t); // la consegna
     CHECK(late.g.run.phase == Phase::Correction);
     CHECK(!over(late.tick(10 * 60)));
-    // Il voto costa mezzo cuore ogni 5 punti persi
-    CHECK(final_grade_halves(30) == 0 && final_grade_halves(25) == 1 && final_grade_halves(18) == 2 && final_grade_halves(0) == 6);
-    Fixture graded;
-    start_final_boss(graded.g, 1, graded.t, fb);
-    graded.tick(60 * 60);
-    clear_room(graded.g, graded.t);
-    hearts = graded.g.run.hearts;
-    r = submit_final_grade(graded.g, graded.t, 24);
-    CHECK(r.final_won && near(r.grade, 24));
-    CHECK(graded.g.run.hearts == hearts - 1 || graded.g.run.phase == Phase::Completed);
+    // Il voto non costa cuori, nemmeno uno 0: la sfida finisce, restano i minuti di studio
     Fixture zero;
     start_final_boss(zero.g, 1, zero.t, fb);
-    clear_room(zero.g, zero.t + 60);
-    submit_final_grade(zero.g, zero.t + 60, 0);
-    CHECK(zero.g.run.phase == Phase::Lost); // tre cuori persi: il Demiurgo vince
+    zero.g.run.hearts = 1;
+    zero.tick(60 * 60);
+    clear_room(zero.g, zero.t);
+    hearts = zero.g.run.hearts;
+    r = submit_final_grade(zero.g, zero.t, 0);
+    CHECK(!r.final_won && r.tokens == 0 && !r.megatoken);
+    CHECK(zero.g.run.hearts == hearts && zero.g.run.phase == Phase::Completed);
 }
 
 static void test_inflation() {

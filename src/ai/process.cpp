@@ -8,6 +8,13 @@
 
 namespace fs = std::filesystem;
 
+namespace st::proc {
+namespace {
+std::atomic<bool> g_quit{false}; // l'app si chiude: i processi in corso si terminano
+} // namespace
+void request_quit() { g_quit = true; }
+} // namespace st::proc
+
 #ifdef _WIN32
 
 #include <windows.h>
@@ -109,11 +116,11 @@ Result run(const std::vector<std::string>& argv, const std::string& cwd, const s
     auto start = std::chrono::steady_clock::now();
     while (WaitForSingleObject(pi.hProcess, 200) == WAIT_TIMEOUT) {
         double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-        if ((cancel && *cancel) || (timeout_seconds > 0 && el > timeout_seconds)) {
+        if ((cancel && *cancel) || g_quit || (timeout_seconds > 0 && el > timeout_seconds)) {
             TerminateProcess(pi.hProcess, 1);
             WaitForSingleObject(pi.hProcess, 5000);
             res.cancelled = true;
-            if (!(cancel && *cancel)) res.error = "tempo massimo superato";
+            if (!(cancel && *cancel) && !g_quit) res.error = "tempo massimo superato";
             break;
         }
     }
@@ -203,11 +210,11 @@ Result run(const std::vector<std::string>& argv, const std::string& cwd, const s
             return res;
         }
         double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-        if ((cancel && *cancel) || (timeout_seconds > 0 && el > timeout_seconds)) {
+        if ((cancel && *cancel) || g_quit || (timeout_seconds > 0 && el > timeout_seconds)) {
             kill(pid, SIGTERM);
             waitpid(pid, &status, 0);
             res.cancelled = true;
-            if (!(cancel && *cancel)) res.error = "tempo massimo superato";
+            if (!(cancel && *cancel) && !g_quit) res.error = "tempo massimo superato";
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(200));

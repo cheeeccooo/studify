@@ -273,9 +273,9 @@ bool last_floor(const Run& r);
 void debug_skip(Game& g, double now, double seconds);
 // Autocorrezione: tempo ragionevole (dipende da quanti quesiti e parti ci sono) e fattore sullo score della stanza
 double correction_budget(const Game& g, const Room& room);
-// Boss finale (§5.5): è un esame. Il tempo della prova si vede; allo scadere la prova si consegna (ExamOver). Il voto
-// (0-30, dato dal Demiurgo o dall'Enigmista sull'elaborato caricato) costa mezzo cuore ogni 5 punti persi.
-int final_grade_halves(double grade);
+// Boss finale (§5.5): una simulazione d'esame, non una run. Il tempo della prova si vede; allo scadere la prova si
+// consegna (ExamOver). Il voto (0-30, dato dal Demiurgo o dall'Enigmista sull'elaborato caricato, o da sé) non costa
+// cuori: dà score, e se si vince 5 token e il megatoken.
 RoomResult submit_final_grade(Game& g, double now, double grade, std::vector<Event>* events = nullptr);
 double correction_factor(const Run& r, double now);
 // L'autocorrezione conta come studio fino al tempo stimato (Room::correction_study): quanto ne è passato finora (le

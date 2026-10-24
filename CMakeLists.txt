@@ -161,6 +161,10 @@ endif()
 if(APPLE)
     # Il computer non va in stop finché l'app è aperta (src/ui/awake.cpp)
     target_link_libraries(studify PRIVATE "-framework IOKit" "-framework CoreFoundation")
+    # Le parti native (src/ui/macos.mm): il pannello per scegliere i file e lo schermo intero da finestra
+    target_sources(studify PRIVATE src/ui/macos.mm)
+    set_source_files_properties(src/ui/macos.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
+    target_link_libraries(studify PRIVATE "-framework Cocoa")
 endif()
 if(WIN32)
     # Niente finestra di console dietro al gioco

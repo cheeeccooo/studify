@@ -12,6 +12,9 @@
 #include "ai/process.hpp"
 #include "ui/app_state.hpp"
 #include "ui/math.hpp"
+#ifdef __APPLE__
+#include "ui/macos.hpp"
+#endif
 
 namespace fs = std::filesystem;
 
@@ -62,12 +65,14 @@ void draw_hud(double now) {
     const Run& r = app->game.run;
     float W = float(GetScreenWidth());
     ui::panel({16, 12, W - 32, 92});
+    // La sfida al Demiurgo non è una run: niente cuori, coins, chiavi e bombe; solo score, token e megatoken
+    bool exam = r.final_boss;
     float shake = now < app->hurt_until ? std::sin(float(now) * 80) * 4 : 0;
-    ui::hearts_row(36 + shake, 28, 34, r.hearts, r.max_hearts);
-    if (r.deaths) ui::text("Morti: " + std::to_string(r.deaths), 38, 70, 18, col::dim);
+    if (!exam) ui::hearts_row(36 + shake, 28, 34, r.hearts, r.max_hearts);
+    if (r.deaths && !exam) ui::text("Morti: " + std::to_string(r.deaths), 38, 70, 18, col::dim);
 
-    float x = std::max(230.f, 36 + float((r.max_hearts + 1) / 2) * 39 + 24);
-    ui::text("SCORE RUN", x, 22, 16, col::dim, true);
+    float x = exam ? 40.f : std::max(230.f, 36 + float((r.max_hearts + 1) / 2) * 39 + 24);
+    ui::text(exam ? "SCORE" : "SCORE RUN", x, 22, 16, col::dim, true);
     ui::text(ui::fmt_num(r.score(), 1), x, 40, 34, col::gold, true);
     if (r.score_locked > 0) ui::text("bloccati " + ui::fmt_num(r.score_locked, 1), x, 78, 15, col::dim);
     x += 170;
@@ -79,10 +84,12 @@ void draw_hud(double now) {
     ui::text("MEGATOKEN", x, 22, 16, col::dim, true);
     ui::text(std::to_string(available_megatokens(app->game)), x, 40, 34, col::purple, true);
     x += 140;
-    ui::text("COINS", x, 22, 16, col::dim, true);
-    ui::text(std::to_string(r.coins), x, 40, 34, col::gold, true);
-    if (r.keys || r.bombs) ui::text("chiavi " + std::to_string(r.keys) + "  ·  bombe " + std::to_string(r.bombs), x, 78, 15, col::dim);
-    x += 150;
+    if (!exam) {
+        ui::text("COINS", x, 22, 16, col::dim, true);
+        ui::text(std::to_string(r.coins), x, 40, 34, col::gold, true);
+        if (r.keys || r.bombs) ui::text("chiavi " + std::to_string(r.keys) + "  ·  bombe " + std::to_string(r.bombs), x, 78, 15, col::dim);
+        x += 150;
+    }
     // Finestra stretta: lo switch delle velocità non sta accanto al cartellino della stanza, sta qui
     if (app->rate_switch_in_hud && x + kRateSwitchW < W - 300) {
         room_rate_switch(x, 24);
@@ -565,9 +572,26 @@ void exam_picker_watch(bool closing) {
     if (delivery) app->exam_files.insert(app->exam_files.end(), files.begin(), files.end());
 }
 
-std::shared_ptr<std::atomic<bool>> picker_open() {
+std::future<std::vector<std::string>> open_picker(bool folder, bool exam, std::shared_ptr<std::atomic<bool>>* cancel) {
+    *cancel = std::make_shared<std::atomic<bool>>(false);
+#ifdef __APPLE__
+    // Il pannello di sistema, modale sulla finestra: subito, sullo stesso desktop, e l'app non risponde finché è aperto
+    std::promise<std::vector<std::string>> done;
+    done.set_value(macos::pick_paths(GetWindowHandle(), folder, exam));
+    return done.get_future();
+#else
+    // A schermo intero la finestra di sistema finirebbe sotto l'app: lo schermo intero si toglie finché è aperta
     if (app->settings.fullscreen && !app->picker_left_fullscreen) ToggleBorderlessWindowed(), app->picker_left_fullscreen = true;
-    return std::make_shared<std::atomic<bool>>(false);
+    return std::async(std::launch::async, [folder, exam, c = *cancel] { return proc::pick_paths(folder, exam, c.get()); });
+#endif
+}
+
+void set_fullscreen(bool on) {
+#ifdef __APPLE__
+    macos::fill_screen(GetWindowHandle(), on); // una finestra che riempie lo schermo: Stage Manager la gestisce
+#else
+    if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) != on) ToggleBorderlessWindowed();
+#endif
 }
 
 void picker_watch(bool closing) {
@@ -579,7 +603,7 @@ void picker_watch(bool closing) {
     }
     exam_picker_watch(false);
     if (app->picker_left_fullscreen && !app->picker.valid() && !app->exam_picker.valid()) {
-        ToggleBorderlessWindowed();
+        set_fullscreen(true);
         app->picker_left_fullscreen = false;
     }
 }
@@ -782,12 +806,8 @@ void draw_final_correction(double now) {
         ui::text(ui::fmt_num(g->grade, g->grade == std::floor(g->grade) ? 0 : 1) + "/30", x, y, 64, c, true);
         ui::text(g->grade >= r.final_target ? "promosso" : "serviva " + std::to_string(r.final_target), x + 200, y + 30, 20, c, true);
         y += 84;
-        int halves = final_grade_halves(g->grade);
-        std::string hearts = (halves / 2 ? std::to_string(halves / 2) + (halves / 2 == 1 ? " cuore" : " cuori") : std::string()) +
-                             (halves % 2 ? (halves / 2 ? " e mezzo" : "mezzo cuore") : "");
-        std::string cost = halves == 0 ? "Nessun cuore perso" : "Costa " + hearts;
-        if (halves >= r.hearts) cost += ": non ti bastano, " + who + " vince";
-        ui::text_wrapped(cost, x, y, w, 17, halves >= r.hearts ? col::red : col::orange, 2);
+        ui::text_wrapped(g->grade >= r.final_target ? "Score doppio, 5 token e il megatoken" : "Restano i minuti di studio: niente token",
+                         x, y, w, 17, g->grade >= r.final_target ? col::green : col::orange, 2);
         y += 46;
         if (btn({x, y, w, 60}, "ACCETTA IL VOTO", true, col::green, 22) || enter_pressed()) {
             std::vector<Event> events;
@@ -820,14 +840,12 @@ void draw_final_correction(double now) {
         ui::text("Consegna l'elaborato", x, y, 28, col::purple, true);
         y += 40;
         y += ui::text_wrapped("Fotografa o scansiona i fogli e caricali (foto o PDF, anche trascinandoli qui). " + who +
-                                  " corregge e ti dà un voto da 0 a 30: ogni 5 punti persi costano mezzo cuore.",
+                                  " corregge e ti dà un voto da 0 a 30: promosso, score doppio, 5 token e il megatoken.",
                               x, y, w, 15, col::dim, 5) +
              12;
         bool picking = app->exam_picker.valid();
         if (btn({x, y, w, 44}, picking ? "SCEGLI NELLA FINESTRA..." : "AGGIUNGI FOTO O PDF", !picking && !grading, col::blue, 17)) {
-            app->exam_picker_cancel = picker_open();
-            auto cancel = app->exam_picker_cancel;
-            app->exam_picker = std::async(std::launch::async, [cancel] { return proc::pick_paths(false, true, cancel.get()); });
+            app->exam_picker = open_picker(false, true, &app->exam_picker_cancel);
         }
         y += 54;
         for (size_t i = 0; i < app->exam_files.size() && y < H - 260; ++i) {
@@ -1290,8 +1308,11 @@ void draw_overlay(double now) {
             ui::text_right(v, box.x + box.width - 70, y, 26, c, true);
             y += 38;
         };
+        bool final = app->game.run.final_boss;
         line("Il tuo tempo", ui::fmt_time(res.actual_seconds), col::text);
-        if (res.exam) {
+        if (final) { // la sfida al Demiurgo: il tempo della prova e il voto (niente tempo da battere)
+            line("Durata della prova", ui::fmt_time(res.hidden_seconds), col::text);
+        } else if (res.exam) { // l'Enigmista: basta il voto
             line("Durata della prova", ui::fmt_time(res.hidden_seconds), col::text);
             line("Voto", ui::fmt_num(res.grade, 0) + "/30" + (res.grade < kPassGrade ? "  ·  niente premi" : ""),
                  res.grade >= kPassGrade ? col::green : col::orange);
@@ -1299,10 +1320,10 @@ void draw_overlay(double now) {
             line("Tempo da battere", ui::fmt_time(res.hidden_seconds), col::text);
             line("Risultato", res.beaten ? "BATTUTO!" : "FUORI TEMPO", res.beaten ? col::green : col::orange);
         }
-        if (app->game.run.final_boss)
+        if (final)
             line("Voto", ui::fmt_num(res.grade, 0) + "/30  (serviva " + std::to_string(app->game.run.final_target) + ")",
                  res.final_won ? col::green : col::orange);
-        else if (res.questions > 0)
+        else if (res.questions > 0 && !res.exam)
             line("Giusti", std::to_string(res.correct) + " / " + std::to_string(res.questions),
                  res.correct == res.questions ? col::green : col::text);
         float count = std::min(1.f, std::max(0.f, (t - 0.4f) / 1.0f));
