@@ -588,7 +588,7 @@ std::future<std::vector<std::string>> open_picker(bool folder, bool exam, std::s
 
 void set_fullscreen(bool on) {
 #ifdef __APPLE__
-    macos::fill_screen(GetWindowHandle(), on); // una finestra che riempie lo schermo: Stage Manager la gestisce
+    macos::fullscreen(GetWindowHandle(), on); // lo schermo intero di macOS: un desktop suo, si cambia scorrendo
 #else
     if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) != on) ToggleBorderlessWindowed();
 #endif

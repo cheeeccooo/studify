@@ -1,4 +1,4 @@
-// Le parti native di macOS: il pannello per scegliere i file e lo schermo intero "da finestra".
+// Le parti native di macOS: il pannello per scegliere i file e lo schermo intero.
 #include "ui/macos.hpp"
 
 #import <Cocoa/Cocoa.h>
@@ -29,33 +29,17 @@ std::vector<std::string> pick_paths(void* window, bool folder, bool exam) {
     return out;
 }
 
-void fill_screen(void* window, bool on) {
-    static NSRect before = NSZeroRect;
-    static bool filled = false;
+void fullscreen(void* window, bool on) {
     NSWindow* win = (__bridge NSWindow*)window;
-    if (!win || on == filled) return;
-    @autoreleasepool {
-        auto buttons = [&](BOOL hidden) {
-            for (NSWindowButton b : {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton})
-                [[win standardWindowButton:b] setHidden:hidden];
-        };
-        if (on) {
-            before = win.frame;
-            win.styleMask |= NSWindowStyleMaskFullSizeContentView;
-            win.titlebarAppearsTransparent = YES;
-            win.titleVisibility = NSWindowTitleHidden;
-            buttons(YES);
-            NSScreen* screen = win.screen ? win.screen : NSScreen.mainScreen;
-            [win setFrame:screen.visibleFrame display:YES animate:NO];
-        } else {
-            win.styleMask &= ~NSWindowStyleMaskFullSizeContentView;
-            win.titlebarAppearsTransparent = NO;
-            win.titleVisibility = NSWindowTitleVisible;
-            buttons(NO);
-            if (!NSIsEmptyRect(before)) [win setFrame:before display:YES animate:NO];
-        }
-        filled = on;
-    }
+    if (!win) return;
+    // Il desktop suo: la finestra deve poterci andare; il passaggio avviene al giro dopo del ciclo degli eventi (così
+    // funziona anche appena aperta, prima che si veda)
+    win.collectionBehavior = (win.collectionBehavior & ~NSWindowCollectionBehaviorFullScreenAuxiliary) |
+                             NSWindowCollectionBehaviorFullScreenPrimary;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        bool now = (win.styleMask & NSWindowStyleMaskFullScreen) != 0;
+        if (now != on) [win toggleFullScreen:nil];
+    });
 }
 
 } // namespace sapp::macos

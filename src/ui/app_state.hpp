@@ -340,7 +340,7 @@ void exam_picker_watch(bool closing); // la finestra per l'elaborato: ogni frame
 // *cancel la chiude
 std::future<std::vector<std::string>> open_picker(bool folder, bool exam, std::shared_ptr<std::atomic<bool>>* cancel);
 void picker_watch(bool closing);
-// Lo schermo intero: su macOS una finestra che riempie lo schermo (Stage Manager la gestisce), altrove senza bordi
+// Lo schermo intero: su macOS quello di sistema (un desktop suo, si passa scorrendo con le dita), altrove senza bordi
 void set_fullscreen(bool on);
 float draw_exam_solutions(float x, float y, float w); // prova finta del boss finale: le soluzioni nell'app
 std::pair<std::string, std::string> write_exam_tex(const std::string& dir); // prova finta: testo e soluzioni per chi corregge // boss finale senza prova scritta: i testi degli esercizi, ritorna l'altezza

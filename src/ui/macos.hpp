@@ -9,8 +9,8 @@ namespace sapp::macos {
 // stesso desktop, sopra l'app, e finché è aperto l'app non risponde. Vuoto se annullato. Va chiamato dal thread grafico.
 std::vector<std::string> pick_paths(void* window, bool folder, bool exam);
 
-// Schermo intero "da finestra": la finestra riempie lo schermo (senza barra del titolo) ma resta una finestra normale,
-// così Stage Manager e Mission Control la gestiscono come le altre. off: torna com'era.
-void fill_screen(void* window, bool on);
+// Lo schermo intero di macOS: l'app su un desktop suo, tra cui si passa scorrendo con le dita (Mission Control).
+// off: torna in finestra.
+void fullscreen(void* window, bool on);
 
 } // namespace sapp::macos
