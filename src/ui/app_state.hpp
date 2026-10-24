@@ -45,7 +45,8 @@ struct HistoryState {
     std::string confirm; // l'elemento in attesa della conferma di eliminazione
     double confirm_until = 0;
     bool dirty = true;   // da rileggere dal disco
-    std::vector<HistoryItem> items[3];
+    bool by_exercise = false; // stanze di esercizi: una riga per esercizio del world, con l'ultima risposta
+    std::vector<HistoryItem> items[4]; // valutazioni, stanze, esami, esercizi del world
 };
 
 // Test d'ingresso in corso (screens_knowledge.cpp)
@@ -278,6 +279,8 @@ void draw_world_detail(double now);
 void draw_history(double now);
 // Il LaTeX di un blocco di un esercizio trascritto (testo, o soluzione), per disegnarlo fuori dalla stanza
 std::string exercise_block(const Exercise& e, int i, bool solution);
+// Da dove viene un esercizio (il titolo del suo file nella libreria)
+std::string exercise_source(const Exercise& e);
 void draw_new_world(double now);
 void draw_world_edit(double now);
 void draw_quick_play(double now);

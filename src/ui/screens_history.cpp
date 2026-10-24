@@ -5,6 +5,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <map>
 
 #include "ai/process.hpp"
 #include "ui/app_state.hpp"
@@ -175,11 +176,50 @@ void load_rooms(std::vector<HistoryItem>& out, const char* kind) {
     }
 }
 
+// Ogni esercizio del world, nell'ordine del world, con l'ultima risposta data (dalle stanze e dagli esami dello
+// storico); senza: com'era andato prima dello storico, se lo si sa, o "non incontrato"
+void load_exercises(std::vector<HistoryItem>& out) {
+    std::map<std::string, std::pair<double, json>> last;
+    for (const char* kind : {kHistoryRooms, kHistoryExams})
+        for (const auto& e : load_history(app->world.dir, kind)) {
+            if (e.data.value("final", false)) continue;
+            for (const auto& x : e.data.value("exercises", json::array())) {
+                std::string id = x.value("id", "");
+                if (!last.count(id) || last[id].first < e.t) last[id] = {e.t, x};
+            }
+        }
+    for (const auto& ex : app->world.exercises) {
+        HistoryItem it;
+        it.title = ex.label.empty() ? "Esercizio" : ex.label;
+        it.subtitle = exercise_source(ex);
+        auto f = last.find(ex.id);
+        if (f != last.end()) {
+            it.t = f->second.first;
+            it.data = f->second.second;
+            bool ok = it.data.value("ok", false);
+            it.status = ok ? "GIUSTO" : "SBAGLIATO";
+            it.status_color = ok ? col::green : col::red;
+            it.subtitle += ", " + when(it.t);
+        } else if (auto p = app->progress.exercises.find(ex.id); p != app->progress.exercises.end()) {
+            it.data = {{"id", ex.id}, {"ok", p->second}, {"before", true}};
+            it.status = p->second ? "GIUSTO" : "SBAGLIATO";
+            it.status_color = p->second ? col::green : col::red;
+        } else {
+            it.data = {{"id", ex.id}};
+            it.status = "NON INCONTRATO";
+            it.status_color = col::dim;
+        }
+        it.path = "ex:" + ex.id;
+        out.push_back(std::move(it));
+    }
+}
+
 void load_items() {
     HistoryState& h = hs();
     for (auto& v : h.items) v.clear();
     load_evaluations(h.items[0]);
     load_rooms(h.items[1], kHistoryRooms);
+    load_exercises(h.items[3]);
     // La prova finale già scritta e non ancora fatta, prima degli esami fatti
     if (auto fb = ai::load_final_boss(app->world.dir)) {
         HistoryItem it;
@@ -271,11 +311,17 @@ float draw_evaluation(const HistoryItem& it, float x, float y, float w) {
 // Un esercizio di una stanza o di un esame, sui fogli, con le risposte date
 float draw_room_exercise(const json& x, size_t idx, const HistoryItem& it, float px, float y, float w) {
     const Exercise* e = exercise(x.value("id", ""));
-    bool ok = x.value("ok", false);
+    bool ok = x.value("ok", false), met = x.contains("ok");
     std::string label = e ? (e->label.empty() ? "Esercizio" : e->label) : x.value("label", x.value("id", ""));
-    ui::text(std::to_string(idx + 1) + ".  " + label, px, y + 3, 19, col::gold, true);
-    verdict(ok ? "GIUSTO" : "SBAGLIATO", ok ? col::green : col::red, px + ui::measure(std::to_string(idx + 1) + ".  " + label, 19, true).x + 14, y);
+    std::string head = (idx == size_t(-1) ? "" : std::to_string(idx + 1) + ".  ") + label;
+    ui::text(head, px, y + 3, 19, col::gold, true);
+    verdict(!met ? "NON INCONTRATO" : ok ? "GIUSTO" : "SBAGLIATO", !met ? col::dim : ok ? col::green : col::red,
+            px + ui::measure(head, 19, true).x + 14, y);
     y += 36;
+    if (e) {
+        ui::text("da: " + exercise_source(*e), px, y - 4, 14, col::dim);
+        y += 20;
+    }
     // La prova finale: punti e commento di chi l'ha corretta
     if (it.data.value("final", false)) {
         const json& cm = it.data.value("comments", json::array());
@@ -396,12 +442,21 @@ void draw_history(double now) {
     float tx = 40;
     for (int i = 0; i < 3; ++i) {
         std::string label = std::string(names[i]) + "  " + std::to_string(h.items[i].size());
+        if (i == 1 && h.by_exercise) label = std::string(names[i]) + "  " + std::to_string(h.items[3].size());
         float tw = ui::measure(label, 17, true).x + 40;
         if (btn({tx, 130, tw, 44}, label, true, h.tab == i ? col::purple : col::panel_hi, 17) && h.tab != i)
             h.tab = i, h.selected = -1, h.list_scroll = h.detail_scroll = 0, h.confirm.clear();
         tx += tw + 10;
     }
-    std::vector<HistoryItem>& items = h.items[h.tab];
+    // Stanze di esercizi: per stanza, o per esercizio (tutti gli esercizi del world, con l'ultima risposta)
+    if (h.tab == 1) {
+        if (btn({tx + 20, 130, 170, 44}, "PER STANZA", true, !h.by_exercise ? col::blue : col::panel_hi, 15) && h.by_exercise)
+            h.by_exercise = false, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
+        if (btn({tx + 200, 130, 190, 44}, "PER ESERCIZIO", true, h.by_exercise ? col::blue : col::panel_hi, 15) && !h.by_exercise)
+            h.by_exercise = true, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
+    }
+    bool per_ex = h.tab == 1 && h.by_exercise;
+    std::vector<HistoryItem>& items = h.items[per_ex ? 3 : h.tab];
     if (h.selected >= int(items.size())) h.selected = -1;
     if (h.selected < 0 && !items.empty()) h.selected = 0;
 
@@ -429,6 +484,10 @@ void draw_history(double now) {
             y += 30;
         }
         Rectangle row{lx, y, lw, 58};
+        if (y + 66 < list.y || y > list.y + list.height) { // fuori vista (centinaia di esercizi): solo lo spazio
+            y += 66;
+            continue;
+        }
         bool hover = over_list && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), row);
         bool sel = int(i) == h.selected;
         DrawRectangleRounded(row, 0.2f, 6, sel ? col::panel_hi : hover ? Fade(col::panel_hi, 0.6f) : Fade(col::bg, 0.5f));
@@ -458,6 +517,21 @@ void draw_history(double now) {
     std::string head = h.tab == 0 ? topic_name(it.group) : it.title;
     ui::rich_text(head, dx, det.y + 16, dw - 260, 20, col::gold, 1);
     ui::text(h.tab == 0 ? it.title + ", " + it.subtitle : it.subtitle, dx, det.y + 46, 15, col::dim);
+    if (per_ex) { // un esercizio del world: niente da eliminare
+        DrawLineEx({det.x + 12, det.y + 78}, {det.x + det.width - 12, det.y + 78}, 1, col::line);
+        Rectangle body{det.x, det.y + 80, det.width, det.height - 82};
+        if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), body)) h.detail_scroll -= GetMouseWheelMove() * 60;
+        h.detail_scroll = std::clamp(h.detail_scroll, 0.f, std::max(0.f, h.detail_h - body.height + 30));
+        ui::clip_begin(int(body.x), int(body.y), int(body.width), int(body.height));
+        float by = body.y + 16 - h.detail_scroll, b0 = by;
+        if (it.data.value("before", false))
+            by += ui::text_wrapped("Fatto prima che lo storico tenesse le risposte: si sa solo com'è andato.", dx, by, dw, 15, col::orange, 2) + 10;
+        by = draw_room_exercise(it.data, size_t(-1), it, dx, by, dw);
+        h.detail_h = by - b0 + 20;
+        ui::clip_end();
+        ui::scrollbar({body.x + body.width - 11, body.y + 6, 6, body.height - 12}, h.detail_scroll, h.detail_h, body.height - 30);
+        return;
+    }
     bool confirming = h.confirm == it.path && now < h.confirm_until;
     Rectangle del{det.x + det.width - (confirming ? 250.f : 170.f) - 20, det.y + 16, confirming ? 250.f : 170.f, 42};
     if (btn(del, confirming ? "SICURO? ELIMINA" : "ELIMINA", true, confirming ? col::red : col::panel_hi, 16)) {

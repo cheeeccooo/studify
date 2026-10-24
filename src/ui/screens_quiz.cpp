@@ -347,6 +347,8 @@ void draw_nav(QuizState& q, Rectangle area) {
 
 } // namespace
 
+std::string exercise_source(const Exercise& e) { return source_title(e); }
+
 std::string exercise_block(const Exercise& e, int i, bool solution) { return block(solution ? solutions_tex(e) : items_tex(e), i); }
 
 bool room_is_quiz() {
