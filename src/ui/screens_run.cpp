@@ -838,6 +838,9 @@ void draw_correction(double now) {
                 got += i < ok.size() && ok[i] ? p : 0;
             }
             extra = {{"grade", all ? 30.0 * got / all : 0.0}, {"target", app->game.run.final_target}, {"graded_by", "studente"}};
+        } else if (room.exam) { // l'Enigmista: il voto sui punti dei quesiti
+            std::vector<double> credit(ok.begin(), ok.end());
+            extra = {{"grade", exam_grade(room, credit)}, {"target", kPassGrade}, {"graded_by", "studente"}};
         }
         record_room_history(now, ok, extra);
         app->last_clear = submit_correction(app->game, now, ok, &events);
@@ -1126,8 +1129,10 @@ void draw_overlay(double now) {
         float s = std::min(1.f, t * 4);
         float pop = s < 1 ? s * 1.15f : 1.f + 0.03f * std::sin(t * 6);
         std::string title = res.boss ? "BOSS SCONFITTO!" : res.flawless ? "PERFETTO!" : "ROOM CLEARED!";
+        if (res.exam) title = res.grade >= kPassGrade ? (res.grade >= 30 ? "30 E LODE!" : "PROMOSSO!") : "BOCCIATO";
         if (app->game.run.final_boss) title = res.final_won ? "PLATINO!" : "NON ANCORA...";
-        ui::text_center(title, cx, box.y + 58, 54 * pop, res.boss ? col::purple : col::gold, true);
+        ui::text_center(title, cx, box.y + 58, 54 * pop, res.exam && res.grade < kPassGrade ? col::orange : res.boss ? col::purple : col::gold,
+                        true);
         float y = box.y + 140;
         auto line = [&](const std::string& k, const std::string& v, Color c) {
             ui::text(k, box.x + 70, y, 24, col::dim);
@@ -1135,7 +1140,11 @@ void draw_overlay(double now) {
             y += 38;
         };
         line("Il tuo tempo", ui::fmt_time(res.actual_seconds), col::text);
-        if (res.kind != RoomKind::Lives) {
+        if (res.exam) {
+            line("Durata della prova", ui::fmt_time(res.hidden_seconds), col::text);
+            line("Voto", ui::fmt_num(res.grade, 0) + "/30" + (res.grade < kPassGrade ? "  ·  niente premi" : ""),
+                 res.grade >= kPassGrade ? col::green : col::orange);
+        } else if (res.kind != RoomKind::Lives) {
             line("Tempo da battere", ui::fmt_time(res.hidden_seconds), col::text);
             line("Risultato", res.beaten ? "BATTUTO!" : "FUORI TEMPO", res.beaten ? col::green : col::orange);
         }

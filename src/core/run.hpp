@@ -223,7 +223,8 @@ struct RoomResult {
     int coins = 0;
     std::vector<Offer> loot; // pickup e contenuto dei contenitori trovati
     bool final_won = false;  // boss finale sconfitto
-    double grade = 0;        // boss finale: voto in trentesimi
+    double grade = 0;        // boss finale ed Enigmista: voto in trentesimi
+    bool exam = false;       // l'Enigmista: simulazione d'esame (premi solo se promossi, a salire col voto)
 };
 
 using Logger = std::function<void(const std::string& type, const nlohmann::json& data)>;
@@ -285,7 +286,12 @@ inline constexpr double kCorrectionStudyMargin = 1.25; // la stima con un po' di
 // (Phase::Correction, needs_correction = true).
 RoomResult clear_room(Game& g, double now);
 // Esito dell'autocorrezione, un valore per esercizio nell'ordine di room.exercises.
-RoomResult submit_correction(Game& g, double now, const std::vector<bool>& correct, std::vector<Event>* events = nullptr);
+// credit: per ogni esercizio la parte azzeccata (0..1, per le parti); senza, vale correct. Serve al voto dell'Enigmista
+RoomResult submit_correction(Game& g, double now, const std::vector<bool>& correct, std::vector<Event>* events = nullptr,
+                             const std::vector<double>* credit = nullptr);
+// Il voto (0-30) di una simulazione d'esame: i punti di ogni quesito per la parte azzeccata
+double exam_grade(const Room& room, const std::vector<double>& credit);
+constexpr double kPassGrade = 18;
 
 // Esercizi scelti per una stanza (indici in world.exercises), fino a coprire target_minutes (DESIGN.md §3.8):
 // pesano quanto le capacità escono all'esame, quanto sono deboli, il ripasso a intervalli (uno sbagliato torna

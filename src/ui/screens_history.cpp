@@ -167,11 +167,17 @@ void load_rooms(std::vector<HistoryItem>& out, const char* kind) {
             it.status_color = grade >= 18 ? col::green : col::red;
         } else {
             it.title = when(e.t);
-            std::string what = d.value("boss", false) ? "boss del piano " : "piano ";
+            std::string what = d.contains("grade") ? "l'Enigmista, piano " : d.value("boss", false) ? "boss del piano " : "piano ";
             it.subtitle = std::to_string(n) + (d.value("boss", false) ? " quesiti d'esame, " : " esercizi, ") + minutes(d.value("seconds", 0.0)) +
                           ", " + what + std::to_string(d.value("floor", 1)) + (d.value("lives", false) ? ", a vite" : "");
             it.status = std::to_string(right) + "/" + std::to_string(n);
             it.status_color = right == n ? col::green : right * 2 >= n ? col::orange : col::red;
+            if (d.contains("grade")) { // l'Enigmista: il voto
+                char g[16];
+                std::snprintf(g, sizeof g, "%.0f/30", d.value("grade", 0.0));
+                it.status = g;
+                it.status_color = d.value("grade", 0.0) >= kPassGrade ? col::green : col::red;
+            }
         }
         out.push_back(std::move(it));
     }
@@ -445,10 +451,16 @@ float draw_room(const HistoryItem& it, float x, float y, float w) {
     }
     std::string info = "Durata " + minutes(d.value("seconds", 0.0));
     if (!d.value("final", false) && d.value("hidden_seconds", 0.0) > 0 && !d.value("lives", false))
-        info += ", tempo da battere " + minutes(d.value("hidden_seconds", 0.0));
+        info += (d.contains("grade") ? ", tempo della prova " : ", tempo da battere ") + minutes(d.value("hidden_seconds", 0.0));
     if (d.value("hardcore", false)) info += ", hardcore";
     ui::text(info, x, y, 16, col::dim);
     y += 28;
+    if (!d.value("final", false) && d.contains("grade")) { // l'Enigmista: il voto
+        double g = d.value("grade", 0.0);
+        ui::text("Voto " + ui::fmt_num(g, 0) + "/30" + (g >= kPassGrade ? "" : ": bocciato, niente premi"), x, y, 19,
+                 g >= kPassGrade ? col::gold : col::orange, true);
+        y += 32;
+    }
     if (d.value("final", false)) {
         char g[96];
         std::snprintf(g, sizeof g, "Voto %.1f/30 (obiettivo %d), corretta %s", d.value("grade", 0.0), d.value("target", 0),

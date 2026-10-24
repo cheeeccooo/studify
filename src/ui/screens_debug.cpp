@@ -110,10 +110,16 @@ void run_test(const std::string& what, double now) {
         }
     }
     else if (what == "boss_tempo") ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
-    else if (what == "enigmista" || what == "mappa_fine") { // l'ultimo piano di una run da due piani: l'Enigmista
+    else if (what == "enigmista" || what == "enigmista_correzione" || what == "mappa_fine") {
+        // l'ultimo piano di una run da due piani: l'Enigmista
         r.floors.insert(r.floors.begin(), r.floors[0]);
         r.floor = int(r.floors.size()) - 1;
-        if (what == "enigmista") ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
+        if (what != "mappa_fine") ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
+        if (ok && what == "enigmista_correzione") { // consegnata: l'autocorrezione con il voto
+            r.room.clock.accumulated += 10 * 60;
+            clear_room(app->game, now);
+            app->quiz = QuizState{};
+        }
     }
     else if (what == "boss_correzione") { // boss del piano finito: l'autocorrezione classica, come nelle altre stanze
         ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
@@ -312,7 +318,8 @@ void draw_debug_rooms(double now) {
                                              {"Boss a vite", "boss_vite", col::purple},
                                              {"Autocorrezione del boss", "boss_correzione", col::green},
                                              {"Enigmista: mappa", "mappa_fine", col::purple},
-                                             {"Enigmista: la stanza", "enigmista", col::purple}});
+                                             {"Enigmista: la stanza", "enigmista", col::purple},
+                                             {"Enigmista: il voto", "enigmista_correzione", col::green}});
     std::string fin = app->world.quick ? "all'Enigmista" : "al Demiurgo";
     grid(("Sfida " + fin + " (simulazione d'esame, consegna dell'elaborato)").c_str(),
          {{"La prova", "finale", Color{120, 60, 170, 255}},

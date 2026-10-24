@@ -654,22 +654,36 @@ void draw_quiz_correction(double now) {
     float y = top + 70;
     // Sotto l'elenco: tempo per correggere (54), esito e istruzioni (80, più 26 per il costo delle vite), CONCLUDI (80),
     // le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
-    float below = 12 + 54 + 28 + 40 + (room.kind == RoomKind::Lives ? 26 : 0) + 80 + 152 + 126;
+    float below = 12 + 54 + 28 + 40 + (room.kind == RoomKind::Lives || room.exam ? 26 : 0) + 80 + 152 + 126;
     y += draw_list(q, x, y, w, std::max(58.f, H - y - below), true) + 12;
     y += draw_correction_timer(x, y, w, now) + 10;
 
     int pending = 0, wrong = 0;
-    for (const auto& id : room.exercises)
-        if (const Exercise* e = find_ex(id)) {
+    // Per ogni esercizio la parte azzeccata (il voto dell'Enigmista conta anche le parti)
+    std::vector<double> credit;
+    for (const auto& id : room.exercises) {
+        const Exercise* e = find_ex(id);
+        double got = 0;
+        if (e) {
             int res = exercise_result(q, *e);
             pending += res < 0;
             wrong += res == 0;
+            for (size_t i = 0; i < e->parts.size(); ++i) got += part_result(q, *e, i) == 1;
+            if (!e->parts.empty()) got /= double(e->parts.size());
         }
+        credit.push_back(got);
+    }
     std::string info = pending ? std::to_string(pending) + " esercizi con risposte aperte da valutare" : "Tutto valutato";
     ui::text_wrapped(info, x, y, w, 17, pending ? col::orange : col::green, 2);
     y += 30;
     if (room.kind == RoomKind::Lives && wrong)
         ui::text("Costo: " + std::to_string(wrong * (room.hardcore ? 2 : 1)) + " mezzi cuori", x, y, 17, col::orange), y += 26;
+    if (room.exam) { // il voto, man mano che si corregge
+        double grade = exam_grade(room, credit);
+        ui::text("Voto: " + ui::fmt_num(grade, 0) + "/30" + (pending ? " finora" : ""), x, y, 19,
+                 grade >= kPassGrade ? col::green : col::orange, true);
+        y += 26;
+    }
     y += 10;
     if (btn({x, y, w, 64}, "CONCLUDI", pending == 0, col::green, 24) || (pending == 0 && enter_pressed())) {
         std::vector<bool> ok;
@@ -678,8 +692,10 @@ void draw_quiz_correction(double now) {
             ok.push_back(e && exercise_result(q, *e) == 1);
         }
         std::vector<Event> events;
-        record_room_history(now, ok);
-        app->last_clear = submit_correction(app->game, now, ok, &events);
+        nlohmann::json extra = nlohmann::json::object();
+        if (room.exam) extra = {{"grade", exam_grade(room, credit)}, {"target", kPassGrade}, {"graded_by", "studente"}};
+        record_room_history(now, ok, extra);
+        app->last_clear = submit_correction(app->game, now, ok, &events, &credit);
         announce_review(app->last_clear);
         handle_events(events);
         if (app->overlay != Overlay::Death) {

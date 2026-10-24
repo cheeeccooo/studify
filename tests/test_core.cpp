@@ -1850,6 +1850,45 @@ static void test_enigmista_last_floor() {
     CHECK(!over(two.tick(30 * 60 - 1)));
     CHECK(over(two.tick(2)));
     CHECK(r.hearts == hearts);
+    // Il voto in trentesimi: i punti di ogni quesito per la parte azzeccata
+    Room ex;
+    ex.exercises = {"a", "b", "c"};
+    ex.points = {10, 12, 8};
+    CHECK(near(exam_grade(ex, {1, 0.5, 0}), 16));
+    CHECK(near(exam_grade(ex, {1, 1, 1}), 30));
+}
+
+// L'Enigmista: bocciati niente premi, promossi premi a salire col voto
+static double enigmista_coins(double share) {
+    Fixture f;
+    add_exercises(f.world);
+    start_run(f.g, 3, 0, f.t, false, nullptr, 2);
+    Run& r = f.g.run;
+    r.floor = 1;
+    r.phase = Phase::Room;
+    r.in_room = true;
+    r.room = Room{};
+    r.room.kind = RoomKind::Exercises;
+    r.room.boss = r.room.exam = r.room.revealed = true;
+    r.room.exercises = {f.world.exercises[0].id, f.world.exercises[1].id};
+    r.room.points = {15, 15};
+    r.room.hidden_seconds = 60 * 60;
+    r.room.est_minutes = 50;
+    r.room.clock.start(f.t);
+    f.tick(50 * 60);
+    clear_room(f.g, f.t);
+    std::vector<double> credit = {share, share};
+    RoomResult res = submit_correction(f.g, f.t, {share >= 1, share >= 1}, nullptr, &credit);
+    CHECK(res.exam && near(res.grade, 30 * share));
+    if (res.grade < kPassGrade) CHECK(res.tokens == 0 && res.coins == 0 && res.loot.empty() && res.bonus == 0);
+    return res.coins + 10.0 * res.tokens;
+}
+
+static void test_enigmista_rewards() {
+    double fail = enigmista_coins(0.5), pass = enigmista_coins(0.6), top = enigmista_coins(1.0);
+    CHECK(fail == 0);
+    CHECK(pass > 0);
+    CHECK(top > pass);
 }
 
 static void test_core_set_platinum() {
@@ -1978,6 +2017,7 @@ int main() {
     test_locked_treasure();
     test_core_set_platinum();
     test_enigmista_last_floor();
+    test_enigmista_rewards();
     test_ai(failures);
     if (failures) {
         std::printf("%d check falliti\n", failures);

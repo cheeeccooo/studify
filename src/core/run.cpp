@@ -178,18 +178,29 @@ void finish_room(Game& g, double now, RoomResult& res) {
     bool elite = room.size == RoomSize::Big && !room.boss; // la stanza grande è un'élite: un token e una cassa in più
     if (elite) res.tokens++;
     if (r.final_boss) res.tokens = res.final_won ? 5 : 0;
+    // L'Enigmista: bocciati niente premi (restano i minuti di studio); promossi, premi a salire col voto (18: metà,
+    // 30: una volta e mezzo, e la cassa assicurata)
+    double reward = 1;
+    if (room.exam) {
+        bool pass = res.grade >= kPassGrade - 1e-9;
+        reward = pass ? 0.5 + (res.grade - kPassGrade) / (30 - kPassGrade) : 0;
+        int boss_tokens = r.has("zoccolo") ? 3 : 1;
+        res.tokens -= boss_tokens + (room.hardcore ? 1 : 0); // i token del boss li dà il voto
+        if (pass) res.tokens += int(std::lround(boss_tokens * (1 + 2 * (res.grade - kPassGrade) / (30 - kPassGrade)))) + (room.hardcore ? 1 : 0);
+        if (!pass) r.token_bank += res.tokens * kMinutesPerToken, res.tokens = 0; // i minuti restano per i prossimi token
+    }
     Rng drop(r.seed, kSaltDrop + uint64_t(r.rooms_cleared));
-    res.megatoken = drop.chance(room.boss ? 0.06 : room.size == RoomSize::Big ? 0.03 : 0.01);
+    res.megatoken = drop.chance((room.boss ? 0.06 : room.size == RoomSize::Big ? 0.03 : 0.01) * reward);
     res.from_page = room.from_page;
     res.to_page = room.to_page;
 
-    if (r.has("quadrifoglio")) res.megatoken = res.megatoken || drop.chance(room.boss ? 0.06 : 0.02);
+    if (r.has("quadrifoglio")) res.megatoken = res.megatoken || drop.chance((room.boss ? 0.06 : 0.02) * reward);
 
     // Coins: un po' per ogni stanza, di più per i minuti, le risposte giuste e il boss
     double coins = 1 + res.actual_seconds / 60.0 / 8.0 + drop.irange(0, 1) + res.correct + (room.boss ? 6 : 0);
     if (r.has("calamita")) coins *= 1.5;
     if (r.has("corno")) coins *= 2;
-    coins *= g.coin_multiplier;
+    coins *= g.coin_multiplier * reward;
     res.coins = int(std::lround(coins));
     r.coins += res.coins;
 
@@ -197,13 +208,14 @@ void finish_room(Game& g, double now, RoomResult& res) {
     bool lucky = r.has("quadrifoglio");
     double luck = lucky ? 1.5 : 1.0;
     auto drop_one = [&](Goods kind, int amount) { gain(g, {kind, "", amount}, &res.loot); };
-    if (drop.chance(0.18)) {
+    if (drop.chance(0.18 * reward)) {
         double x = drop.uniform();
         drop_one(x < 0.3 ? Goods::Heart : x < 0.55 ? Goods::Key : x < 0.8 ? Goods::Bomb : Goods::Battery, 1);
     }
-    if (drop.chance((room.boss ? 0.35 : 0.06) * luck)) drop_one(Goods::Sack, 1);
-    if (elite || drop.chance((room.boss ? 0.25 : 0.03) * luck)) drop_one(Goods::Chest, 1);
-    if (drop.chance((room.boss ? 0.04 : 0.004) * luck)) drop_one(Goods::Vault, 1);
+    if (drop.chance((room.boss ? 0.35 : 0.06) * luck * reward)) drop_one(Goods::Sack, 1);
+    bool lode = room.exam && res.grade >= 30 - 1e-9;
+    if (elite || lode || drop.chance((room.boss ? 0.25 : 0.03) * luck * reward)) drop_one(Goods::Chest, 1);
+    if (drop.chance((room.boss ? 0.04 : 0.004) * luck * reward)) drop_one(Goods::Vault, 1);
 
     r.score_unlocked += res.score_gain;
     r.tokens_earned += res.tokens;
@@ -999,7 +1011,28 @@ bool enter_room(Game& g, double now) {
     room.exam = room.boss && last_floor(r);
     room.revealed = room.revealed || room.exam;
     build_room(g, room, rng, now);
-    if (room.exam) room.hidden_seconds = std::max(15.0, std::ceil(room.hidden_seconds / 300) * 5) * 60; // come un esame: a 5 minuti
+    if (room.exam) {
+        room.hidden_seconds = std::max(15.0, std::ceil(room.hidden_seconds / 300) * 5) * 60; // come un esame: a 5 minuti
+        // 30 punti, divisi tra i quesiti in proporzione al tempo stimato (interi, ai resti più grandi)
+        std::vector<double> est;
+        double sum = 0;
+        for (const auto& id : room.exercises) {
+            const Exercise* e = find_exercise(*g.world, id);
+            est.push_back(std::max(1.0, e ? e->est_minutes : 1.0));
+            sum += est.back();
+        }
+        room.points.assign(est.size(), 0);
+        std::vector<std::pair<double, size_t>> rest;
+        int given = 0;
+        for (size_t i = 0; i < est.size(); ++i) {
+            double exact = 30 * est[i] / sum;
+            room.points[i] = int(std::floor(exact));
+            given += room.points[i];
+            rest.push_back({exact - room.points[i], i});
+        }
+        std::sort(rest.begin(), rest.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (size_t k = 0; k < rest.size() && given < 30; ++k, ++given) room.points[rest[k].second]++;
+    }
     double est = room.est_minutes;
     bool calibration = room.calibration;
     room.clock.start(now);
@@ -1133,7 +1166,18 @@ RoomResult clear_room(Game& g, double now) {
     return res;
 }
 
-RoomResult submit_correction(Game& g, double now, const std::vector<bool>& correct, std::vector<Event>* events) {
+double exam_grade(const Room& room, const std::vector<double>& credit) {
+    double got = 0, all = 0;
+    for (size_t i = 0; i < room.exercises.size(); ++i) {
+        double p = i < room.points.size() ? room.points[i] : 1;
+        all += p;
+        got += p * std::clamp(i < credit.size() ? credit[i] : 0.0, 0.0, 1.0);
+    }
+    return all > 0 ? 30.0 * got / all : 0;
+}
+
+RoomResult submit_correction(Game& g, double now, const std::vector<bool>& correct, std::vector<Event>* events,
+                             const std::vector<double>* credit) {
     RoomResult res;
     Run& r = g.run;
     if (r.phase != Phase::Correction) return res;
@@ -1182,6 +1226,14 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
         res.bonus = minutes * 0.5 * res.correct / n;
     }
     if (room.boss) res.bonus += res.score_gain * 0.25;
+    if (room.exam) { // l'Enigmista: il voto; bocciati niente bonus, promossi a salire col voto
+        std::vector<double> c;
+        for (size_t i = 0; i < room.exercises.size(); ++i)
+            c.push_back(credit && i < credit->size() ? (*credit)[i] : i < correct.size() && correct[i] ? 1.0 : 0.0);
+        res.exam = true;
+        res.grade = exam_grade(room, c);
+        res.bonus = res.grade < kPassGrade ? 0 : res.score_gain * (0.25 + 0.75 * (res.grade - kPassGrade) / (30 - kPassGrade));
+    }
     res.score_gain += res.bonus;
 
     // Velocità personale sugli esercizi
