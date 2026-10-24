@@ -137,6 +137,9 @@ int answered(QuizState& q, const Exercise& e) {
 // Una parte: giusta (1), sbagliata (0) o da autocorreggere (-1). Vero/falso senza risposta e aperte con "non la so" o
 // senza risposta sono sbagliate, e non si cambiano: si autocorreggono solo le aperte a cui si è detto "la so"
 int part_result(QuizState& q, const Exercise& e, size_t i) {
+    // La sfida al Demiurgo si svolge su carta: ogni parte si corregge da sé (GIUSTA / HO SBAGLIATO), quelle non segnate
+    // giuste contano come sbagliate
+    if (app->game.run.final_boss) return q.self[e.id][i] == 1 ? 1 : 0;
     if (e.parts[i].vf) return q.vf[e.id][i] == (e.parts[i].answer ? 1 : 0) ? 1 : 0;
     if (q.know[e.id][i] != 1) return 0;
     return q.self[e.id][i];
@@ -285,9 +288,9 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
         y += ui::sheet(block(qtex, p.q), x, y, w, 19, ui::Sheet::Question, letter) + 12;
         if (p.vf) {
             int& v = q.vf[e.id][i];
-            if (correction) { // al posto dei tasti: la risposta data, e l'esito
+            if (correction) { // al posto dei tasti: la risposta data, e l'esito (non nella sfida al Demiurgo, su carta)
                 bool right = part_result(q, e, i) == 1;
-                y += ui::answer_row(v < 0 ? "" : v ? "Vero" : "Falso", x, y, v < 0 ? -1 : int(right)) + 14;
+                if (!app->game.run.final_boss) y += ui::answer_row(v < 0 ? "" : v ? "Vero" : "Falso", x, y, v < 0 ? -1 : int(right)) + 14;
             } else {
                 if (btn({x, y, 130, 40}, "VERO", true, v == 1 ? col::gold : col::panel_hi, 18)) v = 1;
                 if (btn({x + 140, y, 130, 40}, "FALSO", true, v == 0 ? col::gold : col::panel_hi, 18)) v = 0;
@@ -310,7 +313,7 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
                 }
                 y += 50;
                 if (note) y += ui::text_area({x, y, w, 54}, f, "Nota: risultato, idea, dubbio...", 16) + 12;
-            } else { // al posto dei tasti: la risposta data, e sotto la nota se c'è
+            } else if (!app->game.run.final_boss) { // al posto dei tasti: la risposta data, e sotto la nota se c'è
                 y += ui::answer_row(k == 1 ? "La so" : k == 0 ? "Non la so" : "", x, y) + 10;
                 if (!f.text.empty()) y += ui::note_box(f.text, x, y, w) + 14;
                 else y += 4;
@@ -323,12 +326,13 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
             y += ui::solution_sheet(block(stex, p.s), sx, y, w - 24, 18,
                                     "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""), p.vf ? int(p.answer) : -1,
                                     &orig) + 12;
-            if (!p.vf && q.know[e.id][i] == 1) {
+            bool final = app->game.run.final_boss;
+            if (final || (!p.vf && q.know[e.id][i] == 1)) {
                 int& s = q.self[e.id][i];
-                // Sotto la soluzione: azzeccata o no (solo per chi aveva detto "la so")
-                ui::text("Azzeccata?", sx, y + 10, 18, col::text, true);
-                if (btn({sx + 130, y, 190, 40}, "L'HO AZZECCATA", true, s == 1 ? col::ok : col::panel_hi, 16)) s = 1;
-                if (btn({sx + 330, y, 190, 40}, "NON AZZECCATA", true, s == 0 ? col::bad : col::panel_hi, 16)) s = 0;
+                // Sotto la soluzione: azzeccata o no (per chi aveva detto "la so"; nella sfida al Demiurgo ogni parte)
+                ui::text(final ? "Com'è andata?" : "Azzeccata?", sx, y + 10, 18, col::text, true);
+                if (btn({sx + 150, y, 190, 40}, final ? "GIUSTA" : "L'HO AZZECCATA", true, s == 1 ? col::ok : col::panel_hi, 16)) s = 1;
+                if (btn({sx + 350, y, 190, 40}, final ? "HO SBAGLIATO" : "NON AZZECCATA", true, s == 0 ? col::bad : col::panel_hi, 16)) s = 0;
                 y += 54;
             } else if (!p.vf) { // "non la so" o niente: sbagliata, non c'è niente da autocorreggere
                 ui::text(q.know[e.id][i] == 0 ? "Hai detto \"non la so\": conta come sbagliata" : "Nessuna risposta: conta come sbagliata",
@@ -405,16 +409,19 @@ void draw_answers_overview(QuizState& q, Rectangle area) {
             float px = x + 18;
             if (e->parts.size() > 1) ui::text(std::string(1, char('a' + k)) + ")", px, y + 3, 16, col::dim, true);
             px += 34;
-            ui::text("La tua:", px, y + 3, 16, col::text);
-            px += ui::measure("La tua:", 16).x + 10;
+            bool paper = app->game.run.final_boss; // la sfida al Demiurgo: le risposte sono sul foglio
+            if (!paper) {
+                ui::text("La tua:", px, y + 3, 16, col::text);
+                px += ui::measure("La tua:", 16).x + 10;
+            }
             int r = part_result(q, *e, k);
             if (p.vf) {
                 int v = q.vf[e->id][k];
-                px += pill(v < 0 ? "" : v ? "Vero" : "Falso", px, y, neutral) + 18;
+                if (!paper) px += pill(v < 0 ? "" : v ? "Vero" : "Falso", px, y, neutral) + 18;
                 ui::text("Giusta:", px, y + 3, 16, col::text);
                 px += ui::measure("Giusta:", 16).x + 10;
                 px += pill(p.answer ? "Vero" : "Falso", px, y, Color{232, 222, 250, 255}) + 18;
-            } else {
+            } else if (!paper) {
                 int kn = q.know[e->id][k];
                 px += pill(kn < 0 ? "" : kn ? "La so" : "Non la so", px, y, neutral) + 18;
             }
@@ -507,6 +514,7 @@ void pump_originals() {
 
 ui::SolutionOriginal solution_original(const Exercise& e, size_t part) {
     ui::SolutionOriginal o;
+    o.collapsed = &app->sol_collapsed[e.id + "#" + std::to_string(part)]; // la soluzione si chiude con un clic sulla testata
     // Soluzione scritta dall'AI: un esercizio AGGIUNTO o plasmato dall'Enigmista, o una parte senza soluzione nel materiale
     o.generated = e.crafted || e.generated || (part < e.parts.size() && e.parts[part].generated);
     if (o.generated || !solution_source(e, &o.pdf, &o.first, &o.last)) {
@@ -826,9 +834,10 @@ void draw_quiz_correction(double now) {
         }
         credit.push_back(got);
     }
-    std::string info = pending ? std::to_string(pending) + " esercizi con risposte aperte da valutare" : "Tutto valutato";
-    ui::text_wrapped(info, x, y, w, 17, pending ? col::orange : col::green, 2);
-    y += 30;
+    std::string info = r.final_boss ? "Segna le parti giuste: le altre contano come sbagliate"
+                     : pending      ? std::to_string(pending) + " esercizi con risposte aperte da valutare"
+                                    : "Tutto valutato";
+    y += std::max(30.f, ui::text_wrapped(info, x, y, w, 17, pending ? col::orange : col::green, 2) + 8);
     if (room.kind == RoomKind::Lives && wrong)
         ui::text("Costo: " + std::to_string(wrong * (room.hardcore ? 2 : 1)) + " mezzi cuori", x, y, 17, col::orange), y += 26;
     if (room.exam || r.final_boss) { // il voto, man mano che si corregge: ogni parte azzeccata vale

@@ -148,7 +148,7 @@ void run_test(const std::string& what, double now) {
     } else if (what.rfind("evento:", 0) == 0) {
         ok = place(NodeType::Event, now);
         if (ok) r.event = what.substr(7), r.event_result.clear();
-    } else if (what == "finale" || what == "finale_scadenza" || what == "consegna") {
+    } else if (what == "finale" || what == "finale_scadenza" || what == "consegna" || what == "consegna_da_solo") {
         auto fb = ai::load_final_boss(app->world.dir);
         if (!fb) {
             // La prova vera non è ancora stata evocata: una prova finta con i quesiti d'esame del world (senza
@@ -174,6 +174,11 @@ void run_test(const std::string& what, double now) {
             if (fb->dir.empty()) show_toast("Prova finta, con i quesiti d'esame: quella vera non è ancora stata evocata", 6);
             if (what == "finale_scadenza") // a 10 secondi dalla fine: si sente la sveglia e si passa alla consegna
                 r.room.clock.accumulated += std::max(0.0, r.room.hidden_seconds - 10);
+            if (what == "consegna_da_solo") { // prova finita, corretta da sé: i tasti GIUSTA / HO SBAGLIATO
+                r.room.clock.accumulated += 90 * 60;
+                clear_room(app->game, now);
+                app->self_grade = true;
+            }
             if (what == "consegna") { // prova già finita: si va dritti alla consegna
                 r.room.clock.accumulated += 90 * 60;
                 clear_room(app->game, now);
@@ -327,7 +332,8 @@ void draw_debug_rooms(double now) {
     grid(("Sfida " + fin + " (simulazione d'esame, consegna dell'elaborato)").c_str(),
          {{"La prova", "finale", Color{120, 60, 170, 255}},
           {"Allo scadere del tempo", "finale_scadenza", Color{120, 60, 170, 255}},
-          {"La consegna", "consegna", Color{120, 60, 170, 255}}});
+          {"La consegna", "consegna", Color{120, 60, 170, 255}},
+          {"Corretta da sé", "consegna_da_solo", col::green}});
     grid("Nodi", {{"Mappa del piano", "mappa", col::panel_hi},
                   {"Shop", "shop", col::panel_hi},
                   {"Tesoro", "tesoro", col::panel_hi},

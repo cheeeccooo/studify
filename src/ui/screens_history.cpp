@@ -358,7 +358,9 @@ float draw_evaluation(const HistoryItem& it, float x, float y, float w) {
             }
         }
         if (!it.pending) {
-            y += ui::solution_sheet(ui::plain_math(q[i].value("solution", "")), x + 24, y, w - 24, 17, "SOLUZIONE", vf ? int(truth) : -1) + 8;
+            ui::SolutionOriginal fold; // la soluzione si chiude con un clic sulla testata
+            fold.collapsed = &app->sol_collapsed["storico#" + it.path + "#" + std::to_string(i)];
+            y += ui::solution_sheet(ui::plain_math(q[i].value("solution", "")), x + 24, y, w - 24, 17, "SOLUZIONE", vf ? int(truth) : -1, &fold) + 8;
         }
         y += 18;
     }

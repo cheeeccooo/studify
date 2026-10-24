@@ -1448,8 +1448,10 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     float note_h = note.empty() ? 0 : size + 12;
     float err_h = errata.empty() ? 0 : box_top + inline_box_h(errata) + 12;
     float src_btn = have_src ? pill_h + 14 : 0;
-    float h = pad + head_h + (brief.empty() ? 0 : box_top + brief_h + 14) + label_h + body_h + note_h + err_h + src_btn +
-              (source ? src_h() : 0) + pad;
+    bool folded = orig && orig->collapsed && *orig->collapsed; // chiuso: solo la testata
+    float h = folded ? pad + head_h - 8 + pad - 4
+                     : pad + head_h + (brief.empty() ? 0 : box_top + brief_h + 14) + label_h + body_h + note_h + err_h + src_btn +
+                           (source ? src_h() : 0) + pad;
     float r = std::min(1.f, 2 * 10 / std::max(1.f, std::min(w, h)));
     DrawRectangleRounded({x + 1, y + 4, w, h}, r, 8, Color{0, 0, 0, 90});
     DrawRectangleRounded({x, y, w, h}, r, 8, L.paper);
@@ -1461,6 +1463,21 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     text("Soluzione", tx, hy + (hrow - title) / 2, title, L.accent, true);
     if (vf_answer >= 0)
         pill(vf_answer ? "Vero" : "Falso", tx + measure("Soluzione", title, true).x + 14, hy + (hrow - vf_h) / 2, vf_fs, ans_bg, ans_frame, true);
+    if (orig && orig->collapsed) { // la freccia a destra: un clic sulla testata chiude o riapre il foglio
+        float cx = x + w - 34, cy = hy + hrow / 2, a = 7;
+        if (folded) DrawLineEx({cx - a, cy - a / 2}, {cx, cy + a / 2}, 2.5f, L.accent), DrawLineEx({cx, cy + a / 2}, {cx + a, cy - a / 2}, 2.5f, L.accent);
+        else DrawLineEx({cx - a, cy + a / 2}, {cx, cy - a / 2}, 2.5f, L.accent), DrawLineEx({cx, cy - a / 2}, {cx + a, cy + a / 2}, 2.5f, L.accent);
+        if (folded) text_right("mostra la soluzione", cx - 18, cy - lsize * 0.45f, lsize * 0.9f, soft);
+        Rectangle head{x, y, w, pad + hrow + 4};
+        if (input_enabled() && mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), head)) {
+            set_cursor(MOUSE_CURSOR_POINTING_HAND);
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) *orig->collapsed = !*orig->collapsed;
+        }
+        if (folded) {
+            g_rich = saved;
+            return h;
+        }
+    }
     ty += head_h;
     if (!brief.empty()) {
         ty += box_top;

@@ -316,7 +316,9 @@ void draw_placement(double now) {
             }
         }
         if (s.checked) {
-            y += ui::solution_sheet(ui::plain_math(q.solution), x + 24, y, w - 24, 18, "SOLUZIONE", q.vf ? int(q.answer) : -1) + 8;
+            ui::SolutionOriginal fold; // la soluzione si chiude con un clic sulla testata
+            fold.collapsed = &app->sol_collapsed["valutazione#" + s.topic + "#" + std::to_string(i)];
+            y += ui::solution_sheet(ui::plain_math(q.solution), x + 24, y, w - 24, 18, "SOLUZIONE", q.vf ? int(q.answer) : -1, &fold) + 8;
             if (!q.vf && s.know[i] == 1) { // sotto la soluzione: azzeccata o no (solo per chi aveva detto "la so")
                 bool g = s.marks[i] == 1, b = s.marks[i] == 0;
                 ui::text("Azzeccata?", x + 24, y + 10, 17, col::text, true);

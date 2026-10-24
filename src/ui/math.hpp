@@ -43,6 +43,7 @@ struct SolutionOriginal {
     std::string errata;                 // gli errori del testo originale che la trascrizione segnala
     const std::string* brief = nullptr; // l'In breve scritto sulla trascrizione 1:1 (al posto di quello del blocco)
     std::string status;                 // una riga sotto lo svolgimento (trascrizione in corso, errore)
+    bool* collapsed = nullptr;          // se c'è, un clic sulla testata chiude e riapre il foglio (chiuso: solo la testata)
 };
 float solution_sheet(const std::string& latex, float x, float y, float w, float size, const std::string& header, int vf_answer = -1,
                      const SolutionOriginal* orig = nullptr);

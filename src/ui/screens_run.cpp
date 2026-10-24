@@ -180,10 +180,16 @@ bool room_has_reader(const Room& room) {
     return !pdf.empty() && fs::path(pdf).extension() == ".pdf";
 }
 
-// Il suono della fine di una stanza; la sfida al Demiurgo (o all'Enigmista) ne ha due, uno per la vittoria e uno per
-// la sconfitta, e i coriandoli solo se si vince
+// Il suono della fine di una stanza; la sfida al Demiurgo e l'Enigmista ne hanno due, uno per la vittoria (o la
+// promozione) e uno per la sconfitta, e i coriandoli solo se si vince
 void play_clear_sound() {
     const RoomResult& res = app->last_clear;
+    if (res.exam) { // l'Enigmista: promossi il suono felice e i coriandoli, bocciati quello triste
+        bool pass = res.grade >= kPassGrade - 1e-9;
+        PlaySound(pass ? app->snd.win : app->snd.lose);
+        if (pass) spawn_confetti(160);
+        return;
+    }
     if (!app->game.run.final_boss) {
         PlaySound(app->snd.fanfare);
         spawn_confetti(res.correct * 40 + 40);
