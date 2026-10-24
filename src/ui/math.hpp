@@ -32,7 +32,15 @@ float sheet(const std::string& latex, float x, float y, float w, float size, She
 // Il foglio di una soluzione, ordinato: la risposta del vero/falso in un riquadro grande in alto (vf_answer 1 vero, 0
 // falso; -1: dal testo, "\textbf{Risposta: ...}", se c'è), poi "In breve" (l'idea chiave) in un riquadro a parte, poi
 // lo svolgimento.
-float solution_sheet(const std::string& latex, float x, float y, float w, float size, const std::string& header, int vf_answer = -1);
+// orig: le pagine della soluzione nel PDF del materiale (fisiche, da 1); se ci sono, accanto a "Svolgimento" due
+// tasti AI / Originale scelgono fra la trascrizione e le pagine originali (*show).
+struct SolutionOriginal {
+    std::string pdf;
+    int first = 0, last = 0;
+    bool* show = nullptr;
+};
+float solution_sheet(const std::string& latex, float x, float y, float w, float size, const std::string& header, int vf_answer = -1,
+                     const SolutionOriginal* orig = nullptr);
 
 // Testo con LaTeX: le parole nel font dell'interfaccia, le formule ($...$, \(...\), \[...\], $$...$$, align*...)
 // disegnate da MicroTeX sulla stessa linea di base, e i comandi di testo più comuni (\textbf, \emph, itemize e

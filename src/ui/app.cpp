@@ -823,6 +823,9 @@ int main() {
             if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
         } else if (d == "run" && app->has_run) {
             app->screen = Screen::Run;
+            // STUDIFY_ORIGINAL=1: gli svolgimenti dalle pagine originali
+            if (std::getenv("STUDIFY_ORIGINAL"))
+                for (const auto& id : app->game.run.room.exercises) app->sol_original[id] = true;
             // STUDIFY_THEORY=<argomento>[:full]: la teoria aperta accanto agli esercizi
             if (const char* t = std::getenv("STUDIFY_THEORY")) {
                 std::string v = t;

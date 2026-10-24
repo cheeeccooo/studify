@@ -325,8 +325,10 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
         if (correction) {
             // La soluzione, su un foglio suo, un po' rientrato sotto la domanda
             float sx = x + 24;
+            ui::SolutionOriginal orig = solution_original(e, p.generated);
             y += ui::solution_sheet(block(stex, p.s), sx, y, w - 24, 18,
-                                    "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""), p.vf ? int(p.answer) : -1) + 12;
+                                    "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""), p.vf ? int(p.answer) : -1,
+                                    &orig) + 12;
             if (!p.vf) {
                 int& s = q.self[e.id][i];
                 // Sotto la soluzione: azzeccata o no (chi aveva detto "non la so" parte da non azzeccata)
@@ -374,6 +376,18 @@ void draw_nav(QuizState& q, Rectangle area) {
 } // namespace
 
 std::string exercise_source(const Exercise& e) { return source_title(e); }
+
+ui::SolutionOriginal solution_original(const Exercise& e, bool generated) {
+    ui::SolutionOriginal o;
+    if (generated || e.solution_source.empty() || e.solution_page <= 0) return o;
+    std::string pdf = app->world.resolve(e.solution_source);
+    if (std::filesystem::path(pdf).extension() != ".pdf") return o;
+    o.pdf = pdf;
+    o.first = e.solution_page;
+    o.last = e.solution_end_page > 0 ? e.solution_end_page : e.solution_page;
+    o.show = &app->sol_original[e.id];
+    return o;
+}
 
 std::string exercise_block(const Exercise& e, int i, bool solution) { return block(solution ? solutions_tex(e) : items_tex(e), i); }
 

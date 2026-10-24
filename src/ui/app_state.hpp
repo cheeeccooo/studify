@@ -16,6 +16,7 @@
 #include "core/settings.hpp"
 #include "world/history.hpp"
 #include "ui/audio.hpp"
+#include "ui/math.hpp"
 #include "ui/pdf_view.hpp"
 #include "ui/ui.hpp"
 
@@ -160,7 +161,8 @@ struct App {
     PlacementState placement;
     HistoryState history;
     bool rate_switch_in_hud = false;
-    bool correction_full_told = false; // l'avviso "tempo per correggere finito" è già stato dato // lo switch delle velocità non sta accanto al cartellino della stanza
+    bool correction_full_told = false;
+    std::map<std::string, bool> sol_original; // esercizio -> lo svolgimento si mostra dalle pagine originali // l'avviso "tempo per correggere finito" è già stato dato // lo switch delle velocità non sta accanto al cartellino della stanza
     bool absence_notice = false;
     bool math_demo = false; // STUDIFY_DEMO=math
     // Cosa si stava facendo nella stanza (pagina del PDF, risposte, appunti, autocorrezione): salvato a parte in
@@ -286,6 +288,9 @@ void draw_history(double now);
 std::string exercise_block(const Exercise& e, int i, bool solution);
 // Da dove viene un esercizio (il titolo del suo file nella libreria)
 std::string exercise_source(const Exercise& e);
+// Le pagine originali della soluzione di un esercizio (se nel materiale c'è e non l'ha scritta l'AI), per il tasto
+// AI / Originale dello svolgimento
+ui::SolutionOriginal solution_original(const Exercise& e, bool generated);
 void draw_new_world(double now);
 void draw_world_edit(double now);
 void draw_quick_play(double now);

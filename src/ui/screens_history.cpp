@@ -269,9 +269,9 @@ void verdict(const std::string& s, Color c, float x, float y) {
     ui::verdict_pill(t, x, y, 15, fill);
 }
 
-// La risposta data, in una pillola pastello del colore dell'esito
-float answer_line(const std::string& s, Color c, float x, float y) {
-    ui::verdict_pill(s, x, y, 16, c.r == col::green.r && c.g == col::green.g ? col::ok : col::bad);
+// La risposta data: una pillola neutra (l'esito sta accanto al titolo dell'esercizio)
+float answer_line(const std::string& s, Color, float x, float y) {
+    ui::verdict_pill(s, x, y, 16, Color{214, 208, 200, 255});
     return 40;
 }
 
@@ -295,7 +295,7 @@ float draw_evaluation(const HistoryItem& it, float x, float y, float w) {
                 int a = i < r["answers"].size() ? r["answers"][i].get<int>() : -1;
                 std::string mine = a < 0 ? "Nessuna risposta" : std::string("La tua risposta: ") + (a == 1 ? "VERO" : "FALSO");
                 bool ok = a == (truth ? 1 : 0);
-                y += answer_line(mine + (ok ? "  ·  giusto" : "  ·  sbagliato"), ok ? col::green : col::red, x, y);
+                y += answer_line(mine, ok ? col::green : col::red, x, y);
             } else {
                 int m = i < r["marks"].size() ? r["marks"][i].get<int>() : -1;
                 y += answer_line(m == 1 ? "La tua valutazione: l'hai saputa" : "La tua valutazione: non la sapevi", m == 1 ? col::green : col::red, x, y);
@@ -367,7 +367,7 @@ float draw_room_exercise(const json& x, size_t idx, const HistoryItem& it, float
             int a = at("vf", -1);
             bool right = a == (p.answer ? 1 : 0);
             std::string mine = a < 0 ? "Nessuna risposta" : std::string("La tua risposta: ") + (a == 1 ? "VERO" : "FALSO");
-            y += answer_line(mine + (right ? "  ·  giusto" : "  ·  sbagliato"), right ? col::green : col::red, px, y);
+            y += answer_line(mine, right ? col::green : col::red, px, y);
         } else if (!p.vf && x.contains("self")) {
             int s = at("self", -1);
             y += answer_line(s == 1 ? "La tua valutazione: giusta" : s == 0 ? "La tua valutazione: sbagliata" : "Non valutata",
@@ -377,8 +377,9 @@ float draw_room_exercise(const json& x, size_t idx, const HistoryItem& it, float
         if (j < notes.size() && notes[j].is_string() && !notes[j].get<std::string>().empty())
             y += ui::text_wrapped("Il tuo appunto: " + notes[j].get<std::string>(), px, y, w, 15, col::dim) + 6;
         y += 4;
+        ui::SolutionOriginal orig = solution_original(*e, p.generated);
         y += ui::solution_sheet(exercise_block(*e, p.s, true), px + 24, y, w - 24, 17,
-                                "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""), p.vf ? int(p.answer) : -1) + 12;
+                                "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""), p.vf ? int(p.answer) : -1, &orig) + 12;
     }
     return y + 16;
 }
