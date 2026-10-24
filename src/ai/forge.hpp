@@ -42,6 +42,17 @@ FigureResult generate_figure(const std::string& root, const std::string& world_d
                              const std::string& exercise_id, const std::string& source_pdf, int page, const float bbox[4],
                              const std::string& description);
 
+// La soluzione originale di un esercizio trascritta 1:1 in LaTeX (per il tasto Originale dello svolgimento), una per
+// parte. Resta in <world>/items/originali/<id>.json. Bloccante: va chiamata in un thread.
+struct OriginalResult {
+    std::vector<std::string> parts;
+    std::string error;
+};
+std::optional<std::vector<std::string>> load_original(const std::string& world_dir, const std::string& exercise_id);
+OriginalResult transcribe_original(const std::string& root, const std::string& world_dir, const Settings& settings, bool quick,
+                                   const std::string& exercise_id, const std::string& label, const std::vector<std::string>& part_texts,
+                                   const std::string& solution_pdf, int first_page, int last_page);
+
 // Corregge l'elaborato del boss finale (foto o PDF caricati dallo studente) e dà il voto in trentesimi.
 // Bloccante: va chiamata in un thread. I file vengono copiati in <world>/boss/consegne/<data>/.
 struct GradeResult {

@@ -377,7 +377,7 @@ float draw_room_exercise(const json& x, size_t idx, const HistoryItem& it, float
         if (j < notes.size() && notes[j].is_string() && !notes[j].get<std::string>().empty())
             y += ui::text_wrapped("Il tuo appunto: " + notes[j].get<std::string>(), px, y, w, 15, col::dim) + 6;
         y += 4;
-        ui::SolutionOriginal orig = solution_original(*e, p.generated);
+        ui::SolutionOriginal orig = solution_original(*e, j);
         y += ui::solution_sheet(exercise_block(*e, p.s, true), px + 24, y, w - 24, 17,
                                 "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""), p.vf ? int(p.answer) : -1, &orig) + 12;
     }

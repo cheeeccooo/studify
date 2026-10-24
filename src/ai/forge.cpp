@@ -487,6 +487,60 @@ void BossForge::run_gaps() {
     }
 }
 
+std::optional<std::vector<std::string>> load_original(const std::string& world_dir, const std::string& exercise_id) {
+    fs::path p = fs::path(world_dir) / "items" / "originali" / (exercise_id + ".json");
+    if (!fs::exists(p)) return std::nullopt;
+    try {
+        return json::parse(read_text(p)).value("parts", std::vector<std::string>{});
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+OriginalResult transcribe_original(const std::string& root, const std::string& world_dir, const Settings& settings, bool quick,
+                                   const std::string& exercise_id, const std::string& label, const std::vector<std::string>& part_texts,
+                                   const std::string& solution_pdf, int first_page, int last_page) {
+    OriginalResult res;
+    if (auto cached = load_original(world_dir, exercise_id)) {
+        res.parts = *cached;
+        return res;
+    }
+    try {
+        fs::path dir = fs::path(world_dir) / "items" / "originali";
+        fs::create_directories(dir);
+        auto schemas = json::parse(read_text(fs::path(root) / "data" / "demiurge" / "schemas.json"));
+        std::string parts;
+        for (size_t i = 0; i < part_texts.size(); ++i) parts += std::string(1, char('a' + i)) + ") " + part_texts[i] + "\n";
+        AgentCall call;
+        call.tag = "originale_" + exercise_id;
+        call.prompt = fill(read_text(fs::path(root) / "data" / "demiurge" / "original.md"),
+                           {{"AGENT", quick ? "l'Enigmista" : "il Demiurgo"}, {"LABEL", label}, {"PARTS", parts},
+                            {"PDF", solution_pdf},
+                            {"PAGES", std::to_string(first_page) + (last_page > first_page ? "-" + std::to_string(last_page) : "")},
+                            {"N", std::to_string(part_texts.size())}});
+        call.schema = schemas.at("original");
+        call.model = settings.model_bulk;
+        call.read_dirs = {world_dir};
+        call.work_dir = dir.string();
+        call.timeout_seconds = 10 * 60;
+        AgentResult r = run_agent(settings.claude_command, call, nullptr);
+        if (r.limited) {
+            res.error = "Limite di Claude raggiunto: riprova dopo il reset";
+            return res;
+        }
+        if (!r.ok) {
+            res.error = r.error.empty() ? "La trascrizione non è riuscita" : r.error;
+            return res;
+        }
+        res.parts = r.output.value("parts", std::vector<std::string>{});
+        res.parts.resize(part_texts.size());
+        write_text(dir / (exercise_id + ".json"), json{{"parts", res.parts}}.dump(1));
+    } catch (const std::exception& e) {
+        res.error = e.what();
+    }
+    return res;
+}
+
 FigureResult generate_figure(const std::string& root, const std::string& world_dir, const Settings& settings, bool quick,
                              const std::string& exercise_id, const std::string& source_pdf, int page, const float bbox[4],
                              const std::string& description) {

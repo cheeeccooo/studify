@@ -32,12 +32,16 @@ float sheet(const std::string& latex, float x, float y, float w, float size, She
 // Il foglio di una soluzione, ordinato: la risposta del vero/falso in un riquadro grande in alto (vf_answer 1 vero, 0
 // falso; -1: dal testo, "\textbf{Risposta: ...}", se c'è), poi "In breve" (l'idea chiave) in un riquadro a parte, poi
 // lo svolgimento.
-// orig: le pagine della soluzione nel PDF del materiale (fisiche, da 1); se ci sono, accanto a "Svolgimento" due
-// tasti AI / Originale scelgono fra la trascrizione e le pagine originali (*show).
+// orig: accanto a "Svolgimento" il flag AI (soluzione scritta dall'AI), o i tasti AI / Originale: Originale mostra la
+// trascrizione 1:1 della soluzione del materiale e, in fondo, "Vedi fonte" apre le sue pagine del PDF.
 struct SolutionOriginal {
-    std::string pdf;
+    std::string pdf;                    // la fonte: le pagine della soluzione nel PDF del materiale
     int first = 0, last = 0;
-    bool* show = nullptr;
+    bool generated = false;             // soluzione scritta dall'AI (non c'era): solo il flag AI
+    bool* show = nullptr;               // Originale scelto
+    bool* show_source = nullptr;        // la fonte (le pagine del PDF) aperta
+    const std::string* original = nullptr; // la trascrizione 1:1 dell'originale di questa parte, se pronta
+    std::string status;                 // se non è pronta: a che punto è (o l'errore)
 };
 float solution_sheet(const std::string& latex, float x, float y, float w, float size, const std::string& header, int vf_answer = -1,
                      const SolutionOriginal* orig = nullptr);

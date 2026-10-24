@@ -1095,5 +1095,20 @@
    "notes"
   ],
   "additionalProperties": false
+ },
+ "original": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "parts"
+  ],
+  "properties": {
+   "parts": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   }
+  }
  }
 }

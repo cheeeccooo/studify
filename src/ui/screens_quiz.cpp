@@ -229,6 +229,8 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     std::string qtex = items_tex(e), stex = solutions_tex(e);
     float pad = 22, x = area.x + pad, w = area.width - 2 * pad - 14;
     float hover_scroll = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area) ? GetMouseWheelMove() : 0;
+    if (static bool once = false; !once && q.content_h > 0 && std::getenv("STUDIFY_QSCROLL")) // per le prove
+        once = true, q.scroll = float(std::atof(std::getenv("STUDIFY_QSCROLL")));
     q.scroll = std::clamp(q.scroll - hover_scroll * 50, 0.f, std::max(0.f, q.content_h - area.height + 40));
 
     ui::clip_begin(int(area.x), int(area.y + 2), int(area.width), int(area.height - 4));
@@ -325,7 +327,7 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
         if (correction) {
             // La soluzione, su un foglio suo, un po' rientrato sotto la domanda
             float sx = x + 24;
-            ui::SolutionOriginal orig = solution_original(e, p.generated);
+            ui::SolutionOriginal orig = solution_original(e, i);
             y += ui::solution_sheet(block(stex, p.s), sx, y, w - 24, 18,
                                     "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""), p.vf ? int(p.answer) : -1,
                                     &orig) + 12;
@@ -377,15 +379,56 @@ void draw_nav(QuizState& q, Rectangle area) {
 
 std::string exercise_source(const Exercise& e) { return source_title(e); }
 
-ui::SolutionOriginal solution_original(const Exercise& e, bool generated) {
+ui::SolutionOriginal solution_original(const Exercise& e, size_t part) {
     ui::SolutionOriginal o;
-    if (generated || e.solution_source.empty() || e.solution_page <= 0) return o;
+    o.generated = part < e.parts.size() && e.parts[part].generated;
+    if (o.generated || e.solution_source.empty() || e.solution_page <= 0) return o;
     std::string pdf = app->world.resolve(e.solution_source);
     if (std::filesystem::path(pdf).extension() != ".pdf") return o;
     o.pdf = pdf;
     o.first = e.solution_page;
     o.last = e.solution_end_page > 0 ? e.solution_end_page : e.solution_page;
     o.show = &app->sol_original[e.id];
+    o.show_source = &app->sol_source[e.id];
+    if (!*o.show) return o;
+    // La trascrizione 1:1: dal disco, o la si chiede (una alla volta) la prima volta che si apre l'originale
+    if (app->original_job.valid() && app->original_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        ai::OriginalResult r = app->original_job.get();
+        if (r.error.empty()) app->originals[app->original_job_ex] = r.parts;
+        else app->original_error[app->original_job_ex] = r.error;
+        app->original_job_ex.clear();
+    }
+    if (!app->originals.count(e.id))
+        if (auto cached = ai::load_original(app->world.dir, e.id)) app->originals[e.id] = *cached;
+    auto it = app->originals.find(e.id);
+    if (it != app->originals.end()) {
+        if (part < it->second.size()) o.original = &it->second[part];
+        else o.status = "Nel testo questa parte non ha una soluzione.";
+        return o;
+    }
+    if (auto err = app->original_error.find(e.id); err != app->original_error.end()) {
+        o.status = "Trascrizione non riuscita: " + err->second;
+        return o;
+    }
+    if (!app->original_job.valid()) {
+        if (app->claude_version.empty()) {
+            o.status = "Serve Claude Code per trascrivere l'originale: intanto c'è la fonte.";
+            return o;
+        }
+        std::vector<std::string> texts;
+        for (const auto& p : e.parts) texts.push_back(exercise_block(e, p.q, false));
+        std::string root = app->root, dir = app->world.dir, id = e.id, label = e.label;
+        Settings settings = app->settings;
+        bool quick = app->world.quick;
+        int first = o.first, last = o.last;
+        app->original_job_ex = id;
+        app->original_job = std::async(std::launch::async, [=] {
+            return ai::transcribe_original(root, dir, settings, quick, id, label, texts, pdf, first, last);
+        });
+    }
+    o.status = app->original_job_ex == e.id ? std::string(app->world.quick ? "L'Enigmista" : "Il Demiurgo") +
+                                                   " trascrive la soluzione originale (circa un minuto)..."
+                                             : "In coda: un'altra trascrizione è in corso.";
     return o;
 }
 
