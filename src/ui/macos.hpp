@@ -12,5 +12,7 @@ std::vector<std::string> pick_paths(void* window, bool folder, bool exam);
 // Lo schermo intero di macOS: l'app su un desktop suo, tra cui si passa scorrendo con le dita (Mission Control).
 // off: torna in finestra.
 void fullscreen(void* window, bool on);
+// Se la finestra è a schermo intero adesso (anche entrata o uscita con il tasto verde)
+bool is_fullscreen(void* window);
 
 } // namespace sapp::macos

@@ -587,11 +587,41 @@ std::future<std::vector<std::string>> open_picker(bool folder, bool exam, std::s
 }
 
 void set_fullscreen(bool on) {
+    app->fullscreen_pending_until = GetTime() + 3; // l'animazione di macOS dura un attimo: fino ad allora lo stato è quello di prima
 #ifdef __APPLE__
     macos::fullscreen(GetWindowHandle(), on); // lo schermo intero di macOS: un desktop suo, si cambia scorrendo
 #else
     if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) != on) ToggleBorderlessWindowed();
 #endif
+}
+
+bool fullscreen_now() {
+#ifdef __APPLE__
+    return macos::is_fullscreen(GetWindowHandle());
+#else
+    return IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE);
+#endif
+}
+
+void fullscreen_sync() {
+#ifndef __APPLE__
+    // Su Windows e Linux il tasto per lo schermo intero è F11 (su macOS il tasto verde della finestra)
+    if (IsKeyPressed(KEY_F11)) {
+        app->settings.fullscreen = !app->settings.fullscreen;
+        set_fullscreen(app->settings.fullscreen);
+        save_settings_now();
+        return;
+    }
+#endif
+    if (app->picker_left_fullscreen) return; // tolto apposta per la finestra dei file: torna da solo
+    bool now = fullscreen_now();
+    if (now == app->settings.fullscreen) {
+        app->fullscreen_pending_until = 0;
+        return;
+    }
+    if (GetTime() < app->fullscreen_pending_until) return;
+    app->settings.fullscreen = now; // cambiato da fuori (il tasto verde): l'impostazione lo segue
+    save_settings_now();
 }
 
 void picker_watch(bool closing) {

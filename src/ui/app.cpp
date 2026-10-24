@@ -906,6 +906,7 @@ int main() {
         ui::begin_frame();
         pump_originals(); // le trascrizioni 1:1 delle soluzioni in coda vanno avanti anche fuori dalle stanze
         picker_watch(false); // le finestre per scegliere i file: lo schermo intero e la consegna
+        fullscreen_sync();   // il tasto verde (o F11) e l'impostazione restano d'accordo
         if (claude_check.valid() && claude_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             app->claude_version = claude_check.get();
         if (pdf_check.valid() && pdf_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)

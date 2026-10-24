@@ -215,6 +215,7 @@ struct App {
     std::shared_ptr<std::atomic<bool>> exam_picker_cancel; // chiude la finestra se si esce dalla consegna o dall'app
     std::shared_ptr<std::atomic<bool>> picker_cancel;      // la finestra del materiale: si chiude con l'app
     bool picker_left_fullscreen = false;                   // lo schermo intero tolto per la finestra, da rimettere
+    double fullscreen_pending_until = 0;                   // schermo intero chiesto: la transizione non è ancora finita
     std::string node_text; // esito dell'ultima azione in un evento o in sala giochi
     std::string node_loot;
     ui::PdfView lib_view;      // libreria del world
@@ -342,6 +343,8 @@ std::future<std::vector<std::string>> open_picker(bool folder, bool exam, std::s
 void picker_watch(bool closing);
 // Lo schermo intero: su macOS quello di sistema (un desktop suo, si passa scorrendo con le dita), altrove senza bordi
 void set_fullscreen(bool on);
+// Ogni frame: l'impostazione segue lo schermo intero vero (il tasto verde su macOS, F11 altrove lo cambiano)
+void fullscreen_sync();
 float draw_exam_solutions(float x, float y, float w); // prova finta del boss finale: le soluzioni nell'app
 std::pair<std::string, std::string> write_exam_tex(const std::string& dir); // prova finta: testo e soluzioni per chi corregge // boss finale senza prova scritta: i testi degli esercizi, ritorna l'altezza
 float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza

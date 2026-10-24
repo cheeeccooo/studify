@@ -42,4 +42,9 @@ void fullscreen(void* window, bool on) {
     });
 }
 
+bool is_fullscreen(void* window) {
+    NSWindow* win = (__bridge NSWindow*)window;
+    return win && (win.styleMask & NSWindowStyleMaskFullScreen) != 0;
+}
+
 } // namespace sapp::macos
