@@ -294,15 +294,15 @@ void draw_placement(double now) {
             if (btn({x + 140, y, 130, 40}, "FALSO", !s.checked, vf ? col::blue : col::panel_hi, 17)) s.answers[i] = 0;
             if (s.checked) {
                 bool ok = s.answers[i] == (q.answer ? 1 : 0);
-                ui::text(s.answers[i] < 0 ? "NESSUNA RISPOSTA" : ok ? "GIUSTO" : "SBAGLIATO", x + 290, y + 10, 17, ok ? col::green : col::red, true);
+                ui::verdict_pill(s.answers[i] < 0 ? "Nessuna risposta" : ok ? "Giusto" : "Sbagliato", x + 290, y + 6, 17, ok ? col::ok : col::bad);
             }
             y += 50;
         } else {
             int& k = s.know[i];
             int& note = s.note_on[i];
             if (!s.checked) { // si risponde sul quaderno: qui la so / non la so, e volendo una nota
-                if (btn({x, y, 150, 40}, "LA SO", true, k == 1 ? col::green : col::panel_hi, 17)) k = k == 1 ? -1 : 1;
-                if (btn({x + 160, y, 170, 40}, "NON LA SO", true, k == 0 ? col::red : col::panel_hi, 17)) k = k == 0 ? -1 : 0;
+                if (btn({x, y, 150, 40}, "LA SO", true, k == 1 ? col::ok : col::panel_hi, 17)) k = k == 1 ? -1 : 1;
+                if (btn({x + 160, y, 170, 40}, "NON LA SO", true, k == 0 ? col::bad : col::panel_hi, 17)) k = k == 0 ? -1 : 0;
                 if (btn({x + 340, y, 200, 40}, note ? "TOGLI NOTA" : "AGGIUNGI NOTA", true, note ? col::blue : col::panel_hi, 16)) {
                     note = !note;
                     if (!note) s.notes[i].text.clear();
@@ -318,8 +318,8 @@ void draw_placement(double now) {
             if (!q.vf) { // sotto la soluzione: azzeccata o no
                 bool g = s.marks[i] == 1, b = s.marks[i] == 0;
                 ui::text("Azzeccata?", x + 24, y + 10, 17, col::text, true);
-                if (btn({x + 144, y, 190, 38}, "L'HO AZZECCATA", true, g ? col::green : col::panel_hi, 15)) s.marks[i] = 1;
-                if (btn({x + 344, y, 190, 38}, "NON AZZECCATA", true, b ? col::red : col::panel_hi, 15)) s.marks[i] = 0;
+                if (btn({x + 144, y, 190, 38}, "L'HO AZZECCATA", true, g ? col::ok : col::panel_hi, 15)) s.marks[i] = 1;
+                if (btn({x + 344, y, 190, 38}, "NON AZZECCATA", true, b ? col::bad : col::panel_hi, 15)) s.marks[i] = 0;
                 if (s.know[i] >= 0) ui::text(s.know[i] == 1 ? "avevi detto: la so" : "avevi detto: non la so", x + 550, y + 11, 15, col::dim);
                 y += 48;
             }

@@ -286,20 +286,15 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
             int& v = q.vf[e.id][i];
             bool right = correction && part_result(q, e, i) == 1;
             auto vf_btn = [&](float bx, const char* label, int value) {
-                Color c = v == value ? (correction ? (right ? col::green : col::red) : col::gold) : col::panel_hi;
+                Color c = v == value ? (correction ? (right ? col::ok : col::bad) : col::gold) : col::panel_hi;
                 if (btn({bx, y, 130, 40}, label, !correction, c, 18)) v = value;
                 if (correction && v == value) DrawRectangleRoundedLinesEx({bx, y, 130, 40}, 0.25f, 8, 3, col::text);
             };
             vf_btn(x, "VERO", 1);
             vf_btn(x + 140, "FALSO", 0);
             if (correction) {
-                std::string verdict = v < 0 ? "NESSUNA RISPOSTA" : right ? "GIUSTO" : "SBAGLIATO";
-                Color vc = right ? col::green : col::red;
-                Vector2 m = ui::measure(verdict, 19, true);
-                Rectangle vb{x + 286, y, m.x + 32, 40};
-                DrawRectangleRounded(vb, 0.3f, 8, Fade(vc, 0.18f));
-                DrawRectangleRoundedLinesEx(vb, 0.3f, 8, 3, vc);
-                ui::text(verdict, vb.x + 16, vb.y + 10, 19, vc, true);
+                std::string verdict = v < 0 ? "Nessuna risposta" : right ? "Giusto" : "Sbagliato";
+                ui::verdict_pill(verdict, x + 286, y + 6, 17, right ? col::ok : col::bad);
             }
             y += 54;
         } else {
@@ -311,8 +306,8 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
                 // Larghi 150/170/200, o in proporzione se il pannello è stretto (teoria aperta accanto)
                 float k1 = std::min(150.f, w * 0.27f), k2 = std::min(170.f, w * 0.31f), k3 = std::min(200.f, w * 0.36f);
                 float fs = k3 < 180 ? 14.f : 16.f;
-                if (btn({x, y, k1, 40}, "LA SO", true, k == 1 ? col::green : col::panel_hi, fs + 1)) k = k == 1 ? -1 : 1;
-                if (btn({x + k1 + 10, y, k2, 40}, "NON LA SO", true, k == 0 ? col::red : col::panel_hi, fs + 1)) k = k == 0 ? -1 : 0;
+                if (btn({x, y, k1, 40}, "LA SO", true, k == 1 ? col::ok : col::panel_hi, fs + 1)) k = k == 1 ? -1 : 1;
+                if (btn({x + k1 + 10, y, k2, 40}, "NON LA SO", true, k == 0 ? col::bad : col::panel_hi, fs + 1)) k = k == 0 ? -1 : 0;
                 if (btn({x + k1 + k2 + 20, y, k3, 40}, note ? "TOGLI NOTA" : "AGGIUNGI NOTA", true, note ? col::blue : col::panel_hi, fs)) {
                     note = !note;
                     if (!note) f.text.clear();
@@ -336,8 +331,8 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
                 int& s = q.self[e.id][i];
                 // Sotto la soluzione: azzeccata o no (chi aveva detto "non la so" parte da non azzeccata)
                 ui::text("Azzeccata?", sx, y + 10, 18, col::text, true);
-                if (btn({sx + 130, y, 190, 40}, "L'HO AZZECCATA", true, s == 1 ? col::green : col::panel_hi, 16)) s = 1;
-                if (btn({sx + 330, y, 190, 40}, "NON AZZECCATA", true, s == 0 ? col::red : col::panel_hi, 16)) s = 0;
+                if (btn({sx + 130, y, 190, 40}, "L'HO AZZECCATA", true, s == 1 ? col::ok : col::panel_hi, 16)) s = 1;
+                if (btn({sx + 330, y, 190, 40}, "NON AZZECCATA", true, s == 0 ? col::bad : col::panel_hi, 16)) s = 0;
                 int k = q.know[e.id][i];
                 if (k >= 0) ui::text(k == 1 ? "avevi detto: la so" : "avevi detto: non la so", sx + 536, y + 12, 15, col::dim);
                 y += 54;

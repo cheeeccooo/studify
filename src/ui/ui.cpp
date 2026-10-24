@@ -278,6 +278,14 @@ void scrollbar(Rectangle track, float& scroll, float content, float view) {
     DrawRectangleRounded({track.x - grow, ty, track.width + 2 * grow, th}, 1, 6, Fade(col::text, active ? 0.7f : 0.35f));
 }
 
+float verdict_pill(const std::string& s, float x, float y, float size, Color fill) {
+    Vector2 m = measure(s, size, true);
+    Rectangle r{x, y, m.x + 2 * size * 0.75f, m.y + size * 0.7f};
+    DrawRectangleRounded(r, 0.5f, 8, fill);
+    text(s, r.x + size * 0.75f, r.y + size * 0.35f, size, col::ink, true);
+    return r.width;
+}
+
 void draw_check(float cx, float cy, float size, Color c) {
     float t = std::max(2.f, size * 0.16f), s = size / 2;
     Vector2 a{cx - s * 0.85f, cy + s * 0.05f}, b{cx - s * 0.25f, cy + s * 0.65f}, d{cx + s * 0.9f, cy - s * 0.7f};

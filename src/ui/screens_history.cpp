@@ -1,6 +1,7 @@
 // Lo storico del world: valutazioni (anche quelle da fare), stanze di esercizi ed esami fatti, da rivedere sui fogli
 // come quando li si è fatti, o da togliere. Togliere una scheda non tocca progressi e tempo studiato.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <ctime>
 #include <filesystem>
@@ -254,20 +255,23 @@ void remove_item(const HistoryItem& it) {
 
 // --- Dettaglio
 
-// Un riquadro con l'esito, come nella stanza
+// L'esito, come nella stanza: pillola pastello
 void verdict(const std::string& s, Color c, float x, float y) {
-    Vector2 m = ui::measure(s, 15, true);
-    DrawRectangleRounded({x, y, m.x + 20, 26}, 0.4f, 6, Fade(c, 0.2f));
-    ui::text(s, x + 10, y + 5, 15, c, true);
+    Color fill = c.r == col::green.r && c.g == col::green.g ? col::ok : c.r == col::red.r && c.g == col::red.g ? col::bad : col::panel_hi;
+    if (fill.r == col::panel_hi.r) {
+        Vector2 m = ui::measure(s, 15, true);
+        DrawRectangleRounded({x, y, m.x + 20, 26}, 0.5f, 6, fill);
+        ui::text(s, x + 10, y + 5, 15, col::dim, true);
+        return;
+    }
+    std::string t = s;
+    for (size_t i = 1; i < t.size(); ++i) t[i] = char(std::tolower(static_cast<unsigned char>(t[i])));
+    ui::verdict_pill(t, x, y, 15, fill);
 }
 
-// La risposta data, in un riquadro del colore dell'esito
+// La risposta data, in una pillola pastello del colore dell'esito
 float answer_line(const std::string& s, Color c, float x, float y) {
-    Vector2 m = ui::measure(s, 16, true);
-    Rectangle r{x, y, m.x + 28, 32};
-    DrawRectangleRounded(r, 0.3f, 6, Fade(c, 0.16f));
-    DrawRectangleRoundedLinesEx(r, 0.3f, 6, 1.5f, Fade(c, 0.7f));
-    ui::text(s, x + 14, y + 7, 16, c, true);
+    ui::verdict_pill(s, x, y, 16, c.r == col::green.r && c.g == col::green.g ? col::ok : col::bad);
     return 40;
 }
 

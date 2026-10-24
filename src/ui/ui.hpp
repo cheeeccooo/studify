@@ -20,6 +20,10 @@ inline constexpr Color green{96, 196, 112, 255};
 inline constexpr Color orange{236, 140, 50, 255};
 inline constexpr Color blue{84, 150, 220, 255};
 inline constexpr Color purple{168, 104, 220, 255};
+// Esiti (giusto, sbagliato) in tinte pastello, come le box di styles.sty: testo scuro sopra
+inline constexpr Color ok{164, 225, 174, 255};
+inline constexpr Color bad{240, 167, 171, 255};
+inline constexpr Color ink{30, 28, 32, 255};
 } // namespace col
 
 // Usa il font incluso in assets/fonts; se manca, un font di sistema.
@@ -83,6 +87,8 @@ void end_frame();
 // presa è più larga del tratto disegnato). content: altezza del contenuto; view: quanta se ne vede (scroll va da 0 a
 // content - view). Niente se tutto si vede.
 void scrollbar(Rectangle track, float& scroll, float content, float view);
+// Una pillola d'esito: fondo pastello (col::ok, col::bad o altro), testo scuro. Ritorna la larghezza.
+float verdict_pill(const std::string& s, float x, float y, float size, Color fill);
 // Spunta e croce disegnate (il font non ha ✓ e ✗), centrate in (cx, cy), alte size
 void draw_check(float cx, float cy, float size, Color c);
 void draw_cross(float cx, float cy, float size, Color c);

@@ -700,10 +700,18 @@ struct Placed {
     float x, w;
     MathSize m; // per le formule
 };
+// Stile delle formule a sé dentro un foglio: incorniciate come le eqbox di styles.sty (le imposta solution_sheet)
+struct RichStyle {
+    bool eqbox = false;
+    Color fill{255, 255, 255, 255}, frame{183, 194, 227, 255};
+};
+RichStyle g_rich;
+
 struct Line {
     std::vector<Placed> items;
     float ascent = 0, descent = 0, gap_before = 0;
     bool display = false;
+    bool boxed = false; // formula a sé in una eqbox
     float indent = 0;
     std::string label; // etichetta di un elemento d'elenco
 };
@@ -818,6 +826,7 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
             MathSize m = math_size(t.text, msize, true);
             float w = m.ok ? m.width : measure(t.text, size).x;
             lines.back().display = true;
+            lines.back().boxed = g_rich.eqbox;
             lines.back().items.push_back({&t, 0, w, m});
             new_line(size * 0.3f);
             break;
@@ -869,10 +878,18 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
                 L.ascent = std::max(L.ascent, p.m.ascent);
                 L.descent = std::max(L.descent, p.m.height - p.m.ascent);
             }
+        const float eqpad = size * 0.55f;
+        if (L.boxed) L.ascent += eqpad, L.descent += eqpad;
         if (shown > 0) h += L.gap_before + line_gap;
         float base = y + h + L.ascent;
         if (draw) {
             float lx = x + L.indent;
+            if (L.boxed) { // eqbox: fondo bianco, cornice sottile, angoli appena arrotondati
+                Rectangle b{lx, base - L.ascent, width - L.indent, L.ascent + L.descent};
+                float rr = std::min(1.f, 2 * 5 / std::max(1.f, std::min(b.width, b.height)));
+                DrawRectangleRounded(b, rr, 8, g_rich.fill);
+                DrawRectangleRoundedLinesEx(b, rr, 8, 1.2f, g_rich.frame);
+            }
             if (!L.label.empty()) text(L.label, lx - measure(L.label, size).x - size * 0.4f, base - text_base, size, c);
             for (const auto& p : L.items) {
                 const Token& t = *p.tok;
@@ -953,6 +970,32 @@ void trim(std::string& s) {
 }
 } // namespace
 
+// Un a capo dopo ogni frase: ". " seguito da una maiuscola, fuori dalle formule e dagli ambienti
+std::string sentence_breaks(const std::string& in) {
+    std::string out;
+    int math = 0, env = 0;
+    for (size_t i = 0; i < in.size(); ++i) {
+        char c = in[i];
+        if (c == '\\' && i + 1 < in.size()) {
+            if (in.compare(i, 7, "\\begin{") == 0) env++;
+            else if (in.compare(i, 5, "\\end{") == 0) env = std::max(0, env - 1);
+            else if (in[i + 1] == '[' || in[i + 1] == '(') math++;
+            else if (in[i + 1] == ']' || in[i + 1] == ')') math = std::max(0, math - 1);
+            out += c;
+            out += in[++i];
+            continue;
+        }
+        if (c == '$') math = math ? 0 : 1;
+        out += c;
+        if (c == '.' && !math && !env && i + 2 < in.size() && in[i + 1] == ' ') {
+            unsigned char n = static_cast<unsigned char>(in[i + 2]);
+            bool upper = std::isupper(n) || n == 0xC3; // anche È, À... (UTF-8)
+            if (upper) out += "\\\\";
+        }
+    }
+    return out;
+}
+
 float solution_sheet(const std::string& latex_in, float x, float y, float w, float size, const std::string& header, int vf_answer) {
     std::string s = latex_in;
     // "Soluzione scritta dal Demiurgo (AGGIUNTO)": lo dice già l'intestazione
@@ -991,49 +1034,56 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
             trim(brief);
         }
     }
-    const SheetLook L = look(Sheet::Solution);
-    const float padx = 22, pady = 16, inner = w - 2 * padx - 4;
-    const Color good{24, 120, 60, 255}, bad{170, 40, 36, 255};
-    float head_h = header.empty() ? 0 : size * 0.8f + 14;
-    float ans_h = vf_answer >= 0 ? size * 1.9f + 12 : 0;
-    float brief_text = brief.empty() ? 0 : rich_text(brief, 0, 0, inner - 28, size * 0.95f, L.ink, 0, false);
-    float brief_h = brief.empty() ? 0 : brief_text + size * 0.8f + 34;
-    float main_label = (!brief.empty() || vf_answer >= 0) && !s.empty() ? size * 0.75f + 10 : 0;
-    float main_h = s.empty() ? 0 : rich_text(s, 0, 0, inner, size, L.ink, 0, false);
-    float h = pady + head_h + ans_h + brief_h + main_label + main_h + pady;
-    float r = std::min(1.f, 2 * 10 / std::max(1.f, std::min(w, h)));
-    DrawRectangleRounded({x + 1, y + 4, w, h}, r, 8, Color{0, 0, 0, 90});
-    DrawRectangleRounded({x, y, w, h}, r, 8, L.paper);
-    DrawRectangleRoundedLinesEx({x, y, w, h}, r, 8, 1.5f, L.edge);
-    DrawRectangleRounded({x + 6, y + 10, 4, h - 20}, 1, 4, L.accent);
-    float tx = x + padx + 4, ty = y + pady;
-    if (!header.empty()) {
-        text(header, tx, ty - 2, size * 0.8f, L.accent, true);
-        ty += head_h;
+    // Ogni frase su una riga sua: più facile da seguire e da ritrovare
+    s = sentence_breaks(s);
+    brief = sentence_breaks(brief);
+    // Colori di styles.sty (palette classic): la soluzione come una box "lemma" (azzurro), l'idea chiave come
+    // un'osservazione (giallo tenue), le formule a sé in eqbox bianche
+    const Color sol_bg{243, 245, 254, 255}, sol_frame{183, 194, 227, 255}, sol_pill{177, 193, 224, 255};
+    const Color rem_bg{254, 254, 228, 255}, rem_frame{231, 220, 130, 255};
+    const Color ans_bg{245, 239, 254, 255}, ans_frame{190, 169, 231, 255};
+    const Color ink{30, 32, 40, 255};
+    const float pad = 18, inner = w - 2 * pad, lsize = size * 0.78f;
+    auto pill_w = [&](const std::string& t, bool bold) { return measure(t, lsize, bold).x + 20; };
+    const float pill_h = lsize + 12;
+    auto pill = [&](const std::string& t, float px, float py, Color fill, Color frame, bool bold) {
+        float pw = pill_w(t, bold);
+        DrawRectangleRounded({px, py, pw, pill_h}, 0.45f, 8, fill);
+        DrawRectangleRoundedLinesEx({px, py, pw, pill_h}, 0.45f, 8, 1.f, frame);
+        text(t, px + 10, py + 6, lsize, ink, bold);
+        return pw;
+    };
+    RichStyle saved = g_rich;
+    g_rich.eqbox = true;
+    g_rich.fill = Color{255, 255, 255, 255};
+    g_rich.frame = sol_frame;
+    float brief_text = brief.empty() ? 0 : rich_text(brief, 0, 0, inner - 28, size * 0.95f, ink, 0, false);
+    float brief_h = brief.empty() ? 0 : 12 + pill_h + 8 + brief_text + 12;
+    float main_h = s.empty() ? 0 : rich_text(s, 0, 0, inner, size, ink, 0, false);
+    float head_h = pill_h + 12;
+    float h = pad + head_h + (brief.empty() ? 0 : brief_h + 12) + main_h + pad;
+    // La box: fondo tenue, cornice del suo colore, angoli come in styles.sty
+    float r = std::min(1.f, 2 * 6 / std::max(1.f, std::min(w, h)));
+    DrawRectangleRounded({x, y, w, h}, r, 8, sol_bg);
+    DrawRectangleRoundedLinesEx({x, y, w, h}, r, 8, 2.f, sol_frame);
+    float tx = x + pad, ty = y + pad;
+    // Testata: [Soluzione] e, nei vero/falso, la risposta in una pillola tenue (non il verde e il rosso degli esiti)
+    std::string head = header.empty() ? "Soluzione" : header;
+    if (head.rfind("SOLUZIONE", 0) == 0) head.replace(0, 9, "Soluzione");
+    float px = tx + pill(head, tx, ty, sol_pill, sol_pill, true) + 8;
+    if (vf_answer >= 0) pill(vf_answer ? "Vero" : "Falso", px, ty, ans_bg, ans_frame, true);
+    ty += head_h;
+    if (!brief.empty()) { // l'idea chiave: box gialla tenue, etichetta bianca, niente barra
+        Rectangle b{tx, ty, inner, brief_h};
+        float rb = std::min(1.f, 2 * 5 / std::max(1.f, std::min(b.width, b.height)));
+        DrawRectangleRounded(b, rb, 8, rem_bg);
+        DrawRectangleRoundedLinesEx(b, rb, 8, 1.5f, rem_frame);
+        pill("In breve", b.x + 14, b.y + 12, Color{255, 255, 255, 255}, rem_frame, false);
+        rich_text(brief, b.x + 14, b.y + 12 + pill_h + 8, inner - 28, size * 0.95f, ink);
+        ty += brief_h + 12;
     }
-    if (vf_answer >= 0) { // la risposta, grande, nel colore di vero o falso
-        std::string a = vf_answer ? "RISPOSTA: VERO" : "RISPOSTA: FALSO";
-        Color c = vf_answer ? good : bad;
-        float aw = measure(a, size * 1.05f, true).x + 32;
-        Rectangle b{tx, ty, aw, size * 1.9f};
-        DrawRectangleRounded(b, 0.35f, 8, Fade(c, 0.12f));
-        DrawRectangleRoundedLinesEx(b, 0.35f, 8, 2, c);
-        text(a, b.x + 16, b.y + (b.height - size * 1.05f) / 2, size * 1.05f, c, true);
-        ty += ans_h;
-    }
-    if (!brief.empty()) { // l'idea chiave, prima dello svolgimento
-        Rectangle b{tx, ty, inner, brief_h - 12};
-        DrawRectangleRounded(b, 0.12f, 8, Color{255, 255, 255, 170});
-        DrawRectangleRounded({b.x, b.y + 8, 3, b.height - 16}, 1, 4, L.accent);
-        text("IN BREVE", b.x + 14, b.y + 9, size * 0.72f, L.accent, true);
-        rich_text(brief, b.x + 14, b.y + 9 + size * 0.8f + 6, inner - 28, size * 0.95f, L.ink);
-        ty += brief_h;
-    }
-    if (main_label > 0) {
-        text("SVOLGIMENTO", tx, ty, size * 0.72f, L.accent, true);
-        ty += main_label;
-    }
-    if (!s.empty()) rich_text(s, tx, ty, inner, size, L.ink);
+    if (!s.empty()) rich_text(s, tx, ty, inner, size, ink);
+    g_rich = saved;
     return h;
 }
 
