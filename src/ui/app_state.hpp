@@ -320,6 +320,8 @@ float draw_hardcore_badge(float x, float y); // se la stanza è hardcore: etiche
 // occhi dei teschi sulla mappa). Ritorna la y da cui parte il contenuto sotto.
 float draw_room_banner(float x, float w, const std::string& title = "");
 void draw_room_symbol(int kind, Vector2 c, float r); // 1 libro, 2 orologio, 3 cuore
+void draw_enigmista(Vector2 c, float s, bool dim);   // il boss di fine run (e della partita rapida), largo circa 2*s
+void draw_demiurgo(Vector2 c, float s, bool dim);    // il Demiurgo, nel tasto della sfida, largo circa 2*s
 void prepare_exercise_pdfs(); // testi e soluzioni della stanza in corso
 void announce_review(const RoomResult& res); // avvisa degli argomenti tornati da ripassare
 float draw_exam_text(float x, float y, float w); // boss finale senza prova scritta: i testi degli esercizi, ritorna l'altezza

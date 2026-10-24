@@ -56,12 +56,13 @@ void begin(double now) {
 // Mette un nodo al primo strato e ci entra. Ritorna false se il gioco lo rifiuta.
 bool place(NodeType type, double now, float roll = 0.5f, RoomSize size = RoomSize::Normal) {
     Run& r = app->game.run;
-    Node n{type, size, 0, 3, r.floors[0][0].next, roll};
+    auto& floor = r.floors[size_t(r.floor)];
+    Node n{type, size, 0, 3, floor[0].next, roll};
     n.hardcore = sb().hardcore && (type == NodeType::Enemy || type == NodeType::Boss);
-    r.floors[0].push_back(n);
+    floor.push_back(n);
     r.node = -1;
     r.node_done = true;
-    return choose_node(app->game, int(r.floors[0].size()) - 1, now);
+    return choose_node(app->game, int(floor.size()) - 1, now);
 }
 
 void unlock_all_exercises() {
@@ -109,6 +110,11 @@ void run_test(const std::string& what, double now) {
         }
     }
     else if (what == "boss_tempo") ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
+    else if (what == "enigmista" || what == "mappa_fine") { // l'ultimo piano di una run da due piani: l'Enigmista
+        r.floors.insert(r.floors.begin(), r.floors[0]);
+        r.floor = int(r.floors.size()) - 1;
+        if (what == "enigmista") ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
+    }
     else if (what == "boss_correzione") { // boss del piano finito: l'autocorrezione classica, come nelle altre stanze
         ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
         if (ok) {
@@ -299,13 +305,16 @@ void draw_debug_rooms(double now) {
                     {"Esercizi a tempo", "tempo", col::red},
                     {"Esercizi a vite", "vite", col::red},
                     {"Autocorrezione", "correzione", col::green}});
-    // Due boss diversi: quello di fine piano (una stanza di quesiti d'esame, con l'autocorrezione classica) e il boss
-    // finale, il Demiurgo (o l'Enigmista): una prova a tempo con la consegna dell'elaborato
-    std::string fin = app->world.quick ? "Enigmista" : "Demiurgo";
-    grid("Boss del piano (autocorrezione)", {{"Boss a tempo", "boss_tempo", col::purple},
+    // Nelle run: il boss di fine piano e, all'ultimo piano delle run da due piani in su, l'Enigmista (stanze di quesiti
+    // d'esame con l'autocorrezione classica). Fuori dalle run: la sfida al Demiurgo (nella partita rapida all'Enigmista),
+    // una simulazione d'esame con la consegna dell'elaborato
+    grid("Boss nelle run (autocorrezione)", {{"Boss di fine piano", "boss_tempo", col::purple},
                                              {"Boss a vite", "boss_vite", col::purple},
-                                             {"Autocorrezione del boss", "boss_correzione", col::green}});
-    grid(("Boss finale: il " + fin + " (consegna dell'elaborato)").c_str(),
+                                             {"Autocorrezione del boss", "boss_correzione", col::green},
+                                             {"Enigmista: mappa", "mappa_fine", col::purple},
+                                             {"Enigmista: la stanza", "enigmista", col::purple}});
+    std::string fin = app->world.quick ? "all'Enigmista" : "al Demiurgo";
+    grid(("Sfida " + fin + " (simulazione d'esame, consegna dell'elaborato)").c_str(),
          {{"La prova", "finale", Color{120, 60, 170, 255}},
           {"Allo scadere del tempo", "finale_scadenza", Color{120, 60, 170, 255}},
           {"La consegna", "consegna", Color{120, 60, 170, 255}}});

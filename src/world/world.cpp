@@ -332,9 +332,14 @@ Platinum platinum(const World& w, const WorldProgress& p) {
         pl.caps_total++;
         pl.caps_trained += trained;
     }
-    // Con un set essenziale il boss finale si sblocca finendolo; senza (world vecchi) con ogni capacità allenata
-    pl.demiurge_unlocked = pl.pages_done == pl.pages_total &&
-                           (pl.core_total > 0 ? pl.core_done == pl.core_total : pl.caps_trained == pl.caps_total);
+    // La sfida al Demiurgo (la simulazione d'esame, fuori dalle run) si sblocca a una certa percentuale del platino.
+    // Nella partita rapida la sfida è all'Enigmista e si sblocca finendo il materiale: teoria e set essenziale (senza
+    // set essenziale, ogni capacità allenata)
+    if (w.quick)
+        pl.demiurge_unlocked = pl.pages_done == pl.pages_total &&
+                               (pl.core_total > 0 ? pl.core_done == pl.core_total : pl.caps_trained == pl.caps_total);
+    else
+        pl.demiurge_unlocked = pl.platinum_progress() >= kDemiurgeUnlock - 1e-9;
     // Dead God: anche il diamante su ogni argomento
     for (const auto& t : w.topics) pl.topics_total++, pl.diamonds += eval_badge(p, t.id) == kBadgeDiamond;
     pl.platinum = p.demiurge_defeated;

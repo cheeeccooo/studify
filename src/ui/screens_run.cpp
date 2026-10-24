@@ -330,7 +330,10 @@ st::pdf::Composed composed_of(const std::string& pdf) {
 
 std::string room_title(const Room& room) {
     if (app->game.run.final_boss) return app->game.run.final_enigmista ? "L'ENIGMISTA" : "IL DEMIURGO";
-    if (room.boss) return room.kind == RoomKind::Lives ? "BOSS · A VITE" : "BOSS · A TEMPO";
+    if (room.boss) {
+        std::string who = last_floor(app->game.run) ? "L'ENIGMISTA" : "BOSS";
+        return who + (room.kind == RoomKind::Lives ? " · A VITE" : " · A TEMPO");
+    }
     std::string big = room.size == RoomSize::Big ? " · GRANDE" : "";
     if (room.kind == RoomKind::Lives) return "ESERCIZI A VITE" + big;
     if (room.kind == RoomKind::Exercises) return "ESERCIZI A TEMPO" + big;

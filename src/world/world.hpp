@@ -289,5 +289,7 @@ struct Platinum {
     double total() const;                        // 0..1 verso il Dead God
 };
 Platinum platinum(const World& w, const WorldProgress& p);
+// La percentuale del platino (la barra del dettaglio) che sblocca la sfida al Demiurgo
+constexpr double kDemiurgeUnlock = 0.8;
 
 } // namespace st

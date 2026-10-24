@@ -264,6 +264,9 @@ RoomKind predict_kind(const Game& g, const Node& n);
 bool can_enter_room(const Game& g);
 bool enter_room(Game& g, double now); // apre la stanza del nodo corrente
 bool can_clear(const Game& g, double now);
+// L'ultimo piano di una run (non rapida) di almeno due piani: il suo boss è l'Enigmista, il boss di fine run (in una
+// run da un piano il boss resta quello di fine piano)
+bool last_floor(const Run& r);
 // Debug: fa passare `seconds` nella fase corrente (stanza, tra le stanze, break, emergenza)
 void debug_skip(Game& g, double now, double seconds);
 // Autocorrezione: tempo ragionevole (dipende da quanti quesiti e parti ci sono) e fattore sullo score della stanza

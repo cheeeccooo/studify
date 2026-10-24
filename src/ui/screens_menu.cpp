@@ -536,7 +536,9 @@ void draw_world_detail(double now) {
     // Barra del platino: ciò che il Demiurgo (o l'Enigmista) ritiene necessario, più il boss
     float pp = float(pl.platinum_progress());
     ui::text("PLATINO", x, y + 2, 20, col::purple, true);
-    ui::text(pl.platinum ? "ottenuto" : unlocked ? boss + " ti aspetta" : "teoria e set essenziale, poi " + boss, x + 112, y + 6, 15,
+    std::string goal = quick_world ? "teoria e set essenziale, poi l'Enigmista"
+                                   : "all'" + ui::fmt_num(kDemiurgeUnlock * 100, 0) + "% si sblocca la sfida al Demiurgo";
+    ui::text(pl.platinum ? "ottenuto" : unlocked ? boss + " ti aspetta" : goal, x + 112, y + 6, 15,
              pl.platinum ? col::green : col::dim);
     ui::text_right(ui::fmt_num(pp * 100, 1) + "%", x + bw, y, 22, col::purple, true);
     y += 32;
@@ -730,7 +732,21 @@ void draw_world_detail(double now) {
                                       : "";
         if (!why.empty() && app->floors_for != dir) ui::text(why, 44, by - 26, 16, col::dim);
     }
-    // Il boss finale: si evoca (il Demiurgo scrive la prova) e poi si affronta
+    // La sfida al Demiurgo (o, nella partita rapida, all'Enigmista): una simulazione d'esame fuori dalle run, con la
+    // consegna dell'elaborato. Si sblocca a una certa percentuale del platino; il Demiurgo scrive la prova, poi si affronta
+    auto boss_icon = [&](Rectangle b, bool dim) {
+        Vector2 c{b.x + 34, b.y + b.height / 2};
+        if (quick_world) draw_enigmista({c.x, c.y + 2}, 20, dim);
+        else draw_demiurgo(c, 22, dim);
+    };
+    if (!unlocked && !quick_world && !this_run && app->floors_for != dir) {
+        Rectangle fb{W / 2 - 170, by, 340, 64};
+        btn(fb, "     SFIDA IL DEMIURGO", false, col::purple, 22);
+        boss_icon(fb, true);
+        ui::text_center("Si sblocca all'" + ui::fmt_num(kDemiurgeUnlock * 100, 0) + "% del platino (ora " +
+                            ui::fmt_num(pl.platinum_progress() * 100, 0) + "%)",
+                        fb.x + fb.width / 2, by - 26, 16, col::dim);
+    }
     if (unlocked && !this_run && app->floors_for != dir) { // nascosto mentre si scelgono i piani
         Rectangle fb{W / 2 - 170, by, 340, 64};
         std::string who = quick_world ? "L'ENIGMISTA" : "IL DEMIURGO";
@@ -738,11 +754,15 @@ void draw_world_detail(double now) {
         auto ready = ai::load_final_boss(dir);
         if (forging) {
             ai::ForgeStatus fs_ = app->forge->status();
-            btn(fb, "EVOCAZIONE...", false, col::purple, 22);
+            btn(fb, "     SCRIVE LA PROVA...", false, col::purple, 22);
+            boss_icon(fb, true);
             std::string step = fs_.waiting_until > 0 ? "limite di Claude: riprende " + fmt_when(fs_.waiting_until) : fs_.step;
             ui::text_center(step, fb.x + fb.width / 2, by - 26, 16, col::purple);
         } else if (ready) {
-            if (btn(fb, "AFFRONTA " + who, !other_run && !session, col::purple, 22)) {
+            bool can = !other_run && !session;
+            bool go_now = btn(fb, "     SFIDA " + who, can, col::purple, 22);
+            boss_icon(fb, !can);
+            if (go_now) {
                 FinalBoss boss = *ready;
                 boss.target_grade = w.exam.target_grade >= 18 ? w.exam.target_grade : 18;
                 start_final_boss(app->game, app->rng() % 1000000000ull, now, boss);
@@ -755,7 +775,9 @@ void draw_world_detail(double now) {
                             col::purple);
         } else {
             bool claude = !app->claude_version.empty();
-            if (btn(fb, "EVOCA " + who, claude, col::purple, 22)) {
+            bool evoke = btn(fb, "     SFIDA " + who, claude, col::purple, 22);
+            boss_icon(fb, !claude);
+            if (evoke) { // prima il Demiurgo scrive la sua prova
                 if (!app->forge || !app->forge->status().running) {
                     app->forge = std::make_unique<ai::BossForge>(app->root, dir, app->settings,
                                                                  quick_world ? ai::ForgeMode::Enigmista : ai::ForgeMode::Demiurge);
@@ -764,7 +786,8 @@ void draw_world_detail(double now) {
             }
             std::string hint = app->forge && app->forge->world_dir() == dir && app->forge->status().failed
                                    ? "Errore: " + app->forge->status().error
-                                   : quick_world ? "L'Enigmista scriverà i suoi enigmi" : "Il Demiurgo scriverà la sua prova d'esame";
+                                   : quick_world ? "Prima l'Enigmista scrive i suoi enigmi, poi si comincia"
+                                                 : "Prima il Demiurgo scrive la sua prova d'esame, poi si comincia";
             ui::clip_begin(int(fb.x - 200), int(by - 30), int(fb.width + 400), 24);
             ui::text_center(hint, fb.x + fb.width / 2, by - 26, 16, col::purple);
             ui::clip_end();

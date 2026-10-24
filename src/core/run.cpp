@@ -1008,6 +1008,10 @@ bool enter_room(Game& g, double now) {
     return true;
 }
 
+bool last_floor(const Run& r) {
+    return !r.quick && !r.final_boss && r.floors.size() > 1 && r.floor + 1 >= int(r.floors.size());
+}
+
 bool can_clear(const Game& g, double now) {
     return g.run.phase == Phase::Room && (g.debug || g.run.room.clock.elapsed(now) >= kMinRoomSeconds);
 }

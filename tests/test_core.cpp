@@ -1168,8 +1168,11 @@ static void test_platinum_and_dead_god() {
     Platinum pl = platinum(f.world, f.progress);
     CHECK(!pl.demiurge_unlocked);
     CHECK(pl.total() < 0.01);
+    // La sfida al Demiurgo si sblocca all'80% del platino
+    f.progress.next_page = int(f.world.pages.size() * 0.75);
+    CHECK(!platinum(f.world, f.progress).demiurge_unlocked);
     f.progress.next_page = int(f.world.pages.size());
-    CHECK(!platinum(f.world, f.progress).demiurge_unlocked); // capacità non ancora allenate
+    CHECK(platinum(f.world, f.progress).demiurge_unlocked);
     f.progress.exercises["e0"] = true;
     f.progress.exercises["e20"] = true;
     pl = platinum(f.world, f.progress);
@@ -1821,6 +1824,18 @@ static void test_locked_treasure() {
     CHECK(r.keys == 0);
 }
 
+// L'Enigmista è il boss dell'ultimo piano, solo nelle run da due piani in su
+static void test_enigmista_last_floor() {
+    Fixture one;
+    start_run(one.g, 3, 0, one.t, false, nullptr, 1);
+    CHECK(!last_floor(one.g.run));
+    Fixture two;
+    start_run(two.g, 3, 0, two.t, false, nullptr, 2);
+    CHECK(!last_floor(two.g.run));
+    two.g.run.floor = 1;
+    CHECK(last_floor(two.g.run));
+}
+
 static void test_core_set_platinum() {
     Fixture f;
     add_exercises(f.world);
@@ -1828,10 +1843,14 @@ static void test_core_set_platinum() {
     f.progress.next_page = int(f.world.pages.size());
     Platinum pl = platinum(f.world, f.progress);
     CHECK(pl.core_total == 6);
-    CHECK(!pl.demiurge_unlocked);
+    CHECK(pl.demiurge_unlocked); // oltre l'80% del platino: la sfida al Demiurgo si sblocca
+    f.world.quick = true;        // nella partita rapida l'Enigmista vuole anche il set essenziale
+    CHECK(!platinum(f.world, f.progress).demiurge_unlocked);
     for (int i = 0; i < 6; ++i) f.progress.exercises[f.world.exercises[size_t(i)].id] = true;
     pl = platinum(f.world, f.progress);
-    CHECK(pl.demiurge_unlocked); // teoria e set essenziale: il boss si sblocca
+    CHECK(pl.demiurge_unlocked); // teoria e set essenziale: l'Enigmista si sblocca
+    f.world.quick = false;
+    pl = platinum(f.world, f.progress);
     CHECK(pl.platinum_progress() > pl.total()); // la barra del platino è più avanti di quella del Dead God
     CHECK(pl.platinum_progress() < 1);          // manca il boss
     f.progress.demiurge_defeated = true;
@@ -1942,6 +1961,7 @@ int main() {
     test_tokens_follow_study_time();
     test_locked_treasure();
     test_core_set_platinum();
+    test_enigmista_last_floor();
     test_ai(failures);
     if (failures) {
         std::printf("%d check falliti\n", failures);

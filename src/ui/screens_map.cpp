@@ -15,6 +15,7 @@ struct NodeLook {
     std::string info;
     bool hardcore = false; // hardcore e rivelato
     int eyes = 0;          // occhi del teschio se il tipo è rivelato: 0 vuoti, 1 libri, 2 orologi, 3 cuori
+    bool enigmista = false; // il boss dell'ultimo piano: l'Enigmista
 };
 
 // La Mappa, o un evento sul piano corrente, rivela tipo e hardcore delle stanze
@@ -29,6 +30,11 @@ NodeLook look(const Node& n) {
     switch (n.type) {
     case NodeType::Boss:
         l = {col::purple, "", "Boss del piano", "Prova d'esame  ·  token e ricompense grandi"};
+        if (last_floor(app->game.run)) {
+            l.title = "L'Enigmista";
+            l.info = "Il boss di fine run: prova d'esame  ·  token e ricompense grandi";
+            l.enigmista = true;
+        }
         break;
     case NodeType::Break: return {col::blue, "", "Break room", "Qui si spendono i token: 10 minuti ciascuno"};
     case NodeType::Shop: return {col::gold, "", "Shop", "Item, pickup e contenitori in cambio di coins"};
@@ -104,6 +110,57 @@ void draw_eye(Vector2 e, float r, int kind, Color hole, bool dim) {
 } // namespace
 
 void draw_room_symbol(int kind, Vector2 c, float r) { draw_eye(c, r, kind, Color{28, 20, 22, 255}, false); }
+
+// L'Enigmista: un giullare con la maschera, il cappello a due punte con i sonagli e un punto di domanda sulla fronte
+void draw_enigmista(Vector2 p, float s, bool dim) {
+    Color dark = dim ? Color{60, 55, 70, 255} : Color{46, 26, 74, 255}, teal = dim ? Color{70, 90, 90, 255} : Color{36, 160, 160, 255};
+    Color face = dim ? Color{150, 145, 140, 255} : Color{246, 238, 222, 255}, ink{28, 20, 22, 255};
+    Color bell = dim ? Color{120, 110, 80, 255} : col::gold;
+    // Il cappello a due punte, una scura e una verde acqua, che si piegano verso l'esterno con il sonaglio in cima
+    for (int side = -1; side <= 1; side += 2) {
+        float d = float(side);
+        Color c = side < 0 ? dark : teal;
+        Vector2 in{p.x, p.y - s * 0.5f}, out{p.x + d * s * 0.72f, p.y - s * 0.32f};
+        Vector2 mid{p.x + d * s * 0.62f, p.y - s * 1.0f}, tip{p.x + d * s * 1.08f, p.y - s * 0.86f};
+        tri(in, out, mid, c);
+        tri(mid, out, tip, c);
+        DrawCircleV(tip, s * 0.16f, bell);
+    }
+    DrawCircleV({p.x, p.y + s * 0.12f}, s * 0.66f, face); // il viso
+    DrawRectangleRounded({p.x - s * 0.74f, p.y - s * 0.5f, s * 1.48f, s * 0.22f}, 0.6f, 6, dark); // la fascia del cappello
+    // Il punto di domanda tra le due punte
+    float q = s * 0.8f;
+    ui::text_center("?", p.x, p.y - s * 1.32f, q, bell, true);
+    // La maschera: una fascia scura sugli occhi, con due fessure
+    DrawRectangleRounded({p.x - s * 0.62f, p.y - s * 0.12f, s * 1.24f, s * 0.32f}, 0.8f, 8, ink);
+    DrawEllipse(int(p.x - s * 0.28f), int(p.y + s * 0.04f), s * 0.14f, s * 0.07f, face);
+    DrawEllipse(int(p.x + s * 0.28f), int(p.y + s * 0.04f), s * 0.14f, s * 0.07f, face);
+    // Il sorriso storto
+    DrawLineEx({p.x - s * 0.3f, p.y + s * 0.42f}, {p.x + s * 0.05f, p.y + s * 0.5f}, std::max(1.5f, s * 0.08f), ink);
+    DrawLineEx({p.x + s * 0.05f, p.y + s * 0.5f}, {p.x + s * 0.32f, p.y + s * 0.36f}, std::max(1.5f, s * 0.08f), ink);
+}
+
+// Il Demiurgo: l'occhio dell'architetto in un triangolo d'oro, con i raggi
+void draw_demiurgo(Vector2 p, float s, bool dim) {
+    Color gold = dim ? Color{120, 110, 80, 255} : col::gold, ink{28, 20, 22, 255};
+    Color white = dim ? Color{160, 155, 150, 255} : Color{250, 246, 235, 255};
+    float t = float(GetTime()) * 0.3f;
+    for (int i = 0; i < 12; ++i) { // i raggi, che girano piano
+        float a = t + float(i) * PI / 6;
+        DrawLineEx({p.x + std::cos(a) * s * 0.78f, p.y + std::sin(a) * s * 0.78f},
+                   {p.x + std::cos(a) * s * (i % 2 ? 0.98f : 1.1f), p.y + std::sin(a) * s * (i % 2 ? 0.98f : 1.1f)},
+                   std::max(1.5f, s * 0.07f), Fade(gold, 0.8f));
+    }
+    Vector2 top{p.x, p.y - s * 0.82f}, l{p.x - s * 0.82f, p.y + s * 0.55f}, r{p.x + s * 0.82f, p.y + s * 0.55f};
+    tri(top, l, r, gold);
+    Vector2 top2{p.x, p.y - s * 0.6f}, l2{p.x - s * 0.64f, p.y + s * 0.44f}, r2{p.x + s * 0.64f, p.y + s * 0.44f};
+    tri(top2, l2, r2, ink);
+    // L'occhio
+    Vector2 e{p.x, p.y + s * 0.1f};
+    DrawEllipse(int(e.x), int(e.y), s * 0.36f, s * 0.2f, white);
+    DrawCircleV(e, s * 0.13f, gold);
+    DrawCircleV(e, s * 0.06f, ink);
+}
 
 namespace {
 
@@ -194,7 +251,10 @@ void draw_node_icon(const Node& n, const NodeLook& l, Vector2 p, float rad, Colo
     float s = rad * 0.62f;
     switch (n.type) {
     case NodeType::Enemy: draw_skull({p.x, p.y + 1}, l.eyes ? rad * 0.7f : s, bone, c, false, l.eyes, past); break;
-    case NodeType::Boss: draw_skull({p.x, p.y + rad * 0.15f}, rad * 0.68f, bone, ink, true, l.eyes, past); break;
+    case NodeType::Boss:
+        if (l.enigmista) draw_enigmista({p.x, p.y + rad * 0.12f}, rad * 0.72f, past);
+        else draw_skull({p.x, p.y + rad * 0.15f}, rad * 0.68f, bone, ink, true, l.eyes, past);
+        break;
     case NodeType::Shop: ui::text_center("$", p.x, p.y - 15, 30, past ? col::dim : col::bg, true); break;
     case NodeType::Event: ui::text_center("?", p.x, p.y - 15, 30, past ? col::dim : col::text, true); break;
     case NodeType::Break: draw_fire(p, s); break;
