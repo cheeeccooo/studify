@@ -487,11 +487,21 @@ void BossForge::run_gaps() {
     }
 }
 
-std::optional<std::vector<std::string>> load_original(const std::string& world_dir, const std::string& exercise_id) {
+namespace {
+std::vector<OriginalPart> original_parts(const json& parts) {
+    std::vector<OriginalPart> out;
+    for (const auto& p : parts)
+        if (p.is_string()) out.push_back({p.get<std::string>(), ""});
+        else out.push_back({p.value("tex", std::string()), p.value("errata", std::string())});
+    return out;
+}
+} // namespace
+
+std::optional<std::vector<OriginalPart>> load_original(const std::string& world_dir, const std::string& exercise_id) {
     fs::path p = fs::path(world_dir) / "items" / "originali" / (exercise_id + ".json");
     if (!fs::exists(p)) return std::nullopt;
     try {
-        return json::parse(read_text(p)).value("parts", std::vector<std::string>{});
+        return original_parts(json::parse(read_text(p)).value("parts", json::array()));
     } catch (const std::exception&) {
         return std::nullopt;
     }
@@ -532,9 +542,11 @@ OriginalResult transcribe_original(const std::string& root, const std::string& w
             res.error = r.error.empty() ? "La trascrizione non è riuscita" : r.error;
             return res;
         }
-        res.parts = r.output.value("parts", std::vector<std::string>{});
+        res.parts = original_parts(r.output.value("parts", json::array()));
         res.parts.resize(part_texts.size());
-        write_text(dir / (exercise_id + ".json"), json{{"parts", res.parts}}.dump(1));
+        json out = json::array();
+        for (const auto& p : res.parts) out.push_back({{"tex", p.tex}, {"errata", p.errata}});
+        write_text(dir / (exercise_id + ".json"), json{{"parts", out}}.dump(1));
     } catch (const std::exception& e) {
         res.error = e.what();
     }

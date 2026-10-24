@@ -823,9 +823,6 @@ int main() {
             if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
         } else if (d == "run" && app->has_run) {
             app->screen = Screen::Run;
-            // STUDIFY_ORIGINAL=1: gli svolgimenti dalle pagine originali
-            if (std::getenv("STUDIFY_ORIGINAL"))
-                for (const auto& id : app->game.run.room.exercises) app->sol_original[id] = true;
             // STUDIFY_THEORY=<argomento>[:full]: la teoria aperta accanto agli esercizi
             if (const char* t = std::getenv("STUDIFY_THEORY")) {
                 std::string v = t;
@@ -889,6 +886,7 @@ int main() {
         float dt = GetFrameTime();
         app->enter_consumed = false;
         ui::begin_frame();
+        pump_originals(); // le trascrizioni 1:1 delle soluzioni in coda vanno avanti anche fuori dalle stanze
         if (claude_check.valid() && claude_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             app->claude_version = claude_check.get();
         if (pdf_check.valid() && pdf_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)

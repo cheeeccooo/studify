@@ -594,7 +594,8 @@
          "answer",
          "solution_tex",
          "explanation_tex",
-         "solution_generated"
+         "solution_generated",
+         "errata_tex"
         ],
         "properties": {
          "type": {
@@ -618,6 +619,9 @@
          },
          "solution_generated": {
           "type": "boolean"
+         },
+         "errata_tex": {
+          "type": "string"
          }
         }
        }
@@ -1106,7 +1110,20 @@
    "parts": {
     "type": "array",
     "items": {
-     "type": "string"
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "tex",
+      "errata"
+     ],
+     "properties": {
+      "tex": {
+       "type": "string"
+      },
+      "errata": {
+       "type": "string"
+      }
+     }
     }
    }
   }

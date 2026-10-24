@@ -379,56 +379,90 @@ void draw_nav(QuizState& q, Rectangle area) {
 
 std::string exercise_source(const Exercise& e) { return source_title(e); }
 
-ui::SolutionOriginal solution_original(const Exercise& e, size_t part) {
-    ui::SolutionOriginal o;
-    o.generated = part < e.parts.size() && e.parts[part].generated;
-    if (o.generated || e.solution_source.empty() || e.solution_page <= 0) return o;
-    std::string pdf = app->world.resolve(e.solution_source);
-    if (std::filesystem::path(pdf).extension() != ".pdf") return o;
-    o.pdf = pdf;
-    o.first = e.solution_page;
-    o.last = e.solution_end_page > 0 ? e.solution_end_page : e.solution_page;
-    o.show = &app->sol_original[e.id];
-    o.show_source = &app->sol_source[e.id];
-    if (!*o.show) return o;
-    // La trascrizione 1:1: dal disco, o la si chiede (una alla volta) la prima volta che si apre l'originale
+namespace {
+// La fonte della soluzione di un esercizio: il PDF e le pagine (vuoto se non c'è o non è un PDF)
+bool solution_source(const Exercise& e, std::string* pdf, int* first, int* last) {
+    if (e.solution_source.empty() || e.solution_page <= 0) return false;
+    *pdf = app->world.resolve(e.solution_source);
+    if (std::filesystem::path(*pdf).extension() != ".pdf") return false;
+    *first = e.solution_page;
+    *last = e.solution_end_page > 0 ? e.solution_end_page : e.solution_page;
+    return true;
+}
+bool needs_original(const Exercise& e) {
+    if (e.faithful || !e.transcribed()) return false;
+    std::string pdf;
+    int first = 0, last = 0;
+    if (!solution_source(e, &pdf, &first, &last)) return false;
+    return std::any_of(e.parts.begin(), e.parts.end(), [](const ExercisePart& p) { return !p.generated; });
+}
+} // namespace
+
+void want_original(const Exercise& e) {
+    if (!needs_original(e) || app->originals.count(e.id) || app->original_error.count(e.id) || app->original_job_ex == e.id) return;
+    if (auto cached = ai::load_original(app->world.dir, e.id)) {
+        app->originals[e.id] = *cached;
+        return;
+    }
+    if (std::find(app->original_queue.begin(), app->original_queue.end(), e.id) == app->original_queue.end())
+        app->original_queue.push_back(e.id);
+}
+
+void pump_originals() {
     if (app->original_job.valid() && app->original_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         ai::OriginalResult r = app->original_job.get();
         if (r.error.empty()) app->originals[app->original_job_ex] = r.parts;
         else app->original_error[app->original_job_ex] = r.error;
         app->original_job_ex.clear();
     }
-    if (!app->originals.count(e.id))
-        if (auto cached = ai::load_original(app->world.dir, e.id)) app->originals[e.id] = *cached;
+    if (app->original_job.valid() || app->original_queue.empty() || app->claude_version.empty() || app->sandbox) return;
+    std::string id = app->original_queue.front();
+    app->original_queue.erase(app->original_queue.begin());
+    const Exercise* e = nullptr;
+    for (const auto& x : app->world.exercises)
+        if (x.id == id) e = &x;
+    std::string pdf;
+    int first = 0, last = 0;
+    if (!e || !solution_source(*e, &pdf, &first, &last)) return;
+    std::vector<std::string> texts;
+    for (const auto& p : e->parts) texts.push_back(exercise_block(*e, p.q, false));
+    std::string root = app->root, dir = app->world.dir, label = e->label;
+    Settings settings = app->settings;
+    bool quick = app->world.quick;
+    app->original_job_ex = id;
+    app->original_job = std::async(std::launch::async, [=] {
+        return ai::transcribe_original(root, dir, settings, quick, id, label, texts, pdf, first, last);
+    });
+}
+
+ui::SolutionOriginal solution_original(const Exercise& e, size_t part) {
+    ui::SolutionOriginal o;
+    o.generated = part < e.parts.size() && e.parts[part].generated;
+    if (o.generated || !solution_source(e, &o.pdf, &o.first, &o.last)) {
+        o.pdf.clear();
+        return o;
+    }
+    o.show_source = &app->sol_source[e.id];
+    if (!needs_original(e)) return o; // il blocco è già la trascrizione 1:1
+    // La trascrizione 1:1 (la si chiede da sé, in coda): finché non c'è si legge quella di prima
+    want_original(e);
+    pump_originals();
     auto it = app->originals.find(e.id);
     if (it != app->originals.end()) {
-        if (part < it->second.size()) o.original = &it->second[part];
-        else o.status = "Nel testo questa parte non ha una soluzione.";
-        return o;
-    }
-    if (auto err = app->original_error.find(e.id); err != app->original_error.end()) {
-        o.status = "Trascrizione non riuscita: " + err->second;
-        return o;
-    }
-    if (!app->original_job.valid()) {
-        if (app->claude_version.empty()) {
-            o.status = "Serve Claude Code per trascrivere l'originale: intanto c'è la fonte.";
-            return o;
+        if (part < it->second.size()) {
+            o.original = &it->second[part].tex;
+            o.errata = it->second[part].errata;
+            if (it->second[part].tex.empty()) o.original = nullptr, o.status = "Nel testo questa parte non ha una soluzione: qui quella trascritta prima.";
         }
-        std::vector<std::string> texts;
-        for (const auto& p : e.parts) texts.push_back(exercise_block(e, p.q, false));
-        std::string root = app->root, dir = app->world.dir, id = e.id, label = e.label;
-        Settings settings = app->settings;
-        bool quick = app->world.quick;
-        int first = o.first, last = o.last;
-        app->original_job_ex = id;
-        app->original_job = std::async(std::launch::async, [=] {
-            return ai::transcribe_original(root, dir, settings, quick, id, label, texts, pdf, first, last);
-        });
+        return o;
     }
-    o.status = app->original_job_ex == e.id ? std::string(app->world.quick ? "L'Enigmista" : "Il Demiurgo") +
-                                                   " trascrive la soluzione originale (circa un minuto)..."
-                                             : "In coda: un'altra trascrizione è in corso.";
+    if (auto err = app->original_error.find(e.id); err != app->original_error.end())
+        o.status = "Trascrizione dell'originale non riuscita (" + err->second + "): qui quella di prima.";
+    else if (app->claude_version.empty())
+        o.status = "Serve Claude Code per la trascrizione dell'originale: qui quella di prima.";
+    else
+        o.status = app->original_job_ex == e.id ? "Trascrivo la soluzione originale (circa un minuto): intanto quella di prima."
+                                                 : "Trascrizione dell'originale in coda: intanto quella di prima.";
     return o;
 }
 
@@ -580,6 +614,10 @@ void draw_quiz_room(double now) {
     draw_secondary_actions(now, y, true, x, w);
 
     Rectangle area{sw + 16, ct + 46, W - sw - 32, H - ct - 62};
+    // Le trascrizioni 1:1 delle soluzioni si preparano mentre si fanno gli esercizi: in correzione sono pronte
+    for (const auto& id : room.exercises)
+        if (const Exercise* e = find_ex(id)) want_original(*e);
+    pump_originals();
     Rectangle side = theory_split(area);
     if (!app->theory_full) {
         draw_nav(q, area);

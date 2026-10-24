@@ -1601,9 +1601,11 @@ void Demiurge::write_items(json& exercises, const std::map<std::string, json>& t
             std::string sol;
             if (p.value("solution_generated", false))
                 sol += "\\textit{Soluzione scritta " + author + " (AGGIUNTO): non era nel materiale.}\\par\\medskip\n";
-            if (vf) sol += std::string("\\textbf{Risposta: ") + (answer ? "vero" : "falso") + ".}\\par\\smallskip\n" + str(p, "explanation_tex");
-            else sol += str(p, "solution_tex") + "\n\\par\\medskip\\textit{In breve:} " + str(p, "explanation_tex");
-            if (vf && !str(p, "solution_tex").empty()) sol += "\n\\par\\medskip " + str(p, "solution_tex");
+            // La soluzione (1:1 se è del materiale), gli errori del testo segnalati a parte, poi l'idea chiave
+            if (vf) sol += std::string("\\textbf{Risposta: ") + (answer ? "vero" : "falso") + ".}\\par\\smallskip\n";
+            sol += str(p, "solution_tex");
+            if (!str(p, "errata_tex").empty()) sol += "\n\\errata{" + str(p, "errata_tex") + "}";
+            sol += "\n\\par\\medskip\\textit{In breve:} " + str(p, "explanation_tex");
             sblocks.push_back(sol);
             ui["parts"].push_back(part);
         }
@@ -1611,6 +1613,7 @@ void Demiurge::write_items(json& exercises, const std::map<std::string, json>& t
         if (fig.value("has", false) && fig.value("page", 0) > 0)
             ui["figure"] = {{"page", fig.value("page", 0)}, {"bbox", fig.value("bbox", json::array())},
                             {"description", str(fig, "description")}};
+        ui["faithful"] = true; // soluzioni trascritte 1:1 (con gli errori segnalati a parte)
         ex["ui"] = ui;
     }
     if (qblocks.empty()) return;

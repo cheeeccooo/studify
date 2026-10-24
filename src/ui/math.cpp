@@ -705,6 +705,7 @@ struct Placed {
 // Stile delle formule a sé dentro un foglio: incorniciate come le eqbox di styles.sty (le imposta solution_sheet)
 struct RichStyle {
     bool eqbox = false;
+    float first_indent = 0; // la prima riga comincia più a destra (dopo un'etichetta)
     Color fill{255, 255, 255, 255}, frame{183, 194, 227, 255};
 };
 RichStyle g_rich;
@@ -786,6 +787,7 @@ float rich_text(const std::string& s, float x, float y, float width, float size,
         cursor = 0;
     };
     lines.back().indent = 0;
+    cursor = g_rich.first_indent;
     // I pezzi senza spazio in mezzo (una formula e la virgola dopo) vanno a capo insieme: unit è il primo della riga
     // che appartiene alla parola in corso
     size_t unit = 0;
@@ -1086,30 +1088,44 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     // La box di prima (carta azzurra, barra a sinistra) con le etichette a pillola di styles.sty: in palette con la
     // box, l'idea chiave in una box gialla tenue, le formule a sé in eqbox bianche
     (void)header; // l'etichetta è sempre "Soluzione": chi l'ha scritta lo dice il flag AI accanto a Svolgimento
+    // Lo svolgimento: la trascrizione 1:1 dell'originale (se c'è), se no quella del blocco; gli errori del testo
+    // segnalati a parte ("\\errata{...}" in fondo al blocco, o dalla trascrizione dell'originale)
+    std::string body = s, errata, note;
+    auto take_errata = [](std::string& t) {
+        std::string out;
+        size_t k = t.find("\\errata{");
+        if (k == std::string::npos) return out;
+        size_t i = k + 7;
+        out = group(t, i);
+        t.erase(k, i - k);
+        trim(t);
+        return out;
+    };
+    errata = take_errata(body);
+    if (orig && orig->original) {
+        body = *orig->original;
+        errata = orig->errata;
+    }
+    if (orig && !orig->status.empty()) note = orig->status;
+    body = sentence_breaks(body);
+    errata = sentence_breaks(errata);
     const SheetLook L = look(Sheet::Solution);
     const Color pill_sol{198, 212, 236, 255}, ans_bg{232, 222, 250, 255}, ans_frame{190, 169, 231, 255};
-    const Color rem_bg{254, 252, 226, 255}, rem_frame{231, 220, 130, 255}, rem_pill{241, 225, 137, 255};
+    const Color rem_bg{255, 253, 236, 255}, rem_frame{206, 178, 52, 255}, rem_pill{241, 225, 137, 255};
+    const Color err_bg{255, 239, 240, 255}, err_frame{214, 120, 128, 255}, err_pill{243, 174, 180, 255};
     const Color ink{30, 32, 40, 255}, soft{96, 104, 124, 255};
     const float pad = 20, inner = w - 2 * pad - 6, lsize = size * 0.78f;
+    auto pill_w = [&](const std::string& t, float fs, bool bold) { return measure(t, fs, bold).x + fs * 1.2f; };
     auto pill = [&](const std::string& t, float px, float py, float fs, Color fill, Color frame, bool bold) {
-        Vector2 m = measure(t, fs, bold);
-        Rectangle b{px, py, m.x + fs * 1.2f, fs + 12};
+        Rectangle b{px, py, pill_w(t, fs, bold), fs + 12};
         DrawRectangleRounded(b, 0.45f, 8, fill);
         DrawRectangleRoundedLinesEx(b, 0.45f, 8, 1.f, frame);
         text(t, b.x + fs * 0.6f, b.y + 6, fs, ink, bold);
         return b.width;
     };
     const float pill_h = lsize + 12;
-    bool have_src = orig && !orig->generated && !orig->pdf.empty() && orig->first > 0 && orig->show;
-    bool original = have_src && *orig->show;
-    bool source = original && orig->show_source && *orig->show_source;
-    // Lo svolgimento mostrato: la trascrizione dell'AI, o quella 1:1 dell'originale (se pronta)
-    std::string body = s, note;
-    if (original) {
-        if (orig->original) body = *orig->original, note = body.empty() ? "Nel testo questa parte non ha una soluzione." : "";
-        else body.clear(), note = orig->status.empty() ? "Trascrivo la soluzione originale..." : orig->status;
-        body = sentence_breaks(body);
-    }
+    bool have_src = orig && !orig->generated && !orig->pdf.empty() && orig->first > 0;
+    bool source = have_src && orig->show_source && *orig->show_source;
     auto src_h = [&] {
         float hsum = 0;
         for (int pg = orig->first; pg <= std::max(orig->first, orig->last); ++pg) {
@@ -1122,16 +1138,38 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     g_rich.eqbox = true;
     g_rich.fill = Color{255, 255, 255, 255};
     g_rich.frame = L.edge;
-    bool show_brief = !brief.empty() && !original; // l'idea chiave è dell'AI: nell'originale no
+    // Box con un'etichetta e il testo che comincia alla sua destra, compatta
+    const float bpad = 8, bsize = size * 0.9f, bl = lsize * 0.85f;
+    auto inline_box_h = [&](const std::string& label, const std::string& t) {
+        RichStyle keep = g_rich;
+        g_rich.eqbox = false;
+        g_rich.first_indent = pill_w(label, bl, true) + 8;
+        float th = rich_text(t, 0, 0, inner - 2 * bpad, bsize, ink, 0, false);
+        g_rich = keep;
+        return bpad + std::max(th, bl + 10) + bpad;
+    };
+    auto inline_box = [&](const std::string& label, const std::string& t, float bx, float by, float bh, Color bg, Color frame, Color pfill) {
+        Rectangle b{bx, by, inner, bh};
+        float rb = std::min(1.f, 2 * 6 / std::max(1.f, std::min(b.width, b.height)));
+        DrawRectangleRounded(b, rb, 8, bg);
+        DrawRectangleRoundedLinesEx(b, rb, 8, 1.6f, frame);
+        // L'etichetta sulla prima riga, centrata sulla sua linea di base
+        float th = measure("Ag", bsize).y;
+        pill(label, b.x + bpad, b.y + bpad + (th - (bl + 10)) / 2, bl, pfill, pfill, true);
+        RichStyle keep = g_rich;
+        g_rich.eqbox = false;
+        g_rich.first_indent = pill_w(label, bl, true) + 8;
+        rich_text(t, b.x + bpad, b.y + bpad, inner - 2 * bpad, bsize, ink);
+        g_rich = keep;
+    };
     float head_h = pill_h + 14;
-    const float bpad = 10, bsize = size * 0.92f;
-    float brief_text = show_brief ? rich_text(brief, 0, 0, inner - 2 * bpad, bsize, ink, 0, false) : 0;
-    float brief_h = show_brief ? bpad + (lsize * 0.9f + 10) + 6 + brief_text + bpad : 0;
+    float brief_h = brief.empty() ? 0 : inline_box_h("In breve", brief);
     float label_h = pill_h + 12;
     float body_h = body.empty() ? 0 : rich_text(body, 0, 0, inner, size, ink, 0, false);
-    float note_h = note.empty() ? 0 : size + 10;
-    float src_btn = original ? pill_h + 14 : 0;
-    float h = pad + head_h + (show_brief ? brief_h + 14 : 0) + label_h + body_h + note_h + src_btn + (source ? src_h() : 0) + pad;
+    float note_h = note.empty() ? 0 : size + 12;
+    float err_h = errata.empty() ? 0 : inline_box_h("Errori nel testo", errata) + 12;
+    float src_btn = have_src ? pill_h + 14 : 0;
+    float h = pad + head_h + (brief.empty() ? 0 : brief_h + 12) + label_h + body_h + note_h + err_h + src_btn + (source ? src_h() : 0) + pad;
     float r = std::min(1.f, 2 * 10 / std::max(1.f, std::min(w, h)));
     DrawRectangleRounded({x + 1, y + 4, w, h}, r, 8, Color{0, 0, 0, 90});
     DrawRectangleRounded({x, y, w, h}, r, 8, L.paper);
@@ -1142,50 +1180,42 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     float px = tx + pill("Soluzione", tx, ty, lsize, pill_sol, L.edge, true) + 10;
     if (vf_answer >= 0) pill(vf_answer ? "Vero" : "Falso", px, ty - 2, lsize * 1.15f, ans_bg, ans_frame, true);
     ty += head_h;
-    if (show_brief) { // compatta: margini stretti, etichetta piccola
-        Rectangle b{tx, ty, inner, brief_h};
-        float rb = std::min(1.f, 2 * 6 / std::max(1.f, std::min(b.width, b.height)));
-        DrawRectangleRounded(b, rb, 8, rem_bg);
-        DrawRectangleRoundedLinesEx(b, rb, 8, 1.2f, rem_frame);
-        pill("In breve", b.x + bpad, b.y + bpad, lsize * 0.9f, rem_pill, rem_pill, true);
-        rich_text(brief, b.x + bpad, b.y + bpad + lsize * 0.9f + 10 + 6, inner - 2 * bpad, bsize, ink);
-        ty += brief_h + 14;
+    if (!brief.empty()) {
+        inline_box("In breve", brief, tx, ty, brief_h, rem_bg, rem_frame, rem_pill);
+        ty += brief_h + 12;
     }
-    // [Svolgimento] e accanto: il flag AI (soluzione scritta dall'AI) o i tasti AI / Originale
-    float qx = tx + pill("Svolgimento", tx, ty, lsize, pill_sol, L.edge, true) + 12;
-    auto toggle = [&](const char* t, bool on, float bx, float by) {
-        float bw = measure(t, lsize * 0.9f, true).x + 22;
-        Rectangle b{bx, by + 1, bw, pill_h - 2};
-        bool hover = input_enabled() && mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), b);
-        DrawRectangleRounded(b, 0.45f, 8, on ? Color{110, 128, 170, 255} : hover ? Color{255, 255, 255, 255} : Color{246, 248, 253, 255});
-        DrawRectangleRoundedLinesEx(b, 0.45f, 8, 1.f, L.edge);
-        text(t, b.x + 11, b.y + (b.height - lsize * 0.9f) / 2, lsize * 0.9f, on ? Color{255, 255, 255, 255} : ink, true);
-        if (hover) set_cursor(MOUSE_CURSOR_POINTING_HAND);
-        return std::make_pair(bw, hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
-    };
+    // [Svolgimento] e il flag AI se la soluzione l'ha scritta l'AI (nel materiale non c'era)
+    float qx = tx + pill("Svolgimento", tx, ty, lsize, pill_sol, L.edge, true) + 10;
     if (orig && orig->generated) {
         float bw = measure("AI", lsize * 0.9f, true).x + 22;
         DrawRectangleRounded({qx, ty + 1, bw, pill_h - 2}, 0.45f, 8, Color{110, 128, 170, 255});
         text("AI", qx + 11, ty + 1 + (pill_h - 2 - lsize * 0.9f) / 2, lsize * 0.9f, Color{255, 255, 255, 255}, true);
-    } else if (have_src) {
-        auto [w1, c1] = toggle("AI", !original, qx, ty);
-        auto [w2, c2] = toggle("Originale", original, qx + w1 + 6, ty);
-        (void)w2;
-        if (c1) *orig->show = false;
-        if (c2) *orig->show = true;
     }
     ty += label_h;
     if (!body.empty()) ty += rich_text(body, tx, ty, inner, size, ink);
     if (!note.empty()) {
-        text(note, tx, ty + 2, size * 0.9f, soft);
+        text(note, tx, ty + 4, size * 0.85f, soft);
         ty += note_h;
     }
-    if (original) { // in fondo: la fonte, il PDF del materiale, a richiesta
-        ty += 6;
-        auto [bw, click] = toggle(source ? "Nascondi fonte" : "Vedi fonte", source, tx, ty);
-        (void)bw;
-        if (click && orig->show_source) *orig->show_source = !*orig->show_source;
-        ty += src_btn - 6;
+    if (!errata.empty()) { // errori del testo originale, segnalati e non corretti nello svolgimento
+        ty += 12;
+        inline_box("Errori nel testo", errata, tx, ty, err_h - 12, err_bg, err_frame, err_pill);
+        ty += err_h - 12;
+    }
+    if (have_src) { // in fondo: la fonte, le pagine del PDF del materiale, a richiesta
+        ty += 8;
+        float bw = measure(source ? "Nascondi fonte" : "Vedi fonte", lsize * 0.9f, true).x + 22;
+        Rectangle b{tx, ty, bw, pill_h - 2};
+        bool hover = input_enabled() && mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), b);
+        DrawRectangleRounded(b, 0.45f, 8, source ? Color{110, 128, 170, 255} : hover ? Color{255, 255, 255, 255} : Color{246, 248, 253, 255});
+        DrawRectangleRoundedLinesEx(b, 0.45f, 8, 1.f, L.edge);
+        text(source ? "Nascondi fonte" : "Vedi fonte", b.x + 11, b.y + (b.height - lsize * 0.9f) / 2, lsize * 0.9f,
+             source ? Color{255, 255, 255, 255} : ink, true);
+        if (hover) {
+            set_cursor(MOUSE_CURSOR_POINTING_HAND);
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && orig->show_source) *orig->show_source = !*orig->show_source;
+        }
+        ty += src_btn - 8;
         if (source)
             for (int pg = orig->first; pg <= std::max(orig->first, orig->last); ++pg) ty += draw_pdf_page(orig->pdf, pg - 1, tx, ty, 1.6f, inner) + 8;
     }

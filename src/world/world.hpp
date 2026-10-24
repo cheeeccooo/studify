@@ -53,6 +53,7 @@ struct Exercise {
     bool core = false;      // nel set essenziale scelto dal Demiurgo o dall'Enigmista: serve per il platino
     // Trascrizione per l'interfaccia (vuota: si fa sul PDF originale)
     std::string items_tex, solutions_tex; // file dei blocchi suoi (lotti AGGIUNTI); vuoti: quelli del world
+    bool faithful = false; // le soluzioni dei blocchi sono già trascritte 1:1 (world costruiti dopo)
     int intro = -1;
     std::vector<ExercisePart> parts;
     int figure_page = 0; // pagina fisica della figura nel PDF originale (0: nessuna)

@@ -162,9 +162,11 @@ struct App {
     HistoryState history;
     bool rate_switch_in_hud = false;
     bool correction_full_told = false;
-    std::map<std::string, bool> sol_original; // esercizio -> lo svolgimento mostrato è la trascrizione 1:1 dell'originale
-    std::map<std::string, bool> sol_source;   // esercizio -> la fonte (pagine del PDF) aperta sotto l'originale
-    std::map<std::string, std::vector<std::string>> originals; // trascrizioni 1:1 già lette, per esercizio
+    std::map<std::string, bool> sol_source;   // esercizio -> la fonte (pagine del PDF) aperta sotto lo svolgimento
+    // Trascrizioni 1:1 delle soluzioni originali (world costruiti prima che le trascrizioni lo fossero): già lette, in
+    // coda, in corso (una alla volta), non riuscite
+    std::map<std::string, std::vector<ai::OriginalPart>> originals;
+    std::vector<std::string> original_queue;
     std::map<std::string, std::string> original_error;
     std::future<ai::OriginalResult> original_job;
     std::string original_job_ex; // l'avviso "tempo per correggere finito" è già stato dato // lo switch delle velocità non sta accanto al cartellino della stanza
@@ -296,6 +298,9 @@ std::string exercise_source(const Exercise& e);
 // Le pagine originali della soluzione di un esercizio (se nel materiale c'è e non l'ha scritta l'AI), per il tasto
 // AI / Originale dello svolgimento
 ui::SolutionOriginal solution_original(const Exercise& e, size_t part);
+// Mette in coda la trascrizione 1:1 della soluzione originale di un esercizio (se serve) e manda avanti la coda
+void want_original(const Exercise& e);
+void pump_originals();
 void draw_new_world(double now);
 void draw_world_edit(double now);
 void draw_quick_play(double now);

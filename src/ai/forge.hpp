@@ -44,11 +44,15 @@ FigureResult generate_figure(const std::string& root, const std::string& world_d
 
 // La soluzione originale di un esercizio trascritta 1:1 in LaTeX (per il tasto Originale dello svolgimento), una per
 // parte. Resta in <world>/items/originali/<id>.json. Bloccante: va chiamata in un thread.
+struct OriginalPart {
+    std::string tex;    // la soluzione, 1:1 (vuota se nel testo questa parte non ce l'ha)
+    std::string errata; // gli errori del testo, segnalati (vuoto se non ce ne sono)
+};
 struct OriginalResult {
-    std::vector<std::string> parts;
+    std::vector<OriginalPart> parts;
     std::string error;
 };
-std::optional<std::vector<std::string>> load_original(const std::string& world_dir, const std::string& exercise_id);
+std::optional<std::vector<OriginalPart>> load_original(const std::string& world_dir, const std::string& exercise_id);
 OriginalResult transcribe_original(const std::string& root, const std::string& world_dir, const Settings& settings, bool quick,
                                    const std::string& exercise_id, const std::string& label, const std::vector<std::string>& part_texts,
                                    const std::string& solution_pdf, int first_page, int last_page);
