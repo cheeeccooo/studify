@@ -22,6 +22,8 @@ static int failures = 0;
         }                                                                    \
     } while (0)
 static bool near(double a, double b, double eps = 1e-6) { return std::fabs(a - b) < eps; }
+// Un file o una cartella nella cartella temporanea del sistema (su Windows /tmp non c'è)
+static std::string temp_path(const std::string& name) { return (std::filesystem::temp_directory_path() / name).string(); }
 
 struct Fixture {
     World world;
@@ -33,7 +35,7 @@ struct Fixture {
 
     Fixture() {
         world.name = "test";
-        world.dir = "/tmp/test-world";
+        world.dir = temp_path("test-world");
         for (int i = 1; i <= 400; ++i) world.pages.push_back({"libro.pdf", i, "t1", 3, 5.0, {}, ""});
         progress.rooms_cleared = kCalibrationRooms; // niente calibrazione: fattore casuale
         g.world = &world;
@@ -1440,7 +1442,7 @@ static void test_run_timer_survives_lap() {
 static void test_platinum_eta_is_adaptive() {
     World w;
     w.name = "x";
-    w.dir = "/tmp/studify-test-eta";
+    w.dir = temp_path("studify-test-eta");
     w.topics = {{"t1", "Uno", {}}, {"t2", "Due", {}}};
     for (int i = 0; i < 10; ++i) w.pages.push_back({"a.pdf", i + 1, "t1", 2, 6.0, {}, ""}); // difficoltà 2
     for (int i = 0; i < 10; ++i) w.pages.push_back({"a.pdf", i + 11, "t2", 5, 6.0, {}, ""}); // difficoltà 5, mai letta
@@ -1497,7 +1499,7 @@ static void test_correction_speed_is_measured() {
 
 // Ritmo: ultimi 5 giorni, i più recenti pesano di più; per i prezzi il necessario ha un tetto di 8 ore al giorno
 static void test_weighted_pace_and_cap() {
-    std::string log = "/tmp/studify-test-pace.jsonl";
+    std::string log = temp_path("studify-test-pace.jsonl");
     double now = 1'800'000'000;
     {
         std::ofstream out(log);
@@ -1563,7 +1565,7 @@ static void test_theory_speed_adapts() {
 
 // Salvare e ricaricare i progressi non perde niente (padronanza e storico degli esercizi compresi)
 static void test_progress_roundtrip() {
-    std::string dir = "/tmp/studify-test-progress";
+    std::string dir = temp_path("studify-test-progress");
     std::filesystem::create_directories(dir);
     WorldProgress p;
     p.mastery["c1"] = {0.8, 4, 123};
@@ -1643,7 +1645,7 @@ static void test_correction_counts_as_study() {
 
 // Progressi salvati prima dei campioni di teoria: le vecchie velocità restano quando arriva il primo campione nuovo
 static void test_legacy_speed_kept() {
-    std::string dir = "/tmp/studify-test-legacy";
+    std::string dir = temp_path("studify-test-legacy");
     std::filesystem::create_directories(dir);
     {
         std::ofstream out(dir + "/progress.json");
@@ -1679,7 +1681,7 @@ static void test_leave_unstarted_run() {
 
 // Lo storico: le schede si leggono dalla più recente, e togliendone una se ne vanno anche gli allegati
 static void test_history_roundtrip() {
-    std::string dir = "/tmp/studify-test-history";
+    std::string dir = temp_path("studify-test-history");
     std::filesystem::remove_all(dir);
     std::string a = save_history(dir, kHistoryRooms, {{"t", 1000.25}, {"exercises", {{{"id", "e1"}, {"ok", true}}}}});
     std::string b = save_history(dir, kHistoryRooms, {{"t", 2000.5}, {"exercises", nlohmann::json::array()}});
@@ -1699,7 +1701,7 @@ static void test_history_roundtrip() {
 // Le trascrizioni si leggono dai blocchi LaTeX: i world vecchi indicano i PDF (il sorgente è accanto), gli esercizi
 // AGGIUNTI hanno i loro file di blocchi
 static void test_transcription_blocks_paths() {
-    std::string dir = "/tmp/studify-test-blocks";
+    std::string dir = temp_path("studify-test-blocks");
     std::filesystem::create_directories(dir);
     {
         std::ofstream out(dir + "/world.json");

@@ -735,7 +735,7 @@ GradeResult grade_exam(const std::string& root, const std::string& world_dir, co
         int k = 0;
         for (const auto& f : files) {
             fs::path src(f);
-            char pre[8];
+            char pre[16];
             std::snprintf(pre, sizeof pre, "%02d_", ++k);
             fs::path dst = dir / (pre + src.filename().string());
             fs::copy_file(src, dst, fs::copy_options::overwrite_existing);

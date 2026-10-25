@@ -22,7 +22,6 @@ struct ItemDef {
 
 // Carica data/items.json. Ritorna false (e lascia le definizioni vuote) se manca o non è valido.
 bool load_item_defs(const std::string& path);
-const std::vector<ItemDef>& item_defs();
 const ItemDef* item_def(const std::string& id);
 
 // I valori sono salvati su disco: aggiungere solo in fondo.

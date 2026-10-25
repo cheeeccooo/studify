@@ -306,7 +306,7 @@ bool Demiurge::photos(std::vector<std::string>& paths, const fs::path& pdir, con
         // Copie con nomi semplici; le HEIC dell'iPhone diventano JPEG (con sips, su macOS)
         fs::create_directories(pdir / "img");
         std::vector<std::pair<std::string, fs::path>> imgs; // id, copia
-        char id[16];
+        char id[32];
         for (size_t i = 0; i < images.size(); ++i) {
             std::snprintf(id, sizeof id, "p%03zu", i + 1);
             fs::path src = images[i];
@@ -459,7 +459,7 @@ bool Demiurge::survey() {
         std::sort(paths.begin(), paths.end());
         if (!photos(paths, fs::path(dir_) / "photos", "")) return false;
         json arr = json::array();
-        char id[16];
+        char id[32];
         for (size_t i = 0; i < paths.size(); ++i) {
             std::snprintf(id, sizeof id, "f%03zu", i + 1);
             files_.emplace_back(id, paths[i]);
@@ -663,7 +663,7 @@ bool Demiurge::program() {
     auto pages_of = [&](const std::string& id) { return num(inv[id], "pages"); };
     int added = 0;
     json tasks = complete_tasks(prog.value("tasks", json::array()), role, solutions_of, theory, pages_of, &added);
-    char id[16];
+    char id[32];
     for (size_t i = 0; i < tasks.size(); ++i) {
         std::snprintf(id, sizeof id, "k%03zu", i + 1);
         tasks[i]["id"] = id;
@@ -789,7 +789,7 @@ bool Demiurge::transcribe(const std::set<std::string>* only, const std::string& 
                 line += "; nessuna soluzione nel materiale";
             lines.emplace_back(str(x, "id"), line + ". Sintesi: " + str(x, "statement") + "\n");
         }
-        char tag[32];
+        char tag[48];
         std::snprintf(tag, sizeof tag, "trascrizione_%03zu", b + 1);
         jobs.push_back([this, lines, tag = prefix + tag] {
             fs::path dir = fs::path(dir_) / "transcribe";

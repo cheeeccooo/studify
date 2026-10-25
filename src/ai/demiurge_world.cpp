@@ -320,7 +320,6 @@ std::string agent_identity(const std::string& root, bool quick, const std::strin
 }
 
 bool is_material_path(const std::string& path) { return is_material(path); }
-bool is_image_path(const std::string& path) { return is_image(path); }
 
 const char* phase_name(Phase p) {
     switch (p) {

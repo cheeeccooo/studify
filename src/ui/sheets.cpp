@@ -174,8 +174,8 @@ float solution_sheet(const std::string& latex_in, float x, float y, float w, flo
     // Ogni frase su una riga sua: più facile da seguire e da ritrovare
     s = sentence_breaks(s);
     brief = sentence_breaks(brief);
-    // La box di prima (carta azzurra, barra a sinistra) con le etichette a pillola di styles.sty: in palette con la
-    // box, l'idea chiave in una box gialla tenue, le formule a sé in eqbox bianche
+    // Il foglio azzurro con la barra a sinistra e le etichette a pillola di styles.sty, in palette con il foglio; l'idea
+    // chiave in una box gialla tenue, le formule a sé in eqbox bianche
     (void)header; // l'etichetta è sempre "Soluzione": chi l'ha scritta lo dice il flag AI accanto a Svolgimento
     // Lo svolgimento: la trascrizione 1:1 dell'originale (se c'è), se no quella del blocco; gli errori del testo
     // segnalati a parte ("\\errata{...}" in fondo al blocco, o dalla trascrizione dell'originale)

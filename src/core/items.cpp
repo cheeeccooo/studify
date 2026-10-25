@@ -75,7 +75,6 @@ bool load_item_defs(const std::string& path) {
     return true;
 }
 
-const std::vector<ItemDef>& item_defs() { return defs; }
 
 const ItemDef* item_def(const std::string& id) {
     for (const auto& d : defs)
