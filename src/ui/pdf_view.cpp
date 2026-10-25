@@ -190,31 +190,28 @@ void pdf_close(PdfView& v) {
     v.path.clear();
 }
 
-int pdf_draw(PdfView& v, Rectangle area) {
-    deliver_ready();
-    DrawRectangleRec(area, Color{14, 11, 12, 255});
-    if (v.path.empty() || !renderer) return 0;
-    st::pdf::DocInfo info = renderer->info(v.path);
-    Rectangle tb{area.x, area.y, area.width, kToolbar};
-    Rectangle view{area.x, area.y + kToolbar, area.width, area.height - kToolbar};
-    if (info.failed) {
-        text_center("Impossibile aprire il PDF: " + info.error, view.x + view.width / 2, view.y + 40, 20, col::red);
-        return 0;
+namespace {
+
+// Un frame del visualizzatore: l'impaginazione delle pagine, l'input, le texture da chiedere, il disegno
+struct Frame {
+    PdfView& v;
+    const st::pdf::DocInfo& info;
+    Rectangle view;
+    int n, per_row;
+    float page_w = 0, content_w = 0, total_h = 0;
+    std::vector<float> top, left, row_top; // y di ogni pagina, x nella riga, y di ogni riga (più la fine)
+
+    Frame(PdfView& view_, const st::pdf::DocInfo& info_, Rectangle area)
+        : v(view_), info(info_), view(area), n(int(info_.page_sizes.size())), per_row(spread && n > 1 ? 2 : 1), top(size_t(n)),
+          left(size_t(n)) {
+        layout();
     }
-    if (!info.loaded || info.page_sizes.empty()) {
-        text_center("Apro il PDF...", view.x + view.width / 2, view.y + 40, 20, col::dim);
-        return 0;
-    }
-    int n = int(info.page_sizes.size());
 
     // Impaginazione: tutte le pagine larghe uguale, una per riga o due affiancate (vista doppia)
-    int per_row = spread && n > 1 ? 2 : 1;
-    float page_w = 0, content_w = 0, total_h = 0;
-    std::vector<float> top(static_cast<size_t>(n)), left(static_cast<size_t>(n)), row_top;
-    auto layout = [&] {
-        float avail = (view.width - 2 * kMargin - (per_row - 1) * kGap) / float(per_row);
+    void layout() {
+        float avail = (view.width - 2 * kMargin - float(per_row - 1) * kGap) / float(per_row);
         page_w = std::max(40.f, avail * v.zoom);
-        content_w = per_row * page_w + (per_row - 1) * kGap;
+        content_w = float(per_row) * page_w + float(per_row - 1) * kGap;
         row_top.clear();
         float y = kMargin;
         for (int i = 0; i < n; i += per_row) {
@@ -230,201 +227,235 @@ int pdf_draw(PdfView& v, Rectangle area) {
         }
         row_top.push_back(y);
         total_h = y + kMargin;
-    };
-    layout();
+    }
     // Prima pagina della riga che contiene y
-    auto page_at = [&](float y) {
+    int page_at(float y) const {
         int r = int(std::upper_bound(row_top.begin(), row_top.end(), y) - row_top.begin()) - 1;
         return std::min(n - 1, std::clamp(r, 0, int(row_top.size()) - 2) * per_row);
-    };
-    auto go_to = [&](int p) { v.scroll = top[size_t(std::clamp(p, 0, n - 1))] - kMargin; };
-
-    if (v.jump_to >= 0) {
-        go_to(v.jump_to);
-        v.jump_to = -1;
     }
-
-    // Input: rotella (verticale, Shift o trackpad per l'orizzontale), Ctrl/Cmd + rotella per lo zoom, tastiera
-    bool hover = input_enabled() && CheckCollisionPointRec(GetMousePosition(), view);
-    bool mod = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_RIGHT_SUPER);
-    auto set_zoom = [&](float z) {
+    void go_to(int p) { v.scroll = top[size_t(std::clamp(p, 0, n - 1))] - kMargin; }
+    void set_zoom(float z) { // il centro della vista resta dov'era
         float anchor = (v.scroll + view.height / 2) / std::max(1.f, total_h);
         v.zoom = std::clamp(z, kMinZoom, kMaxZoom);
         layout();
         v.scroll = anchor * total_h - view.height / 2;
-    };
-    auto set_spread = [&](bool on) {
+    }
+    void set_spread(bool on) {
         int page = v.current;
         spread = on;
         per_row = spread && n > 1 ? 2 : 1;
         layout();
         go_to(page);
         if (spread_changed) spread_changed(spread);
-    };
-    auto zoom_in = [&] { set_zoom(float(zoom_step(int(std::lround(v.zoom * 100)), true)) / 100); };
-    auto zoom_out = [&] { set_zoom(float(zoom_step(int(std::lround(v.zoom * 100)), false)) / 100); };
-    if (hover) {
-        Vector2 wheel = GetMouseWheelMoveV();
-        if (mod && wheel.y != 0) {
-            // Una tacca, uno scatto: il trackpad manda frazioni, si accumulano
-            v.wheel_zoom += wheel.y;
-            if (v.wheel_zoom >= 1) zoom_in(), v.wheel_zoom = 0;
-            else if (v.wheel_zoom <= -1) zoom_out(), v.wheel_zoom = 0;
-        } else {
-            v.scroll -= wheel.y * 60;
-            v.scroll_x -= (IsKeyDown(KEY_LEFT_SHIFT) ? wheel.y : wheel.x) * 60;
-        }
     }
-    if (input_enabled() && !typing()) {
-        // Frecce o WASD: su e giù scorrono, sinistra e destra cambiano pagina (o coppia di pagine)
-        float step = view.height * 0.9f;
-        if (IsKeyPressed(KEY_PAGE_DOWN) || IsKeyPressedRepeat(KEY_PAGE_DOWN) || IsKeyPressed(KEY_SPACE)) v.scroll += step;
-        if (IsKeyPressed(KEY_PAGE_UP) || IsKeyPressedRepeat(KEY_PAGE_UP)) v.scroll -= step;
-        if (IsKeyDown(KEY_DOWN) || (!mod && IsKeyDown(KEY_S))) v.scroll += 14;
-        if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) v.scroll -= 14;
-        if (key_next()) go_to(v.current + per_row);
-        if (key_prev()) go_to(v.current - per_row);
-        if (IsKeyPressed(KEY_HOME)) go_to(0);
-        if (IsKeyPressed(KEY_END)) go_to(n - 1);
-        // Ctrl/Cmd + più, meno e zero. I tasti sono quelli della tastiera americana: sull'italiana il + sta dove
-        // l'americana ha ], il - dove ha /
-        auto pressed = [](std::initializer_list<int> keys) {
-            for (int k : keys)
-                if (IsKeyPressed(k) || IsKeyPressedRepeat(k)) return true;
-            return false;
-        };
-        if (mod && pressed({KEY_EQUAL, KEY_KP_ADD, KEY_RIGHT_BRACKET})) zoom_in();
-        if (mod && pressed({KEY_MINUS, KEY_KP_SUBTRACT, KEY_SLASH})) zoom_out();
-        if (mod && pressed({KEY_ZERO, KEY_KP_0})) set_zoom(1);
-    }
-    float total_w = content_w + 2 * kMargin;
-    // Barra di scorrimento: clic o trascinamento per saltare in un punto del documento
-    Rectangle track{view.x + view.width - 16, view.y, 16, view.height};
-    if (total_h > view.height && input_enabled()) {
-        float th = std::max(30.f, view.height * view.height / total_h);
-        bool on_track = CheckCollisionPointRec(GetMousePosition(), track);
-        if (on_track) ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
-        if (on_track && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) v.dragging = true;
-        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) v.dragging = false;
-        if (v.dragging) {
-            float t = (GetMousePosition().y - view.y - th / 2) / std::max(1.f, view.height - th);
-            v.scroll = std::clamp(t, 0.f, 1.f) * (total_h - view.height);
-        }
-    }
-    v.scroll = std::clamp(v.scroll, 0.f, std::max(0.f, total_h - view.height));
-    v.scroll_x = std::clamp(v.scroll_x, 0.f, std::max(0.f, total_w - view.width));
-    v.current = page_at(v.scroll + view.height * 0.4f);
+    void zoom_in() { set_zoom(float(zoom_step(int(std::lround(v.zoom * 100)), true)) / 100); }
+    void zoom_out() { set_zoom(float(zoom_step(int(std::lround(v.zoom * 100)), false)) / 100); }
+    Rectangle track() const { return {view.x + view.width - 16, view.y, 16, view.height}; }
 
-    // Pagine visibili, più una prima e una dopo da preparare
-    float dpi = GetWindowScaleDPI().x;
-    int want_w = std::max(kWidthBucket, int(std::lround(page_w * dpi / kWidthBucket)) * kWidthBucket);
-    int first = page_at(v.scroll), last = std::min(n - 1, page_at(v.scroll + view.height) + per_row - 1);
-    for (int p : {first - 1, last + 1})
-        if (p >= 0 && p < n && (!v.textures.count(p) || v.textures[p].width != want_w)) renderer->request(v.path, p, want_w);
-    for (int p = last; p >= first; --p) // l'ultima richiesta ha la precedenza: prima le pagine in alto
-        if (!v.textures.count(p) || v.textures[p].width != want_w) renderer->request(v.path, p, want_w);
-
-    ui::clip_begin(int(view.x), int(view.y), int(view.width), int(view.height));
-    float x0 = view.x + std::max(kMargin, (view.width - content_w) / 2) - v.scroll_x;
-    for (int p = first; p <= last; ++p) {
-        auto [w, h] = info.page_sizes[size_t(p)];
-        Rectangle r{x0 + left[size_t(p)], view.y + top[size_t(p)] - v.scroll, page_w, page_w * h / std::max(1.f, w)};
-        auto it = v.textures.find(p);
-        if (it != v.textures.end()) {
-            it->second.used = GetTime();
-            Texture2D& t = it->second.tex;
-            DrawTexturePro(t, {0, 0, float(t.width), float(t.height)}, r, {0, 0}, 0, WHITE);
-        } else {
-            DrawRectangleRec(r, Color{245, 242, 236, 255});
-            text_center("pagina " + std::to_string(p + 1) + "...", r.x + r.width / 2, r.y + 30, 18, col::dim);
-        }
-        bool target = p >= v.hl_from && p <= v.hl_to;
-        if (target) {
-            // Cornice spessa e pulsante intorno alle pagine dell'obiettivo
-            float glow = 0.5f + 0.5f * std::sin(float(GetTime()) * 3.f);
-            DrawRectangleLinesEx({r.x - 14, r.y - 14, r.width + 28, r.height + 28}, 6, Fade(col::gold, 0.25f + 0.25f * glow));
-            DrawRectangleLinesEx({r.x - 8, r.y - 8, r.width + 16, r.height + 16}, 7, col::gold);
-            auto flag = [&](const char* label, float fx, float fy, Color c) {
-                Vector2 m = measure(label, 24, true);
-                Rectangle tag{fx, fy, m.x + 36, 44};
-                DrawRectangleRounded(tag, 0.35f, 8, c);
-                DrawRectangleRoundedLinesEx(tag, 0.35f, 8, 3, col::bg);
-                text(label, tag.x + 18, tag.y + 9, 24, col::bg, true);
-            };
-            if (p == v.hl_from) flag("INIZIO", r.x - 8, r.y - 8, col::green);
-            if (p == v.hl_to) {
-                Vector2 m = measure("TRAGUARDO", 24, true);
-                flag("TRAGUARDO", r.x + r.width + 8 - (m.x + 36), r.y + r.height + 8 - 44, col::gold);
-                // A scacchi sotto la cornice: è il traguardo
-                for (int k = 0; k < int((r.width + 16) / 14); ++k)
-                    DrawRectangle(int(r.x - 8 + float(k) * 14), int(r.y + r.height + 8), 14, 7, (k % 2) ? col::text : col::bg);
+    // Rotella (verticale; Shift o trackpad per l'orizzontale; Ctrl/Cmd per lo zoom), tastiera, trascinamento della
+    // barra; poi lo scorrimento entro i limiti e la pagina corrente
+    void read_input() {
+        bool hover = input_enabled() && CheckCollisionPointRec(GetMousePosition(), view);
+        bool mod = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_RIGHT_SUPER);
+        if (hover) {
+            Vector2 wheel = GetMouseWheelMoveV();
+            if (mod && wheel.y != 0) {
+                // Una tacca, uno scatto: il trackpad manda frazioni, si accumulano
+                v.wheel_zoom += wheel.y;
+                if (v.wheel_zoom >= 1) zoom_in(), v.wheel_zoom = 0;
+                else if (v.wheel_zoom <= -1) zoom_out(), v.wheel_zoom = 0;
+            } else {
+                v.scroll -= wheel.y * 60;
+                v.scroll_x -= (IsKeyDown(KEY_LEFT_SHIFT) ? wheel.y : wheel.x) * 60;
             }
         }
-    }
-    ui::clip_end();
-    evict(v, first - 1, last + 1);
-
-    // Barra degli strumenti
-    DrawRectangleRec(tb, col::panel);
-    float bx = tb.x + 8, by = tb.y + 6, bh = kToolbar - 12;
-    if (button({bx, by, 40, bh}, "<", v.current > 0, col::panel_hi, 20)) go_to(v.current - per_row);
-    bx += 46;
-    // Il numero stampato sulla pagina, quando il documento lo ha diverso dall'indice; in vista doppia la coppia
-    int printed = v.current + 1 + info.page_offset;
-    std::string pages = std::to_string(printed) + (per_row == 2 && v.current + 1 < n ? "-" + std::to_string(printed + 1) : "");
-    std::string label = "p. " + pages + (info.page_offset ? "" : " / " + std::to_string(n));
-    text(label, bx + 6, by + 7, 19, col::text, true);
-    bx += measure(label, 19, true).x + 18;
-    if (button({bx, by, 40, bh}, ">", v.current + per_row < n, col::panel_hi, 20)) go_to(v.current + per_row);
-    bx += 58;
-    if (button({bx, by, 40, bh}, "-", v.zoom > kMinZoom + 1e-3f, col::panel_hi, 22)) zoom_out();
-    bx += 46;
-    // Lo zoom si scrive anche a mano: clic sul numero, Invio per applicarlo, Esc o clic fuori per lasciar perdere
-    Rectangle zr{bx + 2, by, 56, bh};
-    if (zoom_editing == &v) {
-        text_field(zr, zoom_field, "", 18);
-        std::string digits;
-        for (char c : zoom_field.text)
-            if (std::isdigit(static_cast<unsigned char>(c)) && digits.size() < 3) digits += c;
-        zoom_field.text = digits;
-        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
-            if (!digits.empty()) set_zoom(float(std::clamp(std::stoi(digits), int(kMinZoom * 100), int(kMaxZoom * 100))) / 100);
-            zoom_editing = nullptr;
-        } else if (IsKeyPressed(KEY_ESCAPE) || !zoom_field.active) {
-            zoom_editing = nullptr;
+        if (input_enabled() && !typing()) {
+            // Frecce o WASD: su e giù scorrono, sinistra e destra cambiano pagina (o coppia di pagine)
+            float step = view.height * 0.9f;
+            if (IsKeyPressed(KEY_PAGE_DOWN) || IsKeyPressedRepeat(KEY_PAGE_DOWN) || IsKeyPressed(KEY_SPACE)) v.scroll += step;
+            if (IsKeyPressed(KEY_PAGE_UP) || IsKeyPressedRepeat(KEY_PAGE_UP)) v.scroll -= step;
+            if (IsKeyDown(KEY_DOWN) || (!mod && IsKeyDown(KEY_S))) v.scroll += 14;
+            if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) v.scroll -= 14;
+            if (key_next()) go_to(v.current + per_row);
+            if (key_prev()) go_to(v.current - per_row);
+            if (IsKeyPressed(KEY_HOME)) go_to(0);
+            if (IsKeyPressed(KEY_END)) go_to(n - 1);
+            // Ctrl/Cmd + più, meno e zero. I tasti sono quelli della tastiera americana: sull'italiana il + sta dove
+            // l'americana ha ], il - dove ha /
+            auto pressed = [](std::initializer_list<int> keys) {
+                for (int k : keys)
+                    if (IsKeyPressed(k) || IsKeyPressedRepeat(k)) return true;
+                return false;
+            };
+            if (mod && pressed({KEY_EQUAL, KEY_KP_ADD, KEY_RIGHT_BRACKET})) zoom_in();
+            if (mod && pressed({KEY_MINUS, KEY_KP_SUBTRACT, KEY_SLASH})) zoom_out();
+            if (mod && pressed({KEY_ZERO, KEY_KP_0})) set_zoom(1);
         }
-    } else {
+        // Barra di scorrimento: clic o trascinamento per saltare in un punto del documento
+        if (total_h > view.height && input_enabled()) {
+            float th = std::max(30.f, view.height * view.height / total_h);
+            bool on_track = CheckCollisionPointRec(GetMousePosition(), track());
+            if (on_track) ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+            if (on_track && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) v.dragging = true;
+            if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) v.dragging = false;
+            if (v.dragging) {
+                float t = (GetMousePosition().y - view.y - th / 2) / std::max(1.f, view.height - th);
+                v.scroll = std::clamp(t, 0.f, 1.f) * (total_h - view.height);
+            }
+        }
+        float total_w = content_w + 2 * kMargin;
+        v.scroll = std::clamp(v.scroll, 0.f, std::max(0.f, total_h - view.height));
+        v.scroll_x = std::clamp(v.scroll_x, 0.f, std::max(0.f, total_w - view.width));
+        v.current = page_at(v.scroll + view.height * 0.4f);
+    }
+
+    // Le pagine visibili (first..last), più una prima e una dopo, alla larghezza want_w; l'ultima richiesta ha la
+    // precedenza: prima le pagine in alto
+    void request_textures(int first, int last, int want_w) {
+        for (int p : {first - 1, last + 1})
+            if (p >= 0 && p < n && (!v.textures.count(p) || v.textures[p].width != want_w)) renderer->request(v.path, p, want_w);
+        for (int p = last; p >= first; --p)
+            if (!v.textures.count(p) || v.textures[p].width != want_w) renderer->request(v.path, p, want_w);
+    }
+
+    // Cornice spessa e pulsante intorno alle pagine dell'obiettivo, con INIZIO e TRAGUARDO (a scacchi) agli estremi
+    void draw_target_frame(Rectangle r, int p) const {
+        float glow = 0.5f + 0.5f * std::sin(float(GetTime()) * 3.f);
+        DrawRectangleLinesEx({r.x - 14, r.y - 14, r.width + 28, r.height + 28}, 6, Fade(col::gold, 0.25f + 0.25f * glow));
+        DrawRectangleLinesEx({r.x - 8, r.y - 8, r.width + 16, r.height + 16}, 7, col::gold);
+        auto flag = [&](const char* label, float fx, float fy, Color c) {
+            Vector2 m = measure(label, 24, true);
+            Rectangle tag{fx, fy, m.x + 36, 44};
+            DrawRectangleRounded(tag, 0.35f, 8, c);
+            DrawRectangleRoundedLinesEx(tag, 0.35f, 8, 3, col::bg);
+            text(label, tag.x + 18, tag.y + 9, 24, col::bg, true);
+        };
+        if (p == v.hl_from) flag("INIZIO", r.x - 8, r.y - 8, col::green);
+        if (p == v.hl_to) {
+            Vector2 m = measure("TRAGUARDO", 24, true);
+            flag("TRAGUARDO", r.x + r.width + 8 - (m.x + 36), r.y + r.height + 8 - 44, col::gold);
+            for (int k = 0; k < int((r.width + 16) / 14); ++k)
+                DrawRectangle(int(r.x - 8 + float(k) * 14), int(r.y + r.height + 8), 14, 7, (k % 2) ? col::text : col::bg);
+        }
+    }
+
+    void draw_pages(int first, int last) {
+        ui::clip_begin(int(view.x), int(view.y), int(view.width), int(view.height));
+        float x0 = view.x + std::max(kMargin, (view.width - content_w) / 2) - v.scroll_x;
+        for (int p = first; p <= last; ++p) {
+            auto [w, h] = info.page_sizes[size_t(p)];
+            Rectangle r{x0 + left[size_t(p)], view.y + top[size_t(p)] - v.scroll, page_w, page_w * h / std::max(1.f, w)};
+            auto it = v.textures.find(p);
+            if (it != v.textures.end()) {
+                it->second.used = GetTime();
+                Texture2D& t = it->second.tex;
+                DrawTexturePro(t, {0, 0, float(t.width), float(t.height)}, r, {0, 0}, 0, WHITE);
+            } else {
+                DrawRectangleRec(r, Color{245, 242, 236, 255});
+                text_center("pagina " + std::to_string(p + 1) + "...", r.x + r.width / 2, r.y + 30, 18, col::dim);
+            }
+            if (p >= v.hl_from && p <= v.hl_to) draw_target_frame(r, p);
+        }
+        ui::clip_end();
+    }
+
+    // Lo zoom in percentuale, scrivibile a mano: clic sul numero, Invio per applicarlo, Esc o clic fuori per lasciar perdere
+    void draw_zoom_field(Rectangle zr) {
+        if (zoom_editing == &v) {
+            text_field(zr, zoom_field, "", 18);
+            std::string digits;
+            for (char c : zoom_field.text)
+                if (std::isdigit(static_cast<unsigned char>(c)) && digits.size() < 3) digits += c;
+            zoom_field.text = digits;
+            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+                if (!digits.empty()) set_zoom(float(std::clamp(std::stoi(digits), int(kMinZoom * 100), int(kMaxZoom * 100))) / 100);
+                zoom_editing = nullptr;
+            } else if (IsKeyPressed(KEY_ESCAPE) || !zoom_field.active) {
+                zoom_editing = nullptr;
+            }
+            return;
+        }
         bool over = input_enabled() && CheckCollisionPointRec(GetMousePosition(), zr);
         if (over) {
             set_cursor(MOUSE_CURSOR_IBEAM);
             DrawRectangleRounded(zr, 0.2f, 8, col::panel_hi);
         }
-        text_center(std::to_string(int(std::lround(v.zoom * 100))) + "%", bx + 30, by + 7, 18, over ? col::text : col::dim);
+        text_center(std::to_string(int(std::lround(v.zoom * 100))) + "%", zr.x + 28, zr.y + 7, 18, over ? col::text : col::dim);
         if (over && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             zoom_editing = &v;
             zoom_field.text = std::to_string(int(std::lround(v.zoom * 100)));
             zoom_field.active = true;
         }
     }
-    bx += 60;
-    if (button({bx, by, 40, bh}, "+", v.zoom < kMaxZoom - 1e-3f, col::panel_hi, 22)) zoom_in();
-    bx += 46;
-    if (button({bx, by, 90, bh}, "adatta", v.zoom != 1, col::panel_hi, 16)) set_zoom(1);
-    bx += 104;
-    // Una pagina per riga o due affiancate: la scelta vale per tutti i PDF e resta salvata
-    if (button({bx, by, 124, bh}, spread ? "2 PAGINE" : "1 PAGINA", n > 1, spread ? col::blue : col::panel_hi, 16))
-        set_spread(!spread);
-    bx += 138;
 
-    // Barra di scorrimento
-    if (total_h > view.height) {
+    // Pagina precedente e successiva, il numero stampato (in vista doppia la coppia), zoom, adatta, 1 o 2 pagine
+    void draw_toolbar(Rectangle tb) {
+        DrawRectangleRec(tb, col::panel);
+        float bx = tb.x + 8, by = tb.y + 6, bh = kToolbar - 12;
+        if (button({bx, by, 40, bh}, "<", v.current > 0, col::panel_hi, 20)) go_to(v.current - per_row);
+        bx += 46;
+        int printed = v.current + 1 + info.page_offset;
+        std::string pages = std::to_string(printed) + (per_row == 2 && v.current + 1 < n ? "-" + std::to_string(printed + 1) : "");
+        std::string label = "p. " + pages + (info.page_offset ? "" : " / " + std::to_string(n));
+        text(label, bx + 6, by + 7, 19, col::text, true);
+        bx += measure(label, 19, true).x + 18;
+        if (button({bx, by, 40, bh}, ">", v.current + per_row < n, col::panel_hi, 20)) go_to(v.current + per_row);
+        bx += 58;
+        if (button({bx, by, 40, bh}, "-", v.zoom > kMinZoom + 1e-3f, col::panel_hi, 22)) zoom_out();
+        bx += 46;
+        draw_zoom_field({bx + 2, by, 56, bh});
+        bx += 60;
+        if (button({bx, by, 40, bh}, "+", v.zoom < kMaxZoom - 1e-3f, col::panel_hi, 22)) zoom_in();
+        bx += 46;
+        if (button({bx, by, 90, bh}, "adatta", v.zoom != 1, col::panel_hi, 16)) set_zoom(1);
+        bx += 104;
+        // Una pagina per riga o due affiancate: la scelta vale per tutti i PDF e resta salvata
+        if (button({bx, by, 124, bh}, spread ? "2 PAGINE" : "1 PAGINA", n > 1, spread ? col::blue : col::panel_hi, 16)) set_spread(!spread);
+    }
+
+    void draw_scrollbar() const {
+        if (total_h <= view.height) return;
+        Rectangle t = track();
         float th = std::max(30.f, view.height * view.height / total_h);
         float ty = view.y + (view.height - th) * (v.scroll / (total_h - view.height));
-        bool active = v.dragging || CheckCollisionPointRec(GetMousePosition(), track);
-        DrawRectangleRec(track, Fade(col::bg, active ? 0.6f : 0.3f));
-        DrawRectangleRounded({track.x + 4, ty, 8, th}, 1, 6, Fade(col::text, active ? 0.75f : 0.4f));
+        bool active = v.dragging || CheckCollisionPointRec(GetMousePosition(), t);
+        DrawRectangleRec(t, Fade(col::bg, active ? 0.6f : 0.3f));
+        DrawRectangleRounded({t.x + 4, ty, 8, th}, 1, 6, Fade(col::text, active ? 0.75f : 0.4f));
     }
-    return n;
+};
+
+} // namespace
+
+int pdf_draw(PdfView& v, Rectangle area) {
+    deliver_ready();
+    DrawRectangleRec(area, Color{14, 11, 12, 255});
+    if (v.path.empty() || !renderer) return 0;
+    st::pdf::DocInfo info = renderer->info(v.path);
+    Rectangle tb{area.x, area.y, area.width, kToolbar};
+    Rectangle view{area.x, area.y + kToolbar, area.width, area.height - kToolbar};
+    if (info.failed) {
+        text_center("Impossibile aprire il PDF: " + info.error, view.x + view.width / 2, view.y + 40, 20, col::red);
+        return 0;
+    }
+    if (!info.loaded || info.page_sizes.empty()) {
+        text_center("Apro il PDF...", view.x + view.width / 2, view.y + 40, 20, col::dim);
+        return 0;
+    }
+    Frame f(v, info, view);
+    if (v.jump_to >= 0) {
+        f.go_to(v.jump_to);
+        v.jump_to = -1;
+    }
+    f.read_input();
+    float dpi = GetWindowScaleDPI().x;
+    int want_w = std::max(kWidthBucket, int(std::lround(f.page_w * dpi / kWidthBucket)) * kWidthBucket);
+    int first = f.page_at(v.scroll), last = std::min(f.n - 1, f.page_at(v.scroll + view.height) + f.per_row - 1);
+    f.request_textures(first, last, want_w);
+    f.draw_pages(first, last);
+    evict(v, first - 1, last + 1);
+    f.draw_toolbar(tb);
+    f.draw_scrollbar();
+    return f.n;
 }
 
 } // namespace ui

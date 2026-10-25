@@ -258,147 +258,171 @@ void draw_quick_play(double /*now*/) {
 
 // ---------------------------------------------------------------- settings
 
-void draw_settings(double now) {
-    float W = float(GetScreenWidth());
-    Settings& s = app->settings;
-    draw_title("SETTINGS");
-    draw_back(W);
-
-    // La pagina scorre con la rotella se la finestra è bassa
-    float H = float(GetScreenHeight()), top = 120;
-    static float content_h = 900;
-    app->scroll = std::clamp(app->scroll - GetMouseWheelMove() * 40, 0.f, std::max(0.f, content_h - (H - top)));
-    ui::clip_begin(0, int(top), int(W), int(H - top));
-    float x = 40, cx = 460, y = 140 - app->scroll, row = 64;
-    float y0 = y;
-    auto label = [&](const std::string& l, const std::string& hint = "") {
+// Le righe della pagina dei settings: etichetta (e spiegazione) a sinistra, il controllo a destra, in colonna
+struct SettingsRows {
+    float x = 40, cx = 460, y = 0, row = 64;
+    void label(const std::string& l, const std::string& hint = "") {
         ui::text(l, x, y + 4, 22, col::text, true);
         if (!hint.empty()) ui::text(hint, x, y + 32, 15, col::dim);
-    };
-    auto cycle = [&](std::string& value, std::initializer_list<const char*> options) {
+    }
+    void section(const std::string& title, Color c) {
+        ui::text(title, x, y, 26, c, true);
+        y += 44;
+    }
+    // Un tasto che passa all'opzione dopo
+    void cycle(std::string& value, std::initializer_list<const char*> options) {
         if (btn({cx, y, 200, 44}, value, true, col::panel_hi, 20)) {
             std::vector<std::string> opts(options.begin(), options.end());
             auto it = std::find(opts.begin(), opts.end(), value);
             value = (it == opts.end() || it + 1 == opts.end()) ? opts.front() : *(it + 1);
             save_settings_now();
         }
-    };
+    }
+    // - numero +, tra lo e hi. Ritorna true se è cambiato
+    bool counter(int& value, int lo, int hi, const std::string& suffix = "") {
+        bool changed = false;
+        if (btn({cx, y, 44, 44}, "-", value > lo, col::panel_hi)) value--, changed = true;
+        ui::text_center(std::to_string(value) + suffix, cx + 80, y + 8, 26, col::text, true);
+        if (btn({cx + 116, y, 44, 44}, "+", value < hi, col::panel_hi)) value++, changed = true;
+        return changed;
+    }
+};
 
-    label("Volume");
-    if (ui::slider({cx, y + 14, 300, 10}, s.volume)) {
+static void draw_general_settings(SettingsRows& r, Settings& s) {
+    float W = float(GetScreenWidth());
+    r.label("Volume");
+    if (ui::slider({r.cx, r.y + 14, 300, 10}, s.volume)) {
         SetMasterVolume(s.volume);
         save_settings_now();
     }
-    y += row;
-    label("Schermo intero");
-    if (ui::toggle({cx, y + 4, 64, 34}, s.fullscreen)) {
+    r.y += r.row;
+    r.label("Schermo intero");
+    if (ui::toggle({r.cx, r.y + 4, 64, 34}, s.fullscreen)) {
         set_fullscreen(s.fullscreen);
         save_settings_now();
     }
-    y += row;
-
-    label("Claude Code", "comando o percorso completo");
-    if (ui::text_field({cx, y, 300, 44}, app->claude_field, "claude", 18)) {
+    r.y += r.row;
+    r.label("Claude Code", "comando o percorso completo");
+    if (ui::text_field({r.cx, r.y, 300, 44}, app->claude_field, "claude", 18)) {
         s.claude_command = app->claude_field.text.empty() ? "claude" : app->claude_field.text;
         save_settings_now();
     }
-    if (btn({cx + 316, y, 140, 44}, "VERIFICA", true, col::blue, 18)) {
+    if (btn({r.cx + 316, r.y, 140, 44}, "VERIFICA", true, col::blue, 18)) {
         app->claude_version = ai::claude_version(s.claude_command);
         app->pdf_problem = ai::pdf_render_problem();
     }
-    ui::text(app->claude_version.empty() ? "non trovato" : app->claude_version, cx + 472, y + 12, 18,
+    ui::text(app->claude_version.empty() ? "non trovato" : app->claude_version, r.cx + 472, r.y + 12, 18,
              app->claude_version.empty() ? col::orange : col::green);
-    y += row;
-    label("Lettura dei PDF", "pdftoppm di Poppler, usato da Claude Code");
-    if (app->pdf_problem.empty()) ui::text("OK", cx, y + 8, 18, col::green);
-    else y += ui::text_wrapped(app->pdf_problem, cx, y + 8, W - cx - 40, 17, col::orange, 3) - 24;
-    y += row + 10;
+    r.y += r.row;
+    r.label("Lettura dei PDF", "pdftoppm di Poppler, usato da Claude Code");
+    if (app->pdf_problem.empty()) ui::text("OK", r.cx, r.y + 8, 18, col::green);
+    else r.y += ui::text_wrapped(app->pdf_problem, r.cx, r.y + 8, W - r.cx - 40, 17, col::orange, 3) - 24;
+    r.y += r.row + 10;
+}
 
-    ui::text("Il Demiurgo", x, y, 26, col::purple, true);
-    y += 44;
-    label("Orchestratore", "ragiona: libreria, programma, verifica");
-    cycle(s.model_think, {"opus", "sonnet"});
-    y += row;
-    label("Sub-agenti", "indicizzano pagine ed esercizi");
-    cycle(s.model_bulk, {"sonnet", "haiku", "opus"});
-    y += row;
-    label("Ricognizione", "classificano i file");
-    cycle(s.model_fast, {"haiku", "sonnet"});
-    y += row;
-    label("Sub-agenti in parallelo");
-    if (btn({cx, y, 44, 44}, "-", s.parallel_jobs > 1, col::panel_hi)) s.parallel_jobs--, save_settings_now();
-    ui::text_center(std::to_string(s.parallel_jobs), cx + 80, y + 8, 26, col::text, true);
-    if (btn({cx + 116, y, 44, 44}, "+", s.parallel_jobs < 16, col::panel_hi)) s.parallel_jobs++, save_settings_now();
-    y += row + 10;
+static void draw_demiurge_settings(SettingsRows& r, Settings& s) {
+    r.section("Il Demiurgo", col::purple);
+    r.label("Orchestratore", "ragiona: libreria, programma, verifica");
+    r.cycle(s.model_think, {"opus", "sonnet"});
+    r.y += r.row;
+    r.label("Sub-agenti", "indicizzano pagine ed esercizi");
+    r.cycle(s.model_bulk, {"sonnet", "haiku", "opus"});
+    r.y += r.row;
+    r.label("Ricognizione", "classificano i file");
+    r.cycle(s.model_fast, {"haiku", "sonnet"});
+    r.y += r.row;
+    r.label("Sub-agenti in parallelo");
+    if (r.counter(s.parallel_jobs, 1, 16)) save_settings_now();
+    r.y += r.row + 10;
+}
 
-    ui::text("Economia", x, y, 26, col::gold, true);
-    y += 44;
-    label("Modalità debug", "tasti per saltare le attese e far passare il tempo");
-    if (ui::toggle({cx, y + 4, 64, 34}, s.debug)) {
+// Solo il contatore delle run perse (doppio clic): tutto il resto del profilo resta com'è
+static void draw_reset_runs_lost(Rectangle b, double now) {
+    bool confirming = app->confirm_dir == "runs_lost" && now < app->confirm_until;
+    std::string text = confirming ? "SICURO?" : "AZZERA RUN PERSE (" + std::to_string(app->profile.runs_lost) + ")";
+    if (!btn(b, text, app->profile.runs_lost > 0, confirming ? col::red : col::panel_hi, 17)) return;
+    if (confirming) {
+        app->profile.runs_lost = 0;
+        app->confirm_dir.clear();
+        save_all();
+        show_toast("Contatore delle run perse azzerato", 3);
+    } else {
+        app->confirm_dir = "runs_lost";
+        app->confirm_until = now + 3;
+    }
+}
+
+static void draw_economy_settings(SettingsRows& r, Settings& s, double now) {
+    r.section("Economia", col::gold);
+    r.label("Modalità debug", "tasti per saltare le attese e far passare il tempo");
+    if (ui::toggle({r.cx, r.y + 4, 64, 34}, s.debug)) {
         app->game.debug = s.debug;
         save_settings_now();
     }
-    if (s.debug && btn({cx + 90, y, 240, 44}, "TEST DELLE STANZE", true, col::purple, 18)) go(Screen::DebugRooms);
-    // Solo il contatore delle run perse (doppio clic): tutto il resto del profilo resta com'è
     if (s.debug) {
-        bool confirming = app->confirm_dir == "runs_lost" && now_s() < app->confirm_until;
-        std::string text = confirming ? "SICURO?" : "AZZERA RUN PERSE (" + std::to_string(app->profile.runs_lost) + ")";
-        if (btn({cx + 346, y, 280, 44}, text, app->profile.runs_lost > 0, confirming ? col::red : col::panel_hi, 17)) {
-            if (confirming) {
-                app->profile.runs_lost = 0;
-                app->confirm_dir.clear();
-                save_all();
-                show_toast("Contatore delle run perse azzerato", 3);
-            } else {
-                app->confirm_dir = "runs_lost";
-                app->confirm_until = now_s() + 3;
-            }
-        }
+        if (btn({r.cx + 90, r.y, 240, 44}, "TEST DELLE STANZE", true, col::purple, 18)) go(Screen::DebugRooms);
+        draw_reset_runs_lost({r.cx + 346, r.y, 280, 44}, now);
     }
-    y += row;
-    label("Inflazione automatica", "il prezzo dello svago segue quanto sei in ritardo sull'esame");
-    if (ui::toggle({cx, y + 4, 64, 34}, s.auto_rate)) {
+    r.y += r.row;
+    r.label("Inflazione automatica", "il prezzo dello svago segue quanto sei in ritardo sull'esame");
+    if (ui::toggle({r.cx, r.y + 4, 64, 34}, s.auto_rate)) {
         save_settings_now();
         refresh_inflation();
         save_all();
     }
-    y += row;
-    label("Ore da sveglio", "al giorno: il tempo che lo studio si divide con lo svago");
-    if (btn({cx, y, 44, 44}, "-", s.awake_hours > 10, col::panel_hi)) s.awake_hours--, save_settings_now(), refresh_inflation(), save_all();
-    ui::text_center(std::to_string(s.awake_hours) + " h", cx + 80, y + 8, 26, col::text, true);
-    if (btn({cx + 116, y, 44, 44}, "+", s.awake_hours < 20, col::panel_hi)) s.awake_hours++, save_settings_now(), refresh_inflation(), save_all();
-    y += row;
-    label("Tasso di cambio", "minuti di studio per un minuto di svago");
+    r.y += r.row;
+    r.label("Ore da sveglio", "al giorno: il tempo che lo studio si divide con lo svago");
+    if (r.counter(s.awake_hours, 10, 20, " h")) save_settings_now(), refresh_inflation(), save_all();
+    r.y += r.row;
+    r.label("Tasso di cambio", "minuti di studio per un minuto di svago");
     double& rate = app->profile.exchange_rate;
     bool manual = !s.auto_rate;
-    if (btn({cx, y, 44, 44}, "-", manual && rate > kMinExchangeRate, col::panel_hi)) rate = std::max(kMinExchangeRate, rate - 0.25), save_all();
-    ui::text_center(ui::fmt_num(rate, 2), cx + 80, y + 8, 26, col::text, true);
-    if (btn({cx + 116, y, 44, 44}, "+", manual && rate < kMaxExchangeRate, col::panel_hi)) rate = std::min(kMaxExchangeRate, rate + 0.25), save_all();
-    y += row + 10;
+    if (btn({r.cx, r.y, 44, 44}, "-", manual && rate > kMinExchangeRate, col::panel_hi)) rate = std::max(kMinExchangeRate, rate - 0.25), save_all();
+    ui::text_center(ui::fmt_num(rate, 2), r.cx + 80, r.y + 8, 26, col::text, true);
+    if (btn({r.cx + 116, r.y, 44, 44}, "+", manual && rate < kMaxExchangeRate, col::panel_hi)) rate = std::min(kMaxExchangeRate, rate + 0.25), save_all();
+    r.y += r.row + 10;
+}
 
-    ui::text("Dati", x, y, 26, col::red, true);
-    y += 44;
-    // Doppio clic, come l'eliminazione di un world
-    label("Resetta tutto", "score, token, statistiche, progressi di ogni world, run");
-    {
-        bool confirming = app->confirm_dir == "reset:all" && now < app->confirm_until;
-        if (btn({cx, y, confirming ? 360.f : 240.f, 44}, confirming ? "SICURO? SI RIPARTE DA ZERO" : "RESETTA TUTTO", true,
-                confirming ? col::red : col::panel_hi, confirming ? 16 : 18)) {
-            if (confirming) {
-                app->confirm_dir.clear();
-                app->confirm_until = 0;
-                std::string error;
-                if (reset_everything(&error)) show_toast("Tutto azzerato. Copia di sicurezza in save/backup", 5);
-                else show_toast(error, 5);
-            } else {
-                app->confirm_dir = "reset:all";
-                app->confirm_until = now + 3;
-            }
+// Resetta tutto: doppio clic, come l'eliminazione di un world
+static void draw_data_settings(SettingsRows& r, double now) {
+    r.section("Dati", col::red);
+    r.label("Resetta tutto", "score, token, statistiche, progressi di ogni world, run");
+    bool confirming = app->confirm_dir == "reset:all" && now < app->confirm_until;
+    if (btn({r.cx, r.y, confirming ? 360.f : 240.f, 44}, confirming ? "SICURO? SI RIPARTE DA ZERO" : "RESETTA TUTTO", true,
+            confirming ? col::red : col::panel_hi, confirming ? 16 : 18)) {
+        if (confirming) {
+            app->confirm_dir.clear();
+            app->confirm_until = 0;
+            std::string error;
+            if (reset_everything(&error)) show_toast("Tutto azzerato. Copia di sicurezza in save/backup", 5);
+            else show_toast(error, 5);
+        } else {
+            app->confirm_dir = "reset:all";
+            app->confirm_until = now + 3;
         }
-        if (confirming)
-            ui::text("restano settings e materiale dei world; prima copia tutto in save/backup", cx, y + 52, 14, col::red);
     }
-    content_h = y + 80 - y0 + 20;
+    if (confirming) ui::text("restano settings e materiale dei world; prima copia tutto in save/backup", r.cx, r.y + 52, 14, col::red);
+    r.y += 80;
+}
+
+void draw_settings(double now) {
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    Settings& s = app->settings;
+    draw_title("SETTINGS");
+    draw_back(W);
+    // La pagina scorre con la rotella se la finestra è bassa
+    float top = 120;
+    static float content_h = 900;
+    app->scroll = std::clamp(app->scroll - GetMouseWheelMove() * 40, 0.f, std::max(0.f, content_h - (H - top)));
+    ui::clip_begin(0, int(top), int(W), int(H - top));
+    SettingsRows r;
+    r.y = 140 - app->scroll;
+    float y0 = r.y;
+    draw_general_settings(r, s);
+    draw_demiurge_settings(r, s);
+    draw_economy_settings(r, s, now);
+    draw_data_settings(r, now);
+    content_h = r.y - y0 + 20;
     ui::clip_end();
 }
 

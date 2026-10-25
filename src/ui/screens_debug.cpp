@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
+#include <optional>
 
 #include "ui/app_state.hpp"
 
@@ -91,120 +92,132 @@ bool room(RoomKind kind, bool boss, RoomSize size, double now) {
     return false;
 }
 
-void run_test(const std::string& what, double now) {
-    Sandbox& s = sb();
-    s.error.clear();
-    begin(now);
+// La stanza di esercizi è già finita: si entra nell'autocorrezione
+void finish_room_now(double now) {
+    app->game.run.room.clock.accumulated += 10 * 60;
+    clear_room(app->game, now);
+    app->quiz = QuizState{};
+}
+
+// Le stanze: teoria, esercizi, boss, l'Enigmista di fine run. nullopt se what non è una stanza
+std::optional<bool> test_room(const std::string& what, double now) {
     Run& r = app->game.run;
-    bool ok = true;
-    if (what == "teoria") ok = room(RoomKind::Theory, false, RoomSize::Normal, now);
-    else if (what == "grande") ok = room(RoomKind::Theory, false, RoomSize::Big, now);
-    else if (what == "tempo") ok = room(RoomKind::Exercises, false, RoomSize::Normal, now);
-    else if (what == "vite") ok = room(RoomKind::Lives, false, RoomSize::Normal, now);
-    else if (what == "correzione") { // esercizi a tempo già finiti: si entra subito nell'autocorrezione
-        ok = room(RoomKind::Exercises, false, RoomSize::Normal, now);
-        if (ok) {
-            r.room.clock.accumulated += 10 * 60;
-            clear_room(app->game, now);
-            app->quiz = QuizState{};
-        }
+    if (what == "teoria") return room(RoomKind::Theory, false, RoomSize::Normal, now);
+    if (what == "grande") return room(RoomKind::Theory, false, RoomSize::Big, now);
+    if (what == "tempo") return room(RoomKind::Exercises, false, RoomSize::Normal, now);
+    if (what == "vite") return room(RoomKind::Lives, false, RoomSize::Normal, now);
+    if (what == "boss_tempo") return room(RoomKind::Exercises, true, RoomSize::Big, now);
+    if (what == "boss_vite") return room(RoomKind::Lives, true, RoomSize::Big, now);
+    if (what == "correzione" || what == "boss_correzione") { // già finita: si entra subito nell'autocorrezione
+        bool ok = room(RoomKind::Exercises, what == "boss_correzione", what == "boss_correzione" ? RoomSize::Big : RoomSize::Normal, now);
+        if (ok) finish_room_now(now);
+        return ok;
     }
-    else if (what == "boss_tempo") ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
-    else if (what == "enigmista" || what == "enigmista_correzione" || what == "mappa_fine") {
+    if (what == "enigmista" || what == "enigmista_correzione" || what == "mappa_fine") {
         // l'ultimo piano di una run da due piani: l'Enigmista
         r.floors.insert(r.floors.begin(), r.floors[0]);
         r.floor = int(r.floors.size()) - 1;
-        if (what != "mappa_fine") ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
-        if (ok && what == "enigmista_correzione") { // consegnata: l'autocorrezione con il voto
-            r.room.clock.accumulated += 10 * 60;
-            clear_room(app->game, now);
-            app->quiz = QuizState{};
-        }
+        if (what == "mappa_fine") return true;
+        bool ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
+        if (ok && what == "enigmista_correzione") finish_room_now(now); // consegnata: l'autocorrezione con il voto
+        return ok;
     }
-    else if (what == "boss_correzione") { // boss del piano finito: l'autocorrezione classica, come nelle altre stanze
-        ok = room(RoomKind::Exercises, true, RoomSize::Big, now);
-        if (ok) {
-            r.room.clock.accumulated += 10 * 60;
-            clear_room(app->game, now);
-            app->quiz = QuizState{};
-        }
+    return std::nullopt;
+}
+
+// I nodi che non sono stanze: shop, tesoro, sala giochi, diavolo, break, angel, segreta, un evento
+std::optional<bool> test_node(const std::string& what, double now) {
+    Run& r = app->game.run;
+    if (what == "shop") return place(NodeType::Shop, now);
+    if (what == "tesoro") return place(NodeType::Treasure, now, 0.9f);
+    if (what == "tesoro_chiuso") return place(NodeType::Treasure, now, 0.1f);
+    if (what == "giochi") return place(NodeType::Gamble, now);
+    if (what == "diavolo") return place(NodeType::Devil, now);
+    if (what == "break") return place(NodeType::Break, now);
+    if (what == "angel") return r.angel = true;
+    if (what == "segreta") {
+        if (!place(NodeType::Event, now)) return false;
+        r.secret = true;
+        r.treasure = treasure_choice(r.seed ^ 0x5eC2e7, r.all_items());
+        return true;
     }
-    else if (what == "boss_vite") ok = room(RoomKind::Lives, true, RoomSize::Big, now);
-    else if (what == "shop") ok = place(NodeType::Shop, now);
-    else if (what == "tesoro") ok = place(NodeType::Treasure, now, 0.9f);
-    else if (what == "tesoro_chiuso") ok = place(NodeType::Treasure, now, 0.1f);
-    else if (what == "giochi") ok = place(NodeType::Gamble, now);
-    else if (what == "diavolo") ok = place(NodeType::Devil, now);
-    else if (what == "break") ok = place(NodeType::Break, now);
-    else if (what == "angel") r.angel = true;
-    else if (what == "segreta") {
-        ok = place(NodeType::Event, now);
-        if (ok) {
-            r.secret = true;
-            std::vector<std::string> owned = r.items;
-            if (!r.active.empty()) owned.push_back(r.active);
-            r.treasure = treasure_choice(r.seed ^ 0x5eC2e7, owned);
-        }
-    } else if (what.rfind("evento:", 0) == 0) {
-        ok = place(NodeType::Event, now);
-        if (ok) r.event = what.substr(7), r.event_result.clear();
-    } else if (what == "finale" || what == "finale_scadenza" || what == "consegna" || what == "consegna_da_solo") {
-        auto fb = ai::load_final_boss(app->world.dir);
-        if (!fb) {
-            // La prova vera non è ancora stata evocata: una prova finta con i quesiti d'esame del world (senza
-            // cartella: i testi e le soluzioni si compongono come in una stanza normale)
-            FinalBoss fake;
-            fake.title = "Prova di prova";
-            fake.enigmista = is_quick_dir(app->world.dir);
-            fake.minutes = 0;
-            for (const auto& e : app->world.exercises) {
-                if (e.kind != "quesito_esame") continue;
-                fake.labels.push_back(e.id);
-                fake.minutes += e.est_minutes;
-                if (fake.labels.size() >= 6) break;
-            }
-            for (size_t i = 0; i < fake.labels.size(); ++i) fake.points.push_back(int(30 / fake.labels.size()));
-            fake.minutes = std::max(20.0, fake.minutes);
-            if (!fake.labels.empty()) fb = fake;
-        }
-        ok = fb.has_value();
-        if (ok) {
-            start_final_boss(app->game, 42, now, *fb);
-            if (std::getenv("STUDIFY_EXAM_APP")) app->exam_pdf = false; // per le prove: la prova nell'app
-            if (fb->dir.empty()) show_toast("Prova finta, con i quesiti d'esame: quella vera non è ancora stata evocata", 6);
-            if (what == "finale_scadenza") // a 10 secondi dalla fine: si sente la sveglia e si passa alla consegna
-                r.room.clock.accumulated += std::max(0.0, r.room.hidden_seconds - 10);
-            if (what == "consegna_da_solo") { // prova finita, corretta da sé: i tasti GIUSTA / HO SBAGLIATO
-                r.room.clock.accumulated += 90 * 60;
-                clear_room(app->game, now);
-                app->self_grade = true;
-            }
-            if (what == "consegna") { // prova già finita: si va dritti alla consegna
-                r.room.clock.accumulated += 90 * 60;
-                clear_room(app->game, now);
-                // STUDIFY_EXAM_TEX=<cartella>: scrive lì la prova finta come la riceverebbe chi corregge
-                if (const char* d = std::getenv("STUDIFY_EXAM_TEX"); d && r.final_dir.empty()) write_exam_tex(d);
-                // STUDIFY_GRADE=voto.json: una correzione già fatta, per vedere la schermata del voto
-                if (const char* vf = std::getenv("STUDIFY_GRADE")) {
-                    std::ifstream in(vf);
-                    if (in) {
-                        auto j = nlohmann::json::parse(in, nullptr, false);
-                        ai::GradeResult g;
-                        g.ok = true;
-                        g.grade = j.value("grade", 0.0);
-                        g.exercises = j.value("exercises", nlohmann::json::array());
-                        g.feedback = ui::plain_math(j.value("feedback", std::string()));
-                        for (auto& e : g.exercises) e["comment"] = ui::plain_math(e.value("comment", std::string()));
-                        prepare_exercise_pdfs();
-                        app->grade = g;
-                        app->exam_view = ExamView::Correction;
-                    }
-                }
-            }
-        }
-    } else if (what == "mappa") {
-        // la mappa di un piano normale, con qualche stanza hardcore se richiesto
-        if (s.hardcore)
+    if (what.rfind("evento:", 0) == 0) {
+        if (!place(NodeType::Event, now)) return false;
+        r.event = what.substr(7), r.event_result.clear();
+        return true;
+    }
+    return std::nullopt;
+}
+
+// La prova vera non è ancora stata evocata: una prova finta con i quesiti d'esame del world (senza cartella: i testi e
+// le soluzioni si compongono come in una stanza normale). nullopt se il world non ha quesiti
+std::optional<FinalBoss> fake_final_boss() {
+    FinalBoss fake;
+    fake.title = "Prova di prova";
+    fake.enigmista = is_quick_dir(app->world.dir);
+    fake.minutes = 0;
+    for (const auto& e : app->world.exercises) {
+        if (e.kind != "quesito_esame") continue;
+        fake.labels.push_back(e.id);
+        fake.minutes += e.est_minutes;
+        if (fake.labels.size() >= 6) break;
+    }
+    if (fake.labels.empty()) return std::nullopt;
+    for (size_t i = 0; i < fake.labels.size(); ++i) fake.points.push_back(int(30 / fake.labels.size()));
+    fake.minutes = std::max(20.0, fake.minutes);
+    return fake;
+}
+
+// STUDIFY_GRADE=voto.json: una correzione già fatta, per vedere la schermata del voto
+void apply_grade_hook() {
+    const char* vf = std::getenv("STUDIFY_GRADE");
+    if (!vf) return;
+    std::ifstream in(vf);
+    if (!in) return;
+    auto j = nlohmann::json::parse(in, nullptr, false);
+    ai::GradeResult g;
+    g.ok = true;
+    g.grade = j.value("grade", 0.0);
+    g.exercises = j.value("exercises", nlohmann::json::array());
+    g.feedback = ui::plain_math(j.value("feedback", std::string()));
+    for (auto& e : g.exercises) e["comment"] = ui::plain_math(e.value("comment", std::string()));
+    prepare_exercise_pdfs();
+    app->grade = g;
+    app->exam_view = ExamView::Correction;
+}
+
+// La sfida al Demiurgo: la prova, la prova a 10 secondi dalla fine, la consegna, l'autocorrezione da sé
+std::optional<bool> test_final_boss(const std::string& what, double now) {
+    if (what != "finale" && what != "finale_scadenza" && what != "consegna" && what != "consegna_da_solo") return std::nullopt;
+    Run& r = app->game.run;
+    auto fb = ai::load_final_boss(app->world.dir);
+    if (!fb) fb = fake_final_boss();
+    if (!fb) return false;
+    start_final_boss(app->game, 42, now, *fb);
+    if (std::getenv("STUDIFY_EXAM_APP")) app->exam_pdf = false; // per le prove: la prova nell'app
+    if (fb->dir.empty()) show_toast("Prova finta, con i quesiti d'esame: quella vera non è ancora stata evocata", 6);
+    if (what == "finale_scadenza") // a 10 secondi dalla fine: si sente la sveglia e si passa alla consegna
+        r.room.clock.accumulated += std::max(0.0, r.room.hidden_seconds - 10);
+    if (what == "consegna_da_solo") { // prova finita, corretta da sé: i tasti GIUSTA / HO SBAGLIATO
+        r.room.clock.accumulated += 90 * 60;
+        clear_room(app->game, now);
+        app->self_grade = true;
+    }
+    if (what == "consegna") { // prova già finita: si va dritti alla consegna
+        r.room.clock.accumulated += 90 * 60;
+        clear_room(app->game, now);
+        // STUDIFY_EXAM_TEX=<cartella>: scrive lì la prova finta come la riceverebbe chi corregge
+        if (const char* d = std::getenv("STUDIFY_EXAM_TEX"); d && r.final_dir.empty()) write_exam_tex(d);
+        apply_grade_hook();
+    }
+    return true;
+}
+
+// La mappa (con qualche stanza hardcore se richiesto), il riepilogo di fine stanza, la morte
+void test_screen(const std::string& what, double now) {
+    Run& r = app->game.run;
+    if (what == "mappa") {
+        if (sb().hardcore)
             for (auto& n : r.floors[0])
                 if (n.type == NodeType::Enemy && n.layer % 3 == 1) n.hardcore = true;
     } else if (what == "clear") {
@@ -224,7 +237,17 @@ void run_test(const std::string& what, double now) {
         app->overlay_t0 = now;
         app->death_lost = 41.5;
     }
-    if (!ok) {
+}
+
+void run_test(const std::string& what, double now) {
+    Sandbox& s = sb();
+    s.error.clear();
+    begin(now);
+    std::optional<bool> ok = test_room(what, now);
+    if (!ok) ok = test_node(what, now);
+    if (!ok) ok = test_final_boss(what, now);
+    if (!ok) test_screen(what, now);
+    if (ok && !*ok) {
         s.error = what == "finale" || what == "finale_scadenza" || what == "consegna" ? "Questo world non ha ancora la prova del boss finale."
                                    : "Il gioco non ha potuto preparare questa stanza (manca il materiale?).";
         sandbox_end();
