@@ -36,6 +36,59 @@ static void mathcheck() {
     std::fflush(stdout);
 }
 
+// map:<world>, shop:<world>, treasure:<world>, break:<world> (anche "mapshop" ecc.): una run di prova con oggetti e
+// coins, sul nodo voluto; con STUDIFY_CASINO=<minigioco> in sala giochi apre quel minigioco
+static void demo_map(const std::string& d, double now) {
+    std::string kind = d.substr(0, d.find(':'));
+    open_world(app->root + "/worlds/" + d.substr(d.find(':') + 1));
+    start_new_run(0);
+    Run& r = app->game.run;
+    r.coins = 47;
+    r.keys = 1;
+    r.bombs = 2;
+    gain(app->game, {Goods::Item, "mappa", 1}, nullptr);
+    gain(app->game, {Goods::Item, "calamita", 1}, nullptr);
+    gain(app->game, {Goods::Item, "bar", 1}, nullptr);
+    gain(app->game, {Goods::Item, "clessidra", 1}, nullptr);
+    NodeType want = kind == "mapshop" ? NodeType::Shop : kind == "maptreasure" ? NodeType::Treasure
+                  : kind == "mapbreak" ? NodeType::Break : kind == "mapevent" ? NodeType::Event
+                  : kind == "mapgamble" ? NodeType::Gamble : kind == "mapdevil" ? NodeType::Devil : NodeType::Enemy;
+    if (kind == "mapangel") r.angel = true;
+    if (kind == "map") // qualche stanza hardcore, per vederne la decorazione
+        for (auto& n : r.floors[0])
+            if (n.type == NodeType::Boss || (n.type == NodeType::Enemy && n.layer % 4 == 1)) n.hardcore = true;
+    if (kind == "map") // e un diavolo, per vederne l'icona
+        for (auto& n : r.floors[0])
+            if (n.type == NodeType::Break && n.layer >= 5) {
+                n.type = NodeType::Devil;
+                break;
+            }
+    if (kind == "maphard") { // si entra subito in una stanza hardcore
+        for (auto& n : r.floors[0]) n.hardcore = n.type == NodeType::Enemy;
+        if (!r.choices().empty()) choose_node(app->game, r.choices()[0], now);
+    }
+    if (want != NodeType::Enemy) {
+        // Il nodo voluto viene messo al primo strato, se il piano non ne ha uno raggiungibile
+        Node n{want, RoomSize::Normal, 0, 3, r.floors[0][0].next, 0.5f};
+        r.floors[0].push_back(n);
+    }
+    if (want != NodeType::Enemy) {
+        const auto& fl = r.floors[0];
+        for (int i = 0; i < int(fl.size()); ++i) {
+            if (fl[size_t(i)].type != want) continue;
+            for (int p2 = 0; p2 < int(fl.size()); ++p2)
+                if (std::find(fl[size_t(p2)].next.begin(), fl[size_t(p2)].next.end(), i) != fl[size_t(p2)].next.end())
+                    r.node = p2;
+            r.node_done = true;
+            choose_node(app->game, i, now);
+            break;
+        }
+    }
+    app->screen = Screen::Run;
+    // STUDIFY_CASINO=slot|chicken|aviator: in sala giochi, apre il minigioco e lo avvia
+    if (const char* casino = std::getenv("STUDIFY_CASINO")) casino_demo(casino, now);
+}
+
 void apply_demo(const std::string& d, double now) {
     app->overlay_t0 = now - 3;
     if (d == "math") {
@@ -59,55 +112,7 @@ void apply_demo(const std::string& d, double now) {
         app->overlay = Overlay::Death;
         app->death_lost = 41.5;
     } else if (d.rfind("map", 0) == 0 && d.find(':') != std::string::npos) {
-        // map:<world>, shop:<world>, treasure:<world>, break:<world> (anche "mapshop" ecc.): run di prova
-        std::string kind = d.substr(0, d.find(':'));
-        open_world(app->root + "/worlds/" + d.substr(d.find(':') + 1));
-        start_new_run(0);
-        Run& r = app->game.run;
-        r.coins = 47;
-        r.keys = 1;
-        r.bombs = 2;
-        gain(app->game, {Goods::Item, "mappa", 1}, nullptr);
-        gain(app->game, {Goods::Item, "calamita", 1}, nullptr);
-        gain(app->game, {Goods::Item, "bar", 1}, nullptr);
-        gain(app->game, {Goods::Item, "clessidra", 1}, nullptr);
-        NodeType want = kind == "mapshop" ? NodeType::Shop : kind == "maptreasure" ? NodeType::Treasure
-                      : kind == "mapbreak" ? NodeType::Break : kind == "mapevent" ? NodeType::Event
-                      : kind == "mapgamble" ? NodeType::Gamble : kind == "mapdevil" ? NodeType::Devil : NodeType::Enemy;
-        if (kind == "mapangel") r.angel = true;
-        if (kind == "map") // qualche stanza hardcore, per vederne la decorazione
-            for (auto& n : r.floors[0])
-                if (n.type == NodeType::Boss || (n.type == NodeType::Enemy && n.layer % 4 == 1)) n.hardcore = true;
-        if (kind == "map") // e un diavolo, per vederne l'icona
-            for (auto& n : r.floors[0])
-                if (n.type == NodeType::Break && n.layer >= 5) {
-                    n.type = NodeType::Devil;
-                    break;
-                }
-        if (kind == "maphard") { // si entra subito in una stanza hardcore
-            for (auto& n : r.floors[0]) n.hardcore = n.type == NodeType::Enemy;
-            if (!r.choices().empty()) choose_node(app->game, r.choices()[0], now);
-        }
-        if (want != NodeType::Enemy) {
-            // Il nodo voluto viene messo al primo strato, se il piano non ne ha uno raggiungibile
-            Node n{want, RoomSize::Normal, 0, 3, r.floors[0][0].next, 0.5f};
-            r.floors[0].push_back(n);
-        }
-        if (want != NodeType::Enemy) {
-            const auto& fl = r.floors[0];
-            for (int i = 0; i < int(fl.size()); ++i) {
-                if (fl[size_t(i)].type != want) continue;
-                for (int p2 = 0; p2 < int(fl.size()); ++p2)
-                    if (std::find(fl[size_t(p2)].next.begin(), fl[size_t(p2)].next.end(), i) != fl[size_t(p2)].next.end())
-                        r.node = p2;
-                r.node_done = true;
-                choose_node(app->game, i, now);
-                break;
-            }
-        }
-        app->screen = Screen::Run;
-        // STUDIFY_CASINO=slot|chicken|aviator: in sala giochi, apre il minigioco e lo avvia
-        if (const char* casino = std::getenv("STUDIFY_CASINO")) casino_demo(casino, now);
+        demo_map(d, now);
     } else if (d.rfind("final:", 0) == 0) {
         open_world(app->root + "/worlds/" + d.substr(6));
         if (auto fb = ai::load_final_boss(app->world.dir)) {

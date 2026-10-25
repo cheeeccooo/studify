@@ -491,29 +491,8 @@ float draw_room(const HistoryItem& it, float x, float y, float w) {
 
 } // namespace
 
-void draw_history(double now) {
-    HistoryState& h = hs();
-    if (h.dirty) load_items();
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
-    draw_title("STORICO", app->world.name);
-    if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi, 18) || IsKeyPressed(KEY_ESCAPE)) {
-        go(Screen::WorldDetail);
-        return;
-    }
-
-    // Un esercizio cliccato in una stanza o in un esame: si apre nella libreria, con la sua fonte aperta
-    if (!h.reveal.empty()) {
-        h.tab = HistoryTab::Rooms, h.by_exercise = true, h.detail_scroll = 0, h.confirm.clear();
-        for (size_t i = 0; i < h.items[kListLibrary].size(); ++i)
-            if (h.items[kListLibrary][i].path == "ex:" + h.reveal) {
-                h.selected = int(i);
-                h.open_sources.insert(h.items[kListLibrary][i].group);
-                h.scroll_to_selected = true;
-            }
-        h.reveal.clear();
-    }
-
-    // Le tre schede
+// Le schede in alto: VALUTAZIONI, ESERCIZI (con STANZE / LIBRERIA) ed ESAMI (con BOSS / ENIGMISTA / DEMIURGO)
+static void draw_history_tabs(HistoryState& h) {
     const char* names[3] = {"VALUTAZIONI", "ESERCIZI", "ESAMI"};
     float tx = 40;
     for (int i = 0; i < 3; ++i) {
@@ -544,17 +523,33 @@ void draw_history(double now) {
             kx += kw + 10;
         }
     }
-    bool per_ex = h.tab == HistoryTab::Rooms && h.by_exercise;
-    std::vector<HistoryItem>& items = h.items[per_ex ? kListLibrary : h.tab == HistoryTab::Exams ? kListExamsBoss + h.exam_kind : int(h.tab)];
-    if (h.selected >= int(items.size())) h.selected = -1;
-    if (h.selected < 0 && !items.empty() && !per_ex) h.selected = 0;
+}
+
+// La testata di una fonte nella libreria: si apre e si chiude con un clic, con quanti esercizi ha e quanti sono giusti
+static void draw_source_header(HistoryState& h, const std::string& group, int n, int ok, Rectangle hr, bool over_list) {
+    bool open = h.open_sources.count(group) > 0;
+    bool hov = over_list && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), hr);
+    DrawRectangleRounded(hr, 0.25f, 6, Fade(col::panel_hi, hov ? 0.9f : 0.5f));
+    float cx = hr.x + 18, cy = hr.y + 20;
+    if (open) DrawLineEx({cx - 5, cy - 3}, {cx, cy + 3}, 2, col::dim), DrawLineEx({cx, cy + 3}, {cx + 5, cy - 3}, 2, col::dim);
+    else DrawLineEx({cx - 2, cy - 6}, {cx + 4, cy}, 2, col::dim), DrawLineEx({cx + 4, cy}, {cx - 2, cy + 6}, 2, col::dim);
+    std::string count = std::to_string(ok) + "/" + std::to_string(n);
+    float cw = ui::measure(count, 14, true).x;
+    ui::text(ui::ellipsize(group, hr.width - cw - 60, 15, true), hr.x + 34, hr.y + 11, 15, col::text, true);
+    ui::text(count, hr.x + hr.width - cw - 12, hr.y + 12, 14, ok == n ? col::green : col::dim, true);
+    if (hov) {
+        ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) open ? (void)h.open_sources.erase(group) : (void)h.open_sources.insert(group);
+    }
+}
+
+// L'elenco a sinistra: le voci della scheda, raggruppate per argomento (valutazioni) o per fonte (libreria)
+static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& items, bool per_ex, Rectangle list) {
     // Libreria: per ogni fonte quanti esercizi e quanti giusti
     std::map<std::string, std::pair<int, int>> tally;
     if (per_ex)
         for (const auto& it : items) tally[it.group].first++, tally[it.group].second += it.status == "GIUSTO";
 
-    // Elenco a sinistra
-    Rectangle list{40, 190, std::min(460.f, W * 0.34f), H - 230};
     ui::panel(list);
     bool over_list = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), list);
     if (over_list) h.list_scroll -= GetMouseWheelMove() * 50;
@@ -579,24 +574,9 @@ void draw_history(double now) {
             ui::rich_text(topic_name(group), lx, y, lw, 16, col::gold, 1);
             y += 30;
         }
-        if (per_ex && it.group != group) { // la fonte: si apre e si chiude
+        if (per_ex && it.group != group) {
             group = it.group;
-            bool open = h.open_sources.count(group) > 0;
-            Rectangle hr{lx, y, lw, 40};
-            bool hov = over_list && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), hr);
-            DrawRectangleRounded(hr, 0.25f, 6, Fade(col::panel_hi, hov ? 0.9f : 0.5f));
-            float cx = hr.x + 18, cy = hr.y + 20;
-            if (open) DrawLineEx({cx - 5, cy - 3}, {cx, cy + 3}, 2, col::dim), DrawLineEx({cx, cy + 3}, {cx + 5, cy - 3}, 2, col::dim);
-            else DrawLineEx({cx - 2, cy - 6}, {cx + 4, cy}, 2, col::dim), DrawLineEx({cx + 4, cy}, {cx - 2, cy + 6}, 2, col::dim);
-            auto [n, ok] = tally[group];
-            std::string count = std::to_string(ok) + "/" + std::to_string(n);
-            float cw = ui::measure(count, 14, true).x;
-            ui::text(ui::ellipsize(group, lw - cw - 60, 15, true), hr.x + 34, hr.y + 11, 15, col::text, true);
-            ui::text(count, hr.x + hr.width - cw - 12, hr.y + 12, 14, ok == n ? col::green : col::dim, true);
-            if (hov) {
-                ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
-                if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) open ? (void)h.open_sources.erase(group) : (void)h.open_sources.insert(group);
-            }
+            draw_source_header(h, group, tally[group].first, tally[group].second, {lx, y, lw, 40}, over_list);
             y += 46;
         }
         if (per_ex && !h.open_sources.count(it.group)) continue; // fonte chiusa
@@ -627,8 +607,80 @@ void draw_history(double now) {
     h.list_h = y - y0 + 12;
     ui::clip_end();
     ui::scrollbar({list.x + list.width - 9, list.y + 6, 5, list.height - 12}, h.list_scroll, h.list_h, list.height - 20);
+}
 
-    // Dettaglio a destra
+// Il dettaglio a destra: la scheda scelta sui fogli, con APRI TUTTE e (non nella libreria) ELIMINA, a doppio clic
+static void draw_history_detail(HistoryState& h, const HistoryItem& it, bool per_ex, Rectangle det, double now) {
+    float dx = det.x + 24, dw = det.width - 48 - 14;
+    // Intestazione fissa: cosa è, e i tasti a destra
+    std::string head = h.tab == HistoryTab::Evaluations ? topic_name(it.group) : it.title;
+    ui::rich_text(head, dx, det.y + 16, dw - 450, 20, col::gold, 1);
+    ui::text(h.tab == HistoryTab::Evaluations ? it.title + ", " + it.subtitle : it.subtitle, dx, det.y + 46, 15, col::dim);
+    if (per_ex) { // un esercizio del world: niente da eliminare
+        fold_all_button({det.x + det.width - 190, det.y + 16, 170, 42});
+    } else {
+        bool confirming = h.confirm == it.path && now < h.confirm_until;
+        Rectangle del{det.x + det.width - (confirming ? 250.f : 170.f) - 20, det.y + 16, confirming ? 250.f : 170.f, 42};
+        if (btn(del, confirming ? "SICURO? ELIMINA" : "ELIMINA", true, confirming ? col::red : col::panel_hi, 16)) {
+            if (confirming) {
+                HistoryItem copy = it;
+                remove_item(copy);
+                return;
+            }
+            h.confirm = it.path;
+            h.confirm_until = now + 4;
+        }
+        if (confirming) ui::text_right("toglie la scheda; progressi e tempo studiato restano", del.x + del.width, del.y + 48, 13, col::red);
+        if (!it.pending) fold_all_button({del.x - 180, del.y, 170, 42}); // le soluzioni: tutte aperte o tutte chiuse
+    }
+    DrawLineEx({det.x + 12, det.y + 78}, {det.x + det.width - 12, det.y + 78}, 1, col::line);
+
+    // Il corpo scorre con la rotella
+    Rectangle body{det.x, det.y + 80, det.width, det.height - 82};
+    if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), body)) h.detail_scroll -= GetMouseWheelMove() * 60;
+    h.detail_scroll = std::clamp(h.detail_scroll, 0.f, std::max(0.f, h.detail_h - body.height + 30));
+    ui::clip_begin(int(body.x), int(body.y), int(body.width), int(body.height));
+    float by = body.y + 16 - h.detail_scroll, b0 = by;
+    if (per_ex) {
+        if (it.data.value("before", false))
+            by += ui::text_wrapped("Fatto prima che lo storico tenesse le risposte: si sa solo com'è andato.", dx, by, dw, 15, col::orange, 2) + 10;
+        by = draw_room_exercise(it.data, size_t(-1), it, dx, by, dw);
+    } else {
+        by = h.tab == HistoryTab::Evaluations ? draw_evaluation(it, dx, by, dw) : draw_room(it, dx, by, dw);
+    }
+    h.detail_h = by - b0 + 20;
+    ui::clip_end();
+    ui::scrollbar({body.x + body.width - 11, body.y + 6, 6, body.height - 12}, h.detail_scroll, h.detail_h, body.height - 30);
+}
+
+void draw_history(double now) {
+    HistoryState& h = hs();
+    if (h.dirty) load_items();
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    draw_title("STORICO", app->world.name);
+    if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi, 18) || IsKeyPressed(KEY_ESCAPE)) {
+        go(Screen::WorldDetail);
+        return;
+    }
+    // Un esercizio cliccato in una stanza o in un esame: si apre nella libreria, con la sua fonte aperta
+    if (!h.reveal.empty()) {
+        h.tab = HistoryTab::Rooms, h.by_exercise = true, h.detail_scroll = 0, h.confirm.clear();
+        for (size_t i = 0; i < h.items[kListLibrary].size(); ++i)
+            if (h.items[kListLibrary][i].path == "ex:" + h.reveal) {
+                h.selected = int(i);
+                h.open_sources.insert(h.items[kListLibrary][i].group);
+                h.scroll_to_selected = true;
+            }
+        h.reveal.clear();
+    }
+    draw_history_tabs(h);
+    bool per_ex = h.tab == HistoryTab::Rooms && h.by_exercise;
+    std::vector<HistoryItem>& items = h.items[per_ex ? kListLibrary : h.tab == HistoryTab::Exams ? kListExamsBoss + h.exam_kind : int(h.tab)];
+    if (h.selected >= int(items.size())) h.selected = -1;
+    if (h.selected < 0 && !items.empty() && !per_ex) h.selected = 0;
+
+    Rectangle list{40, 190, std::min(460.f, W * 0.34f), H - 230};
+    draw_history_list(h, items, per_ex, list);
     Rectangle det{list.x + list.width + 20, 190, W - list.width - 100, H - 230};
     ui::panel(det, Color{30, 23, 25, 255});
     if (h.selected < 0) {
@@ -636,52 +688,7 @@ void draw_history(double now) {
                                      det.y + 24, det.width - 48, 16, col::dim, 3);
         return;
     }
-    const HistoryItem& it = items[size_t(h.selected)];
-    float dx = det.x + 24, dw = det.width - 48 - 14;
-    // Intestazione fissa: cosa è, e il tasto per toglierlo (con conferma)
-    std::string head = h.tab == HistoryTab::Evaluations ? topic_name(it.group) : it.title;
-    ui::rich_text(head, dx, det.y + 16, dw - 450, 20, col::gold, 1); // a destra: APRI TUTTE ed ELIMINA
-    ui::text(h.tab == HistoryTab::Evaluations ? it.title + ", " + it.subtitle : it.subtitle, dx, det.y + 46, 15, col::dim);
-    if (per_ex) { // un esercizio del world: niente da eliminare
-        fold_all_button({det.x + det.width - 190, det.y + 16, 170, 42});
-        DrawLineEx({det.x + 12, det.y + 78}, {det.x + det.width - 12, det.y + 78}, 1, col::line);
-        Rectangle body{det.x, det.y + 80, det.width, det.height - 82};
-        if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), body)) h.detail_scroll -= GetMouseWheelMove() * 60;
-        h.detail_scroll = std::clamp(h.detail_scroll, 0.f, std::max(0.f, h.detail_h - body.height + 30));
-        ui::clip_begin(int(body.x), int(body.y), int(body.width), int(body.height));
-        float by = body.y + 16 - h.detail_scroll, b0 = by;
-        if (it.data.value("before", false))
-            by += ui::text_wrapped("Fatto prima che lo storico tenesse le risposte: si sa solo com'è andato.", dx, by, dw, 15, col::orange, 2) + 10;
-        by = draw_room_exercise(it.data, size_t(-1), it, dx, by, dw);
-        h.detail_h = by - b0 + 20;
-        ui::clip_end();
-        ui::scrollbar({body.x + body.width - 11, body.y + 6, 6, body.height - 12}, h.detail_scroll, h.detail_h, body.height - 30);
-        return;
-    }
-    bool confirming = h.confirm == it.path && now < h.confirm_until;
-    Rectangle del{det.x + det.width - (confirming ? 250.f : 170.f) - 20, det.y + 16, confirming ? 250.f : 170.f, 42};
-    if (btn(del, confirming ? "SICURO? ELIMINA" : "ELIMINA", true, confirming ? col::red : col::panel_hi, 16)) {
-        if (confirming) {
-            HistoryItem copy = it;
-            remove_item(copy);
-            return;
-        }
-        h.confirm = it.path;
-        h.confirm_until = now + 4;
-    }
-    if (confirming) ui::text_right("toglie la scheda; progressi e tempo studiato restano", del.x + del.width, del.y + 48, 13, col::red);
-    if (!it.pending) fold_all_button({del.x - 180, del.y, 170, 42}); // le soluzioni: tutte aperte o tutte chiuse
-    DrawLineEx({det.x + 12, det.y + 78}, {det.x + det.width - 12, det.y + 78}, 1, col::line);
-
-    Rectangle body{det.x, det.y + 80, det.width, det.height - 82};
-    if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), body)) h.detail_scroll -= GetMouseWheelMove() * 60;
-    h.detail_scroll = std::clamp(h.detail_scroll, 0.f, std::max(0.f, h.detail_h - body.height + 30));
-    ui::clip_begin(int(body.x), int(body.y), int(body.width), int(body.height));
-    float by = body.y + 16 - h.detail_scroll, b0 = by;
-    by = h.tab == HistoryTab::Evaluations ? draw_evaluation(it, dx, by, dw) : draw_room(it, dx, by, dw);
-    h.detail_h = by - b0 + 20;
-    ui::clip_end();
-    ui::scrollbar({body.x + body.width - 11, body.y + 6, 6, body.height - 12}, h.detail_scroll, h.detail_h, body.height - 30);
+    draw_history_detail(h, items[size_t(h.selected)], per_ex, det, now);
 }
 
 } // namespace sapp
