@@ -1,4 +1,5 @@
-// Studify: finestra, stato dell'app e collegamento tra regole (core), Demiurgo e salvataggi.
+// Lo stato dell'app e il main: i salvataggi, i world, la run (avvio, chiusura, ciò che è successo), il Demiurgo e la
+// forgia, i widget comuni, poi la finestra e il ciclo di un frame. Le schermate sono negli screens_*.cpp.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -209,10 +210,10 @@ void refresh_worlds(bool force) {
             w.pages_done = std::min(w.pages_total, prog.next_page);
             try {
                 Platinum pl = platinum(load_world(dir), prog);
-                w.platinum = pl.total();
-                w.plat_progress = pl.platinum_progress();
-                w.plat = pl.platinum;
-                w.dead_god = pl.dead_god;
+                w.platinum_progress = pl.platinum_progress();
+                w.dead_god_progress = pl.total();
+                w.has_platinum = pl.platinum;
+                w.has_dead_god = pl.dead_god;
             } catch (const std::exception&) {
             }
         } else if (auto meta = ai::load_meta(dir)) {
@@ -408,12 +409,7 @@ void handle_events(const std::vector<Event>& events) {
             PlaySound(app->snd.timeup); // la sveglia del break qui verrebbe spenta subito: questo è il suono dei timer
             show_toast(final ? "Tempo scaduto: penne giù, si consegna" : "Tempo scaduto: le risposte sono consegnate", 8);
             clear_room(app->game, now_s());
-            QuizState& q = app->quiz; // come alla conferma: "non la so" o niente è sbagliata (non si cambia)
-            for (auto& [id, ks] : q.know)
-                for (size_t i = 0; i < ks.size(); ++i)
-                    if (ks[i] != 1 && i < q.self[id].size()) q.self[id][i] = 0;
-            q.current = 0;
-            q.scroll = 0;
+            quiz_on_submitted(); // come alla conferma
             app->room_view.path.clear();
             save_all();
             break;
@@ -640,22 +636,23 @@ void draw_title(const std::string& title, const std::string& subtitle) {
     if (!subtitle.empty()) ui::rich_line(subtitle, 44, 90, 20, col::dim);
 }
 
-} // namespace sapp
+std::string world_name(const std::string& dir) {
+    for (const auto& w : app->worlds)
+        if (w.dir == dir) return w.name;
+    return fs::path(dir).filename().string();
+}
 
-using namespace sapp;
+// ---------------------------------------------------------------- la finestra e il ciclo di un frame
 
-int main() {
-    App state;
-    app = &state;
+// Cartelle, settings, profilo, dati di gioco; e la run lasciata aperta, se c'è
+static void load_state(double now) {
     app->root = find_root();
-    // STUDIFY_SAVE_DIR permette di provare l'app senza toccare i salvataggi veri.
+    // STUDIFY_SAVE_DIR permette di provare l'app senza toccare i salvataggi veri
     app->save_dir = std::getenv("STUDIFY_SAVE_DIR") ? std::getenv("STUDIFY_SAVE_DIR") : app->root + "/save";
     app->profile_path = app->save_dir + "/profile.json";
     app->run_path = app->save_dir + "/run.json";
     app->log_path = app->save_dir + "/log.jsonl";
     app->settings_path = app->save_dir + "/settings.json";
-    double now = now_s();
-
     app->settings = load_settings(app->settings_path);
     app->claude_field.text = app->settings.claude_command;
     app->profile = load_profile(app->profile_path);
@@ -671,32 +668,28 @@ int main() {
     app->game.log = [](const std::string& type, const nlohmann::json& data) {
         if (!app->sandbox) append_log(app->log_path, now_s(), type, data);
     };
-    auto claude_check = std::async(std::launch::async, [cmd = app->settings.claude_command] { return ai::claude_version(cmd); });
-    auto pdf_check = std::async(std::launch::async, [] { return ai::pdf_render_problem(); });
 
-    // Una run lasciata aperta continua: si torna al menu con "Riprendi run".
-    if (auto saved = load_run(app->run_path)) {
-        if (open_world(saved->world_dir)) {
-            app->game.run = *saved;
-            app->has_run = true;
-            try {
-                std::ifstream in(fs::path(app->run_path).parent_path() / "room_ui.json");
-                if (in) app->room_ui = nlohmann::json::parse(in);
-                if (!app->room_ui.is_object()) app->room_ui = nlohmann::json::object(); // value() vuole un oggetto
-            } catch (const nlohmann::json::exception&) {
-            }
-            // L'app era chiusa (o è caduta): quel tempo è un'uscita di emergenza, prima di far scorrere qualsiasi timer
-            if (saved->alive_at > 0) {
-                std::vector<Event> events;
-                if (absence(app->game, saved->alive_at, now_s(), &events)) app->absence_notice = true, app->screen = Screen::Run;
-            }
-        }
+    // Una run lasciata aperta continua: si torna al menu con "Riprendi run"
+    auto saved = load_run(app->run_path);
+    if (!saved || !open_world(saved->world_dir)) return;
+    app->game.run = *saved;
+    app->has_run = true;
+    try {
+        std::ifstream in(fs::path(app->run_path).parent_path() / "room_ui.json");
+        if (in) app->room_ui = nlohmann::json::parse(in);
+        if (!app->room_ui.is_object()) app->room_ui = nlohmann::json::object(); // value() vuole un oggetto
+    } catch (const nlohmann::json::exception&) {
     }
-    refresh_worlds(true);
-    refresh_inflation();
+    // L'app era chiusa (o è caduta): quel tempo è un'uscita di emergenza, prima di far scorrere qualsiasi timer
+    if (saved->alive_at > 0) {
+        std::vector<Event> events;
+        if (absence(app->game, saved->alive_at, now, &events)) app->absence_notice = true, app->screen = Screen::Run;
+    }
+}
 
-    // L'alta risoluzione solo su macOS: su Windows e Linux raylib sbaglia ritagli e coordinate
-    // con lo schermo scalato; lì ridimensiona il sistema.
+static void open_window() {
+    // L'alta risoluzione solo su macOS: su Windows e Linux raylib sbaglia ritagli e coordinate con lo schermo scalato;
+    // lì ridimensiona il sistema
 #ifdef __APPLE__
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI);
 #else
@@ -719,337 +712,126 @@ int main() {
         save_settings_now();
     });
     app->snd = audio::load();
+}
 
-    // Ciò che è successo mentre l'app era chiusa (cuori persi, run scadute) si applica subito.
-    if (app->has_run) handle_events(update(app->game, now));
-
-    // Un world rimasto a metà riprende da solo (se non è fallito o già in mano a un altro processo).
-    // Lo stesso per le modifiche a un world già costruito.
+// Un world rimasto a metà riprende da solo (se non è fallito o già in mano a un altro processo). Lo stesso per le
+// modifiche a un world già costruito
+static void resume_demiurge() {
+    if (std::getenv("STUDIFY_SHOT")) return;
     for (const auto& w : app->worlds) {
-        if (std::getenv("STUDIFY_SHOT") || (w.built && !ai::pending_update(w.dir))) continue;
+        if (w.built && !ai::pending_update(w.dir)) continue;
         ai::Status s = ai::load_status(w.dir);
         if (!s.failed && !ai::busy_elsewhere(w.dir)) {
             start_demiurge(w.dir);
-            break;
+            return;
         }
     }
+}
 
-    // STUDIFY_SHOT=file.png: salva uno screenshot dopo 2 secondi (o STUDIFY_SHOT_AT) ed esce (per controllare le schermate).
-    const char* shot = std::getenv("STUDIFY_SHOT");
-    double shot_at = now + (std::getenv("STUDIFY_SHOT_AT") ? std::atof(std::getenv("STUDIFY_SHOT_AT")) : 2.0);
-    if (const char* demo = std::getenv("STUDIFY_DEMO")) {
-        std::string d = demo;
-        app->overlay_t0 = now - 3;
-        if (d == "math") {
-            app->math_demo = true;
-        } else if (d == "mathcheck") { // ogni blocco LaTeX dei world: quante formule MicroTeX non interpreta
-            namespace fs = std::filesystem;
-            int blocks = 0, formulas_bad = 0;
-            for (const auto& w : fs::directory_iterator(app->root + "/worlds"))
-                for (const char* name : {"testi.tex", "soluzioni.tex"}) {
-                    std::ifstream in(w.path() / "items" / name);
-                    std::string s((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                    for (size_t a = s.find("\\begin{blk}"); a != std::string::npos; a = s.find("\\begin{blk}", a + 1)) {
-                        size_t b = s.find("\\end{blk}", a);
-                        if (b == std::string::npos) break;
-                        blocks++;
-                        for (const auto& f : ui::math_errors(s.substr(a + 11, b - a - 11)))
-                            formulas_bad++, std::printf("NON SI INTERPRETA (%s): %s\n", name, f.c_str());
-                    }
-                }
-            std::printf("blocchi %d, formule che non si interpretano %d\n", blocks, formulas_bad);
-            std::fflush(stdout);
-        } else if (d == "clear") {
-            app->overlay = Overlay::Clear;
-            app->last_clear = RoomResult{};
-            app->last_clear.actual_seconds = 1234;
-            app->last_clear.hidden_seconds = 1380;
-            app->last_clear.beaten = true;
-            app->last_clear.score_gain = 20.6;
-            app->last_clear.tokens = 2;
-            app->last_clear.megatoken = true;
-            app->last_clear.room = "demo_1"; // ha misurato una velocità: c'è lo switch
-            app->last_clear.measured = true;
-            app->last_clear.rate_weight = kRateLow;
-            spawn_confetti(180);
-        } else if (d == "death") {
-            app->overlay = Overlay::Death;
-            app->death_lost = 41.5;
-        } else if (d.rfind("map", 0) == 0 && d.find(':') != std::string::npos) {
-            // map:<world>, shop:<world>, treasure:<world>, break:<world> (anche "mapshop" ecc.): run di prova
-            std::string kind = d.substr(0, d.find(':'));
-            open_world(app->root + "/worlds/" + d.substr(d.find(':') + 1));
-            start_new_run(0);
-            Run& r = app->game.run;
-            r.coins = 47;
-            r.keys = 1;
-            r.bombs = 2;
-            gain(app->game, {Goods::Item, "mappa", 1}, nullptr);
-            gain(app->game, {Goods::Item, "calamita", 1}, nullptr);
-            gain(app->game, {Goods::Item, "bar", 1}, nullptr);
-            gain(app->game, {Goods::Item, "clessidra", 1}, nullptr);
-            NodeType want = kind == "mapshop" ? NodeType::Shop : kind == "maptreasure" ? NodeType::Treasure
-                          : kind == "mapbreak" ? NodeType::Break : kind == "mapevent" ? NodeType::Event
-                          : kind == "mapgamble" ? NodeType::Gamble : kind == "mapdevil" ? NodeType::Devil : NodeType::Enemy;
-            if (kind == "mapangel") r.angel = true;
-            if (kind == "map") // qualche stanza hardcore, per vederne la decorazione
-                for (auto& n : r.floors[0])
-                    if (n.type == NodeType::Boss || (n.type == NodeType::Enemy && n.layer % 4 == 1)) n.hardcore = true;
-            if (kind == "map") // e un diavolo, per vederne l'icona
-                for (auto& n : r.floors[0])
-                    if (n.type == NodeType::Break && n.layer >= 5) {
-                        n.type = NodeType::Devil;
-                        break;
-                    }
-            if (kind == "maphard") { // si entra subito in una stanza hardcore
-                for (auto& n : r.floors[0]) n.hardcore = n.type == NodeType::Enemy;
-                if (!r.choices().empty()) choose_node(app->game, r.choices()[0], now);
-            }
-            if (want != NodeType::Enemy) {
-                // Il nodo voluto viene messo al primo strato, se il piano non ne ha uno raggiungibile
-                Node n{want, RoomSize::Normal, 0, 3, r.floors[0][0].next, 0.5f};
-                r.floors[0].push_back(n);
-            }
-            if (want != NodeType::Enemy) {
-                const auto& fl = r.floors[0];
-                for (int i = 0; i < int(fl.size()); ++i) {
-                    if (fl[size_t(i)].type != want) continue;
-                    for (int p2 = 0; p2 < int(fl.size()); ++p2)
-                        if (std::find(fl[size_t(p2)].next.begin(), fl[size_t(p2)].next.end(), i) != fl[size_t(p2)].next.end())
-                            r.node = p2;
-                    r.node_done = true;
-                    choose_node(app->game, i, now);
-                    break;
-                }
-            }
-            app->screen = Screen::Run;
-            // STUDIFY_CASINO=slot|chicken|aviator: in sala giochi, apre il minigioco e lo avvia
-            if (const char* casino = std::getenv("STUDIFY_CASINO")) casino_demo(casino, now);
-        } else if (d.rfind("final:", 0) == 0) {
-            open_world(app->root + "/worlds/" + d.substr(6));
-            if (auto fb = ai::load_final_boss(app->world.dir)) {
-                start_final_boss(app->game, 42, now - 1500, *fb);
-                app->has_run = true;
-                app->screen = Screen::Run;
-            }
-        } else if (d.rfind("debug:", 0) == 0) {
-            // debug:<world>: il menu dei test; con STUDIFY_DEBUG_TEST=<test> lo avvia (teoria, tempo, vite, shop, ...)
-            open_world(app->root + "/worlds/" + d.substr(6));
-            app->screen = Screen::DebugRooms;
-            if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
-        } else if (d == "run" && app->has_run) {
-            app->screen = Screen::Run;
-            // STUDIFY_THEORY=<argomento>[:full]: la teoria aperta accanto agli esercizi
-            if (const char* t = std::getenv("STUDIFY_THEORY")) {
-                std::string v = t;
-                app->theory_full = v.find(":full") != std::string::npos;
-                app->theory_topic = v.substr(0, v.find(':'));
-                app->theory_topics = {app->theory_topic};
-            }
-        } else if (d == "resetall") {
-            // resetall: azzera tutto (provare solo su una copia) e mostra i settings
-            std::string error;
-            if (!reset_everything(&error)) std::fprintf(stderr, "%s\n", error.c_str());
-            app->screen = Screen::Settings;
-        } else if (d.rfind("reset:", 0) == 0) {
-            // reset:<world>: azzera i progressi (provare solo su una copia) e mostra il dettaglio
-            std::string dir = app->root + "/worlds/" + d.substr(6), error;
-            if (!reset_world_progress(dir, &error)) std::fprintf(stderr, "%s\n", error.c_str());
-            app->detail_dir = dir;
-            app->screen = Screen::WorldDetail;
-        } else if (d.rfind("edit:", 0) == 0) {
-            // edit:<world>: le impostazioni del world
-            app->edit = WorldEditForm{};
-            app->detail_dir = app->root + "/worlds/" + d.substr(5);
-            app->screen = Screen::WorldEdit;
-        } else if (d.rfind("history:", 0) == 0) { // history:<world>[:scheda]: lo storico
-            std::string rest = d.substr(8);
-            open_world(app->root + "/worlds/" + rest.substr(0, rest.find(':')));
-            if (rest.find(':') != std::string::npos) app->history.tab = std::atoi(rest.c_str() + rest.find(':') + 1);
-            if (app->history.tab == 3) app->history.tab = 1, app->history.by_exercise = true; // :3 = la libreria
-            if (const char* r = std::getenv("STUDIFY_REVEAL")) app->history.reveal = r; // come un clic su un esercizio in una stanza
-            app->detail_dir = app->world.dir;
-            app->screen = Screen::History;
-        } else if (d.rfind("detail:", 0) == 0) {
-            app->detail_dir = app->root + "/worlds/" + d.substr(7);
-            app->screen = Screen::WorldDetail;
-            // STUDIFY_TOPIC=<id>: il pannello dell'argomento; STUDIFY_PLACEMENT=<id>[:corretto]: la valutazione delle conoscenze
-            // STUDIFY_FLOORS=<1-4>: la scelta dei piani aperta, con quella scelta
-            if (const char* f = std::getenv("STUDIFY_FLOORS"))
-                app->floors_for = app->detail_dir, app->floors_pick = std::clamp(std::atoi(f), 1, 4);
-            if (const char* t = std::getenv("STUDIFY_TOPIC")) open_world(app->detail_dir), app->topic_panel = t;
-            if (const char* t = std::getenv("STUDIFY_PLACEMENT")) {
-                std::string id = t;
-                bool checked = id.find(':') != std::string::npos;
-                open_world(app->detail_dir);
-                placement_demo(id.substr(0, id.find(':')), checked, now);
-            }
-        } else {
-            if (d.rfind("library:", 0) == 0) {
-                open_world(app->root + "/worlds/" + d.substr(8));
-                app->detail_dir = app->world.dir;
-                app->screen = Screen::Library;
-            }
-            static const std::map<std::string, Screen> screens = {
-                {"worlds", Screen::Worlds}, {"new", Screen::NewWorld}, {"quick", Screen::QuickPlay},
-                {"settings", Screen::Settings}, {"shop", Screen::Shop}};
-            if (screens.count(d)) app->screen = screens.at(d);
+// Al ritorno da un'assenza si spiega cosa è successo; un salto nel tempo con l'app aperta (computer in stop, finestra
+// congelata) vale come una chiusura; ogni 5 secondi un segno di vita, da cui partirà l'assenza se l'app cade
+static void watch_absence(double now) {
+    if (app->absence_notice && app->has_run) {
+        app->absence_notice = false;
+        const Run& r = app->game.run;
+        if (r.phase == Phase::Lost) show_toast("Run persa: " + r.end_reason, 8);
+        else
+            show_toast("L'app era chiusa (o il computer in stop): conta come un'uscita di emergenza, ne restano " +
+                           std::to_string(kEmergencyStreakLimit - r.emergency_streak) + "/" + std::to_string(kEmergencyStreakLimit) +
+                           ". I tempi erano fermi: torna quando sei pronto.",
+                       8);
+    }
+    static double alive = now;
+    if (run_active() && now - alive > kAbsenceGrace) {
+        std::vector<Event> events;
+        if (absence(app->game, alive, now, &events)) {
+            app->absence_notice = true;
+            handle_events(events);
+            save_all();
         }
     }
+    alive = now;
+    if (run_active() && !app->sandbox && now - app->game.run.alive_at > 5) {
+        app->game.run.alive_at = now;
+        save_run(app->run_path, app->game.run);
+        save_room_ui();
+    }
+}
 
-    std::string last_title;
-    while (!WindowShouldClose()) {
-        now = now_s();
-        float dt = GetFrameTime();
-        app->enter_consumed = false;
-        ui::begin_frame();
-        pump_originals(); // le trascrizioni 1:1 delle soluzioni in coda vanno avanti anche fuori dalle stanze
-        picker_watch(false); // le finestre per scegliere i file: lo schermo intero e la consegna
-        fullscreen_sync();   // il tasto verde (o F11) e l'impostazione restano d'accordo
-        if (claude_check.valid() && claude_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-            app->claude_version = claude_check.get();
-        if (pdf_check.valid() && pdf_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-            app->pdf_problem = pdf_check.get();
+// Esercizi scritti dalla forgia mentre si gioca: il world si ricarica (i progressi in memoria restano), così escono già
+// nelle prossime stanze. Il dettaglio del world gestisce da sé il suo tasto
+static void reload_forged_exercises() {
+    if (!app->forge || app->forge->mode() != ai::ForgeMode::Gaps || app->forge->status().running || app->screen == Screen::WorldDetail) return;
+    ai::ForgeStatus fs_ = app->forge->status();
+    if (!fs_.ready && !fs_.failed) return;
+    std::string dir = app->forge->world_dir();
+    if (fs_.ready && app->has_world && app->world.dir == dir) {
+        try {
+            app->world = load_world(dir);
+        } catch (const std::exception&) {
+        }
+        app->world_cache.erase(dir);
+        show_toast(fs_.step, 5);
+    } else if (fs_.failed && app->has_world && app->world.dir == dir) {
+        for (const auto& t : app->forge_topics) app->progress.exercises_asked.erase(t); // si riproverà
+        show_toast("Esercizi non scritti: " + fs_.error, 6);
+    }
+    app->forge_topics.clear();
+    app->forge.reset();
+}
 
-        // Al ritorno da un'assenza si spiega cosa è successo
-        if (app->absence_notice && app->has_run) {
-            app->absence_notice = false;
-            const Run& ar = app->game.run;
-            if (ar.phase == Phase::Lost) show_toast("Run persa: " + ar.end_reason, 8);
-            else
-                show_toast("L'app era chiusa (o il computer in stop): conta come un'uscita di emergenza, ne restano " +
-                               std::to_string(kEmergencyStreakLimit - ar.emergency_streak) + "/" + std::to_string(kEmergencyStreakLimit) +
-                               ". I tempi erano fermi: torna quando sei pronto.",
-                           8);
-        }
-        // Un salto nel tempo con l'app aperta (computer in stop, finestra congelata): stessa regola della chiusura
-        static double alive = now;
-        if (run_active() && now - alive > kAbsenceGrace) {
-            std::vector<Event> events;
-            if (absence(app->game, alive, now, &events)) {
-                app->absence_notice = true;
-                handle_events(events);
-                save_all();
-            }
-        }
-        alive = now;
-        // Segno di vita ogni 5 secondi: se l'app cade, l'assenza parte da qui
-        if (run_active() && !app->sandbox && now - app->game.run.alive_at > 5) {
-            app->game.run.alive_at = now;
-            save_run(app->run_path, app->game.run);
-            save_room_ui();
-        }
-        if (run_active()) handle_events(update(app->game, now));
-        // Esercizi scritti dalla forgia mentre si gioca: il world si ricarica (i progressi in memoria restano), così
-        // escono già nelle prossime stanze. Il dettaglio del world gestisce da sé il suo tasto.
-        if (app->forge && app->forge->mode() == ai::ForgeMode::Gaps && !app->forge->status().running && app->screen != Screen::WorldDetail) {
-            ai::ForgeStatus fs_ = app->forge->status();
-            if (fs_.ready || fs_.failed) {
-                std::string dir = app->forge->world_dir();
-                if (fs_.ready && app->has_world && app->world.dir == dir) {
-                    try {
-                        app->world = load_world(dir);
-                    } catch (const std::exception&) {
-                    }
-                    app->world_cache.erase(dir);
-                    show_toast(fs_.step, 5);
-                } else if (fs_.failed && app->has_world && app->world.dir == dir) {
-                    for (const auto& t : app->forge_topics) app->progress.exercises_asked.erase(t); // si riproverà
-                    show_toast("Esercizi non scritti: " + fs_.error, 6);
-                }
-                app->forge_topics.clear();
-                app->forge.reset();
-            }
-        }
-        // Il ritmo cambia con il passare del tempo: dove si vedono i prezzi, il tasso si ricalcola ogni tanto
-        static double inflation_at = 0;
-        if ((app->screen == Screen::Shop || app->screen == Screen::Start) && now - inflation_at > 30) {
-            refresh_inflation();
-            inflation_at = now;
-        }
-        if (app->has_run) {
-            // Annuncia ciò che cambia nell'inventario e nei cuori massimi (contenitori, mendicanti, diavolo...)
-            const Run& r = app->game.run;
-            std::string run_key = std::to_string(r.seed) + "_" + std::to_string(r.lap);
-            std::vector<std::string> items = r.items;
-            if (!r.active.empty()) items.push_back(r.active);
-            if (app->known_run != run_key) {
-                app->known_run = run_key;
-                app->known_items = items;
-                app->known_max_hearts = r.max_hearts;
-            }
-            for (const auto& id : items)
-                if (std::find(app->known_items.begin(), app->known_items.end(), id) == app->known_items.end())
-                    if (const ItemDef* d = item_def(id)) show_toast("Nuovo oggetto: " + d->name + " - " + d->desc, 5);
-            if (r.max_hearts != app->known_max_hearts && app->known_max_hearts >= 0)
-                show_toast(r.max_hearts > app->known_max_hearts ? "Un cuore in più!" : "Un cuore in meno per sempre", 5);
-            app->known_items = items;
-            app->known_max_hearts = r.max_hearts;
-        }
-        if (now - app->last_save > 15) save_all();
+// Il Demiurgo ha finito di applicare le modifiche a un world: si ricarica
+static void reload_updated_world() {
+    if (!app->demiurge_reload || !app->demiurge || app->demiurge->status().running) return;
+    app->demiurge_reload = false;
+    std::string d = app->demiurge->world_dir();
+    app->world_cache.erase(d);
+    if (app->has_world && app->world.dir == d && !run_active()) {
+        save_all();
+        app->has_world = false;
+        open_world(d);
+    }
+    refresh_worlds(true);
+    if (!app->demiurge->status().failed) show_toast("Il Demiurgo ha applicato le modifiche al world", 5);
+}
 
-        // Il Demiurgo ha finito di applicare le modifiche a un world: si ricarica
-        if (app->demiurge_reload && app->demiurge && !app->demiurge->status().running) {
-            app->demiurge_reload = false;
-            std::string d = app->demiurge->world_dir();
-            app->world_cache.erase(d);
-            if (app->has_world && app->world.dir == d && !run_active()) {
-                save_all();
-                app->has_world = false;
-                open_world(d);
-            }
-            refresh_worlds(true);
-            if (!app->demiurge->status().failed) show_toast("Il Demiurgo ha applicato le modifiche al world", 5);
-        }
+// Annuncia ciò che cambia nell'inventario e nei cuori massimi (contenitori, mendicanti, diavolo...), da qualunque parte arrivi
+static void announce_inventory_changes() {
+    if (!app->has_run) return;
+    const Run& r = app->game.run;
+    std::string run_key = std::to_string(r.seed) + "_" + std::to_string(r.lap);
+    std::vector<std::string> items = r.all_items();
+    if (app->known_run != run_key) {
+        app->known_run = run_key;
+        app->known_items = items;
+        app->known_max_hearts = r.max_hearts;
+    }
+    for (const auto& id : items)
+        if (std::find(app->known_items.begin(), app->known_items.end(), id) == app->known_items.end())
+            if (const ItemDef* d = item_def(id)) show_toast("Nuovo oggetto: " + d->name + " - " + d->desc, 5);
+    if (r.max_hearts != app->known_max_hearts && app->known_max_hearts >= 0)
+        show_toast(r.max_hearts > app->known_max_hearts ? "Un cuore in più!" : "Un cuore in meno per sempre", 5);
+    app->known_items = items;
+    app->known_max_hearts = r.max_hearts;
+}
 
-        timer_sounds(now);
-        bool alarm = app->has_run && app->game.run.phase == Phase::Break && break_remaining(app->game.run, now) <= 0;
-        if (alarm && !IsSoundPlaying(app->snd.alarm)) PlaySound(app->snd.alarm);
-        if (!alarm && IsSoundPlaying(app->snd.alarm)) StopSound(app->snd.alarm);
+// La sveglia del break suona in loop finché il break è sforato
+static void break_alarm(double now) {
+    bool alarm = app->has_run && app->game.run.phase == Phase::Break && break_remaining(app->game.run, now) <= 0;
+    if (alarm && !IsSoundPlaying(app->snd.alarm)) PlaySound(app->snd.alarm);
+    if (!alarm && IsSoundPlaying(app->snd.alarm)) StopSound(app->snd.alarm);
+}
 
-        std::string title = window_title(now);
-        if (title != last_title) SetWindowTitle(title.c_str()), last_title = title;
-
-        BeginDrawing();
-        ClearBackground(col::bg);
-        bool topic_modal = app->screen == Screen::WorldDetail && !app->topic_panel.empty();
-        ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty() && !topic_modal);
-        // L'overlay consuma Invio prima delle schermate sotto.
-        if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
-        if (app->math_demo) { // STUDIFY_DEMO=math: testo con formule, da worlds/<world>/tests/<argomento>.json
-            static std::vector<std::string> samples = [&] {
-                std::vector<std::string> out;
-                namespace fs = std::filesystem;
-                for (const auto& w : fs::directory_iterator(app->root + "/worlds")) {
-                    std::error_code ec;
-                    for (const auto& f : fs::directory_iterator(w.path() / "tests", ec)) {
-                        if (f.path().extension() != ".json") continue;
-                        try {
-                            std::ifstream in(f.path());
-                            auto j = nlohmann::json::parse(in);
-                            for (const auto& q : j["questions"])
-                                out.push_back(q.value("text", "") + "\\par " + q.value("solution", ""));
-                        } catch (const nlohmann::json::exception&) {
-                        }
-                    }
-                }
-                out.insert(out.begin(), "Si ha \\textbf{per ogni} $x$:\\begin{itemize}\\item $\\|x\\|_\\infty \\le \\|x\\|_2$;\\item "
-                              "$\\|x\\|_2 \\le \\sqrt{n}\\,\\|x\\|_\\infty$.\\end{itemize}\\begin{align*} f(x) &= x^3 - 3x \\\\ "
-                              "f'(x) &= 3x^2 - 3 \\end{align*} e quindi \\emph{il massimo} è in $x = 1$."
-                              "\\[ y'(t) = \\frac{3t^2}{2y(t) + 2}, \\qquad y(0) = 1. \\tag{1} \\]"
-                              "\\begin{align} f(x) &= \\frac{x^2}{1 + x^2} \\tag{2} \\\\ g(x) &= x \\notag \\\\[2mm] "
-                              "\\int_0^1 f &\\le \\sum_{k=1}^n \\frac{1}{k^2} \\tag{3} \\end{align}");
-                return out;
-            }();
-            float x = 40, y = 30, w = float(GetScreenWidth()) / 2 - 80;
-            for (const auto& t : samples) {
-                if (y > float(GetScreenHeight()) - 100) {
-                    if (x > 100) break;
-                    x += float(GetScreenWidth()) / 2, y = 30;
-                }
-                y += ui::rich_text(t, x, y, w, 20, col::text) + 26;
-            }
-        } else
+// Un frame: la schermata, sopra di lei il pannello dell'argomento, il bordo rosso, il grafico, il riepilogo, i coriandoli, l'avviso
+static void draw_frame(double now, float dt) {
+    BeginDrawing();
+    ClearBackground(col::bg);
+    bool topic_modal = app->screen == Screen::WorldDetail && !app->topic_panel.empty();
+    ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty() && !topic_modal);
+    // L'overlay consuma Invio prima delle schermate sotto
+    if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
+    if (math_demo_active()) draw_math_demo();
+    else
         switch (app->screen) {
         case Screen::Start: draw_start(now); break;
         case Screen::Worlds: draw_worlds(now); break;
@@ -1065,30 +847,24 @@ int main() {
         case Screen::Placement: draw_placement(now); break;
         case Screen::History: draw_history(now); break;
         }
-        if (topic_modal) {
-            ui::set_input_enabled(true);
-            draw_topic_panel(now);
-        }
-        draw_hurt_flash(now);
+    if (topic_modal) {
         ui::set_input_enabled(true);
-        draw_figure_window();
-        app->enter_consumed = false;
-        draw_overlay(now);
-        update_particles(dt);
-        draw_toast(now);
-        ui::end_frame();
-        EndDrawing();
-        if (shot && now > shot_at) {
-            TakeScreenshot(shot);
-            break;
-        }
-        if (app->screen == Screen::Start && IsKeyPressed(KEY_Q) && (IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_LEFT_CONTROL)))
-            break;
-        if (app->quit) break;
+        draw_topic_panel(now);
     }
+    draw_hurt_flash(now);
+    ui::set_input_enabled(true);
+    draw_figure_window();
+    app->enter_consumed = false;
+    draw_overlay(now);
+    update_particles(dt);
+    draw_toast(now);
+    ui::end_frame();
+    EndDrawing();
+}
 
+static void shutdown() {
     st::proc::request_quit(); // Claude, pdflatex, finestre di sistema: si fermano subito, l'app non li aspetta
-    picker_watch(true); // le finestre per scegliere i file, se aperte, si chiudono con l'app
+    picker_watch(true);       // le finestre per scegliere i file, se aperte, si chiudono con l'app
     save_all();
     if (app->demiurge) app->demiurge->stop(); // riprenderà al prossimo avvio
     if (app->forge) app->forge->stop();
@@ -1099,5 +875,68 @@ int main() {
     CloseAudioDevice();
     awake::release();
     CloseWindow();
+}
+
+} // namespace sapp
+
+using namespace sapp;
+
+int main() {
+    App state;
+    app = &state;
+    double now = now_s();
+    load_state(now);
+    auto claude_check = std::async(std::launch::async, [cmd = app->settings.claude_command] { return ai::claude_version(cmd); });
+    auto pdf_check = std::async(std::launch::async, [] { return ai::pdf_render_problem(); });
+    refresh_worlds(true);
+    refresh_inflation();
+    open_window();
+    if (app->has_run) handle_events(update(app->game, now)); // ciò che è successo mentre l'app era chiusa (cuori persi, run scadute)
+    resume_demiurge();
+
+    // STUDIFY_SHOT=file.png: salva uno screenshot dopo 2 secondi (o STUDIFY_SHOT_AT) ed esce, per controllare le schermate
+    const char* shot = std::getenv("STUDIFY_SHOT");
+    double shot_at = now + (std::getenv("STUDIFY_SHOT_AT") ? std::atof(std::getenv("STUDIFY_SHOT_AT")) : 2.0);
+    if (const char* demo = std::getenv("STUDIFY_DEMO")) apply_demo(demo, now);
+
+    std::string last_title;
+    while (!WindowShouldClose()) {
+        now = now_s();
+        float dt = GetFrameTime();
+        app->enter_consumed = false;
+        ui::begin_frame();
+        pump_originals(); // le trascrizioni 1:1 delle soluzioni in coda vanno avanti anche fuori dalle stanze
+        picker_watch(false);
+        fullscreen_sync();
+        if (claude_check.valid() && claude_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            app->claude_version = claude_check.get();
+        if (pdf_check.valid() && pdf_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            app->pdf_problem = pdf_check.get();
+        watch_absence(now);
+        if (run_active()) handle_events(update(app->game, now));
+        reload_forged_exercises();
+        // Il ritmo cambia con il passare del tempo: dove si vedono i prezzi, il tasso si ricalcola ogni tanto
+        static double inflation_at = 0;
+        if ((app->screen == Screen::Shop || app->screen == Screen::Start) && now - inflation_at > 30) {
+            refresh_inflation();
+            inflation_at = now;
+        }
+        announce_inventory_changes();
+        if (now - app->last_save > 15) save_all();
+        reload_updated_world();
+        timer_sounds(now);
+        break_alarm(now);
+        std::string title = window_title(now);
+        if (title != last_title) SetWindowTitle(title.c_str()), last_title = title;
+
+        draw_frame(now, dt);
+        if (shot && now > shot_at) {
+            TakeScreenshot(shot);
+            break;
+        }
+        if (app->screen == Screen::Start && IsKeyPressed(KEY_Q) && (IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_LEFT_CONTROL))) break;
+        if (app->quit) break;
+    }
+    shutdown();
     return 0;
 }

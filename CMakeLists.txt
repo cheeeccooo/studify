@@ -126,8 +126,14 @@ studify_warnings(studify_core)
 
 add_executable(studify
     src/ui/app.cpp
+    src/ui/demo.cpp
+    src/ui/platform.cpp
     src/ui/screens_menu.cpp
+    src/ui/screens_world.cpp
+    src/ui/screens_world_forms.cpp
     src/ui/screens_run.cpp
+    src/ui/screens_room.cpp
+    src/ui/screens_exam.cpp
     src/ui/screens_map.cpp
     src/ui/screens_quiz.cpp
     src/ui/screens_casino.cpp

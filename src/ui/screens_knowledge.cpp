@@ -38,13 +38,6 @@ std::string topic_title(const std::string& id) {
     return t ? t->title : id;
 }
 
-// Triangolo visibile qualunque sia l'ordine dei vertici
-void tri(Vector2 a, Vector2 b, Vector2 c, Color col) {
-    DrawTriangle(a, b, c, col);
-    DrawTriangle(a, c, b, col);
-}
-
-
 } // namespace
 
 // Icona della valutazione: stella d'oro (superata) o diamante (tutto giusto)
@@ -55,14 +48,14 @@ void draw_eval_badge(Vector2 c, float r, int badge) {
             float a = -PI / 2 + float(k) * PI / 5, rr = k % 2 ? r * 0.45f : r;
             pts[k] = {c.x + rr * std::cos(a), c.y + rr * std::sin(a)};
         }
-        for (int k = 0; k < 10; ++k) tri(c, pts[k], pts[(k + 1) % 10], col::gold);
+        for (int k = 0; k < 10; ++k) ui::triangle(c, pts[k], pts[(k + 1) % 10], col::gold);
     } else if (badge == kBadgeDiamond) {
         Color light{150, 230, 250, 255}, mid{70, 180, 230, 255}, dark{40, 120, 190, 255};
         Vector2 top{c.x, c.y - r}, bottom{c.x, c.y + r}, left{c.x - r * 0.8f, c.y - r * 0.15f}, right{c.x + r * 0.8f, c.y - r * 0.15f};
-        tri(left, top, {c.x, c.y - r * 0.15f}, light);
-        tri({c.x, c.y - r * 0.15f}, top, right, mid);
-        tri(left, {c.x, c.y - r * 0.15f}, bottom, mid);
-        tri({c.x, c.y - r * 0.15f}, right, bottom, dark);
+        ui::triangle(left, top, {c.x, c.y - r * 0.15f}, light);
+        ui::triangle({c.x, c.y - r * 0.15f}, top, right, mid);
+        ui::triangle(left, {c.x, c.y - r * 0.15f}, bottom, mid);
+        ui::triangle({c.x, c.y - r * 0.15f}, right, bottom, dark);
     }
 }
 

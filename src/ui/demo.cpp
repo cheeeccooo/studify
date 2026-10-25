@@ -1,0 +1,221 @@
+// Gli hook per le prove e gli screenshot: STUDIFY_DEMO=<cosa> apre direttamente una schermata o una situazione di
+// gioco (con STUDIFY_SHOT si salva lo screenshot ed esce). L'elenco completo è nel README.
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+
+#include "ui/app_state.hpp"
+
+namespace fs = std::filesystem;
+
+namespace sapp {
+
+static bool g_math_demo = false; // STUDIFY_DEMO=math
+
+bool math_demo_active() { return g_math_demo; }
+
+// STUDIFY_DEMO=mathcheck: ogni blocco LaTeX dei world, e quante formule MicroTeX non interpreta (sulla console)
+static void mathcheck() {
+    int blocks = 0, formulas_bad = 0;
+    for (const auto& w : fs::directory_iterator(app->root + "/worlds"))
+        for (const char* name : {"testi.tex", "soluzioni.tex"}) {
+            std::ifstream in(w.path() / "items" / name);
+            std::string s((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            for (size_t a = s.find("\\begin{blk}"); a != std::string::npos; a = s.find("\\begin{blk}", a + 1)) {
+                size_t b = s.find("\\end{blk}", a);
+                if (b == std::string::npos) break;
+                blocks++;
+                for (const auto& f : ui::math_errors(s.substr(a + 11, b - a - 11)))
+                    formulas_bad++, std::printf("NON SI INTERPRETA (%s): %s\n", name, f.c_str());
+            }
+        }
+    std::printf("blocchi %d, formule che non si interpretano %d\n", blocks, formulas_bad);
+    std::fflush(stdout);
+}
+
+void apply_demo(const std::string& d, double now) {
+    app->overlay_t0 = now - 3;
+    if (d == "math") {
+        g_math_demo = true;
+    } else if (d == "mathcheck") {
+        mathcheck();
+    } else if (d == "clear") {
+        app->overlay = Overlay::Clear;
+        app->last_clear = RoomResult{};
+        app->last_clear.actual_seconds = 1234;
+        app->last_clear.hidden_seconds = 1380;
+        app->last_clear.beaten = true;
+        app->last_clear.score_gain = 20.6;
+        app->last_clear.tokens = 2;
+        app->last_clear.megatoken = true;
+        app->last_clear.room = "demo_1"; // ha misurato una velocità: c'è lo switch
+        app->last_clear.measured = true;
+        app->last_clear.rate_weight = kRateLow;
+        spawn_confetti(180);
+    } else if (d == "death") {
+        app->overlay = Overlay::Death;
+        app->death_lost = 41.5;
+    } else if (d.rfind("map", 0) == 0 && d.find(':') != std::string::npos) {
+        // map:<world>, shop:<world>, treasure:<world>, break:<world> (anche "mapshop" ecc.): run di prova
+        std::string kind = d.substr(0, d.find(':'));
+        open_world(app->root + "/worlds/" + d.substr(d.find(':') + 1));
+        start_new_run(0);
+        Run& r = app->game.run;
+        r.coins = 47;
+        r.keys = 1;
+        r.bombs = 2;
+        gain(app->game, {Goods::Item, "mappa", 1}, nullptr);
+        gain(app->game, {Goods::Item, "calamita", 1}, nullptr);
+        gain(app->game, {Goods::Item, "bar", 1}, nullptr);
+        gain(app->game, {Goods::Item, "clessidra", 1}, nullptr);
+        NodeType want = kind == "mapshop" ? NodeType::Shop : kind == "maptreasure" ? NodeType::Treasure
+                      : kind == "mapbreak" ? NodeType::Break : kind == "mapevent" ? NodeType::Event
+                      : kind == "mapgamble" ? NodeType::Gamble : kind == "mapdevil" ? NodeType::Devil : NodeType::Enemy;
+        if (kind == "mapangel") r.angel = true;
+        if (kind == "map") // qualche stanza hardcore, per vederne la decorazione
+            for (auto& n : r.floors[0])
+                if (n.type == NodeType::Boss || (n.type == NodeType::Enemy && n.layer % 4 == 1)) n.hardcore = true;
+        if (kind == "map") // e un diavolo, per vederne l'icona
+            for (auto& n : r.floors[0])
+                if (n.type == NodeType::Break && n.layer >= 5) {
+                    n.type = NodeType::Devil;
+                    break;
+                }
+        if (kind == "maphard") { // si entra subito in una stanza hardcore
+            for (auto& n : r.floors[0]) n.hardcore = n.type == NodeType::Enemy;
+            if (!r.choices().empty()) choose_node(app->game, r.choices()[0], now);
+        }
+        if (want != NodeType::Enemy) {
+            // Il nodo voluto viene messo al primo strato, se il piano non ne ha uno raggiungibile
+            Node n{want, RoomSize::Normal, 0, 3, r.floors[0][0].next, 0.5f};
+            r.floors[0].push_back(n);
+        }
+        if (want != NodeType::Enemy) {
+            const auto& fl = r.floors[0];
+            for (int i = 0; i < int(fl.size()); ++i) {
+                if (fl[size_t(i)].type != want) continue;
+                for (int p2 = 0; p2 < int(fl.size()); ++p2)
+                    if (std::find(fl[size_t(p2)].next.begin(), fl[size_t(p2)].next.end(), i) != fl[size_t(p2)].next.end())
+                        r.node = p2;
+                r.node_done = true;
+                choose_node(app->game, i, now);
+                break;
+            }
+        }
+        app->screen = Screen::Run;
+        // STUDIFY_CASINO=slot|chicken|aviator: in sala giochi, apre il minigioco e lo avvia
+        if (const char* casino = std::getenv("STUDIFY_CASINO")) casino_demo(casino, now);
+    } else if (d.rfind("final:", 0) == 0) {
+        open_world(app->root + "/worlds/" + d.substr(6));
+        if (auto fb = ai::load_final_boss(app->world.dir)) {
+            start_final_boss(app->game, 42, now - 1500, *fb);
+            app->has_run = true;
+            app->screen = Screen::Run;
+        }
+    } else if (d.rfind("debug:", 0) == 0) {
+        // debug:<world>: il menu dei test; con STUDIFY_DEBUG_TEST=<test> lo avvia (teoria, tempo, vite, shop, ...)
+        open_world(app->root + "/worlds/" + d.substr(6));
+        app->screen = Screen::DebugRooms;
+        if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
+    } else if (d == "run" && app->has_run) {
+        app->screen = Screen::Run;
+        // STUDIFY_THEORY=<argomento>[:full]: la teoria aperta accanto agli esercizi
+        if (const char* t = std::getenv("STUDIFY_THEORY")) {
+            std::string v = t;
+            app->theory_full = v.find(":full") != std::string::npos;
+            app->theory_topic = v.substr(0, v.find(':'));
+            app->theory_topics = {app->theory_topic};
+        }
+    } else if (d == "resetall") {
+        // resetall: azzera tutto (provare solo su una copia) e mostra i settings
+        std::string error;
+        if (!reset_everything(&error)) std::fprintf(stderr, "%s\n", error.c_str());
+        app->screen = Screen::Settings;
+    } else if (d.rfind("reset:", 0) == 0) {
+        // reset:<world>: azzera i progressi (provare solo su una copia) e mostra il dettaglio
+        std::string dir = app->root + "/worlds/" + d.substr(6), error;
+        if (!reset_world_progress(dir, &error)) std::fprintf(stderr, "%s\n", error.c_str());
+        app->detail_dir = dir;
+        app->screen = Screen::WorldDetail;
+    } else if (d.rfind("edit:", 0) == 0) {
+        // edit:<world>: le impostazioni del world
+        app->edit = WorldEditForm{};
+        app->detail_dir = app->root + "/worlds/" + d.substr(5);
+        app->screen = Screen::WorldEdit;
+    } else if (d.rfind("history:", 0) == 0) { // history:<world>[:scheda]: lo storico
+        std::string rest = d.substr(8);
+        open_world(app->root + "/worlds/" + rest.substr(0, rest.find(':')));
+        if (rest.find(':') != std::string::npos) { // 0 valutazioni, 1 stanze, 2 esami, 3 la libreria
+            int tab = std::atoi(rest.c_str() + rest.find(':') + 1);
+            app->history.tab = HistoryTab(std::clamp(tab, 0, 2));
+            app->history.by_exercise = tab == 3;
+            if (tab == 3) app->history.tab = HistoryTab::Rooms;
+        }
+        if (const char* r = std::getenv("STUDIFY_REVEAL")) app->history.reveal = r; // come un clic su un esercizio in una stanza
+        app->detail_dir = app->world.dir;
+        app->screen = Screen::History;
+    } else if (d.rfind("detail:", 0) == 0) {
+        app->detail_dir = app->root + "/worlds/" + d.substr(7);
+        app->screen = Screen::WorldDetail;
+        // STUDIFY_TOPIC=<id>: il pannello dell'argomento; STUDIFY_PLACEMENT=<id>[:corretto]: la valutazione delle conoscenze
+        // STUDIFY_FLOORS=<1-4>: la scelta dei piani aperta, con quella scelta
+        if (const char* f = std::getenv("STUDIFY_FLOORS"))
+            app->floors_for = app->detail_dir, app->floors_pick = std::clamp(std::atoi(f), 1, 4);
+        if (const char* t = std::getenv("STUDIFY_TOPIC")) open_world(app->detail_dir), app->topic_panel = t;
+        if (const char* t = std::getenv("STUDIFY_PLACEMENT")) {
+            std::string id = t;
+            bool checked = id.find(':') != std::string::npos;
+            open_world(app->detail_dir);
+            placement_demo(id.substr(0, id.find(':')), checked, now);
+        }
+    } else {
+        if (d.rfind("library:", 0) == 0) {
+            open_world(app->root + "/worlds/" + d.substr(8));
+            app->detail_dir = app->world.dir;
+            app->screen = Screen::Library;
+        }
+        static const std::map<std::string, Screen> screens = {
+            {"worlds", Screen::Worlds}, {"new", Screen::NewWorld}, {"quick", Screen::QuickPlay},
+            {"settings", Screen::Settings}, {"shop", Screen::Shop}};
+        if (screens.count(d)) app->screen = screens.at(d);
+    }
+}
+
+// Un campione di testo con formule: i test di ogni world (worlds/<world>/tests/<argomento>.json) e qualche caso difficile
+void draw_math_demo() {
+    static std::vector<std::string> samples = [] {
+        std::vector<std::string> out;
+        for (const auto& w : fs::directory_iterator(app->root + "/worlds")) {
+            std::error_code ec;
+            for (const auto& f : fs::directory_iterator(w.path() / "tests", ec)) {
+                if (f.path().extension() != ".json") continue;
+                try {
+                    std::ifstream in(f.path());
+                    auto j = nlohmann::json::parse(in);
+                    for (const auto& q : j["questions"]) out.push_back(q.value("text", "") + "\\par " + q.value("solution", ""));
+                } catch (const nlohmann::json::exception&) {
+                }
+            }
+        }
+        out.insert(out.begin(), "Si ha \\textbf{per ogni} $x$:\\begin{itemize}\\item $\\|x\\|_\\infty \\le \\|x\\|_2$;\\item "
+                                "$\\|x\\|_2 \\le \\sqrt{n}\\,\\|x\\|_\\infty$.\\end{itemize}\\begin{align*} f(x) &= x^3 - 3x \\\\ "
+                                "f'(x) &= 3x^2 - 3 \\end{align*} e quindi \\emph{il massimo} è in $x = 1$."
+                                "\\[ y'(t) = \\frac{3t^2}{2y(t) + 2}, \\qquad y(0) = 1. \\tag{1} \\]"
+                                "\\begin{align} f(x) &= \\frac{x^2}{1 + x^2} \\tag{2} \\\\ g(x) &= x \\notag \\\\[2mm] "
+                                "\\int_0^1 f &\\le \\sum_{k=1}^n \\frac{1}{k^2} \\tag{3} \\end{align}");
+        return out;
+    }();
+    float x = 40, y = 30, w = float(GetScreenWidth()) / 2 - 80;
+    for (const auto& t : samples) {
+        if (y > float(GetScreenHeight()) - 100) {
+            if (x > 100) break;
+            x += float(GetScreenWidth()) / 2, y = 30;
+        }
+        y += ui::rich_text(t, x, y, w, 20, col::text) + 26;
+    }
+}
+
+} // namespace sapp

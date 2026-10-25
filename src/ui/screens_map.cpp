@@ -71,12 +71,6 @@ NodeLook look(const Node& n) {
 }
 
 
-// Triangolo visibile qualunque sia l'ordine dei vertici (raylib scarta quelli orari)
-void tri(Vector2 a, Vector2 b, Vector2 c, Color col) {
-    DrawTriangle(a, b, c, col);
-    DrawTriangle(a, c, b, col);
-}
-
 // Occhio del teschio: vuoto, oppure un libro, un orologio o un cuore (il tipo di stanza rivelato)
 void draw_eye(Vector2 e, float r, int kind, Color hole, bool dim) {
     Color paper = dim ? Color{150, 150, 150, 255} : Color{250, 246, 235, 255};
@@ -86,10 +80,10 @@ void draw_eye(Vector2 e, float r, int kind, Color hole, bool dim) {
         float w = r * 0.85f, h = r * 1.1f;
         DrawCircleV(e, r * 1.3f, Color{28, 20, 22, 255}); // orbita scura, se no le pagine spariscono sull'osso
         DrawRectangleRec({e.x - w - r * 0.12f, e.y - h * 0.45f, 2 * w + r * 0.24f, h + r * 0.15f}, cover);
-        tri({e.x, e.y - h * 0.35f}, {e.x - w, e.y - h * 0.55f}, {e.x - w, e.y + h * 0.45f}, paper);
-        tri({e.x, e.y - h * 0.35f}, {e.x - w, e.y + h * 0.45f}, {e.x, e.y + h * 0.6f}, paper);
-        tri({e.x, e.y - h * 0.35f}, {e.x + w, e.y - h * 0.55f}, {e.x + w, e.y + h * 0.45f}, paper);
-        tri({e.x, e.y - h * 0.35f}, {e.x + w, e.y + h * 0.45f}, {e.x, e.y + h * 0.6f}, paper);
+        ui::triangle({e.x, e.y - h * 0.35f}, {e.x - w, e.y - h * 0.55f}, {e.x - w, e.y + h * 0.45f}, paper);
+        ui::triangle({e.x, e.y - h * 0.35f}, {e.x - w, e.y + h * 0.45f}, {e.x, e.y + h * 0.6f}, paper);
+        ui::triangle({e.x, e.y - h * 0.35f}, {e.x + w, e.y - h * 0.55f}, {e.x + w, e.y + h * 0.45f}, paper);
+        ui::triangle({e.x, e.y - h * 0.35f}, {e.x + w, e.y + h * 0.45f}, {e.x, e.y + h * 0.6f}, paper);
         DrawLineEx({e.x, e.y - h * 0.35f}, {e.x, e.y + h * 0.6f}, 1, cover);
         break;
     }
@@ -116,7 +110,7 @@ void draw_eye(Vector2 e, float r, int kind, Color hole, bool dim) {
 
 } // namespace
 
-void draw_room_symbol(int kind, Vector2 c, float r) { draw_eye(c, r, kind, Color{28, 20, 22, 255}, false); }
+void draw_room_symbol(RoomKind kind, Vector2 c, float r) { draw_eye(c, r, int(kind) + 1, Color{28, 20, 22, 255}, false); }
 
 // L'Enigmista: un giullare con la maschera, il cappello a due punte con i sonagli e un punto di domanda sulla fronte
 void draw_enigmista(Vector2 p, float s, bool dim) {
@@ -129,8 +123,8 @@ void draw_enigmista(Vector2 p, float s, bool dim) {
         Color c = side < 0 ? dark : violet;
         Vector2 in{p.x, p.y - s * 0.5f}, out{p.x + d * s * 0.72f, p.y - s * 0.32f};
         Vector2 mid{p.x + d * s * 0.62f, p.y - s * 1.0f}, tip{p.x + d * s * 1.08f, p.y - s * 0.86f};
-        tri(in, out, mid, c);
-        tri(mid, out, tip, c);
+        ui::triangle(in, out, mid, c);
+        ui::triangle(mid, out, tip, c);
         DrawCircleV(tip, s * 0.16f, bell);
     }
     DrawCircleV({p.x, p.y + s * 0.12f}, s * 0.66f, face); // il viso
@@ -159,9 +153,9 @@ void draw_demiurgo(Vector2 p, float s, bool dim) {
                    std::max(1.5f, s * 0.07f), Fade(gold, 0.8f));
     }
     Vector2 top{p.x, p.y - s * 0.82f}, l{p.x - s * 0.82f, p.y + s * 0.55f}, r{p.x + s * 0.82f, p.y + s * 0.55f};
-    tri(top, l, r, gold);
+    ui::triangle(top, l, r, gold);
     Vector2 top2{p.x, p.y - s * 0.6f}, l2{p.x - s * 0.64f, p.y + s * 0.44f}, r2{p.x + s * 0.64f, p.y + s * 0.44f};
-    tri(top2, l2, r2, ink);
+    ui::triangle(top2, l2, r2, ink);
     // L'occhio
     Vector2 e{p.x, p.y + s * 0.1f};
     DrawEllipse(int(e.x), int(e.y), s * 0.36f, s * 0.2f, white);
@@ -180,9 +174,9 @@ void draw_skull(Vector2 p, float s, Color bone, Color hole, bool horns, int eyes
             Vector2 a1{p.x + d * s * 0.45f, p.y - s * 0.7f}, a2{p.x + d * s * 0.85f, p.y - s * 0.05f};
             Vector2 m1{p.x + d * s * 1.25f, p.y - s * 0.55f}, m2{p.x + d * s * 0.95f, p.y - s * 0.85f};
             Vector2 tip{p.x + d * s * 1.3f, p.y - s * 1.45f};
-            tri(a1, a2, m1, horn);
-            tri(a1, m1, m2, horn);
-            tri(m2, m1, tip, horn);
+            ui::triangle(a1, a2, m1, horn);
+            ui::triangle(a1, m1, m2, horn);
+            ui::triangle(m2, m1, tip, horn);
         }
     }
     DrawCircleV({p.x, p.y - s * 0.15f}, s * 0.78f, bone);                                  // cranio
@@ -190,7 +184,7 @@ void draw_skull(Vector2 p, float s, Color bone, Color hole, bool horns, int eyes
     float er = eyes ? s * 0.27f : s * 0.21f; // occhi
     draw_eye({p.x - s * 0.33f, p.y - s * 0.12f}, er, eyes, hole, dim);
     draw_eye({p.x + s * 0.33f, p.y - s * 0.12f}, er, eyes, hole, dim);
-    tri({p.x, p.y + s * 0.12f}, {p.x - s * 0.1f, p.y + s * 0.32f}, {p.x + s * 0.1f, p.y + s * 0.32f}, hole); // naso
+    ui::triangle({p.x, p.y + s * 0.12f}, {p.x - s * 0.1f, p.y + s * 0.32f}, {p.x + s * 0.1f, p.y + s * 0.32f}, hole); // naso
     for (int i = -1; i <= 1; ++i) // denti
         DrawLineEx({p.x + float(i) * s * 0.2f, p.y + s * 0.52f}, {p.x + float(i) * s * 0.2f, p.y + s * 0.8f}, 1.6f, hole);
 }
@@ -202,7 +196,7 @@ void draw_fire(Vector2 p, float s) {
     float flick = 0.08f * std::sin(float(GetTime()) * 9);
     auto flame = [&](float sc, Color c) {
         DrawCircleV({p.x, p.y + s * 0.15f}, s * 0.42f * sc, c);
-        tri({p.x - s * 0.41f * sc, p.y + s * 0.08f}, {p.x + s * 0.41f * sc, p.y + s * 0.08f},
+        ui::triangle({p.x - s * 0.41f * sc, p.y + s * 0.08f}, {p.x + s * 0.41f * sc, p.y + s * 0.08f},
             {p.x + s * flick, p.y - s * (0.85f + flick) * sc}, c);
     };
     flame(1.f, Color{240, 110, 30, 255});
@@ -210,15 +204,15 @@ void draw_fire(Vector2 p, float s) {
 }
 
 void draw_devil(Vector2 p, float s, Color face, Color ink) {
-    tri({p.x - s * 0.62f, p.y - s * 0.35f}, {p.x - s * 0.25f, p.y - s * 0.6f}, {p.x - s * 0.75f, p.y - s * 1.05f}, ink);
-    tri({p.x + s * 0.62f, p.y - s * 0.35f}, {p.x + s * 0.25f, p.y - s * 0.6f}, {p.x + s * 0.75f, p.y - s * 1.05f}, ink);
+    ui::triangle({p.x - s * 0.62f, p.y - s * 0.35f}, {p.x - s * 0.25f, p.y - s * 0.6f}, {p.x - s * 0.75f, p.y - s * 1.05f}, ink);
+    ui::triangle({p.x + s * 0.62f, p.y - s * 0.35f}, {p.x + s * 0.25f, p.y - s * 0.6f}, {p.x + s * 0.75f, p.y - s * 1.05f}, ink);
     DrawCircleV(p, s * 0.72f, face);
     // Occhi a fessura, inclinati verso il centro
     DrawLineEx({p.x - s * 0.42f, p.y - s * 0.28f}, {p.x - s * 0.12f, p.y - s * 0.12f}, s * 0.14f, ink);
     DrawLineEx({p.x + s * 0.42f, p.y - s * 0.28f}, {p.x + s * 0.12f, p.y - s * 0.12f}, s * 0.14f, ink);
     // Sorriso largo e pizzetto
     DrawRing({p.x, p.y + s * 0.02f}, s * 0.36f, s * 0.48f, 20, 160, 16, ink);
-    tri({p.x - s * 0.13f, p.y + s * 0.62f}, {p.x + s * 0.13f, p.y + s * 0.62f}, {p.x, p.y + s * 0.98f}, ink);
+    ui::triangle({p.x - s * 0.13f, p.y + s * 0.62f}, {p.x + s * 0.13f, p.y + s * 0.62f}, {p.x, p.y + s * 0.98f}, ink);
 }
 
 void draw_chest(Vector2 p, float s, Color c, Color ink) {
@@ -248,7 +242,7 @@ void draw_spikes(Vector2 p, float rad, bool dim) {
         Vector2 b1{p.x + std::cos(a - w) * (rad + 2), p.y + std::sin(a - w) * (rad + 2)};
         Vector2 b2{p.x + std::cos(a + w) * (rad + 2), p.y + std::sin(a + w) * (rad + 2)};
         Vector2 tip{p.x + std::cos(a) * (rad + 15), p.y + std::sin(a) * (rad + 15)};
-        tri(b1, b2, tip, metal);
+        ui::triangle(b1, b2, tip, metal);
     }
 }
 

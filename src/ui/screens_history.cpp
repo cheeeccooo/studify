@@ -255,9 +255,9 @@ void load_exercises(std::vector<HistoryItem>& out) {
 void load_items() {
     HistoryState& h = hs();
     for (auto& v : h.items) v.clear();
-    load_evaluations(h.items[0]);
-    load_rooms(h.items[1], kHistoryRooms);
-    load_exercises(h.items[3]);
+    load_evaluations(h.items[kListEvaluations]);
+    load_rooms(h.items[kListRooms], kHistoryRooms);
+    load_exercises(h.items[kListLibrary]);
     // La prova finale già scritta e non ancora fatta, prima degli esami fatti
     if (auto fb = ai::load_final_boss(app->world.dir)) {
         HistoryItem it;
@@ -268,23 +268,23 @@ void load_items() {
         it.status = "DA FARE";
         it.status_color = col::orange;
         it.data = {{"title", fb->title}, {"labels", fb->labels}, {"points", fb->points}, {"minutes", fb->minutes}};
-        h.items[2].push_back(std::move(it));
+        h.items[kListExams].push_back(std::move(it));
     }
-    load_rooms(h.items[2], kHistoryExams);
+    load_rooms(h.items[kListExams], kHistoryExams);
     // Gli esami divisi: boss di fine piano, l'Enigmista (fine run e partita rapida), il Demiurgo (la sfida)
-    for (const HistoryItem& it : h.items[2]) {
+    for (const HistoryItem& it : h.items[kListExams]) {
         const json& d = it.data;
         bool enig = it.pending ? it.title.rfind("Prova dell'Enigmista", 0) == 0
                                : d.value("final", false) ? d.value("enigmista", false) : d.contains("grade");
         bool demi = (it.pending || d.value("final", false)) && !enig;
-        h.items[demi ? 6 : enig ? 5 : 4].push_back(it);
+        h.items[demi ? kListExamsDemiurge : enig ? kListExamsEnigmista : kListExamsBoss].push_back(it);
     }
     h.dirty = false;
 }
 
 void remove_item(const HistoryItem& it) {
     std::error_code ec;
-    if (hs().tab == 0) {
+    if (hs().tab == HistoryTab::Evaluations) {
         fs::remove(it.path, ec);
     } else if (it.pending) { // la prova pronta: la prossima evocazione ne scrive una nuova
         ai::discard_final_boss(app->world.dir);
@@ -503,11 +503,11 @@ void draw_history(double now) {
 
     // Un esercizio cliccato in una stanza o in un esame: si apre nella libreria, con la sua fonte aperta
     if (!h.reveal.empty()) {
-        h.tab = 1, h.by_exercise = true, h.detail_scroll = 0, h.confirm.clear();
-        for (size_t i = 0; i < h.items[3].size(); ++i)
-            if (h.items[3][i].path == "ex:" + h.reveal) {
+        h.tab = HistoryTab::Rooms, h.by_exercise = true, h.detail_scroll = 0, h.confirm.clear();
+        for (size_t i = 0; i < h.items[kListLibrary].size(); ++i)
+            if (h.items[kListLibrary][i].path == "ex:" + h.reveal) {
                 h.selected = int(i);
-                h.open_sources.insert(h.items[3][i].group);
+                h.open_sources.insert(h.items[kListLibrary][i].group);
                 h.scroll_to_selected = true;
             }
         h.reveal.clear();
@@ -518,34 +518,34 @@ void draw_history(double now) {
     float tx = 40;
     for (int i = 0; i < 3; ++i) {
         std::string label = std::string(names[i]) + "  " + std::to_string(h.items[i].size());
-        if (i == 1 && h.by_exercise) label = std::string(names[i]) + "  " + std::to_string(h.items[3].size());
+        if (HistoryTab(i) == HistoryTab::Rooms && h.by_exercise) label = std::string(names[i]) + "  " + std::to_string(h.items[kListLibrary].size());
         float tw = ui::measure(label, 17, true).x + 40;
-        if (btn({tx, 130, tw, 44}, label, true, h.tab == i ? col::purple : col::panel_hi, 17) && h.tab != i)
-            h.tab = i, h.selected = -1, h.list_scroll = h.detail_scroll = 0, h.confirm.clear();
+        if (btn({tx, 130, tw, 44}, label, true, h.tab == HistoryTab(i) ? col::purple : col::panel_hi, 17) && h.tab != HistoryTab(i))
+            h.tab = HistoryTab(i), h.selected = -1, h.list_scroll = h.detail_scroll = 0, h.confirm.clear();
         tx += tw + 10;
     }
     // Esercizi: le stanze fatte, o la libreria (tutti gli esercizi del world per fonte, con l'ultima risposta)
-    if (h.tab == 1) {
+    if (h.tab == HistoryTab::Rooms) {
         if (btn({tx + 20, 130, 170, 44}, "STANZE", true, !h.by_exercise ? col::blue : col::panel_hi, 15) && h.by_exercise)
             h.by_exercise = false, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
         if (btn({tx + 200, 130, 190, 44}, "LIBRERIA", true, h.by_exercise ? col::blue : col::panel_hi, 15) && !h.by_exercise)
             h.by_exercise = true, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
     }
     // Esami: boss di fine piano, Enigmista, Demiurgo
-    if (h.tab == 2) {
+    if (h.tab == HistoryTab::Exams) {
         const char* kinds[3] = {"BOSS", "ENIGMISTA", "DEMIURGO"};
         Color kc[3] = {col::blue, col::green, col::gold};
         float kx = tx + 20;
         for (int k = 0; k < 3; ++k) {
-            std::string label = std::string(kinds[k]) + "  " + std::to_string(h.items[4 + k].size());
+            std::string label = std::string(kinds[k]) + "  " + std::to_string(h.items[kListExamsBoss + k].size());
             float kw = ui::measure(label, 15, true).x + 36;
             if (btn({kx, 130, kw, 44}, label, true, h.exam_kind == k ? kc[k] : col::panel_hi, 15) && h.exam_kind != k)
                 h.exam_kind = k, h.selected = -1, h.list_scroll = h.detail_scroll = 0, h.confirm.clear();
             kx += kw + 10;
         }
     }
-    bool per_ex = h.tab == 1 && h.by_exercise;
-    std::vector<HistoryItem>& items = h.items[per_ex ? 3 : h.tab == 2 ? 4 + h.exam_kind : h.tab];
+    bool per_ex = h.tab == HistoryTab::Rooms && h.by_exercise;
+    std::vector<HistoryItem>& items = h.items[per_ex ? kListLibrary : h.tab == HistoryTab::Exams ? kListExamsBoss + h.exam_kind : int(h.tab)];
     if (h.selected >= int(items.size())) h.selected = -1;
     if (h.selected < 0 && !items.empty() && !per_ex) h.selected = 0;
     // Libreria: per ogni fonte quanti esercizi e quanti giusti
@@ -568,12 +568,12 @@ void draw_history(double now) {
         const char* empty_exam[3] = {"Nessun boss di fine piano ancora.",
                                      "Nessuna prova dell'Enigmista ancora: lo si incontra alla fine delle run da due piani in su.",
                                      "Nessuna sfida al Demiurgo ancora: si sblocca dal dettaglio del world."};
-        y += ui::text_wrapped(h.tab == 2 ? empty_exam[h.exam_kind] : empty[h.tab], lx, y + 8, lw, 16, col::dim, 4) + 16;
+        y += ui::text_wrapped(h.tab == HistoryTab::Exams ? empty_exam[h.exam_kind] : empty[int(h.tab)], lx, y + 8, lw, 16, col::dim, 4) + 16;
     }
     std::string group;
     for (size_t i = 0; i < items.size(); ++i) {
         const HistoryItem& it = items[i];
-        if (h.tab == 0 && it.group != group) { // l'argomento, sopra le sue valutazioni
+        if (h.tab == HistoryTab::Evaluations && it.group != group) { // l'argomento, sopra le sue valutazioni
             group = it.group;
             y += 6;
             ui::rich_text(topic_name(group), lx, y, lw, 16, col::gold, 1);
@@ -639,9 +639,9 @@ void draw_history(double now) {
     const HistoryItem& it = items[size_t(h.selected)];
     float dx = det.x + 24, dw = det.width - 48 - 14;
     // Intestazione fissa: cosa è, e il tasto per toglierlo (con conferma)
-    std::string head = h.tab == 0 ? topic_name(it.group) : it.title;
+    std::string head = h.tab == HistoryTab::Evaluations ? topic_name(it.group) : it.title;
     ui::rich_text(head, dx, det.y + 16, dw - 450, 20, col::gold, 1); // a destra: APRI TUTTE ed ELIMINA
-    ui::text(h.tab == 0 ? it.title + ", " + it.subtitle : it.subtitle, dx, det.y + 46, 15, col::dim);
+    ui::text(h.tab == HistoryTab::Evaluations ? it.title + ", " + it.subtitle : it.subtitle, dx, det.y + 46, 15, col::dim);
     if (per_ex) { // un esercizio del world: niente da eliminare
         fold_all_button({det.x + det.width - 190, det.y + 16, 170, 42});
         DrawLineEx({det.x + 12, det.y + 78}, {det.x + det.width - 12, det.y + 78}, 1, col::line);
@@ -678,7 +678,7 @@ void draw_history(double now) {
     h.detail_scroll = std::clamp(h.detail_scroll, 0.f, std::max(0.f, h.detail_h - body.height + 30));
     ui::clip_begin(int(body.x), int(body.y), int(body.width), int(body.height));
     float by = body.y + 16 - h.detail_scroll, b0 = by;
-    by = h.tab == 0 ? draw_evaluation(it, dx, by, dw) : draw_room(it, dx, by, dw);
+    by = h.tab == HistoryTab::Evaluations ? draw_evaluation(it, dx, by, dw) : draw_room(it, dx, by, dw);
     h.detail_h = by - b0 + 20;
     ui::clip_end();
     ui::scrollbar({body.x + body.width - 11, body.y + 6, 6, body.height - 12}, h.detail_scroll, h.detail_h, body.height - 30);

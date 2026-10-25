@@ -81,11 +81,6 @@ Casino& cas() {
 constexpr Color kCasino{230, 130, 70, 255};
 constexpr Color kInk{28, 20, 22, 255};
 
-void tri(Vector2 a, Vector2 b, Vector2 c, Color col) {
-    DrawTriangle(a, b, c, col);
-    DrawTriangle(a, c, b, col);
-}
-
 Vector2 rot(Vector2 v, float a) { return {v.x * std::cos(a) - v.y * std::sin(a), v.x * std::sin(a) + v.y * std::cos(a)}; }
 Vector2 add(Vector2 a, Vector2 b) { return {a.x + b.x, a.y + b.y}; }
 
@@ -143,8 +138,8 @@ void draw_symbol(int s, Vector2 p, float z) {
     case 2: { // campana
         Color g{240, 185, 40, 255};
         DrawCircleV({p.x, p.y - z * 0.12f}, z * 0.3f, g);
-        tri({p.x - z * 0.3f, p.y - z * 0.12f}, {p.x + z * 0.3f, p.y - z * 0.12f}, {p.x + z * 0.45f, p.y + z * 0.32f}, g);
-        tri({p.x - z * 0.3f, p.y - z * 0.12f}, {p.x - z * 0.45f, p.y + z * 0.32f}, {p.x + z * 0.45f, p.y + z * 0.32f}, g);
+        ui::triangle({p.x - z * 0.3f, p.y - z * 0.12f}, {p.x + z * 0.3f, p.y - z * 0.12f}, {p.x + z * 0.45f, p.y + z * 0.32f}, g);
+        ui::triangle({p.x - z * 0.3f, p.y - z * 0.12f}, {p.x - z * 0.45f, p.y + z * 0.32f}, {p.x + z * 0.45f, p.y + z * 0.32f}, g);
         DrawRectangleRounded({p.x - z * 0.5f, p.y + z * 0.28f, z, z * 0.1f}, 1, 4, Color{200, 140, 20, 255});
         DrawCircleV({p.x, p.y + z * 0.44f}, z * 0.09f, Color{200, 140, 20, 255});
         DrawCircleV({p.x, p.y - z * 0.46f}, z * 0.07f, g);
@@ -322,7 +317,7 @@ void draw_chicken(Vector2 p, float z, bool flat) {
     DrawCircleV({p.x + z * 0.35f, p.y - z * 1.08f}, z * 0.13f, Color{225, 40, 45, 255});   // cresta
     DrawCircleV({p.x + z * 0.52f, p.y - z * 1.1f}, z * 0.13f, Color{225, 40, 45, 255});
     DrawCircleV({p.x + z * 0.68f, p.y - z * 1.0f}, z * 0.11f, Color{225, 40, 45, 255});
-    tri({p.x + z * 0.82f, p.y - z * 0.72f}, {p.x + z * 0.82f, p.y - z * 0.52f}, {p.x + z * 1.12f, p.y - z * 0.62f}, orange);
+    ui::triangle({p.x + z * 0.82f, p.y - z * 0.72f}, {p.x + z * 0.82f, p.y - z * 0.52f}, {p.x + z * 1.12f, p.y - z * 0.62f}, orange);
     DrawCircleV({p.x + z * 0.78f, p.y - z * 0.4f}, z * 0.09f, Color{225, 40, 45, 255}); // bargigli
     DrawCircleV({p.x + z * 0.55f, p.y - z * 0.72f}, z * 0.07f, kInk);
 }
@@ -496,12 +491,12 @@ void draw_chicken_game(Rectangle a, double now) {
 void draw_plane(Vector2 p, float ang, float z) {
     Color red{225, 40, 50, 255}, dark{150, 20, 30, 255};
     auto P = [&](float x, float y) { return add(p, rot({x * z, y * z}, ang)); };
-    tri(P(-0.2f, 0), P(-0.55f, -0.75f), P(0.05f, 0), dark);     // ala dietro
-    tri(P(-1.0f, -0.1f), P(-1.15f, -0.5f), P(-0.8f, -0.1f), dark); // coda
-    tri(P(-1.0f, -0.12f), P(0.9f, -0.12f), P(0.9f, 0.18f), red);   // fusoliera
-    tri(P(-1.0f, -0.12f), P(0.9f, 0.18f), P(-0.9f, 0.12f), red);
-    tri(P(0.9f, -0.12f), P(1.1f, 0.02f), P(0.9f, 0.18f), red);
-    tri(P(-0.15f, 0.05f), P(-0.5f, 0.75f), P(0.15f, 0.05f), red); // ala davanti
+    ui::triangle(P(-0.2f, 0), P(-0.55f, -0.75f), P(0.05f, 0), dark);     // ala dietro
+    ui::triangle(P(-1.0f, -0.1f), P(-1.15f, -0.5f), P(-0.8f, -0.1f), dark); // coda
+    ui::triangle(P(-1.0f, -0.12f), P(0.9f, -0.12f), P(0.9f, 0.18f), red);   // fusoliera
+    ui::triangle(P(-1.0f, -0.12f), P(0.9f, 0.18f), P(-0.9f, 0.12f), red);
+    ui::triangle(P(0.9f, -0.12f), P(1.1f, 0.02f), P(0.9f, 0.18f), red);
+    ui::triangle(P(-0.15f, 0.05f), P(-0.5f, 0.75f), P(0.15f, 0.05f), red); // ala davanti
     float spin = std::sin(float(GetTime()) * 40) * 0.35f;
     DrawLineEx(P(1.12f, -0.35f * spin - 0.05f), P(1.12f, 0.35f * spin + 0.1f), 2, Color{230, 230, 230, 255});
 }
@@ -559,8 +554,8 @@ void draw_aviator(Rectangle a, double now) {
             double tt = t * double(i) / n;
             Vector2 q = map(tt, aviator_multiplier(tt));
             float base = g.y + g.height - 30;
-            tri(prev, q, {q.x, base}, Fade(curve, 0.22f));
-            tri(prev, {q.x, base}, {prev.x, base}, Fade(curve, 0.22f));
+            ui::triangle(prev, q, {q.x, base}, Fade(curve, 0.22f));
+            ui::triangle(prev, {q.x, base}, {prev.x, base}, Fade(curve, 0.22f));
             DrawLineEx(prev, q, 4, curve);
             prev = q;
         }
@@ -623,7 +618,7 @@ void draw_aviator(Rectangle a, double now) {
 // La roulette russa
 
 // Il tamburo visto di fronte: sei camere, quella in alto è sotto il cane
-void draw_cylinder(Vector2 c, float R, float angle_deg, int empty_shown, bool bullet_up, float flash) {
+void draw_cylinder(Vector2 c, float R, float angle_deg, bool bullet_up, float flash) {
     Color steel{150, 150, 160, 255}, dark{70, 70, 80, 255};
     DrawCircleV({c.x + 4, c.y + 6}, R, Fade(BLACK, 0.4f));
     DrawCircleV(c, R, steel);
@@ -645,9 +640,8 @@ void draw_cylinder(Vector2 c, float R, float angle_deg, int empty_shown, bool bu
     }
     DrawCircleV(c, R * 0.16f, dark);
     DrawCircleV(c, R * 0.07f, steel);
-    (void)empty_shown;
     // Il segno della camera che sparerà
-    tri({c.x, c.y - R - 6}, {c.x - 12, c.y - R - 26}, {c.x + 12, c.y - R - 26}, col::red);
+    ui::triangle({c.x, c.y - R - 6}, {c.x - 12, c.y - R - 26}, {c.x + 12, c.y - R - 26}, col::red);
     if (flash > 0) DrawCircleV({c.x, c.y - R * 0.56f}, R * 0.6f * flash, Fade(Color{255, 220, 120, 255}, flash));
 }
 
@@ -661,8 +655,8 @@ void draw_revolver(Vector2 p, float z, float hammer, float flash) {
         DrawLineEx({p.x - z * 0.5f, p.y - z * 0.16f + float(i) * z * 0.12f}, {p.x, p.y - z * 0.16f + float(i) * z * 0.12f}, 2, dark);
     DrawRectangleRounded({p.x - z * 0.8f, p.y - z * 0.26f, z * 0.3f, z * 0.36f}, 0.3f, 6, steel); // telaio
     // impugnatura
-    tri({p.x - z * 0.82f, p.y + z * 0.05f}, {p.x - z * 0.5f, p.y + z * 0.08f}, {p.x - z * 0.98f, p.y + z * 0.75f}, wood);
-    tri({p.x - z * 0.5f, p.y + z * 0.08f}, {p.x - z * 0.7f, p.y + z * 0.78f}, {p.x - z * 0.98f, p.y + z * 0.75f}, wood);
+    ui::triangle({p.x - z * 0.82f, p.y + z * 0.05f}, {p.x - z * 0.5f, p.y + z * 0.08f}, {p.x - z * 0.98f, p.y + z * 0.75f}, wood);
+    ui::triangle({p.x - z * 0.5f, p.y + z * 0.08f}, {p.x - z * 0.7f, p.y + z * 0.78f}, {p.x - z * 0.98f, p.y + z * 0.75f}, wood);
     DrawRing({p.x - z * 0.38f, p.y + z * 0.2f}, z * 0.1f, z * 0.14f, 0, 360, 20, dark); // ponticello
     DrawLineEx({p.x - z * 0.38f, p.y + z * 0.1f}, {p.x - z * 0.42f, p.y + z * 0.24f}, 3, dark); // grilletto
     // il cane: alzato (hammer = 1) o abbattuto (0)
@@ -674,7 +668,7 @@ void draw_revolver(Vector2 p, float z, float hammer, float flash) {
         Vector2 m{p.x + z * 1.32f, p.y - z * 0.08f};
         for (int i = 0; i < 8; ++i) {
             float a = float(i) * PI / 4 + 0.3f;
-            tri(m, {m.x + std::cos(a - 0.2f) * z * 0.15f, m.y + std::sin(a - 0.2f) * z * 0.15f},
+            ui::triangle(m, {m.x + std::cos(a - 0.2f) * z * 0.15f, m.y + std::sin(a - 0.2f) * z * 0.15f},
                 {m.x + std::cos(a) * z * 0.5f * flash, m.y + std::sin(a) * z * 0.5f * flash}, Color{255, 200, 80, 255});
         }
         DrawCircleV(m, z * 0.16f * flash, Color{255, 245, 200, 255});
@@ -732,7 +726,7 @@ void draw_roulette(Rectangle a, double now) {
     Rectangle stage{a.x + 24, a.y + 112, a.width - 48, a.height - 112 - 150};
     DrawRectangleRounded(stage, 0.04f, 6, Color{30, 18, 20, 255});
     float R = std::min(stage.height * 0.36f, 120.f);
-    draw_cylinder({stage.x + stage.width * 0.27f + shake, stage.y + stage.height / 2 + 10}, R, angle, r.mini_lane, bullet_up, flash);
+    draw_cylinder({stage.x + stage.width * 0.27f + shake, stage.y + stage.height / 2 + 10}, R, angle, bullet_up, flash);
     draw_revolver({stage.x + stage.width * 0.6f + shake, stage.y + stage.height * 0.38f},
                   std::min({stage.width * 0.26f, stage.height * 0.6f, 200.f}), hammer, flash);
     if (ro.bang && ro.pull_t0 >= 0) {

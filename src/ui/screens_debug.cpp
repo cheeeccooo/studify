@@ -197,7 +197,7 @@ void run_test(const std::string& what, double now) {
                         for (auto& e : g.exercises) e["comment"] = ui::plain_math(e.value("comment", std::string()));
                         prepare_exercise_pdfs();
                         app->grade = g;
-                        app->exam_view = 0;
+                        app->exam_view = ExamView::Correction;
                     }
                 }
             }
@@ -251,9 +251,8 @@ void sandbox_end() {
     app->room_view_key.clear();
 }
 
-void draw_sandbox_banner(double now) {
+void draw_sandbox_banner(double /*now*/) {
     if (!app->sandbox) return;
-    (void)now;
     float W = float(GetScreenWidth());
     Rectangle b{W - 372, 22, 200, 40};
     DrawRectangleRounded({b.x - 6, b.y - 6, b.width + 12, b.height + 32}, 0.2f, 6, Fade(col::purple, 0.25f));
