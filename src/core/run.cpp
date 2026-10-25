@@ -25,6 +25,29 @@ constexpr uint64_t kSaltShop = 700000;
 constexpr uint64_t kSaltLoot = 900000;
 constexpr uint64_t kSaltEvent = 1300000;
 
+// I numeri delle regole (DESIGN.md §5, §9): il tempo nascosto, i premi, i drop
+constexpr double kRandomFactorLo = 0.95, kRandomFactorHi = 1.40; // il tempo nascosto rispetto alla stima (§5.8)
+constexpr double kCalibrationFactor = 1.4;  // le prime stanze: tempo generoso
+constexpr double kHardcoreTime = 0.7;       // hardcore: il 30% di tempo in meno
+constexpr double kDevilEyeTime = 1.15;      // Occhio del diavolo: il 15% in più
+constexpr double kLapObjectiveGrowth = 0.15; // victory lap: obiettivi più grandi del 15% a lap...
+constexpr double kLapTimeSqueeze = 0.05, kLapTimeFloor = 0.8; // ...e tempo più stretto del 5% a lap, fino al 20%
+constexpr double kHardcoreRoomBase = 0.07, kHardcoreRoomPerFloor = 0.03, kHardcoreRoomMax = 0.18; // stanze hardcore per piano
+constexpr double kHardcoreBossBase = 0.12, kHardcoreBossPerFloor = 0.06, kHardcoreBossMax = 0.30;
+constexpr double kHardcoreScoreBonus = 0.5, kBloodPactBonus = 0.3; // +50% e +30% dello score della stanza
+constexpr double kLivesTimeCap = 1.5;   // a vite: oltre 1,5 volte la stima i minuti non contano
+constexpr double kFlawlessBonus = 0.5;  // a vite senza errori: metà dello score in più
+constexpr double kPartsBonus = 0.5;     // a tempo: metà dei minuti, in proporzione alle parti azzeccate
+constexpr double kBossBonus = 0.25;     // il boss di fine piano: un quarto in più
+constexpr double kCoinMinutes = 8, kBossCoins = 6; // una coin ogni 8 minuti, 6 in più per il boss
+constexpr double kMagnetCoins = 1.5;    // Calamita
+constexpr double kPickupChance = 0.18;
+constexpr double kSackChance = 0.06, kSackChanceBoss = 0.35;
+constexpr double kChestChance = 0.03, kChestChanceBoss = 0.25;
+constexpr double kVaultChance = 0.004, kVaultChanceBoss = 0.04;
+constexpr double kMegatokenChance = 0.01, kMegatokenChanceBig = 0.03, kMegatokenChanceBoss = 0.06;
+constexpr double kLuckyMegatoken = 0.02, kLuckyContainers = 1.5; // Quadrifoglio
+
 void apply_multiplier(Run& r, double m, double& applied) {
     if (m >= applied) return;
     double f = m / applied;
@@ -168,8 +191,8 @@ void finish_room(Game& g, double now, RoomResult& res) {
     res.boss = room.boss;
     res.hidden_seconds = room.hidden_seconds;
     // Hardcore e Patto di sangue: più score
-    if (room.hardcore) res.bonus += res.score_gain * 0.5, res.score_gain *= 1.5;
-    if (r.has("patto_sangue")) res.bonus += res.score_gain * 0.3, res.score_gain *= 1.3;
+    if (room.hardcore) res.bonus += res.score_gain * kHardcoreScoreBonus, res.score_gain *= 1 + kHardcoreScoreBonus;
+    if (r.has("patto_sangue")) res.bonus += res.score_gain * kBloodPactBonus, res.score_gain *= 1 + kBloodPactBonus;
     // Token dal tempo di studio vero (non più di due volte la stima), più uno per il boss
     double studied = res.actual_seconds / 60.0;
     if (room.est_minutes > 0) studied = std::min(studied, room.est_minutes * 2);
@@ -193,15 +216,15 @@ void finish_room(Game& g, double now, RoomResult& res) {
         if (!pass) r.token_bank += res.tokens * kMinutesPerToken, res.tokens = 0; // i minuti restano per i prossimi token
     }
     Rng drop(r.seed, kSaltDrop + uint64_t(r.rooms_cleared));
-    res.megatoken = drop.chance((room.boss ? 0.06 : room.size == RoomSize::Big ? 0.03 : 0.01) * reward);
+    res.megatoken = drop.chance((room.boss ? kMegatokenChanceBoss : room.size == RoomSize::Big ? kMegatokenChanceBig : kMegatokenChance) * reward);
 
-    if (r.has("quadrifoglio")) res.megatoken = res.megatoken || drop.chance((room.boss ? 0.06 : 0.02) * reward);
+    if (r.has("quadrifoglio")) res.megatoken = res.megatoken || drop.chance((room.boss ? kMegatokenChanceBoss : kLuckyMegatoken) * reward);
     if (r.final_boss) res.megatoken = res.final_won;
 
     // Coins: un po' per ogni stanza, di più per i minuti, le risposte giuste e il boss (non nella sfida al Demiurgo)
     if (r.final_boss) reward = 0;
-    double coins = 1 + res.actual_seconds / 60.0 / 8.0 + drop.irange(0, 1) + res.correct + (room.boss ? 6 : 0);
-    if (r.has("calamita")) coins *= 1.5;
+    double coins = 1 + res.actual_seconds / 60.0 / kCoinMinutes + drop.irange(0, 1) + res.correct + (room.boss ? kBossCoins : 0);
+    if (r.has("calamita")) coins *= kMagnetCoins;
     if (r.has("corno")) coins *= 2;
     coins *= g.coin_multiplier * reward;
     res.coins = int(std::lround(coins));
@@ -209,16 +232,16 @@ void finish_room(Game& g, double now, RoomResult& res) {
 
     // Drop: pickup e contenitori
     bool lucky = r.has("quadrifoglio");
-    double luck = lucky ? 1.5 : 1.0;
+    double luck = lucky ? kLuckyContainers : 1.0;
     auto drop_one = [&](Goods kind, int amount) { gain(g, {kind, "", amount}, &res.loot); };
-    if (drop.chance(0.18 * reward)) {
+    if (drop.chance(kPickupChance * reward)) {
         double x = drop.uniform();
         drop_one(x < 0.3 ? Goods::Heart : x < 0.55 ? Goods::Key : x < 0.8 ? Goods::Bomb : Goods::Battery, 1);
     }
-    if (drop.chance((room.boss ? 0.35 : 0.06) * luck * reward)) drop_one(Goods::Sack, 1);
+    if (drop.chance((room.boss ? kSackChanceBoss : kSackChance) * luck * reward)) drop_one(Goods::Sack, 1);
     bool lode = room.exam && res.grade >= 30 - 1e-9;
-    if (elite || lode || drop.chance((room.boss ? 0.25 : 0.03) * luck * reward)) drop_one(Goods::Chest, 1);
-    if (drop.chance((room.boss ? 0.04 : 0.004) * luck * reward)) drop_one(Goods::Vault, 1);
+    if (elite || lode || drop.chance((room.boss ? kChestChanceBoss : kChestChance) * luck * reward)) drop_one(Goods::Chest, 1);
+    if (drop.chance((room.boss ? kVaultChanceBoss : kVaultChance) * luck * reward)) drop_one(Goods::Vault, 1);
 
     r.score_unlocked += res.score_gain;
     r.tokens_earned += res.tokens;
@@ -595,8 +618,8 @@ std::vector<Node> generate_floor(Rng& rng, int floor) {
     for (auto& n : best) {
         n.roll = float(rng.uniform());
         // Hardcore più frequente di piano in piano
-        if (n.type == NodeType::Enemy && n.layer > 0) n.hardcore = rng.chance(std::min(0.18, 0.07 + 0.03 * floor));
-        else if (n.type == NodeType::Boss) n.hardcore = rng.chance(std::min(0.3, 0.12 + 0.06 * floor));
+        if (n.type == NodeType::Enemy && n.layer > 0) n.hardcore = rng.chance(std::min(kHardcoreRoomMax, kHardcoreRoomBase + kHardcoreRoomPerFloor * floor));
+        else if (n.type == NodeType::Boss) n.hardcore = rng.chance(std::min(kHardcoreBossMax, kHardcoreBossBase + kHardcoreBossPerFloor * floor));
     }
     return best;
 }
@@ -832,9 +855,9 @@ RoomKind decide_kind(const Game& g, const Node& n, bool& boss) {
 // Contenuto della stanza (obiettivo di teoria o esercizi), tempo nascosto compreso.
 void build_room(Game& g, Room& room, Rng& rng, double now) {
     Run& r = g.run;
-    double lap_scale = 1.0 + 0.15 * r.lap;
+    double lap_scale = 1.0 + kLapObjectiveGrowth * r.lap;
     // Il margine sulla stima: in media il 17% in più, così il tempo si batte in circa 3 stanze su 4
-    double random_factor = rng.range(0.95, 1.40) * std::max(0.8, 1.0 - 0.05 * r.lap);
+    double random_factor = rng.range(kRandomFactorLo, kRandomFactorHi) * std::max(kLapTimeFloor, 1.0 - kLapTimeSqueeze * r.lap);
     std::vector<int> exams = available_exercises(*g.world, *g.progress, "quesito_esame");
     std::vector<int> exercises = available_exercises(*g.world, *g.progress, "esercizio");
     std::vector<int> any = available_exercises(*g.world, *g.progress);
@@ -888,9 +911,9 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
     room.est_minutes = est;
     room.calibration = calibration;
     // A vite non c'è tempo: si paga sbagliando. Hardcore: il 30% di tempo in meno; l'Occhio del diavolo ne dà di più
-    room.hidden_seconds = room.kind == RoomKind::Lives ? 0 : est * 60.0 * (calibration ? 1.4 : random_factor);
-    if (room.hardcore) room.hidden_seconds *= 0.7;
-    if (r.has("occhio_diavolo")) room.hidden_seconds *= 1.15;
+    room.hidden_seconds = room.kind == RoomKind::Lives ? 0 : est * 60.0 * (calibration ? kCalibrationFactor : random_factor);
+    if (room.hardcore) room.hidden_seconds *= kHardcoreTime;
+    if (r.has("occhio_diavolo")) room.hidden_seconds *= kDevilEyeTime;
     // A secondi interi: il conto alla rovescia del prossimo mezzo cuore scatta insieme al cronometro della stanza
     room.hidden_seconds = std::round(room.hidden_seconds);
 }
@@ -1118,17 +1141,17 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
                 lose_half(g, local);
             }
         if (events) events->insert(events->end(), local.begin(), local.end());
-        double capped = std::min(minutes, room.est_minutes * 1.5); // oltre 1,5 volte la stima i minuti non contano
+        double capped = std::min(minutes, room.est_minutes * kLivesTimeCap);
         res.score_gain = capped / n * res.correct;
         res.flawless = res.questions > 0 && res.correct == res.questions;
-        if (res.flawless) res.bonus = res.score_gain * 0.5;
+        if (res.flawless) res.bonus = res.score_gain * kFlawlessBonus;
     } else { // il bonus conta anche le parti azzeccate degli esercizi non giusti del tutto
         double got = 0;
         for (double p : part) got += p;
         res.score_gain = minutes;
-        res.bonus = minutes * 0.5 * got / n;
+        res.bonus = minutes * kPartsBonus * got / n;
     }
-    if (room.boss) res.bonus += res.score_gain * 0.25;
+    if (room.boss) res.bonus += res.score_gain * kBossBonus;
     if (room.exam) { // l'Enigmista: il voto; bocciati niente bonus, promossi a salire col voto
         res.exam = true;
         res.grade = exam_grade(room, part);
