@@ -144,6 +144,8 @@ add_executable(studify
     src/ui/audio.cpp
     src/ui/awake.cpp
     src/ui/math.cpp
+    src/ui/rich_text.cpp
+    src/ui/sheets.cpp
     src/ui/pdf_view.cpp
     src/pdf/pdf.cpp
 )
