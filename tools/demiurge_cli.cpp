@@ -24,7 +24,6 @@ static int run(const std::string& world_dir) {
     Settings settings;
     ai::Demiurge d(STUDIFY_ROOT, world_dir, settings);
     d.start(true); // da terminale si riparte subito: chi lo lancia sa se il limite è passato
-    size_t printed = 0;
     while (true) {
         std::this_thread::sleep_for(std::chrono::seconds(2));
         ai::Status s = d.status();
@@ -47,7 +46,6 @@ static int run(const std::string& world_dir) {
         if (previous != line) std::printf("%s\n", line), previous = line;
         std::fflush(stdout);
         if (!s.running) return s.finished ? 0 : 1;
-        (void)printed;
     }
 }
 
@@ -119,7 +117,10 @@ int main(int argc, char** argv) {
         std::printf("\nVOTO %.1f/30\n%s\n", g.grade, g.feedback.c_str());
         return 0;
     }
-    std::fprintf(stderr, "uso:\n  %s new <cartella_materiale> \"<Nome materia>\" [AAAA-MM-GG]\n  %s run <cartella_world>\n",
-                 argv[0], argv[0]);
+    std::fprintf(stderr,
+                 "uso:\n  %s new <cartella_materiale> \"<Nome materia>\" [AAAA-MM-GG]\n  %s quick <cartella_materiale> \"<Nome>\"\n"
+                 "  %s run <cartella_world>\n  %s boss <cartella_world> [enigmista|lacune]\n  %s grade <cartella_world> <foto o pdf>...\n"
+                 "  %s test <cartella_world> <argomento>\n",
+                 argv[0], argv[0], argv[0], argv[0], argv[0], argv[0]);
     return 2;
 }

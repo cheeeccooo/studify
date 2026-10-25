@@ -10,8 +10,9 @@
 #include "core/run.hpp"
 #include "core/settings.hpp"
 
-// La forgia del boss finale: il Demiurgo (o l'Enigmista) scrive la sua prova d'esame in LaTeX con le
-// soluzioni, e l'app la compila con TeX Live. Tutto finisce in <world>/boss/.
+// I lavori singoli che Claude fa su un world già costruito, ciascuno in un thread suo: la prova del boss finale
+// (BossForge, in <world>/boss/), i lotti di esercizi AGGIUNTI per le lacune (<world>/generated/), le figure
+// ridisegnate, le trascrizioni 1:1 delle soluzioni, le valutazioni delle conoscenze e la correzione dell'elaborato.
 namespace st::ai {
 
 struct ForgeStatus {

@@ -111,9 +111,12 @@ add_library(studify_core STATIC
     src/world/knowledge.cpp
     src/world/history.cpp
     src/save/save.cpp
+    src/ai/common.cpp
     src/ai/process.cpp
     src/ai/agent.cpp
     src/ai/demiurge.cpp
+    src/ai/demiurge_world.cpp
+    src/ai/demiurge_update.cpp
     src/ai/forge.cpp
 )
 target_include_directories(studify_core PUBLIC src)
