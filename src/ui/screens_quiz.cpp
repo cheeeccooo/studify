@@ -18,12 +18,6 @@ void clear_current_room(double now);
 namespace {
 
 
-const Exercise* find_ex(const std::string& id) {
-    for (const auto& e : app->world.exercises)
-        if (e.id == id) return &e;
-    return nullptr;
-}
-
 // I blocchi di un esercizio: i suoi (lotti AGGIUNTI) o quelli delle trascrizioni del world
 std::string items_tex(const Exercise& e) { return app->world.resolve(e.items_tex.empty() ? app->world.items_tex : e.items_tex); }
 std::string solutions_tex(const Exercise& e) {
@@ -80,14 +74,14 @@ std::string block(const std::string& file, int i) {
 // Le risposte della stanza in corso (si azzerano a ogni stanza nuova)
 QuizState& quiz() {
     Run& r = app->game.run;
-    std::string key = room_key(r);
+    std::string key = room_id(r);
     QuizState& q = app->quiz;
     if (q.key != key) {
         if (!q.key.empty()) app->theory_topic.clear(); // stanza nuova: la teoria aperta accanto si chiude
         q = QuizState{};
         q.key = key;
         for (const auto& id : r.room.exercises)
-            if (const Exercise* e = find_ex(id)) {
+            if (const Exercise* e = app->world.exercise(id)) {
                 q.vf[id].assign(e->parts.size(), -1);
                 q.open[id].resize(e->parts.size());
                 q.self[id].assign(e->parts.size(), -1);
@@ -175,7 +169,7 @@ float draw_list(QuizState& q, float x, float y, float w, float max_h, bool corre
     for (size_t i = 0; i < r.room.exercises.size(); ++i) {
         float ry = y + float(i) * row - q.list_scroll;
         if (ry + row < y || ry > y + h) continue;
-        const Exercise* e = find_ex(r.room.exercises[i]);
+        const Exercise* e = app->world.exercise(r.room.exercises[i]);
         if (!e) continue;
         Rectangle rr{x, ry, w, row - 6};
         bool sel = int(i) == q.current;
@@ -389,7 +383,7 @@ void draw_answers_overview(QuizState& q, Rectangle area) {
         else ui::draw_cross(b.x + 18, b.y + 12, 16, col::ink);
     };
     for (size_t i = 0; i < room.exercises.size(); ++i) {
-        const Exercise* e = find_ex(room.exercises[i]);
+        const Exercise* e = app->world.exercise(room.exercises[i]);
         if (!e) continue;
         Rectangle head{x - 8, y - 4, w + 16, 34};
         bool hover = over && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), head);
@@ -495,9 +489,7 @@ void pump_originals() {
     if (app->original_job.valid() || app->original_queue.empty() || app->claude_version.empty() || app->sandbox) return;
     std::string id = app->original_queue.front();
     app->original_queue.erase(app->original_queue.begin());
-    const Exercise* e = nullptr;
-    for (const auto& x : app->world.exercises)
-        if (x.id == id) e = &x;
+    const Exercise* e = app->world.exercise(id);
     std::string pdf;
     int first = 0, last = 0;
     if (!e || !solution_source(*e, &pdf, &first, &last)) return;
@@ -637,7 +629,7 @@ bool room_is_quiz() {
     Run& r = app->game.run;
     if (r.room.kind == RoomKind::Theory || r.room.exercises.empty()) return false;
     for (const auto& id : r.room.exercises) {
-        const Exercise* e = find_ex(id);
+        const Exercise* e = app->world.exercise(id);
         if (!e || !e->transcribed() || tex_blocks(items_tex(*e)).empty() || tex_blocks(solutions_tex(*e)).empty()) return false;
     }
     return true;
@@ -652,7 +644,7 @@ float draw_exam_text(float x, float y, float w) {
         int pts = i < room.points.size() ? room.points[i] : 0;
         ui::text("Esercizio " + std::to_string(i + 1) + (pts ? "  (" + std::to_string(pts) + " punti)" : ""), x, y, 22, col::gold, true);
         y += 34;
-        const Exercise* e = find_ex(room.exercises[i]);
+        const Exercise* e = app->world.exercise(room.exercises[i]);
         if (!e) continue;
         ui::text("da: " + source_title(*e), x, y - 6, 14, col::dim);
         y += 20;
@@ -676,7 +668,7 @@ std::pair<std::string, std::string> write_exam_tex(const std::string& dir) {
         std::string head = "\n\\subsection*{Esercizio " + std::to_string(i + 1) + (pts ? " (" + std::to_string(pts) + " punti)" : "") + "}\n";
         prova += head;
         sol += head;
-        const Exercise* e = find_ex(room.exercises[i]);
+        const Exercise* e = app->world.exercise(room.exercises[i]);
         if (!e) continue;
         std::string qtex = items_tex(*e), stex = solutions_tex(*e);
         if (e->intro >= 0) prova += block(qtex, e->intro) + "\n\n", sol += block(qtex, e->intro) + "\n\n";
@@ -727,7 +719,7 @@ float draw_exam_solutions(float x, float y, float w) {
         int pts = i < room.points.size() ? room.points[i] : 0;
         ui::text("Esercizio " + std::to_string(i + 1) + (pts ? "  (" + std::to_string(pts) + " punti)" : ""), x, y, 22, col::gold, true);
         y += 34;
-        const Exercise* e = find_ex(room.exercises[i]);
+        const Exercise* e = app->world.exercise(room.exercises[i]);
         if (!e) continue;
         ui::text("da: " + source_title(*e), x, y - 6, 14, col::dim);
         y += 20;
@@ -799,12 +791,12 @@ void draw_quiz_room(double now) {
     Rectangle area{sw + 16, ct + 46, W - sw - 32, H - ct - 62};
     // Le trascrizioni 1:1 delle soluzioni si preparano mentre si fanno gli esercizi: in correzione sono pronte
     for (const auto& id : room.exercises)
-        if (const Exercise* e = find_ex(id)) want_original(*e);
+        if (const Exercise* e = app->world.exercise(id)) want_original(*e);
     pump_originals();
     Rectangle side = theory_split(area);
     if (!app->theory_full) {
         draw_nav(q, area);
-        if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, false);
+        if (const Exercise* e = app->world.exercise(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, false);
     }
     draw_theory_side(side);
 }
@@ -833,7 +825,7 @@ void draw_quiz_correction(double now) {
     // Per ogni esercizio la parte azzeccata (il voto dell'Enigmista conta anche le parti)
     std::vector<double> credit;
     for (const auto& id : room.exercises) {
-        const Exercise* e = find_ex(id);
+        const Exercise* e = app->world.exercise(id);
         double got = 0;
         if (e) {
             int res = exercise_result(q, *e);
@@ -860,7 +852,7 @@ void draw_quiz_correction(double now) {
     if (btn({x, y, w, 64}, "CONCLUDI", pending == 0, col::green, 24) || (pending == 0 && enter_pressed())) {
         std::vector<bool> ok;
         for (const auto& id : room.exercises) {
-            const Exercise* e = find_ex(id);
+            const Exercise* e = app->world.exercise(id);
             ok.push_back(e && exercise_result(q, *e) == 1);
         }
         std::vector<Event> events;
@@ -896,7 +888,7 @@ void draw_quiz_correction(double now) {
         } else {
             fold_all_button({area.x + 260, area.y - 46, 170, 38});
             draw_nav(q, area);
-            if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
+            if (const Exercise* e = app->world.exercise(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
         }
     }
     draw_theory_side(side);
@@ -908,7 +900,7 @@ void draw_figure_window() {
         app->figures[app->figure_job_ex] = app->figure_job.get();
         app->figure_job_ex.clear();
     }
-    const Exercise* e = find_ex(app->figure_ex);
+    const Exercise* e = app->world.exercise(app->figure_ex);
     if (!e) {
         app->figure_ex.clear();
         return;

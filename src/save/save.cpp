@@ -255,7 +255,7 @@ void save_run(const std::string& path, const Run& r) {
         {"sigil_used", r.sigil_used},
         {"beggar_paid", r.beggar_paid}, {"beggar_need", r.beggar_need}, {"blood_paid", r.blood_paid},
         {"blood_need", r.blood_need},
-        {"mini", r.mini}, {"mini_bet", r.mini_bet}, {"mini_lane", r.mini_lane}, {"mini_crash", r.mini_crash},
+        {"mini", int(r.mini)}, {"mini_bet", r.mini_bet}, {"mini_lane", r.mini_lane}, {"mini_crash", r.mini_crash},
         {"mini_start", r.mini_start},
         {"final_boss", r.final_boss},
         {"final_dir", r.final_dir},
@@ -361,7 +361,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.beggar_need = j.value("beggar_need", 0);
     r.blood_paid = j.value("blood_paid", 0);
     r.blood_need = j.value("blood_need", 0);
-    r.mini = j.value("mini", 0);
+    r.mini = MiniGame(j.value("mini", 0));
     r.mini_bet = j.value("mini_bet", 0);
     r.mini_lane = j.value("mini_lane", 0);
     r.mini_crash = j.value("mini_crash", 0.0);

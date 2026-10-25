@@ -46,12 +46,6 @@ std::string topic_name(const std::string& id) {
     return t ? t->title : id;
 }
 
-const Exercise* exercise(const std::string& id) {
-    for (const auto& e : app->world.exercises)
-        if (e.id == id) return &e;
-    return nullptr;
-}
-
 json read_json_file(const fs::path& p) {
     try {
         std::ifstream in(p);
@@ -369,7 +363,7 @@ float draw_evaluation(const HistoryItem& it, float x, float y, float w) {
 
 // Un esercizio di una stanza o di un esame, sui fogli, con le risposte date
 float draw_room_exercise(const json& x, size_t idx, const HistoryItem& it, float px, float y, float w) {
-    const Exercise* e = exercise(x.value("id", ""));
+    const Exercise* e = app->world.exercise(x.value("id", ""));
     bool ok = x.value("ok", false), met = x.contains("ok");
     std::string label = e ? (e->label.empty() ? "Esercizio" : e->label) : x.value("label", x.value("id", ""));
     std::string head = (idx == size_t(-1) ? "" : std::to_string(idx + 1) + ".  ") + label;

@@ -384,7 +384,7 @@ void draw_break_panel(double now, Rectangle a) {
         y += 76;
     }
     if (btn({bx, y, bw, 56}, "PROSEGUI SENZA BREAK", true, col::panel_hi, 20)) {
-        skip_break_room(app->game, now);
+        skip_break_room(app->game);
         save_all();
     }
     if (tk == 0) ui::text_center("Nessun token disponibile", cx, y + 70, 17, col::dim);

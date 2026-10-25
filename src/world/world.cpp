@@ -1,3 +1,4 @@
+// Caricamento del world e velocità personali (lettura, esercizi, autocorrezione): vedi world.hpp.
 #include "world/world.hpp"
 
 #include <algorithm>
@@ -19,6 +20,12 @@ namespace st {
 const Topic* World::topic(const std::string& id) const {
     for (const auto& t : topics)
         if (t.id == id) return &t;
+    return nullptr;
+}
+
+const Exercise* World::exercise(const std::string& id) const {
+    for (const auto& e : exercises)
+        if (e.id == id) return &e;
     return nullptr;
 }
 
@@ -133,15 +140,6 @@ World load_world(const std::string& dir) {
     }
     if (w.pages.empty() && w.exercises.empty()) throw std::runtime_error("il world " + w.name + " è vuoto");
     return w;
-}
-
-std::vector<std::string> list_worlds(const std::string& worlds_root) {
-    std::vector<std::string> out;
-    if (!fs::exists(worlds_root)) return out;
-    for (const auto& e : fs::directory_iterator(worlds_root))
-        if (e.is_directory() && fs::exists(e.path() / "world.json")) out.push_back(e.path().string());
-    std::sort(out.begin(), out.end());
-    return out;
 }
 
 double exercise_correction_minutes(const Exercise& e) {

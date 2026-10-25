@@ -351,7 +351,7 @@ void draw_chicken_game(Rectangle a, double now) {
     Run& r = app->game.run;
     bool animating = ch.t0 >= 0 && now - ch.t0 < (ch.hit ? 1.4 : 0.32);
     if (ch.t0 >= 0 && !animating && !ch.hit) ch.t0 = -1;
-    bool playing = r.mini == 1;
+    bool playing = r.mini == MiniGame::Chicken;
 
     ui::text("IL POLLO", a.x + 24, a.y + 18, 34, kCasino, true);
     ui::text("Una corsia alla volta: più avanzi, più vinci.", a.x + 190, a.y + 30, 16, col::dim);
@@ -513,7 +513,7 @@ void draw_aviator(Rectangle a, double now) {
     // L'aereo vola via: si chiude la giocata (persa, se non si è incassato)
     if (pl.flying && pl.ended < 0 && aviator_multiplier(now - pl.start) >= pl.crash) {
         pl.ended = pl.start + std::log(pl.crash) / 0.09;
-        if (r.mini == 2) aviator_settle(app->game, now), save_all();
+        if (r.mini == MiniGame::Aviator) aviator_settle(app->game, now), save_all();
         pl.history.push_front(pl.crash);
         if (pl.history.size() > 10) pl.history.pop_back();
         PlaySound(pl.cashed ? app->snd.click : app->snd.hurt);
@@ -607,7 +607,7 @@ void draw_aviator(Rectangle a, double now) {
             std::vector<Offer> loot;
             double x = aviator_now(r, now);
             int won = aviator_cashout(app->game, now, &loot);
-            if (won > 0 || r.mini == 0) {
+            if (won > 0 || r.mini == MiniGame::None) {
                 pl.cashed = true, pl.cashed_x = x, pl.won = won;
                 PlaySound(app->snd.coin);
                 save_all();
@@ -688,7 +688,7 @@ void draw_roulette(Rectangle a, double now) {
     bool spinning = ro.spin_t0 >= 0 && now - ro.spin_t0 < 1.6;
     bool pulling = ro.pull_t0 >= 0 && now - ro.pull_t0 < (ro.bang ? 1.2 : 0.45);
     bool busy = spinning || pulling;
-    bool playing = r.mini == 3;
+    bool playing = r.mini == MiniGame::Roulette;
 
     ui::text("ROULETTE RUSSA", a.x + 24, a.y + 18, 34, kCasino, true);
     ui::text("Un colpo in sei camere. Più tiri, più vinci.", a.x + 300, a.y + 30, 16, col::dim);
@@ -1082,7 +1082,7 @@ void casino_demo(const std::string& what, double now) {
         app->game.run.mini_lane = 3;
         if (what == "chickenhit") {
             c.chick.hit = true, c.chick.from = 3, c.chick.to = 4, c.chick.t0 = now;
-            app->game.run.mini = 0;
+            app->game.run.mini = MiniGame::None;
         }
     } else if (what == "wheel" || what == "wheelspin" || what == "wheelmid") {
         c.view = View::Wheel;
@@ -1096,7 +1096,7 @@ void casino_demo(const std::string& what, double now) {
         roulette_start(app->game, 5);
         app->game.run.mini_lane = 2;
         c.roul.angle = 120;
-        if (what == "roulettebang") c.roul.bang = true, c.roul.pull_t0 = now + 0.2, app->game.run.mini = 0,
+        if (what == "roulettebang") c.roul.bang = true, c.roul.pull_t0 = now + 0.2, app->game.run.mini = MiniGame::None,
                                     c.roul.msg = "BANG! Persi 5 coins e un cuore.", c.roul.msg_col = col::red;
     } else if (what == "aviator" || what == "aviatorcrash") {
         c.view = View::Aviator;
@@ -1110,9 +1110,9 @@ void draw_gamble_panel(Rectangle a, double now) {
     Casino& c = cas();
     Run& r = app->game.run;
     // Una giocata ripresa da un salvataggio
-    if (r.mini == 1 && c.view != View::Chicken) c.view = View::Chicken;
-    if (r.mini == 3 && c.view != View::Roulette) c.view = View::Roulette;
-    if (r.mini == 2 && !c.plane.flying) {
+    if (r.mini == MiniGame::Chicken && c.view != View::Chicken) c.view = View::Chicken;
+    if (r.mini == MiniGame::Roulette && c.view != View::Roulette) c.view = View::Roulette;
+    if (r.mini == MiniGame::Aviator && !c.plane.flying) {
         c.view = View::Aviator;
         c.plane.flying = true, c.plane.start = r.mini_start, c.plane.crash = r.mini_crash, c.plane.bet = r.mini_bet;
     }

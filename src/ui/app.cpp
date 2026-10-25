@@ -44,8 +44,6 @@ static std::string find_root() {
 
 // ---------------------------------------------------------------- stato e salvataggi
 
-std::string room_key(const Run& r) { return std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated); }
-
 // Una stanza di esercizi (o un esame) si chiude: la sua scheda nello storico del world, con esercizi, esiti, risposte
 // date e tempi. extra: quello che sa solo chi chiama (voto e commenti della prova finale).
 void record_room_history(double now, const std::vector<bool>& ok, const nlohmann::json& extra) {
@@ -55,7 +53,7 @@ void record_room_history(double now, const std::vector<bool>& ok, const nlohmann
     if (room.kind == RoomKind::Theory || room.exercises.empty()) return;
     bool exam = room.boss || r.final_boss;
     const QuizState& q = app->quiz;
-    bool quiz = q.key == room_key(r);
+    bool quiz = q.key == room_id(r);
     nlohmann::json exs = nlohmann::json::array();
     for (size_t i = 0; i < room.exercises.size(); ++i) {
         const std::string& id = room.exercises[i];
@@ -105,12 +103,12 @@ void save_room_ui() {
     if (app->sandbox || !app->has_run) return;
     const Run& r = app->game.run;
     // Si parte da quello che c'era per la stessa stanza: ciò che l'interfaccia non ha ancora riaperto resta com'era
-    nlohmann::json j = app->room_ui.value("key", std::string()) == room_key(r) ? app->room_ui : nlohmann::json::object();
-    j["key"] = room_key(r);
+    nlohmann::json j = app->room_ui.value("key", std::string()) == room_id(r) ? app->room_ui : nlohmann::json::object();
+    j["key"] = room_id(r);
     if (!app->room_view_key.empty() && app->room_view_key.rfind(std::to_string(r.seed) + ":" + std::to_string(r.room.from_page) + ":", 0) == 0)
         j["page"] = app->room_view.current, j["segment"] = app->room_segment;
     const QuizState& q = app->quiz;
-    if (q.key == room_key(r)) {
+    if (q.key == room_id(r)) {
         nlohmann::json open = nlohmann::json::object();
         for (const auto& [id, fields] : q.open) {
             std::vector<std::string> texts;
@@ -119,7 +117,7 @@ void save_room_ui() {
         }
         j["quiz"] = {{"current", q.current}, {"vf", q.vf}, {"open", open}, {"self", q.self}, {"know", q.know}};
     }
-    if (!app->ex_key.empty() && app->ex_key.rfind(room_key(r), 0) == 0) j["marks"] = app->marks;
+    if (!app->ex_key.empty() && app->ex_key.rfind(room_id(r), 0) == 0) j["marks"] = app->marks;
     app->room_ui = j;
     std::ofstream(fs::path(app->run_path).parent_path() / "room_ui.json") << j.dump();
 }

@@ -1,3 +1,6 @@
+// Le regole della run: vedi run.hpp. In testa le funzioni interne (premi, morte, passaggio al nodo dopo), poi la
+// generazione della mappa, le stanze e l'autocorrezione, i nodi che non sono stanze (break, shop, tesoro, eventi,
+// sala giochi, diavolo), gli oggetti e le pause.
 #include "core/run.hpp"
 
 #include <algorithm>
@@ -191,8 +194,6 @@ void finish_room(Game& g, double now, RoomResult& res) {
     }
     Rng drop(r.seed, kSaltDrop + uint64_t(r.rooms_cleared));
     res.megatoken = drop.chance((room.boss ? 0.06 : room.size == RoomSize::Big ? 0.03 : 0.01) * reward);
-    res.from_page = room.from_page;
-    res.to_page = room.to_page;
 
     if (r.has("quadrifoglio")) res.megatoken = res.megatoken || drop.chance((room.boss ? 0.06 : 0.02) * reward);
     if (r.final_boss) res.megatoken = res.final_won;
@@ -288,6 +289,14 @@ bool Run::has(const std::string& item) const {
     return active == item || std::find(items.begin(), items.end(), item) != items.end();
 }
 
+std::vector<std::string> Run::all_items() const {
+    std::vector<std::string> out = items;
+    if (!active.empty()) out.push_back(active);
+    return out;
+}
+
+std::string room_id(const Run& r) { return std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated); }
+
 const Node* Run::current_node() const {
     if (node_done || floor >= int(floors.size()) || node < 0 || node >= int(floors[floor].size())) return nullptr;
     return &floors[floor][node];
@@ -307,90 +316,6 @@ std::vector<int> Run::choices() const {
 }
 
 namespace {
-
-// Schema di un piano (§4.3): S stanza, X evento o simili, B break room, $ shop, K boss.
-// Un evento ogni 1-2 stanze, una pausa ogni 2 stanze e prima del boss, uno shop garantito.
-constexpr const char* kFloorPattern = "SXSBSX$SBSXBK";
-
-// Collegamenti tra due strati senza incroci: una "scala" che parte dai due nodi più in alto e scende
-// fino ai due più in basso. Ogni passo collega un nodo nuovo; dove scende su entrambi i lati nasce un bivio.
-void link_layers(std::vector<Node>& nodes, const std::vector<int>& a, const std::vector<int>& b, Rng& rng) {
-    size_t i = 0, j = 0;
-    auto link = [&](size_t x, size_t y) {
-        auto& nx = nodes[size_t(a[x])].next;
-        if (std::find(nx.begin(), nx.end(), b[y]) == nx.end()) nx.push_back(b[y]);
-    };
-    link(0, 0);
-    while (i + 1 < a.size() || j + 1 < b.size()) {
-        if (i + 1 == a.size()) ++j;
-        else if (j + 1 == b.size()) ++i;
-        else {
-            float di = std::fabs(nodes[size_t(a[i + 1])].lane - nodes[size_t(b[j])].lane);
-            float dj = std::fabs(nodes[size_t(a[i])].lane - nodes[size_t(b[j + 1])].lane);
-            float dd = std::fabs(nodes[size_t(a[i + 1])].lane - nodes[size_t(b[j + 1])].lane);
-            if (dd <= di && dd <= dj && rng.chance(0.6)) ++i, ++j; // avanzano insieme: due strade parallele
-            else if (di < dj) ++i;
-            else ++j;
-        }
-        link(i, j);
-    }
-    for (int x : a) std::sort(nodes[size_t(x)].next.begin(), nodes[size_t(x)].next.end());
-}
-
-// Lo schema fisso: ripiego se il generatore a percorsi non trova una mappa valida (non succede quasi mai)
-std::vector<Node> pattern_floor(Rng& rng, bool allow_devil) {
-    std::string pattern = kFloorPattern;
-    int layers = int(pattern.size());
-    std::vector<Node> nodes;
-    std::vector<std::vector<int>> by_layer(static_cast<size_t>(layers));
-    bool devil = !allow_devil;
-    for (int L = 0; L < layers; ++L) {
-        char kind = pattern[size_t(L)];
-        if (kind == 'K') {
-            by_layer[size_t(L)].push_back(int(nodes.size()));
-            Node boss{NodeType::Boss, RoomSize::Big, L, 1.5f, {}, float(rng.uniform())};
-            boss.hardcore = rng.chance(0.2);
-            nodes.push_back(boss);
-            continue;
-        }
-        int count = rng.irange(2, 3);
-        std::vector<float> lanes = count == 2 ? std::vector<float>{0.75f, 2.25f} : std::vector<float>{0.f, 1.5f, 3.f};
-        if (count == 2 && rng.chance(0.5)) lanes = rng.chance(0.5) ? std::vector<float>{0.f, 1.5f} : std::vector<float>{1.5f, 3.f};
-        int shop_at = kind == '$' ? rng.irange(0, count - 1) : -1;
-        for (int k = 0; k < count; ++k) {
-            Node n;
-            n.layer = L;
-            n.lane = lanes[size_t(k)];
-            n.roll = float(rng.uniform());
-            double x = rng.uniform();
-            switch (kind) {
-            case 'S':
-                n.type = NodeType::Enemy;
-                n.size = L > 0 && rng.chance(0.18) ? RoomSize::Big : RoomSize::Normal;
-                n.hardcore = L > 0 && rng.chance(0.12);
-                break;
-            case 'B':
-                n.type = NodeType::Break;
-                break;
-            case '$':
-                n.type = k == shop_at ? NodeType::Shop : x < 0.6 ? NodeType::Event : x < 0.8 ? NodeType::Treasure : NodeType::Break;
-                break;
-            default: // 'X'
-                if (x < 0.55) n.type = NodeType::Event;
-                else if (x < 0.70) n.type = NodeType::Treasure;
-                else if (x < 0.80) n.type = NodeType::Gamble;
-                else if (x < 0.88 && !devil && L >= 5) n.type = NodeType::Devil, devil = true;
-                else if (x < 0.94) n.type = NodeType::Break;
-                else n.type = NodeType::Event;
-            }
-            by_layer[size_t(L)].push_back(int(nodes.size()));
-            nodes.push_back(n);
-        }
-    }
-    for (int L = 0; L + 1 < layers; ++L) link_layers(nodes, by_layer[size_t(L)], by_layer[size_t(L + 1)], rng);
-    return nodes;
-}
-
 
 // Quanto costa un nodo (minuti di studio, in stanze) e quanto vale (premi, riposo, occasioni): servono a
 // confrontare le strade di un bivio.
@@ -426,7 +351,7 @@ void analyze(MapShape& m);
 // La forma di un piano (§4.3): dalla prima stanza partono 2 o 3 strade separate, che non si toccano più fino alla
 // break room finale (niente scorciatoie da una strada all'altra). Dentro una strada ci può essere un rombo: un bivio
 // che si richiude dopo 2-3 nodi. Il piano 0 è il più semplice (2 strade, nessun rombo); poi strade e rombi crescono.
-bool map_shape(Rng& rng, int floor, MapShape& m) {
+void map_shape(Rng& rng, int floor, MapShape& m) {
     auto& nodes = m.nodes;
     nodes.clear();
     auto add = [&](int L, float lane) {
@@ -481,7 +406,6 @@ bool map_shape(Rng& rng, int floor, MapShape& m) {
     for (int i = 0; i < int(nodes.size()); ++i)
         if (nodes[size_t(i)].layer > 0 && nodes[size_t(i)].layer < kMapRest) m.free.push_back(i);
     analyze(m);
-    return true;
 }
 
 // Percorsi completi e strade alternative di ogni bivio, dalla forma dei nodi
@@ -612,9 +536,10 @@ double map_mix(const MapShape& m, int floor) {
     return mix;
 }
 
-// Mappa a percorsi, come in Slay the Spire (§4.3). La forma viene da quattro cammini che si separano e si riuniscono
-// senza incrociarsi; i tipi si sistemano con una ricerca locale che toglie le violazioni di map_penalty.
-std::vector<Node> path_floor(Rng& rng, int floor, double* penalty) {
+// Un piano (§4.3): la forma viene da map_shape; i tipi dei nodi liberi si sistemano con una ricerca locale (ricottura
+// simulata) che toglie le violazioni di map_penalty e avvicina il miscuglio a map_mix. Si provano più forme e si
+// tiene la migliore.
+std::vector<Node> generate_floor(Rng& rng, int floor) {
     struct Kind { NodeType type; bool big; double w; };
     double loot = std::min(1.5, 0.6 + 0.3 * floor); // premi più frequenti man mano che si sale
     const Kind kinds[] = {{NodeType::Enemy, false, 0.45},
@@ -651,7 +576,7 @@ std::vector<Node> path_floor(Rng& rng, int floor, double* penalty) {
     double best_p = 1e18;
     for (int shape = 0; shape < 16 && best_p > 0.3; ++shape) {
         MapShape m;
-        if (!map_shape(rng, floor, m)) continue;
+        map_shape(rng, floor, m);
         for (int i : m.free) draw(m.nodes[size_t(i)]);
         auto cost = [&] { return 100 * map_penalty(m) + map_mix(m, floor); };
         double cur = cost();
@@ -667,7 +592,6 @@ std::vector<Node> path_floor(Rng& rng, int floor, double* penalty) {
         }
         if (cur < best_p) best_p = cur, best = m.nodes;
     }
-    if (penalty) *penalty = best_p / 100;
     for (auto& n : best) {
         n.roll = float(rng.uniform());
         // Hardcore più frequente di piano in piano
@@ -675,11 +599,6 @@ std::vector<Node> path_floor(Rng& rng, int floor, double* penalty) {
         else if (n.type == NodeType::Boss) n.hardcore = rng.chance(std::min(0.3, 0.12 + 0.06 * floor));
     }
     return best;
-}
-
-std::vector<Node> generate_floor(Rng& rng, int floor) {
-    std::vector<Node> nodes = path_floor(rng, floor, nullptr);
-    return nodes.empty() ? pattern_floor(rng, floor > 0) : nodes;
 }
 
 } // namespace
@@ -829,12 +748,6 @@ bool has_open_exercises(const Game& g, const std::string& kind) {
         if (it == g.progress->exercises.end() || !it->second) return true;
     }
     return false;
-}
-
-const Exercise* find_exercise(const World& w, const std::string& id) {
-    for (const auto& e : w.exercises)
-        if (e.id == id) return &e;
-    return nullptr;
 }
 
 } // namespace
@@ -1019,7 +932,7 @@ bool enter_room(Game& g, double now) {
         std::vector<double> est;
         double sum = 0;
         for (const auto& id : room.exercises) {
-            const Exercise* e = find_exercise(*g.world, id);
+            const Exercise* e = g.world->exercise(id);
             est.push_back(std::max(1.0, e ? e->est_minutes : 1.0));
             sum += est.back();
         }
@@ -1056,7 +969,7 @@ bool can_clear(const Game& g, double now) {
     return g.run.phase == Phase::Room && (g.debug || g.run.room.clock.elapsed(now) >= kMinRoomSeconds);
 }
 
-void debug_skip(Game& g, double now, double seconds) {
+void debug_skip(Game& g, double seconds) {
     Run& r = g.run;
     if (!g.debug) return;
     if (r.phase == Phase::Room) r.room.clock.accumulated += seconds;
@@ -1064,8 +977,7 @@ void debug_skip(Game& g, double now, double seconds) {
     else if (r.phase == Phase::Break) r.break_start -= seconds;
     else if (r.phase == Phase::Emergency) r.emergency_start -= seconds;
     else if (r.phase == Phase::Correction) r.room.correction_start -= seconds;
-    if (r.mini == 2) r.mini_start -= seconds;
-    (void)now;
+    if (r.mini == MiniGame::Aviator) r.mini_start -= seconds;
 }
 
 double correction_budget(const Game& g, const Room& room) {
@@ -1073,7 +985,7 @@ double correction_budget(const Game& g, const Room& room) {
     // Tempo largo: la correzione serve a capire le soluzioni, non a correre
     double s = 5 * 60; // per orientarsi
     for (const auto& id : room.exercises) {
-        const Exercise* e = find_exercise(*g.world, id);
+        const Exercise* e = g.world->exercise(id);
         s += (e ? exercise_correction_minutes(*e) : 12) * 60;
     }
     return s;
@@ -1149,7 +1061,7 @@ RoomResult clear_room(Game& g, double now) {
     }
 
     res.score_gain = res.actual_seconds / 60.0;
-    res.room = std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated);
+    res.room = room_id(r);
     res.rate_weight = room.rate_weight;
     res.measured = true;
     update_speed(*g.world, *g.progress, room.from_page, room.to_page, res.actual_seconds / 60.0, room.rate_weight, res.room);
@@ -1189,7 +1101,7 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     for (size_t i = 0; i < room.exercises.size(); ++i) {
         bool ok = i < correct.size() && correct[i];
         res.correct += ok;
-        if (const Exercise* e = find_exercise(*g.world, room.exercises[i]))
+        if (const Exercise* e = g.world->exercise(room.exercises[i]))
             for (const auto& t : record_exercise(*g.world, *g.progress, *e, ok, now)) res.review.push_back(t);
         else g.progress->exercises[room.exercises[i]] = ok;
     }
@@ -1227,11 +1139,11 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     // Velocità personale sugli esercizi
     double est_raw = 0;
     for (const auto& id : room.exercises)
-        if (const Exercise* e = find_exercise(*g.world, id)) est_raw += e->est_minutes;
+        if (const Exercise* e = g.world->exercise(id)) est_raw += e->est_minutes;
     // Si tengono le velocità di prima e le misure: dal riepilogo si può cambiare quanto conta la stanza
     LastRate& lr = g.progress->last_rate;
     lr = LastRate{};
-    lr.room = res.room = std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated);
+    lr.room = res.room = room_id(r);
     res.rate_weight = room.rate_weight;
     if (est_raw > 0 && minutes > 0) {
         lr.ex = res.measured = true;
@@ -1313,8 +1225,7 @@ bool choose_node(Game& g, int index, double now) {
         r.seen_events.push_back(r.event);
     }
     if (n.type == NodeType::Devil) {
-        std::vector<std::string> owned = r.items;
-        if (!r.active.empty()) owned.push_back(r.active);
+        std::vector<std::string> owned = r.all_items();
         Rng drng(r.seed, kSaltEvent + 50000 + salt);
         for (const auto& id : devil_choice(mix64(r.seed ^ (kSaltEvent + 7 + salt)), owned)) {
             DevilDeal d;
@@ -1330,8 +1241,7 @@ bool choose_node(Game& g, int index, double now) {
     }
     if (n.type == NodeType::Shop) r.shop = shop_stock(mix64(r.seed ^ (kSaltShop + salt)), r.items, !r.active.empty(), r.has("sconto"));
     if (n.type == NodeType::Treasure) {
-        std::vector<std::string> owned = r.items;
-        if (!r.active.empty()) owned.push_back(r.active);
+        std::vector<std::string> owned = r.all_items();
         r.treasure = treasure_choice(mix64(r.seed ^ (kSaltShop + salt)), owned);
     }
     g.log("node_chosen", {{"floor", r.floor}, {"node", index}, {"type", int(n.type)}});
@@ -1343,7 +1253,7 @@ void leave_node(Game& g) {
     Run& r = g.run;
     const Node* n = r.current_node();
     if (r.phase != Phase::Intermezzo || !n || n->type == NodeType::Enemy || n->type == NodeType::Boss) return;
-    r.mini = 0, r.mini_bet = 0; // un minigioco lasciato a metà: la puntata è persa
+    r.mini = MiniGame::None, r.mini_bet = 0; // un minigioco lasciato a metà: la puntata è persa
     r.shop.clear();
     r.treasure.clear();
     r.devil.clear();
@@ -1383,7 +1293,7 @@ bool buy_break(Game& g, double now) {
     return true;
 }
 
-bool skip_break_room(Game& g, double) {
+bool skip_break_room(Game& g) {
     const Node* n = g.run.current_node();
     if (g.run.phase != Phase::Intermezzo || !n || n->type != NodeType::Break) return false;
     advance(g.run);
@@ -1426,8 +1336,7 @@ void gain(Game& g, const Offer& o, std::vector<Offer>* loot) {
     case Goods::Chest:
     case Goods::Vault: {
         note(o);
-        std::vector<std::string> owned = r.items;
-        if (!r.active.empty()) owned.push_back(r.active);
+        std::vector<std::string> owned = r.all_items();
         uint64_t seed = mix64(r.seed ^ (kSaltLoot + uint64_t(r.rooms_generated) * 31 + uint64_t(r.coins) + (loot ? loot->size() : 0)));
         for (const Offer& x : open_container(o.kind, seed, r.has("quadrifoglio"), owned)) gain(g, x, loot);
         break;
@@ -1509,8 +1418,7 @@ bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Eve
         if (out->secret) {
             // Stanza segreta: item migliori tra cui scegliere, più una cassa
             r.secret = true;
-            std::vector<std::string> owned = r.items;
-            if (!r.active.empty()) owned.push_back(r.active);
+            std::vector<std::string> owned = r.all_items();
             r.treasure = treasure_choice(mix64(r.seed ^ (kSaltEvent + 333 + uint64_t(r.floor))), owned);
             gain(g, {Goods::Chest, "", 1}, loot);
         }
@@ -1546,8 +1454,7 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
         r.coins -= kBeggarPrice;
         r.beggar_paid++;
         if (r.beggar_paid >= r.beggar_need) {
-            std::vector<std::string> owned = r.items;
-            if (!r.active.empty()) owned.push_back(r.active);
+            std::vector<std::string> owned = r.all_items();
             auto pick = treasure_choice(rng.next(), owned);
             if (!pick.empty()) gain(g, {Goods::Item, pick[0], 1}, loot);
             else gain(g, {Goods::Chest, "", 1}, loot);
@@ -1569,8 +1476,7 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
         else if (x < 0.8) text = "Ti dà un sacchetto.", gain(g, {Goods::Sack, "", 1}, loot);
         else text = "Ti dà una cassa!", gain(g, {Goods::Chest, "", 1}, loot);
         if (r.blood_paid >= r.blood_need) {
-            std::vector<std::string> owned = r.items;
-            if (!r.active.empty()) owned.push_back(r.active);
+            std::vector<std::string> owned = r.all_items();
             auto pick = treasure_choice(rng.next(), owned);
             if (!pick.empty()) gain(g, {Goods::Item, pick[0], 1}, loot);
             text += " Poi ti lascia un regalo e sparisce.";
@@ -1611,9 +1517,9 @@ bool in_gamble_room(const Run& r) {
 
 bool chicken_start(Game& g, int bet) {
     Run& r = g.run;
-    if (!in_gamble_room(r) || r.mini != 0 || bet <= 0 || r.coins < bet) return false;
+    if (!in_gamble_room(r) || r.mini != MiniGame::None || bet <= 0 || r.coins < bet) return false;
     r.coins -= bet;
-    r.mini = 1, r.mini_bet = bet, r.mini_lane = 0;
+    r.mini = MiniGame::Chicken, r.mini_bet = bet, r.mini_lane = 0;
     r.plays++;
     g.log("chicken_start", {{"bet", bet}});
     return true;
@@ -1621,11 +1527,11 @@ bool chicken_start(Game& g, int bet) {
 
 int chicken_step(Game& g) {
     Run& r = g.run;
-    if (r.mini != 1 || r.mini_lane >= kChickenLanes) return -1;
+    if (r.mini != MiniGame::Chicken || r.mini_lane >= kChickenLanes) return -1;
     Rng rng(r.seed, kSaltEvent + 300000 + uint64_t(r.plays) * 7919 + uint64_t(r.mini_lane));
     if (rng.chance(chicken_risk(r.mini_lane))) {
         g.log("chicken_lost", {{"bet", r.mini_bet}, {"lane", r.mini_lane}});
-        r.mini = 0, r.mini_bet = 0;
+        r.mini = MiniGame::None, r.mini_bet = 0;
         return 0;
     }
     r.mini_lane++;
@@ -1634,11 +1540,11 @@ int chicken_step(Game& g) {
 
 int chicken_cashout(Game& g, std::vector<Offer>* loot) {
     Run& r = g.run;
-    if (r.mini != 1 || r.mini_lane == 0) return 0;
+    if (r.mini != MiniGame::Chicken || r.mini_lane == 0) return 0;
     int won = int(std::floor(r.mini_bet * chicken_multiplier(r.mini_lane)));
     gain(g, {Goods::Coins, "", won}, loot);
     g.log("chicken_won", {{"bet", r.mini_bet}, {"lane", r.mini_lane}, {"won", won}});
-    r.mini = 0, r.mini_bet = 0, r.mini_lane = 0;
+    r.mini = MiniGame::None, r.mini_bet = 0, r.mini_lane = 0;
     return won;
 }
 
@@ -1669,7 +1575,7 @@ int wheel_spin(Game& g, const std::vector<WheelBet>& bets, int* number, std::vec
     Run& r = g.run;
     int total = 0;
     for (const auto& b : bets) total += std::max(0, b.amount);
-    if (!in_gamble_room(r) || r.mini != 0 || total <= 0 || r.coins < total) return -1;
+    if (!in_gamble_room(r) || r.mini != MiniGame::None || total <= 0 || r.coins < total) return -1;
     r.coins -= total;
     r.plays++;
     Rng rng(r.seed, kSaltEvent + 600000 + uint64_t(r.plays) * 7919);
@@ -1684,11 +1590,11 @@ int wheel_spin(Game& g, const std::vector<WheelBet>& bets, int* number, std::vec
 
 bool roulette_start(Game& g, int bet) {
     Run& r = g.run;
-    if (!in_gamble_room(r) || r.mini != 0 || bet <= 0 || r.coins < bet) return false;
+    if (!in_gamble_room(r) || r.mini != MiniGame::None || bet <= 0 || r.coins < bet) return false;
     r.coins -= bet;
     r.plays++;
     Rng rng(r.seed, kSaltEvent + 500000 + uint64_t(r.plays) * 7919);
-    r.mini = 3, r.mini_bet = bet, r.mini_lane = 0;
+    r.mini = MiniGame::Roulette, r.mini_bet = bet, r.mini_lane = 0;
     r.mini_crash = rng.irange(1, kRouletteChambers);
     g.log("roulette_start", {{"bet", bet}});
     return true;
@@ -1696,10 +1602,10 @@ bool roulette_start(Game& g, int bet) {
 
 int roulette_pull(Game& g, std::vector<Event>* events) {
     Run& r = g.run;
-    if (r.mini != 3 || r.mini_lane >= kRouletteChambers - 1) return -1;
+    if (r.mini != MiniGame::Roulette || r.mini_lane >= kRouletteChambers - 1) return -1;
     if (r.mini_lane + 1 == int(r.mini_crash)) {
         g.log("roulette_bang", {{"bet", r.mini_bet}, {"pulls", r.mini_lane}});
-        r.mini = 0, r.mini_bet = 0, r.mini_lane = 0;
+        r.mini = MiniGame::None, r.mini_bet = 0, r.mini_lane = 0;
         std::vector<Event> local;
         lose_half(g, local);
         lose_half(g, local); // un cuore intero: con l'ultimo cuore si muore
@@ -1712,11 +1618,11 @@ int roulette_pull(Game& g, std::vector<Event>* events) {
 
 int roulette_cashout(Game& g, std::vector<Offer>* loot) {
     Run& r = g.run;
-    if (r.mini != 3 || r.mini_lane == 0) return 0;
+    if (r.mini != MiniGame::Roulette || r.mini_lane == 0) return 0;
     int won = int(std::floor(r.mini_bet * roulette_multiplier(r.mini_lane)));
     gain(g, {Goods::Coins, "", won}, loot);
     g.log("roulette_won", {{"bet", r.mini_bet}, {"pulls", r.mini_lane}, {"won", won}});
-    r.mini = 0, r.mini_bet = 0, r.mini_lane = 0;
+    r.mini = MiniGame::None, r.mini_bet = 0, r.mini_lane = 0;
     return won;
 }
 
@@ -1724,35 +1630,35 @@ double aviator_multiplier(double seconds) { return std::exp(0.09 * std::max(0.0,
 
 bool aviator_start(Game& g, int bet, double now) {
     Run& r = g.run;
-    if (!in_gamble_room(r) || r.mini != 0 || bet <= 0 || r.coins < bet) return false;
+    if (!in_gamble_room(r) || r.mini != MiniGame::None || bet <= 0 || r.coins < bet) return false;
     r.coins -= bet;
     r.plays++;
     Rng rng(r.seed, kSaltEvent + 400000 + uint64_t(r.plays) * 7919);
     // Punto di crash con il 4% al banco: P(crash > m) = 0,96 / m
     double u = rng.uniform();
     r.mini_crash = std::clamp(0.96 / std::max(1e-9, 1 - u), 1.0, 100.0);
-    r.mini = 2, r.mini_bet = bet, r.mini_start = now;
+    r.mini = MiniGame::Aviator, r.mini_bet = bet, r.mini_start = now;
     g.log("aviator_start", {{"bet", bet}});
     return true;
 }
 
 double aviator_now(const Run& r, double now) {
-    if (r.mini != 2) return 1;
+    if (r.mini != MiniGame::Aviator) return 1;
     return std::min(aviator_multiplier(now - r.mini_start), r.mini_crash);
 }
 
 bool aviator_flown(const Run& r, double now) {
-    return r.mini == 2 && aviator_multiplier(now - r.mini_start) >= r.mini_crash;
+    return r.mini == MiniGame::Aviator && aviator_multiplier(now - r.mini_start) >= r.mini_crash;
 }
 
 int aviator_cashout(Game& g, double now, std::vector<Offer>* loot) {
     Run& r = g.run;
-    if (r.mini != 2 || aviator_flown(r, now)) return 0;
+    if (r.mini != MiniGame::Aviator || aviator_flown(r, now)) return 0;
     double m = aviator_multiplier(now - r.mini_start);
     int won = int(std::floor(r.mini_bet * m));
     gain(g, {Goods::Coins, "", won}, loot);
     g.log("aviator_won", {{"bet", r.mini_bet}, {"x", m}, {"won", won}});
-    r.mini = 0, r.mini_bet = 0;
+    r.mini = MiniGame::None, r.mini_bet = 0;
     return won;
 }
 
@@ -1760,7 +1666,7 @@ void aviator_settle(Game& g, double now) {
     Run& r = g.run;
     if (!aviator_flown(r, now)) return;
     g.log("aviator_lost", {{"bet", r.mini_bet}, {"crash", r.mini_crash}});
-    r.mini = 0, r.mini_bet = 0;
+    r.mini = MiniGame::None, r.mini_bet = 0;
 }
 
 bool devil_take(Game& g, int deal, std::vector<Event>* events) {
@@ -1927,9 +1833,8 @@ bool can_leave_unstarted(const Run& r) {
            !r.final_boss;
 }
 
-bool leave_unstarted(Game& g, double now) {
+bool leave_unstarted(Game& g) {
     if (!can_leave_unstarted(g.run)) return false;
-    (void)now;
     g.log("run_left_unstarted", {{"seed", g.run.seed}, {"quick", g.run.quick}});
     g.run.phase = Phase::Completed;
     g.run.end_reason = "Uscito prima della prima stanza";

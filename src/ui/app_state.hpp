@@ -273,8 +273,6 @@ void start_new_run(int lap, bool quick = false, const Run* carry = nullptr, int 
 bool is_quick_dir(const std::string& dir);
 void close_run();
 std::string parked_run_path(const std::string& world_dir);
-// Chiave della stanza in corso (seme e numero di stanze generate), comune a risposte, PDF e autocorrezione
-std::string room_key(const Run& r);
 void save_room_ui();
 // La scheda della stanza che si chiude nello storico del world (prima di submit_correction/submit_final_grade)
 void record_room_history(double now, const std::vector<bool>& ok, const nlohmann::json& extra = nlohmann::json::object());

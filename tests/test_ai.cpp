@@ -1,5 +1,5 @@
-// Test del Demiurgo che non richiedono Claude: lettura dell'ora di reset del limite di utilizzo, blocchi della
-// plasmatura.
+// Test del Demiurgo che non richiedono Claude: l'ora di reset del limite di utilizzo, il nome della cartella di un
+// world, i blocchi della plasmatura.
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -34,6 +34,12 @@ void test_ai(int& failures) {
     check(parse_reset_time("Weekly limit reached · resets Oct 20 at 12am", now) == local_time(2026, 10, 20, 0, 0) + 60,
           "mezzanotte");
     check(std::fabs(parse_reset_time("limit reached", now) - (now + 1800)) < 1, "senza orario: mezz'ora");
+
+    // La cartella del world: minuscole, trattini, niente accenti né simboli
+    check(st::ai::slugify("Analisi Vettoriale") == "analisi-vettoriale", "slug semplice");
+    check(st::ai::slugify("  Fisica II (2024/25)!! ") == "fisica-ii-2024-25", "slug con simboli");
+    check(st::ai::slugify("Geometria è bella") == "geometria-bella", "slug senza accenti");
+    check(st::ai::slugify("***") == "world", "slug vuoto");
 
     // Blocchi della plasmatura: argomenti interi finché ci stanno, quelli lunghi spezzati in parti uguali
     using P = std::pair<std::string, std::string>;

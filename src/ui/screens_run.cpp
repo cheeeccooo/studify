@@ -225,7 +225,7 @@ bool draw_room_reader(double now) {
         // Si riparte dalla pagina a cui si era arrivati, se l'app è stata chiusa a metà stanza
         int page = seg.first - 1;
         const auto& saved = app->room_ui;
-        if (saved.value("key", std::string()) == room_key(r) && saved.value("segment", 0) == app->room_segment)
+        if (saved.value("key", std::string()) == room_id(r) && saved.value("segment", 0) == app->room_segment)
             page = std::max(page, saved.value("page", page));
         ui::pdf_open(app->room_view, pdf, page, seg.first - 1, seg.last - 1);
     }
@@ -286,12 +286,6 @@ bool draw_room_reader(double now) {
     return true;
 }
 
-const Exercise* exercise_by_id(const std::string& id) {
-    for (const auto& e : app->world.exercises)
-        if (e.id == id) return &e;
-    return nullptr;
-}
-
 // Compone (una volta per stanza) il PDF dei testi e quello delle soluzioni.
 void prepare_exercise_pdfs() {
     Run& r = app->game.run;
@@ -334,7 +328,7 @@ void prepare_exercise_pdfs() {
     app->sol_pdf = (dir / (key + "_soluzioni.pdf")).string();
     std::vector<st::pdf::Part> ex, sol;
     for (const auto& id : r.room.exercises) {
-        const Exercise* e = exercise_by_id(id);
+        const Exercise* e = app->world.exercise(id);
         if (!e) continue;
         std::string src = app->world.resolve(e->source);
         // Un esercizio AGGIUNTO esiste solo in LaTeX, senza pagine: nel PDF della stanza non c'è (si fa dall'elenco)
@@ -350,7 +344,7 @@ void prepare_exercise_pdfs() {
     app->marks.assign(r.room.exercises.size(), -1);
     app->self_points.assign(r.room.exercises.size(), -1);
     // Autocorrezione già segnata prima di una chiusura: torna com'era
-    if (app->room_ui.value("key", std::string()) == room_key(r)) {
+    if (app->room_ui.value("key", std::string()) == room_id(r)) {
         auto saved = app->room_ui.value("marks", std::vector<int>{});
         if (saved.size() == app->marks.size()) app->marks = saved;
     }
@@ -464,7 +458,7 @@ float draw_exercise_list(float x, float y, float w, float max_h, bool correction
     for (size_t i = 0; i < r.room.exercises.size(); ++i) {
         float ry = y + float(i) * row - app->ex_scroll;
         if (ry + row < y || ry > y + h) continue;
-        const Exercise* e = exercise_by_id(r.room.exercises[i]);
+        const Exercise* e = app->world.exercise(r.room.exercises[i]);
         Rectangle rr{x, ry, w, row - 6};
         bool hover = hover_area && CheckCollisionPointRec(GetMousePosition(), rr);
         DrawRectangleRounded(rr, 0.15f, 6, hover ? col::panel_hi : col::panel);
@@ -718,7 +712,7 @@ void draw_final_room(double now) {
     // Gli esercizi della prova, con i punti, se ci stanno (i punti sono anche nella prova)
     bool list = H - y - (12 + 78 + 152 + 126) >= 26.f * float(room.exercises.size());
     for (size_t i = 0; list && i < room.exercises.size(); ++i) {
-        const Exercise* e = exercise_by_id(room.exercises[i]);
+        const Exercise* e = app->world.exercise(room.exercises[i]);
         std::string label = e ? "Esercizio " + std::to_string(i + 1) : room.exercises[i];
         int pts = i < room.points.size() ? room.points[i] : 0;
         ui::text(label, x, y, 17, col::text);
@@ -937,11 +931,9 @@ void draw_final_correction(double now) {
             bool ok = claude && !app->exam_files.empty();
             if (btn({x, y, w, 60}, "CONSEGNA", ok, col::purple, 22)) {
                 std::vector<std::string> labels;
-                for (const auto& id : room.exercises) { // prova vera: etichette; prova di prova: id degli esercizi
-                    std::string label = id;
-                    for (const auto& e : app->world.exercises)
-                        if (e.id == id && !e.label.empty()) label = e.label;
-                    labels.push_back(label);
+                for (const auto& id : room.exercises) { // prova vera: etichette; prova finta: etichette degli esercizi
+                    const Exercise* e = app->world.exercise(id);
+                    labels.push_back(e && !e->label.empty() ? e->label : id);
                 }
                 app->grade.reset();
                 // La prova finta (quesiti del world): a chi corregge solo i quesiti usati, non le pagine intere delle fonti
@@ -1272,7 +1264,7 @@ void draw_run(double now) {
     if (run_active() && can_leave_unstarted(r) && !app->sandbox) {
         Rectangle lb{24, H - 64, 240, 44};
         if (btn(lb, r.quick ? "Esci dalla partita" : "Esci dalla run", true, col::panel_hi, 18)) {
-            leave_unstarted(app->game, now);
+            leave_unstarted(app->game);
             show_toast("Run chiusa prima di cominciare: non conta come persa", 4);
             close_run();
             return;
@@ -1299,9 +1291,9 @@ void draw_run(double now) {
         float bx = reader ? W - 420 : W - 620, by = H - 48; // a sinistra del tasto Menu, se è in basso a destra
         DrawRectangleRounded({bx - 10, by - 6, 412, 42}, 0.3f, 6, Fade(col::orange, 0.25f));
         ui::text("DEBUG", bx, by + 6, 15, col::orange, true);
-        if (btn({bx + 60, by, 100, 30}, "+1 min", true, col::panel_hi, 15)) debug_skip(app->game, now, 60), save_all();
-        if (btn({bx + 168, by, 100, 30}, "+5 min", true, col::panel_hi, 15)) debug_skip(app->game, now, 300), save_all();
-        if (btn({bx + 276, by, 120, 30}, "+30 min", true, col::panel_hi, 15)) debug_skip(app->game, now, 1800), save_all();
+        if (btn({bx + 60, by, 100, 30}, "+1 min", true, col::panel_hi, 15)) debug_skip(app->game, 60), save_all();
+        if (btn({bx + 168, by, 100, 30}, "+5 min", true, col::panel_hi, 15)) debug_skip(app->game, 300), save_all();
+        if (btn({bx + 276, by, 120, 30}, "+30 min", true, col::panel_hi, 15)) debug_skip(app->game, 1800), save_all();
         // Soldi della run
         DrawRectangleRounded({bx - 10, by - 48, 412, 42}, 0.3f, 6, Fade(col::orange, 0.25f));
         ui::text("SOLDI", bx, by - 36, 15, col::orange, true);
