@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
-project(Studify VERSION 1.0.0 LANGUAGES CXX C)
-set(STUDIFY_VERSION_LABEL "V1 beta")
+project(Studify VERSION 1.1.0 LANGUAGES CXX C)
+set(STUDIFY_VERSION_LABEL "V1.1 beta")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -111,9 +111,12 @@ add_library(studify_core STATIC
     src/world/knowledge.cpp
     src/world/history.cpp
     src/save/save.cpp
+    src/ai/common.cpp
     src/ai/process.cpp
     src/ai/agent.cpp
     src/ai/demiurge.cpp
+    src/ai/demiurge_world.cpp
+    src/ai/demiurge_update.cpp
     src/ai/forge.cpp
 )
 target_include_directories(studify_core PUBLIC src)
@@ -123,8 +126,14 @@ studify_warnings(studify_core)
 
 add_executable(studify
     src/ui/app.cpp
+    src/ui/demo.cpp
+    src/ui/platform.cpp
     src/ui/screens_menu.cpp
+    src/ui/screens_world.cpp
+    src/ui/screens_world_forms.cpp
     src/ui/screens_run.cpp
+    src/ui/screens_room.cpp
+    src/ui/screens_exam.cpp
     src/ui/screens_map.cpp
     src/ui/screens_quiz.cpp
     src/ui/screens_casino.cpp
@@ -135,6 +144,8 @@ add_executable(studify
     src/ui/audio.cpp
     src/ui/awake.cpp
     src/ui/math.cpp
+    src/ui/rich_text.cpp
+    src/ui/sheets.cpp
     src/ui/pdf_view.cpp
     src/pdf/pdf.cpp
 )

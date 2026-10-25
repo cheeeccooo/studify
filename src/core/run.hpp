@@ -11,8 +11,10 @@
 #include "core/profile.hpp"
 #include "world/world.hpp"
 
-// Regole della run (DESIGN.md §4-§9). Ogni funzione riceve `now` in secondi Unix:
-// lo stato dipende solo da timestamp, quindi sopravvive a chiusure dell'app e si testa senza aspettare.
+// Le regole della run (DESIGN.md §4-§11): mappa, stanze, cuori, score, break, oggetti, eventi e sala giochi.
+// Qui non c'è grafica: l'interfaccia (src/ui) chiama queste funzioni e disegna lo stato che ne esce.
+// Ogni funzione riceve `now` in secondi Unix: lo stato dipende solo da timestamp, quindi sopravvive alle chiusure
+// dell'app e si testa senza aspettare.
 namespace st {
 
 // Soglie di tempo (secondi)
@@ -34,6 +36,8 @@ enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoi
 // Il tipo si scopre entrando: i nodi nemico non lo dicono (§4.3)
 enum class RoomKind { Theory, Exercises, Lives }; // Lives: esercizi a vite (senza tempo, ogni errore costa cuori)
 enum class BreakKind { Token, Megatoken, Meal };
+// Minigioco della sala giochi a metà (la giocata resta salvata con la run)
+enum class MiniGame { None, Chicken, Aviator, Roulette };
 
 // Un nodo della mappa del piano: strati da sinistra a destra, bivi verso lo strato successivo (§4.3).
 struct Node {
@@ -138,8 +142,7 @@ struct Run {
     // item e se ne vanno (need 0: nessuna sala giochi)
     int beggar_paid = 0, beggar_need = 0;
     int blood_paid = 0, blood_need = 0;
-    // Minigioco in corso in sala giochi (§11): 0 nessuno, 1 il pollo, 2 l'aereo, 3 la roulette russa
-    int mini = 0;
+    MiniGame mini = MiniGame::None; // minigioco in corso in sala giochi
     int mini_bet = 0;
     int mini_lane = 0;       // pollo: corsie attraversate; roulette: colpi a vuoto
     double mini_crash = 0;   // aereo: moltiplicatore a cui vola via; roulette: camera del proiettile (1-6)
@@ -182,12 +185,16 @@ struct Run {
 
     double score() const { return score_unlocked + score_locked; }
     bool has(const std::string& item) const;
+    std::vector<std::string> all_items() const; // passivi più l'attivo, se c'è
     // Il nodo dove ci si trova, se non ancora risolto (stanza in corso, break room, shop, tesoro)
     const Node* current_node() const;
     // Nodi tra cui scegliere (indici nel piano corrente)
     std::vector<int> choices() const;
-    int nodes_in_floor() const { return floor < int(floors.size()) ? int(floors[floor].size()) : 0; }
 };
+
+// Identificativo della stanza in corso ("seme_numero"): lega risposte, PDF composti, schede dello storico e il peso
+// della stanza per le velocità personali alla stanza giusta anche dopo una chiusura dell'app.
+std::string room_id(const Run& r);
 
 // Cosa è successo dentro update(), per suoni e animazioni.
 enum class EventType { HalfHeartLost, Death, TimeRevealed, BreakAlarm, RunLost, FloorLost, ShieldUsed, ExamOver };
@@ -216,7 +223,6 @@ struct RoomResult {
     double score_gain = 0;
     int tokens = 0;
     bool megatoken = false;
-    int from_page = 0, to_page = 0;
     bool run_completed = false;
     bool checkpoint = false; // partita rapida: piano finito, score incassato
     double cashed = 0;
@@ -270,7 +276,7 @@ bool can_clear(const Game& g, double now);
 // run da un piano il boss resta quello di fine piano)
 bool last_floor(const Run& r);
 // Debug: fa passare `seconds` nella fase corrente (stanza, tra le stanze, break, emergenza)
-void debug_skip(Game& g, double now, double seconds);
+void debug_skip(Game& g, double seconds);
 // Autocorrezione: tempo ragionevole (dipende da quanti quesiti e parti ci sono) e fattore sullo score della stanza
 double correction_budget(const Game& g, const Room& room);
 // Boss finale (§5.5): una simulazione d'esame, non una run. Il tempo della prova si vede; allo scadere la prova si
@@ -307,7 +313,7 @@ bool buy_break(Game& g, double now);                  // break room con la Tesse
 constexpr int kBarBreakPrice = 25;
 int max_break_tokens(const Run& r);
 double token_minutes(const Run& r);
-bool skip_break_room(Game& g, double now);
+bool skip_break_room(Game& g);
 
 // Shop e tesoro
 int buy(Game& g, int offer, std::vector<Offer>* loot = nullptr); // 0 ok, 1 coins insufficienti, 2 non disponibile
@@ -388,7 +394,7 @@ void abandon(Game& g, double now);
 // senza perderla, come se non fosse partita. Non i victory lap (portano oggetti e coins della run prima) né la prova finale.
 bool can_leave_unstarted(const Run& r);
 // Esce da una run così: niente run persa, niente score; il registro lo annota. false se non si può.
-bool leave_unstarted(Game& g, double now);
+bool leave_unstarted(Game& g);
 
 // Stato derivato per l'interfaccia
 double room_elapsed(const Run& r, double now);

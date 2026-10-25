@@ -22,6 +22,8 @@ static int failures = 0;
         }                                                                    \
     } while (0)
 static bool near(double a, double b, double eps = 1e-6) { return std::fabs(a - b) < eps; }
+// Un file o una cartella nella cartella temporanea del sistema (su Windows /tmp non c'è)
+static std::string temp_path(const std::string& name) { return (std::filesystem::temp_directory_path() / name).string(); }
 
 struct Fixture {
     World world;
@@ -33,7 +35,7 @@ struct Fixture {
 
     Fixture() {
         world.name = "test";
-        world.dir = "/tmp/test-world";
+        world.dir = temp_path("test-world");
         for (int i = 1; i <= 400; ++i) world.pages.push_back({"libro.pdf", i, "t1", 3, 5.0, {}, ""});
         progress.rooms_cleared = kCalibrationRooms; // niente calibrazione: fattore casuale
         g.world = &world;
@@ -873,7 +875,7 @@ static void test_chicken() {
         int step = chicken_step(f.g);
         if (step == 0) {
             losses++;
-            CHECK(r.mini == 0);
+            CHECK(r.mini == MiniGame::None);
             continue;
         }
         step = chicken_step(f.g);
@@ -884,7 +886,7 @@ static void test_chicken() {
         int won = chicken_cashout(f.g, nullptr);
         CHECK(won == int(std::floor(10 * chicken_multiplier(2))));
         CHECK(r.coins == before - 10 + won);
-        CHECK(r.mini == 0);
+        CHECK(r.mini == MiniGame::None);
         wins++;
     }
     // Sopravvivere a due corsie: 0,9 × 0,875 ≈ 79%
@@ -893,7 +895,7 @@ static void test_chicken() {
     // Uscire a metà fa perdere la puntata
     CHECK(chicken_start(f.g, 10));
     leave_node(f.g);
-    CHECK(r.mini == 0);
+    CHECK(r.mini == MiniGame::None);
 }
 
 static void test_beggars_and_roulettes() {
@@ -931,15 +933,15 @@ static void test_beggars_and_roulettes() {
         if (res == 0) {
             bangs++;
             CHECK(r.hearts == r.max_hearts - 2); // un cuore intero
-            CHECK(r.mini == 0);
+            CHECK(r.mini == MiniGame::None);
         } else {
             CHECK(roulette_cashout(f.g, nullptr) == int(std::floor(5 * roulette_multiplier(1))));
         }
     }
     CHECK(bangs > games / 12 && bangs < games / 3); // 1 su 6
     CHECK(roulette_start(f.g, 5));
-    for (int k = 0; k < kRouletteChambers - 1 && r.mini == 3; ++k) roulette_pull(f.g, nullptr);
-    if (r.mini == 3) CHECK(roulette_pull(f.g, nullptr) == -1); // la sesta camera è sicuramente carica
+    for (int k = 0; k < kRouletteChambers - 1 && r.mini == MiniGame::Roulette; ++k) roulette_pull(f.g, nullptr);
+    if (r.mini == MiniGame::Roulette) CHECK(roulette_pull(f.g, nullptr) == -1); // la sesta camera è sicuramente carica
     roulette_cashout(f.g, nullptr);
 
     // Roulette classica
@@ -999,7 +1001,7 @@ static void test_aviator() {
             aviator_settle(f.g, at);
             CHECK(r.coins == before);
         }
-        CHECK(r.mini == 0);
+        CHECK(r.mini == MiniGame::None);
     }
     // P(crash < 2) = 1 - 0,96/2 = 52%
     CHECK(flown_early > games * 40 / 100 && flown_early < games * 64 / 100);
@@ -1440,7 +1442,7 @@ static void test_run_timer_survives_lap() {
 static void test_platinum_eta_is_adaptive() {
     World w;
     w.name = "x";
-    w.dir = "/tmp/studify-test-eta";
+    w.dir = temp_path("studify-test-eta");
     w.topics = {{"t1", "Uno", {}}, {"t2", "Due", {}}};
     for (int i = 0; i < 10; ++i) w.pages.push_back({"a.pdf", i + 1, "t1", 2, 6.0, {}, ""}); // difficoltà 2
     for (int i = 0; i < 10; ++i) w.pages.push_back({"a.pdf", i + 11, "t2", 5, 6.0, {}, ""}); // difficoltà 5, mai letta
@@ -1497,7 +1499,7 @@ static void test_correction_speed_is_measured() {
 
 // Ritmo: ultimi 5 giorni, i più recenti pesano di più; per i prezzi il necessario ha un tetto di 8 ore al giorno
 static void test_weighted_pace_and_cap() {
-    std::string log = "/tmp/studify-test-pace.jsonl";
+    std::string log = temp_path("studify-test-pace.jsonl");
     double now = 1'800'000'000;
     {
         std::ofstream out(log);
@@ -1563,7 +1565,7 @@ static void test_theory_speed_adapts() {
 
 // Salvare e ricaricare i progressi non perde niente (padronanza e storico degli esercizi compresi)
 static void test_progress_roundtrip() {
-    std::string dir = "/tmp/studify-test-progress";
+    std::string dir = temp_path("studify-test-progress");
     std::filesystem::create_directories(dir);
     WorldProgress p;
     p.mastery["c1"] = {0.8, 4, 123};
@@ -1643,7 +1645,7 @@ static void test_correction_counts_as_study() {
 
 // Progressi salvati prima dei campioni di teoria: le vecchie velocità restano quando arriva il primo campione nuovo
 static void test_legacy_speed_kept() {
-    std::string dir = "/tmp/studify-test-legacy";
+    std::string dir = temp_path("studify-test-legacy");
     std::filesystem::create_directories(dir);
     {
         std::ofstream out(dir + "/progress.json");
@@ -1664,12 +1666,12 @@ static void test_leave_unstarted_run() {
     start_run(f.g, 11, 0, f.t);
     f.tick(120); // due minuti a guardare la mappa
     CHECK(can_leave_unstarted(f.g.run));
-    CHECK(leave_unstarted(f.g, f.t));
+    CHECK(leave_unstarted(f.g));
     CHECK(f.profile.runs_lost == 0 && f.g.run.phase != Phase::Lost);
     Fixture e;
     start_run(e.g, 11, 0, e.t);
     CHECK(e.enter());
-    CHECK(!can_leave_unstarted(e.g.run) && !leave_unstarted(e.g, e.t));
+    CHECK(!can_leave_unstarted(e.g.run) && !leave_unstarted(e.g));
     Fixture lap;
     Run carry;
     carry.coins = 30;
@@ -1679,7 +1681,7 @@ static void test_leave_unstarted_run() {
 
 // Lo storico: le schede si leggono dalla più recente, e togliendone una se ne vanno anche gli allegati
 static void test_history_roundtrip() {
-    std::string dir = "/tmp/studify-test-history";
+    std::string dir = temp_path("studify-test-history");
     std::filesystem::remove_all(dir);
     std::string a = save_history(dir, kHistoryRooms, {{"t", 1000.25}, {"exercises", {{{"id", "e1"}, {"ok", true}}}}});
     std::string b = save_history(dir, kHistoryRooms, {{"t", 2000.5}, {"exercises", nlohmann::json::array()}});
@@ -1699,7 +1701,7 @@ static void test_history_roundtrip() {
 // Le trascrizioni si leggono dai blocchi LaTeX: i world vecchi indicano i PDF (il sorgente è accanto), gli esercizi
 // AGGIUNTI hanno i loro file di blocchi
 static void test_transcription_blocks_paths() {
-    std::string dir = "/tmp/studify-test-blocks";
+    std::string dir = temp_path("studify-test-blocks");
     std::filesystem::create_directories(dir);
     {
         std::ofstream out(dir + "/world.json");
@@ -1943,6 +1945,37 @@ static void test_meta_shop() {
     CHECK(near(price(p, video), 40));
 }
 
+// Il nome breve di una fonte della libreria: quello scritto dal Demiurgo, o ricavato dal percorso nei world di prima
+static void test_library_label() {
+    CHECK(library_label({"esami/2016-11-15_esonero_1.pdf", "Esonero", "esame", "", "Esonero 1 - 15/11/2016 - Lanzara"}) ==
+          "Esonero 1 - 15/11/2016 - Lanzara");
+    CHECK(library_label({"esami/2016-11-15_esonero_1.pdf", "Esonero", "esame", "", ""}) == "Esonero 1 - 15/11/2016");
+    CHECK(library_label({"esami/2020-06-24_scritto.pdf", "Scritto", "esame", "", ""}) == "Esame - 24/06/2020");
+    CHECK(library_label({"esercizi/schede/scheda_04.pdf", "Scheda 4 (2024)", "esercizi", "", ""}) == "Scheda 4");
+    CHECK(library_label({"teoria/dispense.pdf", "Dispense (2024)", "teoria", "", ""}) == "Dispense");
+    CHECK(library_label({"teoria/dispense.pdf", "", "teoria", "", ""}) == "dispense");
+}
+
+// Gli esercizi si cercano per id; l'identificativo della stanza lega risposte e schede alla stanza giusta
+static void test_world_lookups() {
+    Fixture f;
+    add_exercises(f.world);
+    CHECK(f.world.exercise("e3") && f.world.exercise("e3")->page == 4);
+    CHECK(f.world.exercise("nessuno") == nullptr);
+    CHECK(f.world.topic("t2") && f.world.topic("t2")->title == "Due");
+    start_run(f.g, 7, 0, f.t);
+    CHECK(room_id(f.g.run) == "7_0");
+    CHECK(f.enter());
+    CHECK(room_id(f.g.run) == "7_1");
+    RoomResult r = clear_room(f.g, f.t + 600);
+    CHECK(r.room == "7_1");
+    // Gli oggetti della run, attivo compreso
+    gain(f.g, {Goods::Item, "calamita", 1}, nullptr);
+    gain(f.g, {Goods::Item, "dado", 1}, nullptr);
+    auto all = f.g.run.all_items();
+    CHECK(all.size() == 2 && all[0] == "calamita" && all[1] == "dado");
+}
+
 void test_ai(int& failures); // tests/test_ai.cpp
 
 int main() {
@@ -2021,6 +2054,8 @@ int main() {
     test_enigmista_last_floor();
     test_enigmista_rewards();
     test_final_boss_partial_credit();
+    test_library_label();
+    test_world_lookups();
     test_ai(failures);
     if (failures) {
         std::printf("%d check falliti\n", failures);

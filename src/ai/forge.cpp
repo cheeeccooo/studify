@@ -1,3 +1,6 @@
+// I lavori singoli di Claude fuori dalla costruzione del world: vedi forge.hpp. In testa TeX (dove sta, come si
+// compila) e la prova del boss finale; poi i lotti di esercizi per le lacune, le trascrizioni 1:1, le figure, le
+// valutazioni delle conoscenze e la correzione dell'elaborato.
 #include "ai/forge.hpp"
 
 #include <algorithm>
@@ -16,6 +19,7 @@
 #include <nlohmann/json.hpp>
 
 #include "ai/agent.hpp"
+#include "ai/common.hpp"
 #include "ai/demiurge.hpp"
 #include "ai/process.hpp"
 #include "world/world.hpp"
@@ -24,48 +28,6 @@ namespace fs = std::filesystem;
 using nlohmann::json;
 
 namespace st::ai {
-
-namespace {
-
-double now_s() {
-    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
-
-std::string read_text(const fs::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    std::stringstream ss;
-    ss << in.rdbuf();
-    std::string text = ss.str();
-    // {{NOTATION}} nei prompt: le regole di notazione comuni, in notation.md accanto
-    if (size_t k = text.find("{{NOTATION}}"); k != std::string::npos && p.filename() != "notation.md")
-        text.replace(k, 12, read_text(p.parent_path() / "notation.md"));
-    return text;
-}
-
-void write_text(const fs::path& p, const std::string& s) {
-    std::ofstream out(p, std::ios::binary);
-    out << s;
-}
-
-std::string fill(std::string text, const std::vector<std::pair<std::string, std::string>>& vars) {
-    for (const auto& [k, v] : vars) {
-        std::string key = "{{" + k + "}}";
-        for (size_t pos = text.find(key); pos != std::string::npos; pos = text.find(key, pos + v.size()))
-            text.replace(pos, key.size(), v);
-    }
-    return text;
-}
-
-std::string last_lines(const std::string& s, int n) {
-    size_t pos = s.size();
-    for (int i = 0; i < n && pos > 0; ++i) {
-        pos = s.rfind('\n', pos - 1);
-        if (pos == std::string::npos) return s;
-    }
-    return s.substr(pos);
-}
-
-} // namespace
 
 std::string find_tex(const std::string& name) {
     std::string found = proc::find_executable(name);
@@ -236,7 +198,7 @@ bool BossForge::compile(const std::string& name, std::string* log_tail) {
         *log_tail = "TeX Live non trovato: installalo (lo fa l'installer di Studify)";
         return false;
     }
-    if (!ok) *log_tail = last_lines(read_text(fs::path(dir_) / (name + ".log")), 40);
+    if (!ok) *log_tail = last_lines(read_text_or_empty(fs::path(dir_) / (name + ".log")), 40);
     return ok && fs::exists(fs::path(dir_) / (name + ".pdf"));
 }
 
@@ -250,7 +212,7 @@ void BossForge::run() {
     try {
         fs::create_directories(dir_);
         World w = load_world(world_dir_);
-        auto schemas = json::parse(read_text(fs::path(root_) / "data" / "demiurge" / "schemas.json"));
+        auto schemas = load_schemas(root_);
 
         std::string topics, caps, exams;
         for (const auto& t : w.topics) topics += "- " + t.title + "\n";
@@ -275,7 +237,7 @@ void BossForge::run() {
 
         AgentCall call;
         call.tag = "prova";
-        call.prompt = fill(read_text(fs::path(root_) / "data" / "demiurge" / "final_boss.md"), vars);
+        call.prompt = prompt_text(root_, "final_boss", vars);
         call.schema = schemas.at("final_boss");
         call.model = settings_.model_think;
         call.read_dirs = {world_dir_};
@@ -326,7 +288,7 @@ void BossForge::run() {
             previous.erase("solutions_tex");
             AgentCall fixcall = call;
             fixcall.tag = "prova_correzione_" + std::to_string(fix + 1);
-            fixcall.prompt = fill(read_text(fs::path(root_) / "data" / "demiurge" / "final_boss_fix.md"),
+            fixcall.prompt = prompt_text(root_, "final_boss_fix",
                                   {{"WHICH", broken},
                                    {"TEX", j.value(broken == "prova" ? "exam_tex" : "solutions_tex", "")},
                                    {"LOG", log},
@@ -347,17 +309,13 @@ void BossForge::run() {
     st_.running = false;
 }
 
-namespace {
-
-} // namespace
-
 void BossForge::run_gaps() {
     try {
         fs::create_directories(dir_);
         fs::path wpath = fs::path(world_dir_) / "world.json";
         json wj = json::parse(read_text(wpath));
         World w = load_world(world_dir_);
-        auto schemas = json::parse(read_text(fs::path(root_) / "data" / "demiurge" / "schemas.json"));
+        auto schemas = load_schemas(root_);
 
         // Lacune: quelle segnalate dal Demiurgo, senza quelle già colmate da lotti precedenti
         std::map<std::string, int> covered;
@@ -416,7 +374,7 @@ void BossForge::run_gaps() {
 
         AgentCall call;
         call.tag = name;
-        call.prompt = fill(read_text(fs::path(root_) / "data" / "demiurge" / "gaps.md"),
+        call.prompt = prompt_text(root_, "gaps",
                            {{"IDENTITY", agent_identity(root_, w.quick, w.name)}, {"SUBJECT", w.name},
                             {"AGENT", w.quick ? "l'**Enigmista**" : "il **Demiurgo di " + w.name + "**"},
                             {"STYLE", w.quick ? "Prendi notazione, stile e livello dalla teoria caricata, e dalle schede o prove "
@@ -533,12 +491,12 @@ OriginalResult transcribe_original(const std::string& root, const std::string& w
     try {
         fs::path dir = fs::path(world_dir) / "items" / "originali";
         fs::create_directories(dir);
-        auto schemas = json::parse(read_text(fs::path(root) / "data" / "demiurge" / "schemas.json"));
+        auto schemas = load_schemas(root);
         std::string parts;
         for (size_t i = 0; i < part_texts.size(); ++i) parts += std::string(1, char('a' + i)) + ") " + part_texts[i] + "\n";
         AgentCall call;
         call.tag = "originale_" + exercise_id;
-        call.prompt = fill(read_text(fs::path(root) / "data" / "demiurge" / "original.md"),
+        call.prompt = prompt_text(root, "original",
                            {{"AGENT", quick ? "l'Enigmista" : "il Demiurgo"}, {"LABEL", label}, {"PARTS", parts},
                             {"PDF", solution_pdf},
                             {"PAGES", std::to_string(first_page) + (last_page > first_page ? "-" + std::to_string(last_page) : "")},
@@ -580,12 +538,12 @@ FigureResult generate_figure(const std::string& root, const std::string& world_d
     }
     try {
         fs::create_directories(dir);
-        auto schemas = json::parse(read_text(fs::path(root) / "data" / "demiurge" / "schemas.json"));
+        auto schemas = load_schemas(root);
         char box[96];
         std::snprintf(box, sizeof box, "(%.2f, %.2f, %.2f, %.2f)", bbox[0], bbox[1], bbox[2], bbox[3]);
         AgentCall call;
         call.tag = "figura_" + exercise_id;
-        call.prompt = fill(read_text(fs::path(root) / "data" / "demiurge" / "figure.md"),
+        call.prompt = prompt_text(root, "figure",
                            {{"AGENT", quick ? "l'Enigmista" : "il Demiurgo"}, {"PAGE", std::to_string(page)},
                             {"PDF", source_pdf}, {"BBOX", box}, {"DESCRIPTION", description.empty() ? "(nessuna)" : description}});
         call.schema = schemas.at("figure");
@@ -629,7 +587,7 @@ FigureResult generate_figure(const std::string& root, const std::string& world_d
                 res.pdf = pdf.string();
                 return res;
             }
-            last_error = last_lines(read_text(dir / (exercise_id + ".log")), 30);
+            last_error = last_lines(read_text_or_empty(dir / (exercise_id + ".log")), 30);
         }
         res.error = "Il disegno non compila";
     } catch (const std::exception& e) {
@@ -723,10 +681,10 @@ PlacementTest generate_placement(const std::string& root, const World& world, co
         if (!previous.empty())
             previous = "## Domande già fatte in valutazioni precedenti\n\nNon ripeterle: verifica le stesse capacità con domande "
                        "diverse (altri numeri, altri casi, altri trabocchetti).\n\n" + previous;
-        auto schemas = json::parse(read_text(fs::path(root) / "data" / "demiurge" / "schemas.json"));
+        auto schemas = load_schemas(root);
         AgentCall call;
         call.tag = "test_" + topic;
-        call.prompt = fill(read_text(fs::path(root) / "data" / "demiurge" / "placement.md"),
+        call.prompt = prompt_text(root, "placement",
                            {{"IDENTITY", agent_identity(root, world.quick, world.name)},
                             {"AGENT", world.quick ? "l'Enigmista" : "il Demiurgo"}, {"TOPIC", t ? t->title : topic},
                             {"HOW_ASKED", world.quick ? "" : " e come lo chiede il professore"},
@@ -777,7 +735,7 @@ GradeResult grade_exam(const std::string& root, const std::string& world_dir, co
         int k = 0;
         for (const auto& f : files) {
             fs::path src(f);
-            char pre[8];
+            char pre[16];
             std::snprintf(pre, sizeof pre, "%02d_", ++k);
             fs::path dst = dir / (pre + src.filename().string());
             fs::copy_file(src, dst, fs::copy_options::overwrite_existing);
@@ -790,10 +748,10 @@ GradeResult grade_exam(const std::string& root, const std::string& world_dir, co
             total += p;
             pts += (i ? "; " : "") + std::to_string(i + 1) + ". " + labels[i] + " (" + std::to_string(p) + " punti)";
         }
-        auto schemas = json::parse(read_text(fs::path(root) / "data" / "demiurge" / "schemas.json"));
+        auto schemas = load_schemas(root);
         AgentCall call;
         call.tag = std::string("correzione_") + stamp;
-        call.prompt = fill(read_text(fs::path(root) / "data" / "demiurge" / "grade.md"),
+        call.prompt = prompt_text(root, "grade",
                            {{"IDENTITY", agent_identity(root, quick, subject)},
                             {"AGENT", quick ? "l'Enigmista" : "il Demiurgo"}, {"PROVA", prova_pdf}, {"SOLUZIONI", soluzioni_pdf},
                             {"FEEDBACK", quick ? "cosa ripassare di questo materiale." : "cosa ripassare prima del vero esame."},

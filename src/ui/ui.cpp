@@ -1,3 +1,4 @@
+// I mattoni dell'interfaccia: vedi ui.hpp.
 #include "ui/ui.hpp"
 #include "ui/math.hpp"
 
@@ -159,10 +160,6 @@ static void apply_clip() {
     if (g_clips.empty()) EndScissorMode();
     else BeginScissorMode(int(g_clips.back().x), int(g_clips.back().y), int(g_clips.back().width), int(g_clips.back().height));
 }
-void clip_suspend() {
-    if (!g_clips.empty()) EndScissorMode();
-}
-void clip_resume() { apply_clip(); }
 
 void clip_begin(int x, int y, int w, int h) {
     Rectangle r{float(x), float(y), float(std::max(0, w)), float(std::max(0, h))};
@@ -176,6 +173,17 @@ void clip_end() {
 }
 bool mouse_in_clip() { return g_clips.empty() || CheckCollisionPointRec(GetMousePosition(), g_clips.back()); }
 static bool hot(Rectangle r) { return input_on && mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), r); }
+
+void scroll_begin(Rectangle area, float& scroll, float content_h) {
+    if (input_on && CheckCollisionPointRec(GetMousePosition(), area)) scroll -= GetMouseWheelMove() * 40;
+    scroll = std::clamp(scroll, 0.f, std::max(0.f, content_h - area.height));
+    clip_begin(int(area.x), int(area.y), int(area.width), int(area.height));
+}
+
+void scroll_end(Rectangle area, float& scroll, float content_h) {
+    clip_end();
+    scrollbar({area.x + area.width - 2, area.y, 5, area.height}, scroll, content_h, area.height);
+}
 
 bool button(Rectangle r, const std::string& label, bool enabled, Color base, float size) {
     bool hover = enabled && hot(r);
@@ -217,7 +225,8 @@ static void left_half(Vector2 c, float s, Color color) {
     DrawTriangle({c.x - s * 0.51f, c.y - s * 0.04f}, {c.x, c.y + s * 0.52f}, {c.x, c.y - s * 0.04f}, color);
 }
 
-void heart(Vector2 center, float size, int fill) {
+// Un cuore: fill 0 vuoto, 1 mezzo, 2 pieno
+static void heart(Vector2 center, float size, int fill) {
     heart_shape(center, size, col::dark_red);
     if (fill == 2) heart_shape(center, size, col::red);
     else if (fill == 1) left_half(center, size, col::red);
@@ -228,6 +237,11 @@ void hearts_row(float x, float y, float size, int halves, int max_halves) {
         int fill = halves >= 2 * (i + 1) ? 2 : (halves == 2 * i + 1 ? 1 : 0);
         heart({x + size / 2 + i * size * 1.15f, y + size / 2}, size, fill);
     }
+}
+
+void triangle(Vector2 a, Vector2 b, Vector2 c, Color col) {
+    DrawTriangle(a, b, c, col);
+    DrawTriangle(a, c, b, col);
 }
 
 // Vale anche il frame precedente: i tasti di conferma possono essere disegnati prima del campo
@@ -399,6 +413,8 @@ void end_frame() {
     }
 }
 
+// Digitazione in un campo: caratteri, Backspace (un carattere UTF-8 intero), incolla con Ctrl/Cmd+V; su più righe
+// Invio va a capo, su una riga sola l'a capo in coda a ciò che si incolla si toglie. Ritorna true se il testo cambia.
 static bool edit_text(TextField& f, bool multiline) {
     bool changed = false;
     for (int c = GetCharPressed(); c > 0; c = GetCharPressed()) {
@@ -420,7 +436,10 @@ static bool edit_text(TextField& f, bool multiline) {
     bool mod = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_RIGHT_SUPER);
     if (mod && IsKeyPressed(KEY_V))
         if (const char* clip = GetClipboardText()) {
-            f.text += clip;
+            std::string t = clip;
+            if (!multiline)
+                while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
+            f.text += t;
             changed = true;
         }
     return changed;
@@ -470,31 +489,9 @@ bool text_field(Rectangle r, TextField& f, const std::string& placeholder, float
     if (input_on && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) f.active = hover;
     if (hover) set_cursor(MOUSE_CURSOR_IBEAM);
     bool changed = false;
-    if (f.active && input_on) g_typing = true;
     if (f.active && input_on) {
-        for (int c = GetCharPressed(); c > 0; c = GetCharPressed()) {
-            int len = 0;
-            const char* utf8 = CodepointToUTF8(c, &len);
-            f.text.append(utf8, size_t(len));
-            changed = true;
-        }
-        if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !f.text.empty()) {
-            // Toglie un intero carattere UTF-8
-            size_t n = f.text.size() - 1;
-            while (n > 0 && (static_cast<unsigned char>(f.text[n]) & 0xC0) == 0x80) --n;
-            f.text.erase(n);
-            changed = true;
-        }
-        bool mod = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER) ||
-                   IsKeyDown(KEY_RIGHT_SUPER);
-        if (mod && IsKeyPressed(KEY_V)) {
-            if (const char* clip = GetClipboardText()) {
-                std::string t = clip;
-                while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
-                f.text += t;
-                changed = true;
-            }
-        }
+        g_typing = true;
+        changed = edit_text(f, false);
     }
     DrawRectangleRounded(r, 0.2f, 8, col::panel_hi);
     DrawRectangleRoundedLinesEx(r, 0.2f, 8, 2, f.active ? col::gold : col::line);
@@ -593,6 +590,13 @@ std::string fmt_num(double v, int decimals) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "%.*f", decimals, v);
     return buf;
+}
+
+std::string fmt_duration(double minutes) {
+    if (minutes < 55) return std::to_string(std::max(5, int(std::lround(minutes / 5)) * 5)) + " min";
+    if (minutes >= 600) return std::to_string(int(std::lround(minutes / 60))) + " h";
+    int tens = int(std::lround(minutes / 10)); // a 10 minuti
+    return std::to_string(tens / 6) + " h" + (tens % 6 ? " " + std::to_string(tens % 6 * 10) + " min" : "");
 }
 
 } // namespace ui

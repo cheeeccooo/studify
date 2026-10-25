@@ -1,5 +1,7 @@
-// Stanze di esercizi trascritti: le domande si fanno dentro l'app. Vero/falso con i loro tasti, risposte
-// aperte scritte; alla conferma i vero/falso si correggono da soli e le aperte si autocorreggono sulla soluzione.
+// Stanze di esercizi trascritti: le domande si fanno dentro l'app. Vero/falso con i loro tasti; per le aperte si dice
+// se la si sa (e si può lasciare un appunto). Alla conferma i vero/falso si correggono da soli, le aperte dette "la so"
+// si autocorreggono sulla soluzione, le altre contano come sbagliate. Qui anche la teoria aperta accanto, le
+// trascrizioni 1:1 delle soluzioni originali e la finestra del grafico ridisegnato.
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -12,17 +14,8 @@
 
 namespace sapp {
 
-void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, float w);
-void clear_current_room(double now);
-
 namespace {
 
-
-const Exercise* find_ex(const std::string& id) {
-    for (const auto& e : app->world.exercises)
-        if (e.id == id) return &e;
-    return nullptr;
-}
 
 // I blocchi di un esercizio: i suoi (lotti AGGIUNTI) o quelli delle trascrizioni del world
 std::string items_tex(const Exercise& e) { return app->world.resolve(e.items_tex.empty() ? app->world.items_tex : e.items_tex); }
@@ -80,14 +73,14 @@ std::string block(const std::string& file, int i) {
 // Le risposte della stanza in corso (si azzerano a ogni stanza nuova)
 QuizState& quiz() {
     Run& r = app->game.run;
-    std::string key = room_key(r);
+    std::string key = room_id(r);
     QuizState& q = app->quiz;
     if (q.key != key) {
         if (!q.key.empty()) app->theory_topic.clear(); // stanza nuova: la teoria aperta accanto si chiude
         q = QuizState{};
         q.key = key;
         for (const auto& id : r.room.exercises)
-            if (const Exercise* e = find_ex(id)) {
+            if (const Exercise* e = app->world.exercise(id)) {
                 q.vf[id].assign(e->parts.size(), -1);
                 q.open[id].resize(e->parts.size());
                 q.self[id].assign(e->parts.size(), -1);
@@ -175,7 +168,7 @@ float draw_list(QuizState& q, float x, float y, float w, float max_h, bool corre
     for (size_t i = 0; i < r.room.exercises.size(); ++i) {
         float ry = y + float(i) * row - q.list_scroll;
         if (ry + row < y || ry > y + h) continue;
-        const Exercise* e = find_ex(r.room.exercises[i]);
+        const Exercise* e = app->world.exercise(r.room.exercises[i]);
         if (!e) continue;
         Rectangle rr{x, ry, w, row - 6};
         bool sel = int(i) == q.current;
@@ -225,10 +218,73 @@ void start_figure(const Exercise& e) {
     });
 }
 
+// Durante la stanza, sotto la domanda: VERO/FALSO, oppure LA SO / NON LA SO e l'appunto. Ritorna l'altezza
+float draw_part_answer(QuizState& q, const Exercise& e, size_t i, float x, float y, float w) {
+    float y0 = y;
+    if (e.parts[i].vf) {
+        int& v = q.vf[e.id][i];
+        if (btn({x, y, 130, 40}, "VERO", true, v == 1 ? col::gold : col::panel_hi, 18)) v = 1;
+        if (btn({x + 140, y, 130, 40}, "FALSO", true, v == 0 ? col::gold : col::panel_hi, 18)) v = 0;
+        return y + 54 - y0;
+    }
+    // Svolta sul quaderno: qui si dice se la si sa, e volendo si lascia un appunto
+    ui::TextField& f = q.open[e.id][i];
+    int& k = q.know[e.id][i];
+    int& note = q.note_on[e.id][i];
+    // Larghi 150/170/200, o in proporzione se il pannello è stretto (teoria aperta accanto)
+    float k1 = std::min(150.f, w * 0.27f), k2 = std::min(170.f, w * 0.31f), k3 = std::min(200.f, w * 0.36f);
+    float fs = k3 < 180 ? 14.f : 16.f;
+    if (btn({x, y, k1, 40}, "LA SO", true, k == 1 ? col::ok : col::panel_hi, fs + 1)) k = k == 1 ? -1 : 1;
+    if (btn({x + k1 + 10, y, k2, 40}, "NON LA SO", true, k == 0 ? col::bad : col::panel_hi, fs + 1)) k = k == 0 ? -1 : 0;
+    if (btn({x + k1 + k2 + 20, y, k3, 40}, note ? "TOGLI NOTA" : "AGGIUNGI NOTA", true, note ? col::blue : col::panel_hi, fs)) {
+        note = !note;
+        if (!note) f.text.clear();
+    }
+    y += 50;
+    if (note) y += ui::text_area({x, y, w, 54}, f, "Nota: risultato, idea, dubbio...", 16) + 12;
+    return y - y0;
+}
+
+// In autocorrezione, sotto la domanda: la risposta data (non nella sfida al Demiurgo, che si svolge su carta), la
+// soluzione su un foglio suo e, per le aperte dette "la so" (nella sfida per ogni parte), azzeccata o no. Ritorna l'altezza
+float draw_part_correction(QuizState& q, const Exercise& e, size_t i, float x, float y, float w) {
+    const ExercisePart& p = e.parts[i];
+    bool final = app->game.run.final_boss;
+    float y0 = y;
+    if (p.vf && !final) {
+        int v = q.vf[e.id][i];
+        bool right = part_result(q, e, i) == 1;
+        y += ui::answer_row(v < 0 ? "" : v ? "Vero" : "Falso", x, y, v < 0 ? -1 : int(right)) + 14;
+    } else if (!p.vf && !final) {
+        int k = q.know[e.id][i];
+        y += ui::answer_row(k == 1 ? "La so" : k == 0 ? "Non la so" : "", x, y) + 10;
+        const std::string& note = q.open[e.id][i].text;
+        if (!note.empty()) y += ui::note_box(note, x, y, w) + 14;
+        else y += 4;
+    }
+    float sx = x + 24; // la soluzione, un po' rientrata sotto la domanda
+    ui::SolutionOriginal orig = solution_original(e, i);
+    y += ui::solution_sheet(block(solutions_tex(e), p.s), sx, y, w - 24, 18, "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""),
+                            p.vf ? int(p.answer) : -1, &orig) +
+         12;
+    if (final || (!p.vf && q.know[e.id][i] == 1)) {
+        int& s = q.self[e.id][i];
+        ui::text(final ? "Com'è andata?" : "Azzeccata?", sx, y + 10, 18, col::text, true);
+        if (btn({sx + 150, y, 190, 40}, final ? "GIUSTA" : "L'HO AZZECCATA", true, s == 1 ? col::ok : col::panel_hi, 16)) s = 1;
+        if (btn({sx + 350, y, 190, 40}, final ? "HO SBAGLIATO" : "NON AZZECCATA", true, s == 0 ? col::bad : col::panel_hi, 16)) s = 0;
+        y += 54;
+    } else if (!p.vf) { // "non la so" o niente: sbagliata, non c'è niente da autocorreggere
+        ui::text(q.know[e.id][i] == 0 ? "Hai detto \"non la so\": conta come sbagliata" : "Nessuna risposta: conta come sbagliata", sx, y + 8, 17,
+                 col::orange, true);
+        y += 40;
+    }
+    return y - y0;
+}
+
 // Il pannello di un esercizio: testo comune, poi le parti con risposta (o con la correzione)
 void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correction) {
     ui::panel(area, Color{30, 23, 25, 255});
-    std::string qtex = items_tex(e), stex = solutions_tex(e);
+    std::string qtex = items_tex(e);
     float pad = 22, x = area.x + pad, w = area.width - 2 * pad - 14;
     float hover_scroll = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area) ? GetMouseWheelMove() : 0;
     if (static bool once = false; !once && q.content_h > 0 && std::getenv("STUDIFY_QSCROLL")) // per le prove
@@ -283,63 +339,9 @@ void draw_exercise(QuizState& q, const Exercise& e, Rectangle area, bool correct
     // Testo comune e domande su fogli color carta; risposte e appunti sotto, nello stile dell'app
     if (e.intro >= 0) y += ui::sheet(block(qtex, e.intro), x, y, w, 19, ui::Sheet::Question) + 16;
     for (size_t i = 0; i < e.parts.size(); ++i) {
-        const ExercisePart& p = e.parts[i];
         std::string letter = e.parts.size() > 1 ? std::string(1, char('a' + i)) : "";
-        y += ui::sheet(block(qtex, p.q), x, y, w, 19, ui::Sheet::Question, letter) + 12;
-        if (p.vf) {
-            int& v = q.vf[e.id][i];
-            if (correction) { // al posto dei tasti: la risposta data, e l'esito (non nella sfida al Demiurgo, su carta)
-                bool right = part_result(q, e, i) == 1;
-                if (!app->game.run.final_boss) y += ui::answer_row(v < 0 ? "" : v ? "Vero" : "Falso", x, y, v < 0 ? -1 : int(right)) + 14;
-            } else {
-                if (btn({x, y, 130, 40}, "VERO", true, v == 1 ? col::gold : col::panel_hi, 18)) v = 1;
-                if (btn({x + 140, y, 130, 40}, "FALSO", true, v == 0 ? col::gold : col::panel_hi, 18)) v = 0;
-                y += 54;
-            }
-        } else {
-            ui::TextField& f = q.open[e.id][i];
-            int& k = q.know[e.id][i];
-            int& note = q.note_on[e.id][i];
-            if (!correction) {
-                // Svolta sul quaderno: qui si dice se la si sa, e volendo si lascia un appunto
-                // Larghi 150/170/200, o in proporzione se il pannello è stretto (teoria aperta accanto)
-                float k1 = std::min(150.f, w * 0.27f), k2 = std::min(170.f, w * 0.31f), k3 = std::min(200.f, w * 0.36f);
-                float fs = k3 < 180 ? 14.f : 16.f;
-                if (btn({x, y, k1, 40}, "LA SO", true, k == 1 ? col::ok : col::panel_hi, fs + 1)) k = k == 1 ? -1 : 1;
-                if (btn({x + k1 + 10, y, k2, 40}, "NON LA SO", true, k == 0 ? col::bad : col::panel_hi, fs + 1)) k = k == 0 ? -1 : 0;
-                if (btn({x + k1 + k2 + 20, y, k3, 40}, note ? "TOGLI NOTA" : "AGGIUNGI NOTA", true, note ? col::blue : col::panel_hi, fs)) {
-                    note = !note;
-                    if (!note) f.text.clear();
-                }
-                y += 50;
-                if (note) y += ui::text_area({x, y, w, 54}, f, "Nota: risultato, idea, dubbio...", 16) + 12;
-            } else if (!app->game.run.final_boss) { // al posto dei tasti: la risposta data, e sotto la nota se c'è
-                y += ui::answer_row(k == 1 ? "La so" : k == 0 ? "Non la so" : "", x, y) + 10;
-                if (!f.text.empty()) y += ui::note_box(f.text, x, y, w) + 14;
-                else y += 4;
-            }
-        }
-        if (correction) {
-            // La soluzione, su un foglio suo, un po' rientrato sotto la domanda
-            float sx = x + 24;
-            ui::SolutionOriginal orig = solution_original(e, i);
-            y += ui::solution_sheet(block(stex, p.s), sx, y, w - 24, 18,
-                                    "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""), p.vf ? int(p.answer) : -1,
-                                    &orig) + 12;
-            bool final = app->game.run.final_boss;
-            if (final || (!p.vf && q.know[e.id][i] == 1)) {
-                int& s = q.self[e.id][i];
-                // Sotto la soluzione: azzeccata o no (per chi aveva detto "la so"; nella sfida al Demiurgo ogni parte)
-                ui::text(final ? "Com'è andata?" : "Azzeccata?", sx, y + 10, 18, col::text, true);
-                if (btn({sx + 150, y, 190, 40}, final ? "GIUSTA" : "L'HO AZZECCATA", true, s == 1 ? col::ok : col::panel_hi, 16)) s = 1;
-                if (btn({sx + 350, y, 190, 40}, final ? "HO SBAGLIATO" : "NON AZZECCATA", true, s == 0 ? col::bad : col::panel_hi, 16)) s = 0;
-                y += 54;
-            } else if (!p.vf) { // "non la so" o niente: sbagliata, non c'è niente da autocorreggere
-                ui::text(q.know[e.id][i] == 0 ? "Hai detto \"non la so\": conta come sbagliata" : "Nessuna risposta: conta come sbagliata",
-                         sx, y + 8, 17, col::orange, true);
-                y += 40;
-            }
-        }
+        y += ui::sheet(block(qtex, e.parts[i].q), x, y, w, 19, ui::Sheet::Question, letter) + 12;
+        y += correction ? draw_part_correction(q, e, i, x, y, w) : draw_part_answer(q, e, i, x, y, w);
         y += 18;
     }
     // In fondo: frecce per passare al quesito precedente o successivo
@@ -389,7 +391,7 @@ void draw_answers_overview(QuizState& q, Rectangle area) {
         else ui::draw_cross(b.x + 18, b.y + 12, 16, col::ink);
     };
     for (size_t i = 0; i < room.exercises.size(); ++i) {
-        const Exercise* e = find_ex(room.exercises[i]);
+        const Exercise* e = app->world.exercise(room.exercises[i]);
         if (!e) continue;
         Rectangle head{x - 8, y - 4, w + 16, 34};
         bool hover = over && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), head);
@@ -495,9 +497,7 @@ void pump_originals() {
     if (app->original_job.valid() || app->original_queue.empty() || app->claude_version.empty() || app->sandbox) return;
     std::string id = app->original_queue.front();
     app->original_queue.erase(app->original_queue.begin());
-    const Exercise* e = nullptr;
-    for (const auto& x : app->world.exercises)
-        if (x.id == id) e = &x;
+    const Exercise* e = app->world.exercise(id);
     std::string pdf;
     int first = 0, last = 0;
     if (!e || !solution_source(*e, &pdf, &first, &last)) return;
@@ -633,80 +633,23 @@ void draw_theory_side(Rectangle r) {
     if (btn(go_last, "FINE >", true, col::gold, 14)) ui::pdf_goto(app->theory_view, last - 1);
 }
 
+void quiz_on_submitted() {
+    QuizState& q = app->quiz;
+    for (auto& [id, ks] : q.know) // "non la so" o niente: sbagliata, e non si cambia
+        for (size_t i = 0; i < ks.size(); ++i)
+            if (ks[i] != 1 && i < q.self[id].size()) q.self[id][i] = 0;
+    q.current = 0;
+    q.scroll = 0;
+}
+
 bool room_is_quiz() {
     Run& r = app->game.run;
     if (r.room.kind == RoomKind::Theory || r.room.exercises.empty()) return false;
     for (const auto& id : r.room.exercises) {
-        const Exercise* e = find_ex(id);
+        const Exercise* e = app->world.exercise(id);
         if (!e || !e->transcribed() || tex_blocks(items_tex(*e)).empty() || tex_blocks(solutions_tex(*e)).empty()) return false;
     }
     return true;
-}
-
-// La prova finta del boss finale (quella del Demiurgo non è ancora stata evocata): i testi degli esercizi, come su un
-// compito, senza tasti per rispondere. Ritorna l'altezza
-float draw_exam_text(float x, float y, float w) {
-    const Room& room = app->game.run.room;
-    float y0 = y;
-    for (size_t i = 0; i < room.exercises.size(); ++i) {
-        int pts = i < room.points.size() ? room.points[i] : 0;
-        ui::text("Esercizio " + std::to_string(i + 1) + (pts ? "  (" + std::to_string(pts) + " punti)" : ""), x, y, 22, col::gold, true);
-        y += 34;
-        const Exercise* e = find_ex(room.exercises[i]);
-        if (!e) continue;
-        ui::text("da: " + source_title(*e), x, y - 6, 14, col::dim);
-        y += 20;
-        std::string qtex = items_tex(*e);
-        if (e->intro >= 0) y += ui::sheet(block(qtex, e->intro), x, y, w, 19, ui::Sheet::Question) + 12;
-        for (size_t k = 0; k < e->parts.size(); ++k)
-            y += ui::sheet(block(qtex, e->parts[k].q), x, y, w, 19, ui::Sheet::Question,
-                           e->parts.size() > 1 ? std::string(1, char('a' + k)) : "") + 12;
-        y += 22;
-    }
-    return y - y0;
-}
-
-// La prova finta per chi la corregge (Claude): testo e soluzioni dei soli quesiti usati, in LaTeX, in dir. Le pagine
-// intere delle fonti avrebbero dentro anche altri esercizi. Ritorna {prova, soluzioni}
-std::pair<std::string, std::string> write_exam_tex(const std::string& dir) {
-    const Room& room = app->game.run.room;
-    std::string prova = "\\section*{" + std::string("Prova") + "}\n", sol = "\\section*{Soluzioni}\n";
-    for (size_t i = 0; i < room.exercises.size(); ++i) {
-        int pts = i < room.points.size() ? room.points[i] : 0;
-        std::string head = "\n\\subsection*{Esercizio " + std::to_string(i + 1) + (pts ? " (" + std::to_string(pts) + " punti)" : "") + "}\n";
-        prova += head;
-        sol += head;
-        const Exercise* e = find_ex(room.exercises[i]);
-        if (!e) continue;
-        std::string qtex = items_tex(*e), stex = solutions_tex(*e);
-        if (e->intro >= 0) prova += block(qtex, e->intro) + "\n\n", sol += block(qtex, e->intro) + "\n\n";
-        for (size_t k = 0; k < e->parts.size(); ++k) {
-            const ExercisePart& p = e->parts[k];
-            std::string letter = e->parts.size() > 1 ? "(" + std::string(1, char('a' + k)) + ") " : "";
-            prova += letter + block(qtex, p.q) + "\n\n";
-            ui::SolutionOriginal orig = solution_original(*e, k);
-            std::string s = orig.original && !orig.original->empty() ? *orig.original : block(stex, p.s);
-            sol += letter + block(qtex, p.q) + "\n\n\\textbf{Soluzione.} " + s + "\n\n";
-        }
-    }
-    // Documenti completi: li legge chi corregge e li compila pdflatex (il PDF della prova finta). Le macro degli appunti
-    // che l'app capisce da sé qui si definiscono
-    const std::string pre =
-        "\\documentclass[11pt]{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n"
-        "\\usepackage{amsmath,amssymb,amsthm}\n\\usepackage[margin=2.2cm]{geometry}\n\\usepackage{enumitem}\n"
-        "\\providecommand{\\R}{\\mathbb{R}}\\providecommand{\\N}{\\mathbb{N}}\\providecommand{\\Z}{\\mathbb{Z}}\n"
-        "\\providecommand{\\Q}{\\mathbb{Q}}\\providecommand{\\C}{\\mathbb{C}}\n"
-        "\\providecommand{\\norm}[1]{\\left\\|#1\\right\\|}\\providecommand{\\abs}[1]{\\left|#1\\right|}\n"
-        "\\providecommand{\\vv}[1]{\\boldsymbol{#1}}\\providecommand{\\bm}[1]{\\boldsymbol{#1}}\n"
-        "\\providecommand{\\rot}{\\operatorname{rot}}\\providecommand{\\diver}{\\operatorname{div}}\n"
-        "\\providecommand{\\errata}[1]{}\\providecommand{\\sentencebreak}{\\par}\n"
-        "\\setlength{\\parindent}{0pt}\\setlength{\\parskip}{4pt}\n\\begin{document}\n";
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    std::string a = (std::filesystem::path(dir) / "prova_finta.tex").string(), b = (std::filesystem::path(dir) / "soluzioni_finte.tex").string();
-    std::ofstream(a, std::ios::binary) << pre << prova << "\n\\end{document}\n";
-    std::ofstream(b, std::ios::binary) << pre << sol << "\n\\end{document}\n";
-    return {a, b};
 }
 
 bool* sol_fold(const std::string& key) { return &app->sol_collapsed.try_emplace(key, app->sol_fold_all).first->second; }
@@ -717,31 +660,6 @@ void fold_all_button(Rectangle r) {
         app->sol_fold_all = !closed;
         for (auto& [k, v] : app->sol_collapsed) v = app->sol_fold_all;
     }
-}
-
-// Le soluzioni della prova finta, nell'app: per ogni esercizio le domande e sotto le soluzioni. Ritorna l'altezza
-float draw_exam_solutions(float x, float y, float w) {
-    const Room& room = app->game.run.room;
-    float y0 = y;
-    for (size_t i = 0; i < room.exercises.size(); ++i) {
-        int pts = i < room.points.size() ? room.points[i] : 0;
-        ui::text("Esercizio " + std::to_string(i + 1) + (pts ? "  (" + std::to_string(pts) + " punti)" : ""), x, y, 22, col::gold, true);
-        y += 34;
-        const Exercise* e = find_ex(room.exercises[i]);
-        if (!e) continue;
-        ui::text("da: " + source_title(*e), x, y - 6, 14, col::dim);
-        y += 20;
-        std::string qtex = items_tex(*e), stex = solutions_tex(*e);
-        if (e->intro >= 0) y += ui::sheet(block(qtex, e->intro), x, y, w, 18, ui::Sheet::Question) + 10;
-        for (size_t k = 0; k < e->parts.size(); ++k) {
-            const ExercisePart& p = e->parts[k];
-            y += ui::sheet(block(qtex, p.q), x, y, w, 18, ui::Sheet::Question, e->parts.size() > 1 ? std::string(1, char('a' + k)) : "") + 8;
-            ui::SolutionOriginal orig = solution_original(*e, k);
-            y += ui::solution_sheet(block(stex, p.s), x + 24, y, w - 24, 17, "SOLUZIONE", p.vf ? int(p.answer) : -1, &orig) + 14;
-        }
-        y += 22;
-    }
-    return y - y0;
 }
 
 void draw_quiz_room(double now) {
@@ -758,39 +676,14 @@ void draw_quiz_room(double now) {
     // Sotto l'elenco: cronometro (fino a 116, quello della prova finale), conferma (78), le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
     y += draw_list(q, x, y, w, std::max(58.f, H - y - (10 + 116 + 78 + 152 + 126)), false) + 10;
 
+    y += draw_room_clock(x, y, w, now, 56);
     double el = room_elapsed(r, now);
-    if (room.exam) { // l'Enigmista: il tempo della consegna
-        y += draw_exam_countdown(x, y, w, el, 56);
-    } else if (room.kind == RoomKind::Lives) {
-        ui::clock(ui::fmt_time(el), x, y, 56, col::text);
-        y += 64;
-        ui::text_wrapped("Nessun tempo da battere: ogni esercizio sbagliato costa mezzo cuore.", x, y, w, 16, col::orange, 2);
-        y += 46;
-    } else {
-        bool revealed = time_revealed(r);
-        ui::clock(ui::fmt_time(el), x, y, 56, revealed ? col::red : col::text);
-        y += 64;
-        if (revealed) {
-            ui::text("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), x, y, 17, col::red, true);
-            ui::text("prossimo mezzo cuore tra " + ui::fmt_left(room.hidden_seconds * (room.halves_lost + 1) - el), x, y + 22,
-                     16, col::red);
-        } else {
-            ui::text("Tempo da battere: ???", x, y, 17, col::dim);
-        }
-        y += 46;
-    }
     bool ok = can_clear(app->game, now);
     std::string label = ok ? (room.exam ? "CONSEGNA" : "CONFERMA RISPOSTE")
                            : std::string(room.exam ? "CONSEGNA" : "CONFERMA") + " (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
     if (btn({x, y, w, 64}, label, ok, col::green, 21) || (ok && enter_pressed())) {
-        clear_room(app->game, now); // il tempo si ferma: si passa alla correzione
-        for (auto& [id, ks] : q.know) // "non la so" o niente: sbagliata (non si cambia)
-            for (size_t i = 0; i < ks.size(); ++i)
-                if (ks[i] != 1 && i < q.self[id].size()) q.self[id][i] = 0;
-        q.current = 0;
-        q.scroll = 0;
-        PlaySound(app->snd.click);
-        save_all();
+        quiz_on_submitted();
+        submit_exercise_room(now);
         return;
     }
     y += 78;
@@ -799,12 +692,12 @@ void draw_quiz_room(double now) {
     Rectangle area{sw + 16, ct + 46, W - sw - 32, H - ct - 62};
     // Le trascrizioni 1:1 delle soluzioni si preparano mentre si fanno gli esercizi: in correzione sono pronte
     for (const auto& id : room.exercises)
-        if (const Exercise* e = find_ex(id)) want_original(*e);
+        if (const Exercise* e = app->world.exercise(id)) want_original(*e);
     pump_originals();
     Rectangle side = theory_split(area);
     if (!app->theory_full) {
         draw_nav(q, area);
-        if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, false);
+        if (const Exercise* e = app->world.exercise(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, false);
     }
     draw_theory_side(side);
 }
@@ -833,7 +726,7 @@ void draw_quiz_correction(double now) {
     // Per ogni esercizio la parte azzeccata (il voto dell'Enigmista conta anche le parti)
     std::vector<double> credit;
     for (const auto& id : room.exercises) {
-        const Exercise* e = find_ex(id);
+        const Exercise* e = app->world.exercise(id);
         double got = 0;
         if (e) {
             int res = exercise_result(q, *e);
@@ -860,23 +753,13 @@ void draw_quiz_correction(double now) {
     if (btn({x, y, w, 64}, "CONCLUDI", pending == 0, col::green, 24) || (pending == 0 && enter_pressed())) {
         std::vector<bool> ok;
         for (const auto& id : room.exercises) {
-            const Exercise* e = find_ex(id);
+            const Exercise* e = app->world.exercise(id);
             ok.push_back(e && exercise_result(q, *e) == 1);
         }
-        std::vector<Event> events;
         nlohmann::json extra = nlohmann::json::object();
         if (room.exam) extra = {{"grade", exam_grade(room, credit)}, {"target", kPassGrade}, {"graded_by", "studente"}};
         if (r.final_boss) extra = {{"grade", exam_grade(room, credit)}, {"target", r.final_target}, {"graded_by", "studente"}};
-        record_room_history(now, ok, extra);
-        app->last_clear = submit_correction(app->game, now, ok, &events, &credit);
-        announce_review(app->last_clear);
-        handle_events(events);
-        if (app->overlay != Overlay::Death) {
-            app->overlay = Overlay::Clear;
-            app->overlay_t0 = now;
-        }
-        play_clear_sound();
-        save_all();
+        finish_correction(now, ok, &credit, extra);
         return;
     }
     // Anche durante l'autocorrezione ci si può fermare: il tempo per correggere resta fermo
@@ -896,7 +779,7 @@ void draw_quiz_correction(double now) {
         } else {
             fold_all_button({area.x + 260, area.y - 46, 170, 38});
             draw_nav(q, area);
-            if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
+            if (const Exercise* e = app->world.exercise(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
         }
     }
     draw_theory_side(side);
@@ -908,7 +791,7 @@ void draw_figure_window() {
         app->figures[app->figure_job_ex] = app->figure_job.get();
         app->figure_job_ex.clear();
     }
-    const Exercise* e = find_ex(app->figure_ex);
+    const Exercise* e = app->world.exercise(app->figure_ex);
     if (!e) {
         app->figure_ex.clear();
         return;

@@ -1,3 +1,4 @@
+// Una chiamata a Claude Code (`claude -p`) con la risposta in JSON: vedi agent.hpp.
 #include "ai/agent.hpp"
 
 #include <chrono>
@@ -7,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "ai/common.hpp"
 #include "ai/process.hpp"
 
 namespace fs = std::filesystem;
@@ -34,10 +36,6 @@ bool is_limit_message(const std::string& s) {
     static const std::regex re(R"((hit your .*limit|usage limit|session limit|weekly limit|rate.?limit|limit reached))",
                                std::regex::icase);
     return std::regex_search(s, re);
-}
-
-double now_s() {
-    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
 } // namespace

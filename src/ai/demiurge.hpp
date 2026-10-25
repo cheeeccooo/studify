@@ -66,7 +66,6 @@ enum class Phase { Survey, Plan, Program, Index, Transcribe, Shape, Verify, Asse
 const char* phase_name(Phase p);
 // File che il Demiurgo sa usare come materiale: PDF, testo, LaTeX, Markdown e foto (jpg, png, heic)
 bool is_material_path(const std::string& path);
-bool is_image_path(const std::string& path);
 
 struct Status {
     bool running = false;

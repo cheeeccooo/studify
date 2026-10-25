@@ -1,62 +1,31 @@
 # Studify
 
-Studio trasformato in un roguelike. Le regole complete sono in [DESIGN.md](DESIGN.md).
+Studify trasforma lo studio in un roguelike alla *The Binding of Isaac*. Si dà il materiale di un corso a un'AI (il **Demiurgo**, cioè Claude Code), che lo legge e costruisce un **world**: la mappa delle pagine, gli argomenti, gli esercizi trascritti. Poi si gioca: ogni **run** è una sessione di studio fatta di stanze su una mappa a bivi, con un tempo nascosto da battere, cuori, oggetti e boss. Lo score che si guadagna si spende fuori dalla run in svago vero, a un prezzo che sale se si è in ritardo sull'esame. Le regole complete sono in [DESIGN.md](DESIGN.md).
+
+È un progetto personale per una persona sola; questa è la versione **V1.1 beta**.
 
 ## Primi passi
 
-1. **Installa** (vedi sotto) e fai il login a Claude Code una volta: apri un terminale e lancia `claude`.
-2. **Avvia** con `play.sh` (Mac, Linux) o `play.bat` (Windows).
-3. **Crea un world**: *Worlds* → *Crea nuovo world*. Dai un nome alla materia, trascina sulla finestra la cartella con
-   tutto il materiale del corso (libri, dispense, schede, esami, soluzioni) e, se la sai, la data dell'esame.
-   Il materiale di carta va fotografato: l'indice del libro, le pagine di esercizi (e di soluzioni, se ci sono),
-   formulari e riepiloghi. Le foto (jpg, png, heic) vanno insieme al resto; la teoria la leggerai sul libro.
-   *Evoca il Demiurgo*: legge tutto e costruisce il world. Per un corso intero servono 20-40 minuti; puoi chiudere
-   l'app, riprende da solo. Se il limite di utilizzo di Claude finisce, aspetta il reset e riparte.
-   Dopo puoi cambiare tutto con *MODIFICA* sulla scheda del world: data, tipo d'esame, voto obiettivo, materiale da
-   aggiungere. Il Demiurgo integra i file nuovi senza toccare ciò che c'è e i tuoi progressi, poi rifà la verifica del world.
-4. **Gioca**: dal world, *Inizia run*. Sulla mappa scegli il percorso; le stanze nemico possono essere teoria
-   (leggi fino alla pagina indicata, nel PDF dell'app o sul libro di carta), esercizi a tempo o a vite (con autocorrezione); a volte una stanza è hardcore: più difficile, ma paga di più. A fine piano c'è il
-   boss. Lo score si incassa solo finendo la run; nel *Supermarket* lo spendi in svago.
-5. **Il traguardo**: con tutte le lezioni fatte e ogni capacità allenata, nel world compare *Evoca il Demiurgo*: scrive
-   la sua prova d'esame, e batterlo vale il **platino**. Il **Dead God** è fare ogni singola cosa.
+1. **Installa** (sotto) e fai il login a Claude Code una volta: apri un terminale e lancia `claude`.
+2. **Avvia** con `play.sh` (macOS, Linux) o `play.bat` (Windows).
+3. **Crea un world**: *Worlds* → *Crea nuovo world*. Dai un nome alla materia, trascina sulla finestra la cartella con tutto il materiale del corso (libri, dispense, schede, esami, soluzioni) e, se la sai, la data dell'esame. Il materiale di carta va fotografato: l'indice del libro, le pagine di esercizi e di soluzioni, formulari e riepiloghi. Il Demiurgo legge tutto e costruisce il world: per un corso intero servono 20-40 minuti; puoi chiudere l'app, riprende da solo. Dopo puoi cambiare tutto con *MODIFICA* sulla scheda del world: data, voto obiettivo, materiale da aggiungere.
+4. **Gioca**: dal world, *Inizia run* e scegli quanti piani. Sulla mappa scegli il percorso; le stanze sono teoria (leggi fino alla pagina indicata, nel PDF dell'app o sul libro), esercizi a tempo o a vite (con autocorrezione); a fine piano c'è il boss, una prova con i quesiti d'esame. Lo score si incassa solo finendo la run; nel *Supermarket* lo spendi in svago.
+5. **Il traguardo**: all'80% del platino nel world compare *Sfida il Demiurgo*: scrive la sua prova d'esame, tu la svolgi sul quaderno, la fotografi e lui la corregge con un voto in trentesimi. Batterlo vale il **platino**. Il **Dead God** è fare ogni singola cosa.
 
-Per poco materiale o un capitolo solo c'è la *Partita rapida*: una run unica con checkpoint, chiusa dall'Enigmista.
-Se carichi solo teoria (dispense, appunti, un capitolo), gli esercizi e le domande di comprensione li plasma l'Enigmista,
-su misura per quelle pagine, e un revisore li ricontrolla prima che arrivino nelle stanze.
+Per poco materiale o un capitolo solo c'è la *Partita rapida*: una run unica con checkpoint, chiusa dall'Enigmista. Se carichi solo teoria, gli esercizi li scrive lui, su misura per quelle pagine.
 
 ## Installazione
 
 Clona o copia la cartella, poi:
 
-| Sistema | Installa | Gioca |
-|---|---|---|
-| macOS | `./install.sh` | `./play.sh` |
-| Linux (apt, dnf, pacman) | `./install.sh` | `./play.sh` |
-| Windows | doppio clic su `install.bat` | doppio clic su `play.bat` |
+| Sistema | Installa | Gioca | Aggiorna | Disinstalla |
+|---|---|---|---|---|
+| macOS, Linux (apt, dnf, pacman) | `./install.sh` | `./play.sh` | `./update.sh` | `./uninstall.sh` |
+| Windows | `install.bat` | `play.bat` | `update.bat` | `uninstall.bat` |
 
-L'installer aggiunge solo ciò che manca: compilatore C++, CMake 3.21+, TeX (TeX Live, MacTeX, BasicTeX o MiKTeX, più i
-pochi pacchetti LaTeX che servono), Poppler (`pdftoppm`, con cui Claude Code legge le pagine dei PDF), Claude Code.
-Riconosce anche ciò che è stato installato a mano o con un altro gestore (npm, MacPorts, la CMake di Visual Studio).
-Poi compila il gioco (la prima volta scarica raylib, nlohmann/json e PDFium, circa un minuto) e lancia i test.
-Prima di fare qualsiasi cosa dice cosa ha trovato, cosa installerebbe e dove, e chiede conferma. Si può rilanciare
-quando si vuole.
-Dopo l'installazione, lancia `claude` una volta in un terminale per fare il login.
+L'installer aggiunge solo ciò che manca: compilatore C++, CMake 3.21+, TeX (TeX Live, MacTeX, BasicTeX o MiKTeX, più i pochi pacchetti LaTeX che servono), Poppler (`pdftoppm`, con cui Claude Code legge i PDF), Claude Code. Prima di fare qualsiasi cosa dice cosa ha trovato, cosa installerebbe e dove, e chiede conferma; annota in `.installati` ciò che installa davvero. Poi compila il gioco (la prima volta scarica raylib, nlohmann/json, MicroTeX e PDFium) e lancia i test.
 
-### Aggiornare e disinstallare
-
-| Sistema | Aggiorna | Disinstalla |
-|---|---|---|
-| macOS, Linux | `./update.sh` | `./uninstall.sh` |
-| Windows | doppio clic su `update.bat` | doppio clic su `uninstall.bat` |
-
-L'aggiornamento controlla su GitHub se c'è una versione nuova e dice cosa cambia. Se confermi, la scarica e passa
-all'installer, che controlla anche i requisiti nuovi prima di ricompilare. I tuoi dati (`worlds/`, `quick/`, `save/`)
-non vengono toccati; eventuali modifiche tue ai file del gioco vengono messe da parte con `git stash`.
-
-La disinstallazione chiede pezzo per pezzo cosa togliere e cosa tenere: la cartella intera (con la possibilità di
-mettere da parte world e profilo in `~/Studify-dati-<data>`), oppure il gioco compilato, i world e il profilo separatamente.
-Dei programmi esterni propone di togliere solo quelli installati da Studify, che l'installer annota in `.installati`:
-ciò che c'era già non viene mai toccato. Prima di eseguire riepiloga e chiede conferma.
+L'aggiornamento controlla su GitHub se c'è una versione nuova, la scarica e rilancia l'installer; i tuoi dati (`worlds/`, `quick/`, `save/`) non vengono toccati. La disinstallazione chiede pezzo per pezzo cosa togliere e cosa tenere, e dei programmi esterni propone solo quelli installati da Studify.
 
 A mano, con compilatore e CMake già presenti:
 
@@ -66,70 +35,63 @@ cmake --build build --config Release
 ctest --test-dir build -C Release
 ```
 
-`-DSTUDIFY_SYSTEM_DEPS=ON` usa raylib e nlohmann/json già installati invece di scaricarli. PDFium arriva sempre
-precompilato (versione fissata in `CMakeLists.txt`) e la sua libreria viene copiata accanto all'eseguibile.
+`-DSTUDIFY_SYSTEM_DEPS=ON` usa raylib e nlohmann/json già installati. PDFium arriva sempre precompilato, a versione fissa. Una CI su GitHub (`.github/workflows/build.yml`) compila e testa sui tre sistemi a ogni push.
 
 ## Dati
 
 | Percorso | Contenuto |
 |---|---|
-| `worlds/<nome>/world.json` | Il world: esame, argomenti, mappa delle pagine |
-| `worlds/<nome>/progress.json` | Progresso e velocità personale (creato dall'app) |
-| `data/meta_shop.json` | Premi del supermarket, durata di partenza, fissa o minima |
-| `save/profile.json` | Score, token, cronometro totale, durate reali dei premi |
-| `save/run.json` | La run in corso |
-| `save/log.jsonl` | Ogni evento con timestamp: il dataset per tarare l'inflazione |
+| `data/items.json`, `data/events.json`, `data/meta_shop.json` | Item, eventi, premi del supermarket |
+| `data/demiurge/*.md`, `schemas.json` | I prompt del Demiurgo e gli schemi delle sue risposte |
+| `worlds/<nome>/world.json` | Il world: esame, argomenti, capacità, pagine, esercizi, libreria |
+| `worlds/<nome>/library/`, `items/`, `boss/`, `history/`, `demiurge/` | Materiale ordinato, trascrizioni, prova finale, storico, lavoro del Demiurgo |
+| `worlds/<nome>/progress.json` | Progresso e velocità personali |
+| `quick/<nome>/` | Le partite rapide, come i world |
+| `save/profile.json`, `run.json`, `room_ui.json`, `settings.json` | Profilo, run in corso, cosa si stava facendo nella stanza, impostazioni |
+| `save/log.jsonl` | Ogni evento con timestamp: alimenta l'inflazione e il tempo al platino |
 
-Tutti i tempi sono timestamp: chiudere l'app non ferma nulla. Una stanza aperta continua a scorrere,
-e al riavvio si applicano cuori persi e run scadute.
+Tutti i tempi sono timestamp: chiudere l'app non ferma nulla. Al riavvio l'assenza conta come un'uscita di emergenza e si riprende da dove si era.
 
-## Scrivere un world a mano
-
-Finché il Demiurgo non lo genera dai PDF con Claude Code, un world si scrive così:
-
-```json
-{
-  "name": "Analisi 2",
-  "exam": { "date": "2027-01-20", "cfu": 9, "target_grade": 27, "type": "scritto" },
-  "topics": [
-    { "id": "t1", "title": "Integrali doppi" },
-    { "id": "t2", "title": "Integrali tripli", "requires": ["t1"] }
-  ],
-  "page_ranges": [
-    { "source": "dispense.pdf", "from": 1,  "to": 40, "topic": "t1", "difficulty": 3, "est_minutes": 5 },
-    { "source": "dispense.pdf", "from": 41, "to": 90, "topic": "t2", "difficulty": 4, "est_minutes": 7 }
-  ]
-}
-```
-
-`page_ranges` raggruppa pagine con le stesse caratteristiche; in alternativa `pages` le elenca una per una
-(`source`, `page`, `topic`, `difficulty` 1-5, `est_minutes`). Le stime iniziali contano poco: l'app le corregge
-con i tuoi tempi reali, partendo da 3 stanze di calibrazione con tempo generoso.
-
-## Semplificazioni attuali
-
-Rispetto al design completo, in attesa delle tappe successive:
-
-- Il boss di fine piano usa i quesiti d'esame originali; il materiale AGGIUNTO si genera a mano, non tra una run e l'altra.
-- Il megatoken cade raramente dalle stanze (1%, 3% da quelle grandi).
-- Cleared room si attiva dopo il primo minuto.
+Un world si può anche scrivere a mano: `name`, `exam` (`date`, `cfu`, `target_grade`, `type`), `topics` (`id`, `title`, `requires`), `pages` (`source`, `page`, `topic`, `difficulty` 1-5, `est_minutes`) o `page_ranges` (`from`, `to`), `exercises` (`id`, `source`, `page`, `requires`, `difficulty`, `est_minutes`). Le stime contano poco: l'app le corregge con i tempi reali.
 
 ## Il Demiurgo da terminale
 
 ```sh
 ./build/studify_demiurge new <cartella_materiale> "Nome materia" [AAAA-MM-GG]
-./build/studify_demiurge run worlds/<nome>     # riprende un world interrotto
-./build/studify_demiurge boss worlds/<nome>    # scrive e compila la prova del Demiurgo
-./build/studify_demiurge boss worlds/<nome> lacune   # esercizi AGGIUNTI per le lacune
+./build/studify_demiurge quick <cartella_materiale> "Nome"
+./build/studify_demiurge run worlds/<nome>                 # riprende un world interrotto
+./build/studify_demiurge boss worlds/<nome> [enigmista|lacune]   # la prova finale, o esercizi per le lacune
+./build/studify_demiurge grade worlds/<nome> <foto o pdf>...     # corregge un elaborato
+./build/studify_demiurge test worlds/<nome> <argomento>          # una valutazione delle conoscenze
 ```
 
-Se il limite di utilizzo di Claude finisce, il Demiurgo aspetta l'ora di reset e riprende da solo.
 Ogni chiamata ai sub-agenti è registrata in `worlds/<nome>/demiurge/calls/` (prompt, risposta, errori).
 
-## Debug
+## Com'è organizzato il codice
 
-- `STUDIFY_SAVE_DIR=<dir>` usa un'altra cartella di salvataggio.
-- `STUDIFY_SHOT=<file.png>` salva uno screenshot dopo 2 secondi ed esce.
-- `STUDIFY_DEMO=clear|death|shop|worlds|settings|run|resetall|detail:<world>|edit:<world>|library:<world>` apre direttamente una schermata
-  (con `detail:`, `STUDIFY_FLOORS=1-4` apre la scelta dei piani).
-- `STUDIFY_ROOT=<dir>` indica la cartella del gioco se l'eseguibile è stato spostato.
+C++20, CMake, dipendenze scaricate da CMake a versione fissa: raylib (finestra, disegno, audio), nlohmann/json, MicroTeX (le formule), PDFium (i PDF). Tre eseguibili: `studify` (il gioco), `studify_demiurge` (il Demiurgo da terminale) e `test_core` (i test). Ogni file comincia con poche righe che dicono cosa contiene.
+
+| Cartella | Namespace | Cosa c'è |
+|---|---|---|
+| `src/core/` | `st` | Le regole di gioco, senza grafica: `run` (run, mappa, stanze, cuori, score, break, boss, sala giochi), `items` (item, contenitori, shop, diavolo), `events`, `profile` (score, token, svago), `inflation` (ritmo, tasso di cambio, tempo al platino), `settings`, `rng` |
+| `src/world/` | `st` | Il world e il progresso: `world` (caricamento, velocità personali, platino, scelta degli esercizi), `knowledge` (argomenti, valutazioni, padronanza, ripasso), `history` (lo storico) |
+| `src/save/` | `st` | Lettura e scrittura di profilo, run, progresso, impostazioni, log |
+| `src/ai/` | `st::ai`, `st::proc` | Claude Code: `agent` (una chiamata `claude -p`), `demiurge*` (la costruzione del world, fase per fase, e l'aggiornamento), `forge` (prova finale, correzione, lacune, grafici, trascrizioni 1:1, valutazioni), `process` (processi, finestre di sistema, TeX), `common` (file e prompt) |
+| `src/pdf/` | `st::pdf` | PDFium: pagine e PDF composti |
+| `src/ui/` | `ui`, `sapp` | L'interfaccia con raylib. `ui.*` i mattoni (testi, tasti, campi, pannelli); `math`, `rich_text`, `sheets` le formule, il testo con formule e i fogli; `pdf_view` il lettore di PDF; `audio`, `awake`, `platform`, `macos.mm` il sistema. `app_state.hpp` lo stato dell'app e le funzioni che le schermate si scambiano; `app.cpp` il main, i salvataggi e la run; le schermate in `screens_*.cpp` (menu, world, world_forms, run, room, exam, quiz, map, casino, knowledge, history, debug); `demo.cpp` gli hook per le prove |
+| `tests/` | | `test_core.cpp` (le regole, deterministiche dal seed) e `test_ai.cpp` (le parti del Demiurgo senza Claude). Si lanciano con `ctest` |
+| `tools/` | | `demiurge_cli.cpp` |
+
+Il filo di un frame: `main` in `app.cpp` aggiorna il core (`update`), fa avanzare i lavori in sottofondo e chiama `draw_frame`, che disegna la schermata corrente; ogni schermata è una funzione `draw_*` che legge e cambia `app`, chiama le regole del core e disegna con `ui::`. Le regole non sanno niente della grafica: tutto ciò che decide cuori, score, tempi e premi sta in `core` e `world`, ed è coperto dai test.
+
+## Prove e debug
+
+Variabili d'ambiente per provare l'app senza toccare i dati veri (`STUDIFY_ROOT=<cartella>` indica una copia della cartella del gioco, `STUDIFY_SAVE_DIR=<cartella>` un'altra cartella di salvataggio):
+
+- `STUDIFY_SHOT=<file.png>` salva uno screenshot dopo 2 secondi (`STUDIFY_SHOT_AT=<secondi>`) ed esce. Il percorso è relativo alla cartella di lavoro.
+- `STUDIFY_DEMO=<cosa>` apre direttamente una schermata o una situazione: `worlds`, `quick`, `new`, `settings`, `shop`, `clear`, `death`, `run`, `resetall`, `math`, `mathcheck`; `detail:<world>`, `edit:<world>`, `library:<world>`, `reset:<world>`, `history:<world>[:0-3]`, `final:<world>`, `debug:<world>`; `map:<world>` (anche `mapshop`, `maptreasure`, `mapbreak`, `mapevent`, `mapgamble`, `mapdevil`, `mapangel`, `maphard`).
+- Con `detail:` valgono `STUDIFY_FLOORS=1-4` (la scelta dei piani), `STUDIFY_TOPIC=<argomento>` (il suo pannello), `STUDIFY_PLACEMENT=<argomento>[:corretto]` (la valutazione delle conoscenze). Con `history:` `STUDIFY_REVEAL=<esercizio>` lo apre nella libreria. Con `run` `STUDIFY_THEORY=<argomento>[:full]` apre la teoria accanto agli esercizi.
+- Con `debug:<world>` `STUDIFY_DEBUG_TEST=<test>` avvia un test del menu di debug: `teoria`, `grande`, `tempo`, `vite`, `correzione`, `boss_tempo`, `boss_vite`, `boss_correzione`, `enigmista`, `enigmista_correzione`, `finale`, `finale_scadenza`, `consegna`, `consegna_da_solo`, `mappa`, `mappa_fine`, `shop`, `tesoro`, `tesoro_chiuso`, `segreta`, `giochi`, `diavolo`, `angel`, `break`, `clear`, `morte`. Con `consegna`: `STUDIFY_EXAM_TEX=<cartella>` scrive lì la prova finta come la riceve chi corregge, `STUDIFY_GRADE=<voto.json>` mostra una correzione già fatta, `STUDIFY_EXAM_APP=1` la prova nell'app; con `correzione`: `STUDIFY_OVERVIEW=1` la vista a colpo d'occhio, `STUDIFY_QSCROLL=<px>` lo scorrimento.
+- Con `map*:` `STUDIFY_CASINO=slot|slotwin|chicken|chickenhit|aviator|aviatorcrash|roulette|roulettebang|wheel|wheelspin|wheelmid` apre la sala giochi su quel minigioco.
+
+Su Linux senza schermo: `xvfb-run -a -s "-screen 0 1280x800x24" ./build/studify`.

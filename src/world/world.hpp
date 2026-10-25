@@ -1,4 +1,7 @@
 #pragma once
+// Il world (DESIGN.md §3): il materiale di un corso come lo ha indicizzato il Demiurgo (pagine, argomenti, capacità,
+// esercizi, libreria) e il progresso dello studente su di esso. world.cpp carica il world e misura le velocità
+// personali; knowledge.cpp è il modello delle conoscenze (argomenti studiati, padronanza, ripassi).
 #include <array>
 #include <map>
 #include <set>
@@ -32,7 +35,7 @@ struct ExercisePart {
     bool generated = false; // soluzione scritta dall'AI
 };
 
-// Esercizio o quesito d'esame indicizzato dal Demiurgo (usato dalle stanze di esercizi, tappa 6).
+// Esercizio o quesito d'esame indicizzato dal Demiurgo.
 struct Exercise {
     std::string id;
     std::string source;
@@ -41,7 +44,7 @@ struct Exercise {
     std::string label;
     std::string kind; // "esercizio" | "quesito_esame"
     std::string statement;
-    std::vector<std::string> requires_;
+    std::vector<std::string> requires_; // argomenti richiesti (il trattino: `requires` è una parola chiave in C++20)
     std::vector<std::string> capabilities;
     int difficulty = 3;
     double est_minutes = 10;
@@ -77,7 +80,7 @@ std::string library_label(const LibraryFile& f);
 struct Topic {
     std::string id;
     std::string title;
-    std::vector<std::string> requires_;
+    std::vector<std::string> requires_; // prerequisiti
 };
 
 struct Exam {
@@ -105,6 +108,7 @@ struct World {
     std::string resolve(const std::string& source) const;
 
     const Topic* topic(const std::string& id) const;
+    const Exercise* exercise(const std::string& id) const;
 };
 
 // Padronanza di una capacità (DESIGN.md §3.8): media mobile degli esiti, 0.5 finché non si sa niente.
@@ -182,9 +186,8 @@ struct WorldProgress {
 
 constexpr int kCalibrationRooms = 3;
 
-// Carica worlds/<dir>/world.json. Accetta sia "pages" sia "page_ranges" (comodo da scrivere a mano).
+// Carica <dir>/world.json. Accetta sia "pages" sia "page_ranges" (comodo da scrivere a mano).
 World load_world(const std::string& dir);
-std::vector<std::string> list_worlds(const std::string& worlds_root);
 
 // Velocità di lettura (minuti reali / minuti stimati) su un argomento: la velocità generale, cioè la media geometrica
 // dei rapporti delle ultime stanze con le più recenti che pesano di più, per un fattore dell'argomento (quanto ci si
@@ -270,9 +273,7 @@ void review_done(const World& w, WorldProgress& p, const std::string& topic);
 // Non resta niente da fare: teoria finita ed esercizi disponibili tutti giusti.
 bool world_exhausted(const World& w, const WorldProgress& p);
 
-// Progresso verso i due traguardi del world (DESIGN.md §3.7):
-// platino = Demiurgo sconfitto; Dead God = ogni singola cosa completata.
-// Progresso verso i due traguardi, con due barre distinte (DESIGN.md §3.7):
+// Progresso verso i due traguardi del world, con due barre distinte (DESIGN.md §3.7):
 // - platino: tutta la teoria e il set essenziale (scelto dal Demiurgo o dall'Enigmista), poi il boss finale;
 // - Dead God: ogni singola cosa in scope.
 struct Platinum {

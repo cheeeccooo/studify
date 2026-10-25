@@ -3,7 +3,9 @@
 
 #include <raylib.h>
 
-// Widget immediate-mode minimali sopra raylib.
+// I mattoni dell'interfaccia sopra raylib: colori, font, testo, cronometri, tasti, campi, ritagli, barre di
+// scorrimento, suggerimenti e le piccole forme (cuori, spunte, triangoli). Niente stato di gioco: le schermate (sapp)
+// compongono questi pezzi. Disegno immediato: ogni frame ridisegna tutto e un tasto "ritorna true" quando è cliccato.
 namespace ui {
 
 namespace col {
@@ -51,9 +53,10 @@ void text_right(const std::string& s, float rx, float y, float size, Color c, bo
 void clip_begin(int x, int y, int w, int h);
 void clip_end();
 bool mouse_in_clip();
-// Sospende il ritaglio e lo rimette (per disegnare fuori schermo, in una texture, a metà frame)
-void clip_suspend();
-void clip_resume();
+// Riquadro che scorre con la rotella: ritaglia il contenuto e, se non ci sta, disegna la barra sul bordo destro.
+// content_h è l'altezza del contenuto (di solito misurata al frame prima); tra begin ed end si disegna a y - scroll.
+void scroll_begin(Rectangle area, float& scroll, float content_h);
+void scroll_end(Rectangle area, float& scroll, float content_h);
 // I file dei font dell'interfaccia (regolare e grassetto)
 const std::string& font_file(bool bold);
 // Accorcia il testo con "..." finché sta nella larghezza
@@ -63,9 +66,10 @@ void panel(Rectangle r, Color c = col::panel);
 bool button(Rectangle r, const std::string& label, bool enabled = true, Color base = col::red, float size = 22);
 void progress_bar(Rectangle r, float t, Color fill, Color back = col::panel_hi);
 
-// fill: 0 vuoto, 1 mezzo, 2 pieno
-void heart(Vector2 center, float size, int fill);
+// I cuori della run, in mezzi cuori
 void hearts_row(float x, float y, float size, int halves, int max_halves);
+// Triangolo pieno, visibile qualunque sia l'ordine dei vertici (raylib scarta quelli orari)
+void triangle(Vector2 a, Vector2 b, Vector2 c, Color col);
 
 // Campo di testo: clic per attivarlo, digitazione, Backspace, incolla con Ctrl/Cmd+V.
 struct TextField {
@@ -114,5 +118,6 @@ std::string fmt_time(double seconds); // m:ss o h:mm:ss, secondi interi trascors
 // Un conto alla rovescia: secondi per eccesso, così scatta insieme al cronometro che cresce accanto
 std::string fmt_left(double seconds);
 std::string fmt_num(double v, int decimals = 0);
+std::string fmt_duration(double minutes); // "40 min", "1 h 20 min", "12 h": a passi di 5 e poi di 10 minuti
 
 } // namespace ui
