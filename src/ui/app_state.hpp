@@ -172,6 +172,7 @@ struct App {
     bool correction_full_told = false;
     std::map<std::string, bool> sol_source;   // esercizio#parte -> la fonte (pagine del PDF) aperta sotto lo svolgimento
     std::map<std::string, bool> sol_collapsed; // esercizio#parte (o domanda di una valutazione) -> la soluzione chiusa
+    bool sol_fold_all = true;                  // le soluzioni partono chiuse; APRI TUTTE / CHIUDI TUTTE lo cambia
     // Trascrizioni 1:1 delle soluzioni originali (world costruiti prima che le trascrizioni lo fossero): già lette, in
     // coda, in corso (una alla volta), non riuscite
     std::map<std::string, std::vector<ai::OriginalPart>> originals;
@@ -350,7 +351,11 @@ void set_fullscreen(bool on);
 void fullscreen_sync();
 // Ogni frame: i timer che scadono suonano una volta (fine dei reward pieni, della stima e del tempo per correggere)
 void timer_sounds(double now);
-void play_clear_sound(); // fine stanza: la fanfara, o per la sfida al Demiurgo il suono della vittoria o della sconfitta
+void play_clear_sound();
+// Lo stato chiuso/aperto della soluzione con questa chiave (una nuova parte come le altre: di default chiusa)
+bool* sol_fold(const std::string& key);
+// Il tasto APRI TUTTE / CHIUDI TUTTE per le soluzioni
+void fold_all_button(Rectangle r); // fine stanza: la fanfara, o per la sfida al Demiurgo il suono della vittoria o della sconfitta
 float draw_exam_solutions(float x, float y, float w); // prova finta del boss finale: le soluzioni nell'app
 std::pair<std::string, std::string> write_exam_tex(const std::string& dir); // prova finta: testo e soluzioni per chi corregge // boss finale senza prova scritta: i testi degli esercizi, ritorna l'altezza
 float draw_correction_timer(float x, float y, float w, double now); // tempo per correggere; ritorna l'altezza

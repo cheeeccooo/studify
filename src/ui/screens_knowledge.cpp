@@ -317,7 +317,7 @@ void draw_placement(double now) {
         }
         if (s.checked) {
             ui::SolutionOriginal fold; // la soluzione si chiude con un clic sulla testata
-            fold.collapsed = &app->sol_collapsed["valutazione#" + s.topic + "#" + std::to_string(i)];
+            fold.collapsed = sol_fold("valutazione#" + s.topic + "#" + std::to_string(i));
             y += ui::solution_sheet(ui::plain_math(q.solution), x + 24, y, w - 24, 18, "SOLUZIONE", q.vf ? int(q.answer) : -1, &fold) + 8;
             if (!q.vf && s.know[i] == 1) { // sotto la soluzione: azzeccata o no (solo per chi aveva detto "la so")
                 bool g = s.marks[i] == 1, b = s.marks[i] == 0;
@@ -349,6 +349,7 @@ void draw_placement(double now) {
         if (btn({W - 260, by, 220, 60}, "LASCIA STARE", true, col::panel_hi, 18)) go(Screen::WorldDetail);
         return;
     }
+    fold_all_button({W - 260, by, 220, 60}); // le soluzioni: tutte aperte o tutte chiuse
     int pending = int(std::count(s.marks.begin(), s.marks.end(), -1));
     int right = int(std::count(s.marks.begin(), s.marks.end(), 1));
     double pct = double(right) / double(n);

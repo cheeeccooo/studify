@@ -359,7 +359,7 @@ float draw_evaluation(const HistoryItem& it, float x, float y, float w) {
         }
         if (!it.pending) {
             ui::SolutionOriginal fold; // la soluzione si chiude con un clic sulla testata
-            fold.collapsed = &app->sol_collapsed["storico#" + it.path + "#" + std::to_string(i)];
+            fold.collapsed = sol_fold("storico#" + it.path + "#" + std::to_string(i));
             y += ui::solution_sheet(ui::plain_math(q[i].value("solution", "")), x + 24, y, w - 24, 17, "SOLUZIONE", vf ? int(truth) : -1, &fold) + 8;
         }
         y += 18;
@@ -646,9 +646,10 @@ void draw_history(double now) {
     float dx = det.x + 24, dw = det.width - 48 - 14;
     // Intestazione fissa: cosa è, e il tasto per toglierlo (con conferma)
     std::string head = h.tab == 0 ? topic_name(it.group) : it.title;
-    ui::rich_text(head, dx, det.y + 16, dw - 260, 20, col::gold, 1);
+    ui::rich_text(head, dx, det.y + 16, dw - 450, 20, col::gold, 1); // a destra: APRI TUTTE ed ELIMINA
     ui::text(h.tab == 0 ? it.title + ", " + it.subtitle : it.subtitle, dx, det.y + 46, 15, col::dim);
     if (per_ex) { // un esercizio del world: niente da eliminare
+        fold_all_button({det.x + det.width - 190, det.y + 16, 170, 42});
         DrawLineEx({det.x + 12, det.y + 78}, {det.x + det.width - 12, det.y + 78}, 1, col::line);
         Rectangle body{det.x, det.y + 80, det.width, det.height - 82};
         if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), body)) h.detail_scroll -= GetMouseWheelMove() * 60;
@@ -675,6 +676,7 @@ void draw_history(double now) {
         h.confirm_until = now + 4;
     }
     if (confirming) ui::text_right("toglie la scheda; progressi e tempo studiato restano", del.x + del.width, del.y + 48, 13, col::red);
+    if (!it.pending) fold_all_button({del.x - 180, del.y, 170, 42}); // le soluzioni: tutte aperte o tutte chiuse
     DrawLineEx({det.x + 12, det.y + 78}, {det.x + det.width - 12, det.y + 78}, 1, col::line);
 
     Rectangle body{det.x, det.y + 80, det.width, det.height - 82};

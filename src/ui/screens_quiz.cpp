@@ -514,7 +514,7 @@ void pump_originals() {
 
 ui::SolutionOriginal solution_original(const Exercise& e, size_t part) {
     ui::SolutionOriginal o;
-    o.collapsed = &app->sol_collapsed[e.id + "#" + std::to_string(part)]; // la soluzione si chiude con un clic sulla testata
+    o.collapsed = sol_fold(e.id + "#" + std::to_string(part)); // la soluzione si chiude con un clic sulla testata
     // Soluzione scritta dall'AI: un esercizio AGGIUNTO o plasmato dall'Enigmista, o una parte senza soluzione nel materiale
     o.generated = e.crafted || e.generated || (part < e.parts.size() && e.parts[part].generated);
     if (o.generated || !solution_source(e, &o.pdf, &o.first, &o.last)) {
@@ -709,6 +709,16 @@ std::pair<std::string, std::string> write_exam_tex(const std::string& dir) {
     return {a, b};
 }
 
+bool* sol_fold(const std::string& key) { return &app->sol_collapsed.try_emplace(key, app->sol_fold_all).first->second; }
+
+void fold_all_button(Rectangle r) {
+    bool closed = app->sol_fold_all;
+    if (btn(r, closed ? "APRI TUTTE" : "CHIUDI TUTTE", true, col::panel_hi, 15)) {
+        app->sol_fold_all = !closed;
+        for (auto& [k, v] : app->sol_collapsed) v = app->sol_fold_all;
+    }
+}
+
 // Le soluzioni della prova finta, nell'app: per ogni esercizio le domande e sotto le soluzioni. Ritorna l'altezza
 float draw_exam_solutions(float x, float y, float w) {
     const Room& room = app->game.run.room;
@@ -884,6 +894,7 @@ void draw_quiz_correction(double now) {
         if (q.overview) {
             draw_answers_overview(q, area);
         } else {
+            fold_all_button({area.x + 260, area.y - 46, 170, 38});
             draw_nav(q, area);
             if (const Exercise* e = find_ex(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
         }
