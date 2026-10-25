@@ -1680,6 +1680,32 @@ static void test_leave_unstarted_run() {
 }
 
 // Lo storico: le schede si leggono dalla più recente, e togliendone una se ne vanno anche gli allegati
+// La run si salva e si rilegge uguale: mappa, nodo, stanza, cronometri
+static void test_run_roundtrip() {
+    Fixture f;
+    start_run(f.g, 777, 0, f.t, false, nullptr, 2);
+    CHECK(f.enter());
+    f.tick(90);
+    f.g.run.coins = 23;
+    f.g.run.items = {"mappa"};
+    std::string path = temp_path("studify-test-run.json");
+    save_run(path, f.g.run);
+    auto back = load_run(path);
+    std::remove(path.c_str());
+    CHECK(back.has_value());
+    if (!back) return;
+    const Run& a = f.g.run;
+    const Run& b = *back;
+    CHECK(b.seed == a.seed && b.floors.size() == a.floors.size() && b.floor == a.floor && b.node == a.node && b.node_done == a.node_done);
+    CHECK(b.floors[0].size() == a.floors[0].size());
+    for (size_t i = 0; i < a.floors[0].size(); ++i)
+        CHECK(b.floors[0][i].type == a.floors[0][i].type && b.floors[0][i].next == a.floors[0][i].next && b.floors[0][i].layer == a.floors[0][i].layer);
+    CHECK(b.phase == a.phase && b.in_room == a.in_room && b.coins == 23 && b.items == a.items);
+    CHECK(b.room.kind == a.room.kind && b.room.from_page == a.room.from_page && b.room.to_page == a.room.to_page);
+    CHECK(near(b.room.hidden_seconds, a.room.hidden_seconds) && near(b.room.clock.elapsed(f.t), a.room.clock.elapsed(f.t)));
+    CHECK(b.hearts == a.hearts && b.max_hearts == a.max_hearts);
+}
+
 static void test_history_roundtrip() {
     std::string dir = temp_path("studify-test-history");
     std::filesystem::remove_all(dir);
@@ -1996,6 +2022,7 @@ int main() {
     test_evaluation_badges();
     test_progress_roundtrip();
     test_transcription_blocks_paths();
+    test_run_roundtrip();
     test_history_roundtrip();
     test_leave_unstarted_run();
     test_room_rate_weight();

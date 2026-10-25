@@ -220,29 +220,13 @@ void start_figure(const Exercise& e) {
 
 // Durante la stanza, sotto la domanda: VERO/FALSO, oppure LA SO / NON LA SO e l'appunto. Ritorna l'altezza
 float draw_part_answer(QuizState& q, const Exercise& e, size_t i, float x, float y, float w) {
-    float y0 = y;
     if (e.parts[i].vf) {
         int& v = q.vf[e.id][i];
         if (btn({x, y, 130, 40}, "VERO", true, v == 1 ? col::gold : col::panel_hi, 18)) v = 1;
         if (btn({x + 140, y, 130, 40}, "FALSO", true, v == 0 ? col::gold : col::panel_hi, 18)) v = 0;
-        return y + 54 - y0;
+        return 54;
     }
-    // Svolta sul quaderno: qui si dice se la si sa, e volendo si lascia un appunto
-    ui::TextField& f = q.open[e.id][i];
-    int& k = q.know[e.id][i];
-    int& note = q.note_on[e.id][i];
-    // Larghi 150/170/200, o in proporzione se il pannello è stretto (teoria aperta accanto)
-    float k1 = std::min(150.f, w * 0.27f), k2 = std::min(170.f, w * 0.31f), k3 = std::min(200.f, w * 0.36f);
-    float fs = k3 < 180 ? 14.f : 16.f;
-    if (btn({x, y, k1, 40}, "LA SO", true, k == 1 ? col::ok : col::panel_hi, fs + 1)) k = k == 1 ? -1 : 1;
-    if (btn({x + k1 + 10, y, k2, 40}, "NON LA SO", true, k == 0 ? col::bad : col::panel_hi, fs + 1)) k = k == 0 ? -1 : 0;
-    if (btn({x + k1 + k2 + 20, y, k3, 40}, note ? "TOGLI NOTA" : "AGGIUNGI NOTA", true, note ? col::blue : col::panel_hi, fs)) {
-        note = !note;
-        if (!note) f.text.clear();
-    }
-    y += 50;
-    if (note) y += ui::text_area({x, y, w, 54}, f, "Nota: risultato, idea, dubbio...", 16) + 12;
-    return y - y0;
+    return draw_know_row(x, y, w, q.know[e.id][i], q.note_on[e.id][i], q.open[e.id][i]);
 }
 
 // In autocorrezione, sotto la domanda: la risposta data (non nella sfida al Demiurgo, che si svolge su carta), la
@@ -267,17 +251,8 @@ float draw_part_correction(QuizState& q, const Exercise& e, size_t i, float x, f
     y += ui::solution_sheet(block(solutions_tex(e), p.s), sx, y, w - 24, 18, "SOLUZIONE" + std::string(p.generated ? "  ·  scritta dall'AI" : ""),
                             p.vf ? int(p.answer) : -1, &orig) +
          12;
-    if (final || (!p.vf && q.know[e.id][i] == 1)) {
-        int& s = q.self[e.id][i];
-        ui::text(final ? "Com'è andata?" : "Azzeccata?", sx, y + 10, 18, col::text, true);
-        if (btn({sx + 150, y, 190, 40}, final ? "GIUSTA" : "L'HO AZZECCATA", true, s == 1 ? col::ok : col::panel_hi, 16)) s = 1;
-        if (btn({sx + 350, y, 190, 40}, final ? "HO SBAGLIATO" : "NON AZZECCATA", true, s == 0 ? col::bad : col::panel_hi, 16)) s = 0;
-        y += 54;
-    } else if (!p.vf) { // "non la so" o niente: sbagliata, non c'è niente da autocorreggere
-        ui::text(q.know[e.id][i] == 0 ? "Hai detto \"non la so\": conta come sbagliata" : "Nessuna risposta: conta come sbagliata", sx, y + 8, 17,
-                 col::orange, true);
-        y += 40;
-    }
+    if (final || (!p.vf && q.know[e.id][i] == 1)) y += draw_self_check_row(sx, y, q.self[e.id][i], final);
+    else if (!p.vf) y += draw_unanswered_note(sx, y, q.know[e.id][i]);
     return y - y0;
 }
 
@@ -631,6 +606,32 @@ void draw_theory_side(Rectangle r) {
     ui::clip_end();
     if (btn(go_first, "< INIZIO", true, col::green, 14)) ui::pdf_goto(app->theory_view, first - 1);
     if (btn(go_last, "FINE >", true, col::gold, 14)) ui::pdf_goto(app->theory_view, last - 1);
+}
+
+float draw_know_row(float x, float y, float w, int& know, int& note_on, ui::TextField& note) {
+    float k1 = std::min(150.f, w * 0.27f), k2 = std::min(170.f, w * 0.31f), k3 = std::min(200.f, w * 0.36f);
+    float fs = k3 < 180 ? 14.f : 16.f;
+    if (btn({x, y, k1, 40}, "LA SO", true, know == 1 ? col::ok : col::panel_hi, fs + 1)) know = know == 1 ? -1 : 1;
+    if (btn({x + k1 + 10, y, k2, 40}, "NON LA SO", true, know == 0 ? col::bad : col::panel_hi, fs + 1)) know = know == 0 ? -1 : 0;
+    if (btn({x + k1 + k2 + 20, y, k3, 40}, note_on ? "TOGLI NOTA" : "AGGIUNGI NOTA", true, note_on ? col::blue : col::panel_hi, fs)) {
+        note_on = !note_on;
+        if (!note_on) note.text.clear();
+    }
+    float h = 50;
+    if (note_on) h += ui::text_area({x, y + h, w, 54}, note, "Nota: risultato, idea, dubbio...", 16) + 12;
+    return h;
+}
+
+float draw_self_check_row(float x, float y, int& self, bool final) {
+    ui::text(final ? "Com'è andata?" : "Azzeccata?", x, y + 10, 18, col::text, true);
+    if (btn({x + 150, y, 190, 40}, final ? "GIUSTA" : "L'HO AZZECCATA", true, self == 1 ? col::ok : col::panel_hi, 16)) self = 1;
+    if (btn({x + 350, y, 190, 40}, final ? "HO SBAGLIATO" : "NON AZZECCATA", true, self == 0 ? col::bad : col::panel_hi, 16)) self = 0;
+    return 54;
+}
+
+float draw_unanswered_note(float x, float y, int know) {
+    ui::text(know == 0 ? "Hai detto \"non la so\": conta come sbagliata" : "Nessuna risposta: conta come sbagliata", x, y + 8, 17, col::orange, true);
+    return 40;
 }
 
 void quiz_on_submitted() {
