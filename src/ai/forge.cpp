@@ -309,6 +309,88 @@ void BossForge::run() {
     st_.running = false;
 }
 
+namespace {
+
+std::string capability_text(const World& w, const std::string& cap) {
+    for (const auto& c : w.capabilities)
+        if (c.id == cap) return c.text;
+    return cap;
+}
+
+// Le lacune da colmare, per il prompt (al più 6): le capacità in focus (quelle che lo studente sbaglia, o degli argomenti
+// appena studiati senza esercizi), oppure quelle segnalate dal Demiurgo in verifica non ancora colmate da due lotti
+std::string gaps_list(const World& w, const json& wj, const std::vector<std::string>& focus, bool focus_new, int* n_gaps) {
+    std::map<std::string, int> covered;
+    for (const auto& e : w.exercises)
+        if (e.generated)
+            for (const auto& c : e.capabilities) covered[c]++;
+    std::string gaps;
+    *n_gaps = 0;
+    for (const auto& cap : focus) {
+        if (*n_gaps >= 6) break;
+        gaps += "- `" + cap + "` " + capability_text(w, cap) +
+                (focus_new ? "\n  Problema: lo studente ha appena studiato questo argomento, ma nel materiale non c'è nessun esercizio "
+                             "che possa fare adesso (quelli che ci sono richiedono argomenti che non ha ancora studiato).\n"
+                             "  Proposta: esercizi su questo argomento, dal più guidato al più completo, che usino solo gli "
+                             "argomenti già studiati.\n"
+                 : w.quick ? "\n  Problema: lo studente sbaglia gli esercizi su questa capacità e non ne restano di nuovi.\n"
+                             "  Proposta: esercizi su questo materiale, dal più guidato al più completo.\n"
+                           : "\n  Problema: lo studente sbaglia gli esercizi su questa capacità, che esce spesso all'esame, e non ne "
+                             "restano di nuovi.\n  Proposta: esercizi in stile esame del professore, dal più guidato al più completo.\n");
+        (*n_gaps)++;
+    }
+    for (const auto& g : focus.empty() ? wj.value("gaps", json::array()) : json::array()) {
+        std::string cap = g.value("capability", "");
+        if (covered[cap] >= 2 || *n_gaps >= 6) continue;
+        gaps += "- `" + cap + "` " + capability_text(w, cap) + "\n  Problema: " + g.value("problem", "") + "\n  Proposta: " +
+                g.value("proposal", "") + "\n";
+        (*n_gaps)++;
+    }
+    return gaps;
+}
+
+// Gli esercizi scritti da Claude come voci del world: ognuno è un blocco di testo e uno di soluzione in
+// generated/<name>.tex e <name>_soluzioni.tex (qblocks, sblocks), che l'app disegna con le formule come le trascrizioni
+json generated_exercises(const json& ex, const World& w, const std::vector<std::string>& allowed, int batch, const std::string& name,
+                         std::vector<std::string>& qblocks, std::vector<std::string>& sblocks) {
+    std::set<std::string> topic_ids, cap_ids;
+    for (const auto& t : w.topics) topic_ids.insert(t.id);
+    for (const auto& c : w.capabilities) cap_ids.insert(c.id);
+    json added = json::array();
+    for (size_t i = 0; i < ex.size(); ++i) {
+        std::string text = ex[i].value("statement_tex", std::string()), sol = ex[i].value("solution_tex", std::string());
+        if (text.empty()) continue;
+        json req = json::array(), cps = json::array();
+        for (const auto& t : ex[i].value("topics", json::array()))
+            if (t.is_string() && topic_ids.count(t.get<std::string>()) &&
+                (allowed.empty() || std::find(allowed.begin(), allowed.end(), t.get<std::string>()) != allowed.end()))
+                req.push_back(t);
+        for (const auto& c : ex[i].value("capabilities", json::array()))
+            if (c.is_string() && cap_ids.count(c.get<std::string>())) cps.push_back(c);
+        json part = {{"type", "open"}, {"answer", false}, {"q", int(qblocks.size())}, {"s", int(sblocks.size())}, {"generated", true}};
+        qblocks.push_back(text);
+        sblocks.push_back(sol); // che sia scritta dall'AI lo dice l'intestazione della soluzione
+        added.push_back({{"id", "g" + std::to_string(batch) + "_" + std::to_string(i + 1)},
+                         {"source", "generated/" + name + ".tex"},
+                         {"page", 0},
+                         {"label", "AGGIUNTO: " + ex[i].value("label", std::string("esercizio"))},
+                         {"kind", "esercizio"},
+                         {"statement", ex[i].value("label", std::string())},
+                         {"requires", req},
+                         {"capabilities", cps},
+                         {"difficulty", std::clamp(ex[i].value("difficulty", 3), 1, 5)},
+                         {"est_minutes", ex[i].value("est_minutes", 15.0)},
+                         {"generated", true},
+                         {"ui", {{"intro", -1},
+                                 {"tex", "generated/" + name + ".tex"},
+                                 {"solutions_tex", "generated/" + name + "_soluzioni.tex"},
+                                 {"parts", json::array({part})}}}});
+    }
+    return added;
+}
+
+} // namespace
+
 void BossForge::run_gaps() {
     try {
         fs::create_directories(dir_);
@@ -317,40 +399,8 @@ void BossForge::run_gaps() {
         World w = load_world(world_dir_);
         auto schemas = load_schemas(root_);
 
-        // Lacune: quelle segnalate dal Demiurgo, senza quelle già colmate da lotti precedenti
-        std::map<std::string, int> covered;
-        for (const auto& e : w.exercises)
-            if (e.generated)
-                for (const auto& c : e.capabilities) covered[c]++;
-        std::string gaps;
         int n_gaps = 0;
-        // Lacune dello studente: capacità d'esame che sbaglia e su cui non restano esercizi
-        for (const auto& cap : focus_) {
-            if (n_gaps >= 6) break;
-            std::string text = cap;
-            for (const auto& c : w.capabilities)
-                if (c.id == cap) text = c.text;
-            gaps += "- `" + cap + "` " + text +
-                    (focus_new_ ? "\n  Problema: lo studente ha appena studiato questo argomento, ma nel materiale non c'è nessun esercizio "
-                                  "che possa fare adesso (quelli che ci sono richiedono argomenti che non ha ancora studiato).\n"
-                                  "  Proposta: esercizi su questo argomento, dal più guidato al più completo, che usino solo gli "
-                                  "argomenti già studiati.\n"
-                     : w.quick ? "\n  Problema: lo studente sbaglia gli esercizi su questa capacità e non ne restano di nuovi.\n"
-                               "  Proposta: esercizi su questo materiale, dal più guidato al più completo.\n"
-                             : "\n  Problema: lo studente sbaglia gli esercizi su questa capacità, che esce spesso all'esame, e non ne "
-                               "restano di nuovi.\n  Proposta: esercizi in stile esame del professore, dal più guidato al più completo.\n");
-            n_gaps++;
-        }
-        for (const auto& g : focus_.empty() ? wj.value("gaps", json::array()) : json::array()) {
-            std::string cap = g.value("capability", "");
-            if (covered[cap] >= 2 || n_gaps >= 6) continue;
-            std::string text = cap;
-            for (const auto& c : w.capabilities)
-                if (c.id == cap) text = c.text;
-            gaps += "- `" + cap + "` " + text + "\n  Problema: " + g.value("problem", "") + "\n  Proposta: " +
-                    g.value("proposal", "") + "\n";
-            n_gaps++;
-        }
+        std::string gaps = gaps_list(w, wj, focus_, focus_new_, &n_gaps);
         if (n_gaps == 0) {
             fail("Nessuna lacuna da colmare: il materiale copre già tutte le capacità");
             return;
@@ -404,41 +454,8 @@ void BossForge::run_gaps() {
         }
         // Ogni esercizio è un blocco di testo e uno di soluzione in generated/lotto_N.tex e lotto_N_soluzioni.tex: l'app
         // li disegna con le formule, come le trascrizioni. Non si compila niente.
-        json ex = out->value("exercises", json::array());
         std::vector<std::string> qblocks, sblocks;
-        std::set<std::string> topic_ids, cap_ids;
-        for (const auto& t : w.topics) topic_ids.insert(t.id);
-        for (const auto& c : w.capabilities) cap_ids.insert(c.id);
-        json added = json::array();
-        for (size_t i = 0; i < ex.size(); ++i) {
-            std::string text = ex[i].value("statement_tex", std::string()), sol = ex[i].value("solution_tex", std::string());
-            if (text.empty()) continue;
-            json req = json::array(), cps = json::array();
-            for (const auto& t : ex[i].value("topics", json::array()))
-                if (t.is_string() && topic_ids.count(t.get<std::string>()) &&
-                    (allowed_.empty() || std::find(allowed_.begin(), allowed_.end(), t.get<std::string>()) != allowed_.end()))
-                    req.push_back(t);
-            for (const auto& c : ex[i].value("capabilities", json::array()))
-                if (c.is_string() && cap_ids.count(c.get<std::string>())) cps.push_back(c);
-            json part = {{"type", "open"}, {"answer", false}, {"q", int(qblocks.size())}, {"s", int(sblocks.size())}, {"generated", true}};
-            qblocks.push_back(text);
-            sblocks.push_back(sol); // che sia scritta dall'AI lo dice l'intestazione della soluzione
-            added.push_back({{"id", "g" + std::to_string(batch) + "_" + std::to_string(i + 1)},
-                             {"source", "generated/" + name + ".tex"},
-                             {"page", 0},
-                             {"label", "AGGIUNTO: " + ex[i].value("label", std::string("esercizio"))},
-                             {"kind", "esercizio"},
-                             {"statement", ex[i].value("label", std::string())},
-                             {"requires", req},
-                             {"capabilities", cps},
-                             {"difficulty", std::clamp(ex[i].value("difficulty", 3), 1, 5)},
-                             {"est_minutes", ex[i].value("est_minutes", 15.0)},
-                             {"generated", true},
-                             {"ui", {{"intro", -1},
-                                     {"tex", "generated/" + name + ".tex"},
-                                     {"solutions_tex", "generated/" + sname + ".tex"},
-                                     {"parts", json::array({part})}}}});
-        }
+        json added = generated_exercises(out->value("exercises", json::array()), w, allowed_, batch, name, qblocks, sblocks);
         if (added.empty()) {
             fail("Claude non ha prodotto esercizi");
             return;

@@ -443,5 +443,12 @@ bool* sol_fold(const std::string& key);
 void fold_all_button(Rectangle r); // APRI TUTTE / CHIUDI TUTTE
 // Alla consegna: le aperte dette "non la so" (o senza risposta) sono sbagliate e non si cambiano; si riparte dal primo
 void quiz_on_submitted();
+// Sotto una domanda aperta (stanze e valutazioni), durante la prova: LA SO / NON LA SO (know -1, 0, 1) e l'appunto
+// (note_on 0/1, il testo in note). Tasti larghi 150/170/200, o in proporzione se lo spazio è stretto. Ritorna l'altezza
+float draw_know_row(float x, float y, float w, int& know, int& note_on, ui::TextField& note);
+// Sotto la soluzione di un'aperta detta "la so" (nella sfida al Demiurgo di ogni parte): azzeccata o no (self -1, 0, 1)
+float draw_self_check_row(float x, float y, int& self, bool final);
+// Sotto la soluzione di un'aperta senza "la so": conta come sbagliata, e si dice perché
+float draw_unanswered_note(float x, float y, int know);
 
 } // namespace sapp

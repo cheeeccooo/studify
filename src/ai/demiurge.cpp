@@ -294,6 +294,122 @@ void Demiurge::run() {
 
 // ------------------------------------------------------------------ fasi
 
+std::vector<std::pair<std::string, fs::path>> Demiurge::copy_photos(const std::vector<std::string>& images, const fs::path& pdir) {
+    fs::create_directories(pdir / "img");
+    std::vector<std::pair<std::string, fs::path>> imgs;
+    char id[32];
+    for (size_t i = 0; i < images.size(); ++i) {
+        std::snprintf(id, sizeof id, "p%03zu", i + 1);
+        fs::path src = images[i];
+        std::string ext = lower(src.extension().string());
+        fs::path dst = pdir / "img" / (std::string(id) + (ext == ".heic" ? ".jpg" : ext == ".jpeg" ? ".jpg" : ext));
+        std::error_code ec;
+        if (ext == ".heic") {
+            auto r = proc::run({"/usr/bin/sips", "-s", "format", "jpeg", src.string(), "--out", dst.string()}, "", "",
+                               (pdir / "sips.txt").string(), (pdir / "sips.txt").string(), &cancel_, 60);
+            if (!r.started || r.exit_code != 0 || !fs::exists(dst)) {
+                log("Foto saltata (HEIC non convertibile qui): " + src.filename().string());
+                continue;
+            }
+        } else {
+            fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+            if (ec) continue;
+        }
+        imgs.emplace_back(id, dst);
+    }
+    return imgs;
+}
+
+bool Demiurge::classify_photos(const std::vector<std::pair<std::string, fs::path>>& imgs, const fs::path& pdir, const std::string& prefix) {
+    constexpr size_t kBatch = 12;
+    int batches = int((imgs.size() + kBatch - 1) / kBatch);
+    set_phase(Phase::Survey, batches);
+    log("Foto: " + std::to_string(imgs.size()) + " da riconoscere");
+    std::vector<std::function<bool()>> jobs;
+    for (int bi = 0; bi < batches; ++bi) {
+        jobs.push_back([this, bi, &imgs, pdir, prefix] {
+            std::string list;
+            for (size_t i = size_t(bi) * kBatch; i < std::min(imgs.size(), size_t(bi + 1) * kBatch); ++i)
+                list += "- `" + imgs[i].first + "`: `" + imgs[i].second.string() + "`\n";
+            char tag[32];
+            std::snprintf(tag, sizeof tag, "foto_%02d", bi + 1);
+            bool ok = call(prefix + tag, "photos", "photos", vars({{"FILES", list}}), settings_.model_bulk,
+                           (pdir / "sort" / (std::string(tag) + ".json")).string());
+            progress();
+            return ok;
+        });
+    }
+    return parallel(jobs);
+}
+
+bool Demiurge::group_photos(const std::vector<std::pair<std::string, fs::path>>& imgs, const fs::path& pdir, json* groups) {
+    std::map<std::string, json> info;
+    for (const auto& e : fs::directory_iterator(pdir / "sort"))
+        if (auto j = read_json(e.path()))
+            for (const auto& im : j->value("images", json::array())) info[str(im, "id")] = im;
+    // Gruppi: stesso libro e stesso tipo, in ordine di pagina stampata
+    std::map<std::pair<std::string, std::string>, std::vector<std::pair<std::string, fs::path>>> by;
+    int unreadable = 0;
+    for (const auto& [pid, path] : imgs) {
+        json im = info.count(pid) ? info[pid] : json{{"kind", "altro"}, {"source", "Foto"}};
+        if (!im.value("readable", true)) unreadable++;
+        std::string kind = str(im, "kind");
+        if (kind == "riepilogo") kind = "formulario"; // si consultano insieme
+        by[{str(im, "source").empty() ? "Foto" : str(im, "source"), kind.empty() ? "altro" : kind}].emplace_back(pid, path);
+    }
+    auto page_of = [&](const std::string& pid) {
+        int p = info.count(pid) ? num(info[pid], "printed_page") : 0;
+        return p > 0 ? p : 1 << 20;
+    };
+    std::string pdflatex = find_tex("pdflatex");
+    if (pdflatex.empty()) {
+        fail("Per usare le foto serve TeX Live (pdflatex)");
+        return false;
+    }
+    *groups = json::array();
+    int g = 0;
+    for (auto& [key, list] : by) {
+        std::stable_sort(list.begin(), list.end(), [&](const auto& a, const auto& b) { return page_of(a.first) < page_of(b.first); });
+        char name[32];
+        std::snprintf(name, sizeof name, "gruppo_%02d", ++g);
+        std::string tex = "\\documentclass{article}\n\\usepackage[a4paper,margin=6mm]{geometry}\n\\usepackage{graphicx}\n"
+                          "\\pagestyle{empty}\n\\begin{document}\n\\centering\n";
+        for (const auto& [pid, path] : list) {
+            int o = exif_orientation(path);
+            int angle = o == 3 ? 180 : o == 6 ? -90 : o == 8 ? 90 : 0;
+            tex += "\\includegraphics[angle=" + std::to_string(angle) +
+                   ",width=\\textwidth,height=\\textheight,keepaspectratio]{img/" + path.filename().string() + "}\n\\newpage\n";
+        }
+        tex += "\\end{document}\n";
+        {
+            std::ofstream out(pdir / (std::string(name) + ".tex"));
+            out << tex;
+        }
+        auto r = proc::run({pdflatex, "-interaction=nonstopmode", "-halt-on-error", std::string(name) + ".tex"}, pdir.string(), "",
+                           (pdir / (std::string(name) + ".out.txt")).string(), (pdir / (std::string(name) + ".out.txt")).string(),
+                           &cancel_, 300);
+        fs::path pdf = pdir / (std::string(name) + ".pdf");
+        if (!r.started || r.exit_code != 0 || !fs::exists(pdf)) {
+            log("Foto: il gruppo \"" + key.first + "\" (" + key.second + ") non si compila");
+            continue;
+        }
+        // Un nome che dica alla ricognizione cosa contiene
+        std::string slug;
+        for (char c : key.first + "_" + key.second) {
+            unsigned char u = static_cast<unsigned char>(c);
+            slug += std::isalnum(u) ? char(std::tolower(u)) : '_';
+        }
+        fs::path named = pdir / (std::string(name) + "_" + slug.substr(0, 60) + ".pdf");
+        fs::rename(pdf, named);
+        json ids = json::array();
+        for (const auto& [pid, path] : list) ids.push_back(pid);
+        groups->push_back({{"pdf", named.string()}, {"source", key.first}, {"kind", key.second}, {"images", ids}});
+    }
+    log("Foto: " + std::to_string(groups->size()) + " documenti" +
+        (unreadable ? " (" + std::to_string(unreadable) + " foto poco leggibili)" : ""));
+    return true;
+}
+
 bool Demiurge::photos(std::vector<std::string>& paths, const fs::path& pdir, const std::string& prefix) {
     std::vector<std::string> images, others;
     for (const auto& p : paths) (is_image(p) ? images : others).push_back(p);
@@ -303,114 +419,9 @@ bool Demiurge::photos(std::vector<std::string>& paths, const fs::path& pdir, con
     if (auto saved = read_json(groups_path)) {
         groups = *saved;
     } else {
-        // Copie con nomi semplici; le HEIC dell'iPhone diventano JPEG (con sips, su macOS)
-        fs::create_directories(pdir / "img");
-        std::vector<std::pair<std::string, fs::path>> imgs; // id, copia
-        char id[32];
-        for (size_t i = 0; i < images.size(); ++i) {
-            std::snprintf(id, sizeof id, "p%03zu", i + 1);
-            fs::path src = images[i];
-            std::string ext = lower(src.extension().string());
-            fs::path dst = pdir / "img" / (std::string(id) + (ext == ".heic" ? ".jpg" : ext == ".jpeg" ? ".jpg" : ext));
-            std::error_code ec;
-            if (ext == ".heic") {
-                auto r = proc::run({"/usr/bin/sips", "-s", "format", "jpeg", src.string(), "--out", dst.string()}, "", "",
-                                   (pdir / "sips.txt").string(), (pdir / "sips.txt").string(), &cancel_, 60);
-                if (!r.started || r.exit_code != 0 || !fs::exists(dst)) {
-                    log("Foto saltata (HEIC non convertibile qui): " + src.filename().string());
-                    continue;
-                }
-            } else {
-                fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
-                if (ec) continue;
-            }
-            imgs.emplace_back(id, dst);
-        }
-        // Classificazione a lotti
-        constexpr size_t kBatch = 12;
-        int batches = int((imgs.size() + kBatch - 1) / kBatch);
-        set_phase(Phase::Survey, batches);
-        log("Foto: " + std::to_string(imgs.size()) + " da riconoscere");
-        std::vector<std::function<bool()>> jobs;
-        for (int bi = 0; bi < batches; ++bi) {
-            jobs.push_back([this, bi, &imgs, pdir, prefix] {
-                std::string list;
-                for (size_t i = size_t(bi) * kBatch; i < std::min(imgs.size(), size_t(bi + 1) * kBatch); ++i)
-                    list += "- `" + imgs[i].first + "`: `" + imgs[i].second.string() + "`\n";
-                char tag[32];
-                std::snprintf(tag, sizeof tag, "foto_%02d", bi + 1);
-                bool ok = call(prefix + tag, "photos", "photos", vars({{"FILES", list}}), settings_.model_bulk,
-                               (pdir / "sort" / (std::string(tag) + ".json")).string());
-                progress();
-                return ok;
-            });
-        }
-        if (!parallel(jobs)) return false;
-        std::map<std::string, json> info;
-        for (const auto& e : fs::directory_iterator(pdir / "sort"))
-            if (auto j = read_json(e.path()))
-                for (const auto& im : j->value("images", json::array())) info[str(im, "id")] = im;
-        // Gruppi: stesso libro e stesso tipo, in ordine di pagina stampata
-        std::map<std::pair<std::string, std::string>, std::vector<std::pair<std::string, fs::path>>> by;
-        int unreadable = 0;
-        for (const auto& [pid, path] : imgs) {
-            json im = info.count(pid) ? info[pid] : json{{"kind", "altro"}, {"source", "Foto"}};
-            if (!im.value("readable", true)) unreadable++;
-            std::string kind = str(im, "kind");
-            if (kind == "riepilogo") kind = "formulario"; // si consultano insieme
-            by[{str(im, "source").empty() ? "Foto" : str(im, "source"), kind.empty() ? "altro" : kind}].emplace_back(pid, path);
-        }
-        auto page_of = [&](const std::string& pid) {
-            int p = info.count(pid) ? num(info[pid], "printed_page") : 0;
-            return p > 0 ? p : 1 << 20;
-        };
-        std::string pdflatex = find_tex("pdflatex");
-        if (pdflatex.empty()) {
-            fail("Per usare le foto serve TeX Live (pdflatex)");
-            return false;
-        }
-        groups = json::array();
-        int g = 0;
-        for (auto& [key, list] : by) {
-            std::stable_sort(list.begin(), list.end(), [&](const auto& a, const auto& b) { return page_of(a.first) < page_of(b.first); });
-            char name[32];
-            std::snprintf(name, sizeof name, "gruppo_%02d", ++g);
-            std::string tex = "\\documentclass{article}\n\\usepackage[a4paper,margin=6mm]{geometry}\n\\usepackage{graphicx}\n"
-                              "\\pagestyle{empty}\n\\begin{document}\n\\centering\n";
-            for (const auto& [pid, path] : list) {
-                int o = exif_orientation(path);
-                int angle = o == 3 ? 180 : o == 6 ? -90 : o == 8 ? 90 : 0;
-                tex += "\\includegraphics[angle=" + std::to_string(angle) +
-                       ",width=\\textwidth,height=\\textheight,keepaspectratio]{img/" + path.filename().string() + "}\n\\newpage\n";
-            }
-            tex += "\\end{document}\n";
-            {
-                std::ofstream out(pdir / (std::string(name) + ".tex"));
-                out << tex;
-            }
-            auto r = proc::run({pdflatex, "-interaction=nonstopmode", "-halt-on-error", std::string(name) + ".tex"}, pdir.string(), "",
-                               (pdir / (std::string(name) + ".out.txt")).string(), (pdir / (std::string(name) + ".out.txt")).string(),
-                               &cancel_, 300);
-            fs::path pdf = pdir / (std::string(name) + ".pdf");
-            if (!r.started || r.exit_code != 0 || !fs::exists(pdf)) {
-                log("Foto: il gruppo \"" + key.first + "\" (" + key.second + ") non si compila");
-                continue;
-            }
-            // Un nome che dica alla ricognizione cosa contiene
-            std::string slug;
-            for (char c : key.first + "_" + key.second) {
-                unsigned char u = static_cast<unsigned char>(c);
-                slug += std::isalnum(u) ? char(std::tolower(u)) : '_';
-            }
-            fs::path named = pdir / (std::string(name) + "_" + slug.substr(0, 60) + ".pdf");
-            fs::rename(pdf, named);
-            json ids = json::array();
-            for (const auto& [pid, path] : list) ids.push_back(pid);
-            groups.push_back({{"pdf", named.string()}, {"source", key.first}, {"kind", key.second}, {"images", ids}});
-        }
+        auto imgs = copy_photos(images, pdir);
+        if (!classify_photos(imgs, pdir, prefix) || !group_photos(imgs, pdir, &groups)) return false;
         write_json(groups_path, groups);
-        log("Foto: " + std::to_string(groups.size()) + " documenti" +
-            (unreadable ? " (" + std::to_string(unreadable) + " foto poco leggibili)" : ""));
     }
     paths = others;
     for (const auto& gr : groups) paths.push_back(str(gr, "pdf"));
@@ -829,6 +840,68 @@ bool Demiurge::transcribe(const std::set<std::string>* only, const std::string& 
     return parallel(jobs);
 }
 
+namespace {
+
+// I blocchi nuovi della plasmatura: ogni file a sé, i libri di carta in blocchi più grandi, una sezione dopo l'altra
+void add_shape_units(json& units, const std::vector<json>& fresh, const std::string& prefix) {
+    char id[48];
+    for (size_t a = 0; a < fresh.size();) {
+        size_t b = a;
+        while (b < fresh.size() && str(fresh[b], "file") == str(fresh[a], "file")) ++b;
+        std::vector<std::pair<std::string, std::string>> keys;
+        for (size_t i = a; i < b; ++i) keys.emplace_back(str(fresh[i], "file"), str(fresh[i], "topic"));
+        for (const auto& group : shape_units(keys, fresh[a].value("paper", false) ? kShapePaperPages : kShapePages)) {
+            json pages = json::array();
+            for (int i : group) pages.push_back(fresh[a + size_t(i)]);
+            std::snprintf(id, sizeof id, "%su%03zu", prefix.c_str(), units.size() + 1);
+            units.push_back({{"id", id}, {"pages", pages}});
+        }
+        a = b;
+    }
+}
+
+// Le pagine del blocco u senza un esercizio che le copra, e in *caps_left le capacità delle sue pagine che nessun
+// esercizio allena (dalla stesura e dalla sua seconda passata, rivedute se ci sono)
+json shape_uncovered(const fs::path& sdir, const json& u, std::set<std::string>* caps_left) {
+    std::string uid = str(u, "id"), file = str(u["pages"][0], "file");
+    std::vector<std::pair<int, int>> spans;
+    std::set<std::string> trained;
+    for (const std::string& name : {uid, uid + "_mancanti"}) {
+        auto j = read_json(sdir / (name + "_rev.json"));
+        if (!j) j = read_json(sdir / (name + ".json"));
+        if (!j) continue;
+        for (const auto& x : j->value("exercises", json::array())) {
+            if (x.value("parts", json::array()).empty()) continue;
+            // Un esercizio su un altro file vale per tutto il blocco (come in load_crafted)
+            if (str(x, "file") != file) spans.push_back({0, 1 << 20});
+            else spans.push_back({num(x, "from"), std::max(num(x, "from"), num(x, "to"))});
+            for (const auto& c : x.value("capabilities", json::array()))
+                if (c.is_string()) trained.insert(c.get<std::string>());
+        }
+    }
+    json pages = json::array();
+    caps_left->clear();
+    for (const auto& p : u["pages"]) {
+        int n = num(p, "page");
+        bool covered = std::any_of(spans.begin(), spans.end(), [&](const auto& s) { return s.first <= n && n <= s.second; });
+        bool caps_ok = true;
+        for (const auto& c : p.value("capabilities", json::array()))
+            if (c.is_string() && !trained.count(c.get<std::string>())) caps_left->insert(c.get<std::string>()), caps_ok = false;
+        if (!covered || !caps_ok) pages.push_back(p);
+    }
+    return pages;
+}
+
+// "pagine 3, 4, cap_x" per il log
+std::string uncovered_text(const json& left, const std::set<std::string>& caps_left) {
+    std::string what;
+    for (const auto& p : left) what += (what.empty() ? "pagine " : ", ") + std::to_string(num(p, "page"));
+    for (const auto& c : caps_left) what += (what.empty() ? "" : ", ") + c;
+    return what;
+}
+
+} // namespace
+
 bool Demiurge::shape(const std::string& prefix) {
     if (!meta_.quick) return true;
     // La plasmatura è per la sola teoria: se il materiale ha esercizi in scope si usano quelli
@@ -844,21 +917,7 @@ bool Demiurge::shape(const std::string& prefix) {
     for (const auto& p : all)
         if (!shaped.count({str(p, "file"), num(p, "page")})) fresh.push_back(p);
     if (!fresh.empty()) {
-        char id[48];
-        // Ogni file a sé: i libri di carta in blocchi più grandi, una sezione dopo l'altra
-        for (size_t a = 0; a < fresh.size();) {
-            size_t b = a;
-            while (b < fresh.size() && str(fresh[b], "file") == str(fresh[a], "file")) ++b;
-            std::vector<std::pair<std::string, std::string>> keys;
-            for (size_t i = a; i < b; ++i) keys.emplace_back(str(fresh[i], "file"), str(fresh[i], "topic"));
-            for (const auto& group : shape_units(keys, fresh[a].value("paper", false) ? kShapePaperPages : kShapePages)) {
-                json pages = json::array();
-                for (int i : group) pages.push_back(fresh[a + size_t(i)]);
-                std::snprintf(id, sizeof id, "%su%03zu", prefix.c_str(), units.size() + 1);
-                units.push_back({{"id", id}, {"pages", pages}});
-            }
-            a = b;
-        }
+        add_shape_units(units, fresh, prefix);
         write_json(units_path, units);
     }
     if (units.empty()) return true;
@@ -947,36 +1006,6 @@ bool Demiurge::shape(const std::string& prefix) {
         if (!notes.empty()) log("Revisione " + name + ": " + clip(notes, 160));
         return true;
     };
-    // Le pagine del blocco senza un esercizio che le copra e le capacità delle sue pagine che nessun esercizio allena
-    auto uncovered = [&](const json& u, std::set<std::string>* caps_left) {
-        std::string uid = str(u, "id"), file = str(u["pages"][0], "file");
-        std::vector<std::pair<int, int>> spans;
-        std::set<std::string> trained;
-        for (const std::string& name : {uid, uid + "_mancanti"}) {
-            auto j = read_json(sdir / (name + "_rev.json"));
-            if (!j) j = read_json(sdir / (name + ".json"));
-            if (!j) continue;
-            for (const auto& x : j->value("exercises", json::array())) {
-                if (x.value("parts", json::array()).empty()) continue;
-                // Un esercizio su un altro file vale per tutto il blocco (come in load_crafted)
-                if (str(x, "file") != file) spans.push_back({0, 1 << 20});
-                else spans.push_back({num(x, "from"), std::max(num(x, "from"), num(x, "to"))});
-                for (const auto& c : x.value("capabilities", json::array()))
-                    if (c.is_string()) trained.insert(c.get<std::string>());
-            }
-        }
-        json pages = json::array();
-        caps_left->clear();
-        for (const auto& p : u["pages"]) {
-            int n = num(p, "page");
-            bool covered = std::any_of(spans.begin(), spans.end(), [&](const auto& s) { return s.first <= n && n <= s.second; });
-            bool caps_ok = true;
-            for (const auto& c : p.value("capabilities", json::array()))
-                if (c.is_string() && !trained.count(c.get<std::string>())) caps_left->insert(c.get<std::string>()), caps_ok = false;
-            if (!covered || !caps_ok) pages.push_back(p);
-        }
-        return pages;
-    };
     std::vector<std::function<bool()>> jobs;
     for (const auto& u : units) {
         jobs.push_back([&, u] {
@@ -985,23 +1014,17 @@ bool Demiurge::shape(const std::string& prefix) {
             if (!plasma(uid, unit_vars(u["pages"], ""), paper)) return false;
             // Una stesura può lasciare pagine o capacità scoperte senza errori: si plasma di nuovo solo quello, una volta
             std::set<std::string> caps_left;
-            json left = uncovered(u, &caps_left);
+            json left = shape_uncovered(sdir, u, &caps_left);
             if (left.empty()) return true;
-            std::string what;
-            for (const auto& p : left) what += (what.empty() ? "pagine " : ", ") + std::to_string(num(p, "page"));
-            for (const auto& c : caps_left) what += (what.empty() ? "" : ", ") + c;
-            log("plasma_" + uid + ": scoperte " + what + ", le rifaccio");
+            log("plasma_" + uid + ": scoperte " + uncovered_text(left, caps_left) + ", le rifaccio");
             std::string note = "\nNella prima stesura queste pagine sono rimaste scoperte" +
                                std::string(caps_left.empty() ? "" : " (capacità non allenate: ");
             for (auto it = caps_left.begin(); it != caps_left.end(); ++it) note += (it == caps_left.begin() ? "" : ", ") + *it;
             note += std::string(caps_left.empty() ? "" : ")") + ": scrivi esercizi solo su queste, senza ripetere quelli già fatti.\n";
             if (!plasma(uid + "_mancanti", unit_vars(left, note), paper)) return false;
-            left = uncovered(u, &caps_left);
+            left = shape_uncovered(sdir, u, &caps_left);
             if (left.empty()) return true;
-            what.clear();
-            for (const auto& p : left) what += (what.empty() ? "pagine " : ", ") + std::to_string(num(p, "page"));
-            for (const auto& c : caps_left) what += (what.empty() ? "" : ", ") + c;
-            log("ATTENZIONE: plasma_" + uid + ": restano scoperte " + what);
+            log("ATTENZIONE: plasma_" + uid + ": restano scoperte " + uncovered_text(left, caps_left));
             return true;
         });
     }
@@ -1157,58 +1180,53 @@ void Demiurge::write_items(json& exercises, const std::map<std::string, json>& t
     }
 }
 
-bool Demiurge::assemble() {
-    set_phase(Phase::Assemble, 1);
-    json inventory = *read_json(fs::path(dir_) / "inventory.json");
-    json plan = *read_json(fs::path(dir_) / "plan.json");
-    json prog = *read_json(fs::path(dir_) / "program.json");
-    json verify = read_json(fs::path(dir_) / "verify.json").value_or(json::object());
-    json items = read_json(fs::path(dir_) / "items.json").value_or(json::array());
-    std::map<std::string, json> inv;
-    for (const auto& f : inventory) inv[str(f, "id")] = f;
-    // Trascrizioni dei sub-agenti, per id
-    std::map<std::string, json> transcriptions;
-    if (fs::exists(fs::path(dir_) / "transcribe"))
-        for (const auto& e : fs::directory_iterator(fs::path(dir_) / "transcribe"))
-            if (auto j = read_json(e.path()))
-                for (const auto& t : j->value("items", json::array())) transcriptions[str(t, "id")] = t;
-    std::set<std::string> core;
-    for (const auto& c : verify.value("core", json::array()))
-        if (c.is_string()) core.insert(c.get<std::string>());
+namespace {
+
+// Ciò che i passi dell'assemblaggio si passano
+struct Assembly {
+    std::map<std::string, json> inventory;      // id -> file della ricognizione
+    std::map<std::string, json> transcriptions; // id -> trascrizione (dei sub-agenti, o plasmata)
+    std::set<std::string> core;                 // il set essenziale scelto in verifica
+    std::set<std::string> topic_ids;
+    std::map<std::string, std::string> lib_path; // id del file -> "library/..."
+    json library = json::array();
+    int copied = 0, excluded = 0;
+    std::vector<json> pages, exercises;
+    std::set<std::string> crafted_ids;
+};
+
+// Libreria: copia ordinata, gli originali restano dove sono. I file esclusi restano in elenco con il motivo
+void copy_library(Assembly& a, const json& plan, const json& items, const fs::path& lib_root, const std::string& work_dir,
+                  const WorldMeta& meta) {
     // File che contengono almeno un esercizio o una soluzione in scope
     std::set<std::string> referenced;
     for (const auto& x : items) {
         referenced.insert(str(x, "file"));
         if (!str(x, "solution_file").empty()) referenced.insert(str(x, "solution_file"));
     }
-
-    // Libreria: copia ordinata, gli originali restano dove sono.
-    fs::path lib_root = fs::path(world_dir_) / "library";
-    std::map<std::string, std::string> lib_path; // id -> "library/..."
     std::set<std::string> used;
-    json library = json::array();
-    int copied = 0, excluded = 0;
     for (const auto& p : plan.value("files", json::array())) {
         std::string id = str(p, "id");
-        if (!inv.count(id)) continue;
-        fs::path original = str(inv[id], "path");
+        if (!a.inventory.count(id)) continue;
+        const json& inv = a.inventory[id];
+        fs::path original = str(inv, "path");
         std::string reason = str(p, "exclude_reason");
         if (reason.empty() && !str(p, "duplicate_of").empty()) reason = "duplicato di " + str(p, "duplicate_of");
         std::string role = str(p, "role");
         if (reason.empty() && (role == "esercizi" || role == "esame" || role == "soluzioni") && !referenced.count(id))
-            reason = "fuori scope: nessun esercizio o quesito sugli argomenti " + std::string(meta_.quick ? "caricati" : "del corso");
+            reason = "fuori scope: nessun esercizio o quesito sugli argomenti " + std::string(meta.quick ? "caricati" : "del corso");
         json entry = {{"id", id},
-                      {"original", original.string().rfind(dir_, 0) == 0 ? "aggiunto/" + original.filename().string()
-                                                                         : fs::relative(original, meta_.material_dir).generic_string()},
-                      {"title", str(inv[id], "title")},
-                      {"label", str(inv[id], "label")},
-                      {"kind", str(inv[id], "kind")},
+                      {"original", original.string().rfind(work_dir, 0) == 0 ? "aggiunto/" + original.filename().string()
+                                                                             : fs::relative(original, meta.material_dir).generic_string()},
+                      {"title", str(inv, "title")},
+                      {"label", str(inv, "label")},
+                      {"kind", str(inv, "kind")},
                       {"role", str(p, "role")}};
         if (!reason.empty()) {
             entry["excluded"] = true;
             entry["reason"] = reason;
-            library.push_back(entry);
-            excluded++;
+            a.library.push_back(entry);
+            a.excluded++;
             continue;
         }
         std::string rel = sanitize_rel(str(p, "library_path"));
@@ -1222,122 +1240,174 @@ bool Demiurge::assemble() {
         fs::path dest = lib_root / unique;
         fs::create_directories(dest.parent_path());
         fs::copy_file(original, dest, fs::copy_options::overwrite_existing);
-        copied++;
-        lib_path[id] = "library/" + unique;
-        entry["path"] = lib_path[id];
-        library.push_back(entry);
+        a.copied++;
+        a.lib_path[id] = "library/" + unique;
+        entry["path"] = a.lib_path[id];
+        a.library.push_back(entry);
     }
+}
 
-    std::set<std::string> topic_ids;
-    for (const auto& t : prog.value("topics", json::array())) topic_ids.insert(str(t, "id"));
-    std::map<std::string, int> order;
-    int k = 0;
-    for (const auto& id : plan.value("theory_order", json::array()))
-        if (id.is_string()) order.emplace(id.get<std::string>(), k++);
+// Libri di carta: le loro pagine non si aprono nell'app, si leggono sul libro ("cartaceo:<titolo>"). Ritorna
+// id del file dell'indice -> titolo del libro
+std::map<std::string, std::string> paper_titles(Assembly& a, const json& plan, const std::string& work_dir) {
+    std::map<std::string, std::string> source_of_pdf;
+    if (auto groups = read_json(fs::path(work_dir) / "photos" / "groups.json"))
+        for (const auto& g : *groups) source_of_pdf[str(g, "pdf")] = str(g, "source");
+    std::map<std::string, std::string> title;
+    for (const auto& p : plan.value("files", json::array()))
+        if (str(p, "role") == "teoria_cartacea") {
+            std::string id = str(p, "id"), path = a.inventory.count(id) ? str(a.inventory[id], "path") : "";
+            title[id] = source_of_pdf.count(path) ? source_of_pdf[path] : str(a.inventory[id], "title");
+        }
+    return title;
+}
 
-    // Libri di carta: le loro pagine non si aprono nell'app, si leggono sul libro ("cartaceo:<titolo>")
-    std::map<std::string, std::string> paper_title; // id del file dell'indice -> titolo del libro
-    {
-        std::map<std::string, std::string> source_of_pdf;
-        if (auto groups = read_json(fs::path(dir_) / "photos" / "groups.json"))
-            for (const auto& g : *groups) source_of_pdf[str(g, "pdf")] = str(g, "source");
-        for (const auto& p : plan.value("files", json::array()))
-            if (str(p, "role") == "teoria_cartacea") {
-                std::string id = str(p, "id"), path = inv.count(id) ? str(inv[id], "path") : "";
-                paper_title[id] = source_of_pdf.count(path) ? source_of_pdf[path] : str(inv[id], "title");
-            }
-    }
-
-    // Pagine di teoria, nell'ordine di studio
-    std::vector<json> pages;
-    std::vector<json> exercises;
+// Le pagine di teoria dagli indici dei sub-agenti (ognuna con il suo file, che serve ai passi dopo)
+void collect_pages(Assembly& a, const json& plan, const std::string& work_dir) {
+    std::map<std::string, std::string> paper_title = paper_titles(a, plan, work_dir);
     std::set<std::pair<std::string, int>> seen;
-    for (const auto& e : fs::directory_iterator(fs::path(dir_) / "index")) {
+    for (const auto& e : fs::directory_iterator(fs::path(work_dir) / "index")) {
         auto j = read_json(e.path());
         if (!j) continue;
         for (const auto& p : j->value("pages", json::array())) {
             std::string file = str(p, "file");
-            if (!lib_path.count(file) || str(p, "kind") != "contenuto" || p.value("est_minutes", 0.0) <= 0) continue;
+            if (!a.lib_path.count(file) || str(p, "kind") != "contenuto" || p.value("est_minutes", 0.0) <= 0) continue;
             if (!seen.insert({file, num(p, "page")}).second) continue;
-            pages.push_back({{"file", file},
-                             {"source", paper_title.count(file) ? "cartaceo:" + paper_title[file] : lib_path[file]},
-                             {"page", num(p, "page")},
-                             {"topic", topic_ids.count(str(p, "topic")) ? str(p, "topic") : ""},
-                             {"difficulty", std::clamp(num(p, "difficulty"), 1, 5)},
-                             {"est_minutes", std::clamp(p.value("est_minutes", 5.0), 0.5, 30.0)},
-                             {"capabilities", p.value("capabilities", json::array())},
-                             {"summary", str(p, "summary")}});
+            a.pages.push_back({{"file", file},
+                               {"source", paper_title.count(file) ? "cartaceo:" + paper_title[file] : a.lib_path[file]},
+                               {"page", num(p, "page")},
+                               {"topic", a.topic_ids.count(str(p, "topic")) ? str(p, "topic") : ""},
+                               {"difficulty", std::clamp(num(p, "difficulty"), 1, 5)},
+                               {"est_minutes", std::clamp(p.value("est_minutes", 5.0), 0.5, 30.0)},
+                               {"capabilities", p.value("capabilities", json::array())},
+                               {"summary", str(p, "summary")}});
         }
     }
+}
+
+// Gli esercizi e i quesiti raccolti (items.json), con la soluzione se è nel materiale
+void collect_exercises(Assembly& a, const json& items) {
     for (const auto& x : items) {
-        {
-            std::string file = str(x, "file");
-            if (!lib_path.count(file)) continue;
-            json ex = {{"id", str(x, "id")},
-                       {"source", lib_path[file]},
-                       {"page", num(x, "page")},
-                       {"end_page", std::max(num(x, "page"), num(x, "end_page"))},
-                       {"label", str(x, "label")},
-                       {"kind", str(x, "kind")},
-                       {"statement", str(x, "statement")},
-                       {"requires", x.value("topics", json::array())},
-                       {"capabilities", x.value("capabilities", json::array())},
-                       {"difficulty", std::clamp(num(x, "difficulty"), 1, 5)},
-                       {"est_minutes", std::clamp(x.value("est_minutes", 10.0), 1.0, 120.0)}};
-            std::string sol = str(x, "solution_file");
-            if (lib_path.count(sol) && num(x, "solution_page") > 0)
-                ex["solution"] = {{"source", lib_path[sol]}, {"page", num(x, "solution_page")}, {"end_page", num(x, "solution_end_page")}};
-            ex["core"] = core.count(str(x, "id")) > 0;
-            exercises.push_back(ex);
-        }
+        std::string file = str(x, "file");
+        if (!a.lib_path.count(file)) continue;
+        json ex = {{"id", str(x, "id")},
+                   {"source", a.lib_path[file]},
+                   {"page", num(x, "page")},
+                   {"end_page", std::max(num(x, "page"), num(x, "end_page"))},
+                   {"label", str(x, "label")},
+                   {"kind", str(x, "kind")},
+                   {"statement", str(x, "statement")},
+                   {"requires", x.value("topics", json::array())},
+                   {"capabilities", x.value("capabilities", json::array())},
+                   {"difficulty", std::clamp(num(x, "difficulty"), 1, 5)},
+                   {"est_minutes", std::clamp(x.value("est_minutes", 10.0), 1.0, 120.0)}};
+        std::string sol = str(x, "solution_file");
+        if (a.lib_path.count(sol) && num(x, "solution_page") > 0)
+            ex["solution"] = {{"source", a.lib_path[sol]}, {"page", num(x, "solution_page")}, {"end_page", num(x, "solution_end_page")}};
+        ex["core"] = a.core.count(str(x, "id")) > 0;
+        a.exercises.push_back(ex);
     }
-    // Esercizi plasmati dall'Enigmista sulle pagine di teoria: contano come gli altri, e si fanno solo nell'app
-    std::set<std::string> crafted_ids;
-    for (const auto& x : load_crafted(dir_)) {
+}
+
+// Gli esercizi plasmati dall'Enigmista sulle pagine di teoria: contano come gli altri, e si fanno solo nell'app
+void collect_crafted(Assembly& a, const std::string& work_dir) {
+    for (const auto& x : load_crafted(work_dir)) {
         std::string file = str(x, "file"), id = str(x, "id");
-        if (!lib_path.count(file)) continue;
+        if (!a.lib_path.count(file)) continue;
         json req = json::array();
         for (const auto& t : x.value("topics", json::array()))
-            if (t.is_string() && topic_ids.count(t.get<std::string>())) req.push_back(t);
+            if (t.is_string() && a.topic_ids.count(t.get<std::string>())) req.push_back(t);
         // Senza argomenti validi uscirebbe prima della lettura: prende quelli delle sue pagine
         if (req.empty())
-            for (const auto& p : pages)
+            for (const auto& p : a.pages)
                 if (str(p, "file") == file && num(p, "page") >= num(x, "from") && num(p, "page") <= num(x, "to") &&
                     !str(p, "topic").empty() && std::find(req.begin(), req.end(), p["topic"]) == req.end())
                     req.push_back(p["topic"]);
-        exercises.push_back({{"id", id},
-                             {"source", lib_path[file]},
-                             {"page", num(x, "from")},
-                             {"end_page", num(x, "to")},
-                             {"label", str(x, "label")},
-                             {"kind", "esercizio"},
-                             {"statement", str(x, "label")},
-                             {"requires", req},
-                             {"capabilities", x.value("capabilities", json::array())},
-                             {"difficulty", std::clamp(num(x, "difficulty"), 1, 5)},
-                             {"est_minutes", std::clamp(x.value("est_minutes", 10.0), 1.0, 120.0)},
-                             {"crafted", true},
-                             {"core", core.count(id) > 0}});
+        a.exercises.push_back({{"id", id},
+                               {"source", a.lib_path[file]},
+                               {"page", num(x, "from")},
+                               {"end_page", num(x, "to")},
+                               {"label", str(x, "label")},
+                               {"kind", "esercizio"},
+                               {"statement", str(x, "label")},
+                               {"requires", req},
+                               {"capabilities", x.value("capabilities", json::array())},
+                               {"difficulty", std::clamp(num(x, "difficulty"), 1, 5)},
+                               {"est_minutes", std::clamp(x.value("est_minutes", 10.0), 1.0, 120.0)},
+                               {"crafted", true},
+                               {"core", a.core.count(id) > 0}});
         json parts = json::array();
         for (auto p : x.value("parts", json::array())) {
             p["solution_generated"] = false; // l'esercizio intero è dell'Enigmista: lo dice l'etichetta
             parts.push_back(p);
         }
-        transcriptions[id] = {{"intro_tex", str(x, "intro_tex")}, {"parts", parts}, {"figure", {{"has", false}}}};
-        crafted_ids.insert(id);
+        a.transcriptions[id] = {{"intro_tex", str(x, "intro_tex")}, {"parts", parts}, {"figure", {{"has", false}}}};
+        a.crafted_ids.insert(id);
     }
+}
+
+// Le pagine nell'ordine di studio: i file nell'ordine del piano, dentro per numero. Il file non serve più
+void order_pages(Assembly& a, const json& plan) {
+    std::map<std::string, int> order;
+    int k = 0;
+    for (const auto& id : plan.value("theory_order", json::array()))
+        if (id.is_string()) order.emplace(id.get<std::string>(), k++);
     auto rank = [&](const json& p) {
         auto it = order.find(str(p, "file"));
         return it == order.end() ? 1 << 20 : it->second;
     };
-    std::sort(pages.begin(), pages.end(), [&](const json& a, const json& b) {
-        return std::make_pair(rank(a), num(a, "page")) < std::make_pair(rank(b), num(b, "page"));
+    std::sort(a.pages.begin(), a.pages.end(), [&](const json& x, const json& y) {
+        return std::make_pair(rank(x), num(x, "page")) < std::make_pair(rank(y), num(y, "page"));
     });
-    for (auto& p : pages) p.erase("file");
+    for (auto& p : a.pages) p.erase("file");
+}
+
+// Il riepilogo leggibile accanto a world.json
+void write_world_readme(const fs::path& world_dir, const WorldMeta& meta, const json& library, const json& prog, const json& verify) {
+    std::ofstream md(world_dir / "README.md");
+    md << "# " << meta.name << "\n\n" << (meta.quick ? "Partita rapida preparata dall'Enigmista." : "World costruito dal Demiurgo.") << "\n\n" << verify.value("report", std::string()) << "\n\n";
+    md << "## Libreria\n\n| File | Originale | Ruolo |\n|---|---|---|\n";
+    for (const auto& e : library)
+        if (!e.value("excluded", false)) md << "| `" << str(e, "path") << "` | " << str(e, "original") << " | " << str(e, "role") << " |\n";
+    md << "\n## Esclusi\n\n";
+    for (const auto& e : library)
+        if (e.value("excluded", false)) md << "- " << str(e, "original") << ": " << str(e, "reason") << "\n";
+    md << "\n## Capacità\n\n";
+    for (const auto& c : prog.value("capabilities", json::array())) md << "- `" << str(c, "id") << "` " << str(c, "text") << "\n";
+    md << "\n## Lacune\n\n";
+    for (const auto& g : verify.value("gaps", json::array()))
+        md << "- `" << str(g, "capability") << "`: " << str(g, "problem") << " Proposta: " << str(g, "proposal") << "\n";
+}
+
+} // namespace
+
+bool Demiurge::assemble() {
+    set_phase(Phase::Assemble, 1);
+    json inventory = *read_json(fs::path(dir_) / "inventory.json");
+    json plan = *read_json(fs::path(dir_) / "plan.json");
+    json prog = *read_json(fs::path(dir_) / "program.json");
+    json verify = read_json(fs::path(dir_) / "verify.json").value_or(json::object());
+    json items = read_json(fs::path(dir_) / "items.json").value_or(json::array());
+    Assembly a;
+    for (const auto& f : inventory) a.inventory[str(f, "id")] = f;
+    if (fs::exists(fs::path(dir_) / "transcribe"))
+        for (const auto& e : fs::directory_iterator(fs::path(dir_) / "transcribe"))
+            if (auto j = read_json(e.path()))
+                for (const auto& t : j->value("items", json::array())) a.transcriptions[str(t, "id")] = t;
+    for (const auto& c : verify.value("core", json::array()))
+        if (c.is_string()) a.core.insert(c.get<std::string>());
+    for (const auto& t : prog.value("topics", json::array())) a.topic_ids.insert(str(t, "id"));
+
+    fs::path lib_root = fs::path(world_dir_) / "library";
+    copy_library(a, plan, items, lib_root, dir_, meta_);
+    collect_pages(a, plan, dir_);
+    collect_exercises(a, items);
+    collect_crafted(a, dir_);
+    order_pages(a, plan);
 
     // Un world vuoto non si gioca: di solito i sub-agenti non sono riusciti a leggere i file.
     // Si scartano i risultati intermedi, così RIPROVA rifà tutto invece di riusarli.
-    if (pages.empty() && exercises.empty()) {
+    if (a.pages.empty() && a.exercises.empty()) {
         std::error_code ec;
         for (const char* f : {"survey", "inventory.json", "plan.json", "program.json", "tasks.json", "index", "items.json",
                               "transcribe", "verify.json", "calls"})
@@ -1350,15 +1420,15 @@ bool Demiurge::assemble() {
 
     // Testi e soluzioni trascritti, per l'interfaccia
     log("Scrivo le trascrizioni");
-    json ex_json = exercises;
-    write_items(ex_json, transcriptions);
+    json ex_json = a.exercises;
+    write_items(ex_json, a.transcriptions);
     // Un esercizio plasmato senza trascrizione non ha un originale su cui farlo
     ex_json.erase(std::remove_if(ex_json.begin(), ex_json.end(),
-                                 [&](const json& e) { return crafted_ids.count(str(e, "id")) && !e.contains("ui"); }),
+                                 [&](const json& e) { return a.crafted_ids.count(str(e, "id")) && !e.contains("ui"); }),
                   ex_json.end());
     int transcribed = 0;
     for (const auto& e : ex_json) transcribed += e.contains("ui");
-    // Gli esercizi AGGIUNTI per le lacune non vengono dagli indici: si tengono dal world di prima
+    // Gli esercizi AGGIUNTI per le lacune non vengono dagli indici: si tengono dal world già costruito
     if (auto previous = read_json(fs::path(world_dir_) / "world.json"))
         for (const auto& e : previous->value("exercises", json::array()))
             if (e.value("generated", false)) ex_json.push_back(e);
@@ -1370,34 +1440,19 @@ bool Demiurge::assemble() {
                   {"exam", {{"date", meta_.exam_date}, {"cfu", meta_.cfu}, {"target_grade", meta_.target_grade}, {"type", meta_.exam_type}}},
                   {"topics", prog.value("topics", json::array())},
                   {"capabilities", prog.value("capabilities", json::array())},
-                  {"pages", pages},
+                  {"pages", a.pages},
                   {"exercises", ex_json},
                   {"items_tex", "items/testi.tex"},
                   {"solutions_tex", "items/soluzioni.tex"},
                   {"quick", meta_.quick},
-                  {"library", library},
+                  {"library", a.library},
                   {"gaps", verify.value("gaps", json::array())},
                   {"report", verify.value("report", std::string())},
                   {"notes", plan.value("notes", std::string())}};
-
-    // Riepilogo leggibile
-    std::ofstream md(fs::path(world_dir_) / "README.md");
-    md << "# " << meta_.name << "\n\n" << (meta_.quick ? "Partita rapida preparata dall'Enigmista." : "World costruito dal Demiurgo.") << "\n\n" << verify.value("report", std::string()) << "\n\n";
-    md << "## Libreria\n\n| File | Originale | Ruolo |\n|---|---|---|\n";
-    for (const auto& e : library)
-        if (!e.value("excluded", false)) md << "| `" << str(e, "path") << "` | " << str(e, "original") << " | " << str(e, "role") << " |\n";
-    md << "\n## Esclusi\n\n";
-    for (const auto& e : library)
-        if (e.value("excluded", false)) md << "- " << str(e, "original") << ": " << str(e, "reason") << "\n";
-    md << "\n## Capacità\n\n";
-    for (const auto& c : prog.value("capabilities", json::array())) md << "- `" << str(c, "id") << "` " << str(c, "text") << "\n";
-    md << "\n## Lacune\n\n";
-    for (const auto& g : verify.value("gaps", json::array()))
-        md << "- `" << str(g, "capability") << "`: " << str(g, "problem") << " Proposta: " << str(g, "proposal") << "\n";
-
+    write_world_readme(world_dir_, meta_, a.library, prog, verify);
     write_json(fs::path(world_dir_) / "world.json", world); // per ultimo: segna il world come pronto
-    log("Libreria: " + std::to_string(copied) + " file copiati, " + std::to_string(excluded) + " esclusi; " +
-        std::to_string(pages.size()) + " pagine di teoria, " + std::to_string(exercises.size()) + " esercizi e quesiti");
+    log("Libreria: " + std::to_string(a.copied) + " file copiati, " + std::to_string(a.excluded) + " esclusi; " +
+        std::to_string(a.pages.size()) + " pagine di teoria, " + std::to_string(a.exercises.size()) + " esercizi e quesiti");
     progress();
     return true;
 }

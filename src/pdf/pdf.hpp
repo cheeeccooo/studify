@@ -70,7 +70,11 @@ private:
         int width = 0;
         std::vector<Part> parts;
     };
-    void loop();
+    struct DocCache; // i documenti aperti nel thread di rendering (i più recenti)
+    void loop();     // il thread: un lavoro alla volta dalla coda
+    void compose_job(const Job& job, DocCache& docs); // page -2: il PDF composto con le parti, in job.path
+    void info_job(const Job& job, DocCache& docs);    // page -1: dimensioni delle pagine e numerazione stampata
+    void render_job(const Job& job, DocCache& docs);  // una pagina in RGBA alla larghezza chiesta
 
     std::mutex mu_;
     std::condition_variable cv_;

@@ -197,13 +197,87 @@ WorldProgress load_progress(const std::string& world_dir) {
     return p;
 }
 
+json node_to_json(const Node& n) {
+    return {{"type", int(n.type)}, {"size", int(n.size)}, {"layer", n.layer}, {"lane", n.lane}, {"next", n.next}, {"roll", n.roll}, {"hardcore", n.hardcore}};
+}
+
+// index: la posizione nel piano, per il formato della prima versione (un array [tipo, taglia] per nodo: piano lineare)
+Node node_from_json(const json& n, int index) {
+    Node node;
+    if (n.is_array()) {
+        node.type = NodeType(n[0].get<int>());
+        node.size = RoomSize(n[1].get<int>());
+        node.layer = index;
+        node.lane = 1.5f;
+        node.next = {index + 1};
+        return node;
+    }
+    node.type = NodeType(n.value("type", 0));
+    node.size = RoomSize(n.value("size", 0));
+    node.layer = n.value("layer", 0);
+    node.lane = n.value("lane", 0.f);
+    node.next = n.value("next", std::vector<int>{});
+    node.roll = n.value("roll", 0.f);
+    node.hardcore = n.value("hardcore", false);
+    return node;
+}
+
+std::vector<std::vector<Node>> floors_from_json(const json& floors) {
+    std::vector<std::vector<Node>> out;
+    for (const auto& f : floors) {
+        std::vector<Node> fl;
+        for (const auto& n : f) fl.push_back(node_from_json(n, int(fl.size())));
+        if (!fl.empty() && f.size() > 0 && f[0].is_array()) fl.back().next.clear(); // formato lineare: l'ultimo è il boss
+        out.push_back(fl);
+    }
+    return out;
+}
+
+json room_to_json(const Room& room) {
+    return {
+        {"kind", int(room.kind)}, {"boss", room.boss}, {"exercises", room.exercises},
+        {"from_page", room.from_page}, {"to_page", room.to_page}, {"size", int(room.size)},
+        {"est_minutes", room.est_minutes}, {"hidden_seconds", room.hidden_seconds},
+        {"calibration", room.calibration}, {"clock", timer_to_json(room.clock)},
+        {"halves_lost", room.halves_lost}, {"revealed", room.revealed}, {"exam", room.exam}, {"damage", room.damage},
+        {"points", room.points}, {"hardcore", room.hardcore}, {"review_topic", room.review_topic}, {"rate_weight", room.rate_weight},
+        {"correction_start", room.correction_start}, {"correction_seconds", room.correction_seconds},
+        {"correction_paused", room.correction_paused}, {"correction_study", room.correction_study},
+    };
+}
+
+Room room_from_json(const json& room) {
+    Room r;
+    r.kind = RoomKind(room.value("kind", 0));
+    r.boss = room.value("boss", false);
+    r.exercises = room.value("exercises", std::vector<std::string>{});
+    r.from_page = room.value("from_page", 0);
+    r.to_page = room.value("to_page", 0);
+    r.size = RoomSize(room.value("size", 0));
+    r.est_minutes = room.value("est_minutes", 0.0);
+    r.hidden_seconds = room.value("hidden_seconds", 0.0);
+    r.calibration = room.value("calibration", false);
+    r.clock = timer_from_json(room.at("clock"));
+    r.halves_lost = room.value("halves_lost", 0);
+    r.revealed = room.value("revealed", false);
+    r.exam = room.value("exam", false);
+    r.damage = room.value("damage", 0);
+    r.points = room.value("points", std::vector<int>{});
+    r.hardcore = room.value("hardcore", false);
+    r.review_topic = room.value("review_topic", std::string());
+    r.rate_weight = room.value("rate_weight", 1.0);
+    r.correction_start = room.value("correction_start", 0.0);
+    r.correction_paused = room.value("correction_paused", 0.0);
+    r.correction_study = room.value("correction_study", 0.0);
+    r.correction_seconds = room.value("correction_seconds", 0.0);
+    return r;
+}
+
 void save_run(const std::string& path, const Run& r) {
     json floors = json::array();
     for (const auto& f : r.floors) {
         json fl = json::array();
-        for (const auto& n : f)
-            fl.push_back({{"type", int(n.type)}, {"size", int(n.size)}, {"layer", n.layer}, {"lane", n.lane},
-                          {"next", n.next}, {"roll", n.roll}, {"hardcore", n.hardcore}});
+        for (const auto& n : f) fl.push_back(node_to_json(n));
         floors.push_back(fl);
     }
     json shop = json::array();
@@ -212,16 +286,7 @@ void save_run(const std::string& path, const Run& r) {
     json devil = json::array();
     for (const auto& d : r.devil)
         devil.push_back({{"item", d.item}, {"tokens", d.tokens}, {"hearts", d.hearts}, {"slots", d.slots}, {"taken", d.taken}});
-    json room = {
-        {"kind", int(r.room.kind)}, {"boss", r.room.boss}, {"exercises", r.room.exercises},
-        {"from_page", r.room.from_page}, {"to_page", r.room.to_page}, {"size", int(r.room.size)},
-        {"est_minutes", r.room.est_minutes}, {"hidden_seconds", r.room.hidden_seconds},
-        {"calibration", r.room.calibration}, {"clock", timer_to_json(r.room.clock)},
-        {"halves_lost", r.room.halves_lost}, {"revealed", r.room.revealed}, {"exam", r.room.exam}, {"damage", r.room.damage},
-        {"points", r.room.points}, {"hardcore", r.room.hardcore}, {"review_topic", r.room.review_topic}, {"rate_weight", r.room.rate_weight},
-        {"correction_start", r.room.correction_start}, {"correction_seconds", r.room.correction_seconds},
-        {"correction_paused", r.room.correction_paused}, {"correction_study", r.room.correction_study},
-    };
+    json room = room_to_json(r.room);
     json j = {
         {"seed", std::to_string(r.seed)}, // stringa: un uint64 non sta in un double JSON
         {"lap", r.lap},
@@ -303,30 +368,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.cashed = j.value("cashed", 0.0);
     r.world_dir = j.value("world_dir", "");
     r.started_at = j.value("started_at", 0.0);
-    for (const auto& f : j.at("floors")) {
-        std::vector<Node> fl;
-        for (const auto& n : f) {
-            Node node;
-            if (n.is_array()) { // formato della prima versione: piano lineare
-                node.type = NodeType(n[0].get<int>());
-                node.size = RoomSize(n[1].get<int>());
-                node.layer = int(fl.size());
-                node.lane = 1.5f;
-                node.next = {int(fl.size()) + 1};
-            } else {
-                node.type = NodeType(n.value("type", 0));
-                node.size = RoomSize(n.value("size", 0));
-                node.layer = n.value("layer", 0);
-                node.lane = n.value("lane", 0.f);
-                node.next = n.value("next", std::vector<int>{});
-                node.roll = n.value("roll", 0.f);
-                node.hardcore = n.value("hardcore", false);
-            }
-            fl.push_back(node);
-        }
-        if (!fl.empty() && f.size() > 0 && f[0].is_array()) fl.back().next.clear();
-        r.floors.push_back(fl);
-    }
+    r.floors = floors_from_json(j.at("floors"));
     r.floor = j.value("floor", 0);
     if (j.contains("node_done")) {
         r.node = j.value("node", -1);
@@ -381,29 +423,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.megatokens_earned = j.value("megatokens_earned", 0);
     r.rooms_cleared = j.value("rooms_cleared", 0);
     r.study_seconds = j.value("study_seconds", 0.0);
-    const json& room = j.at("room");
-    r.room.kind = RoomKind(room.value("kind", 0));
-    r.room.boss = room.value("boss", false);
-    r.room.exercises = room.value("exercises", std::vector<std::string>{});
-    r.room.from_page = room.value("from_page", 0);
-    r.room.to_page = room.value("to_page", 0);
-    r.room.size = RoomSize(room.value("size", 0));
-    r.room.est_minutes = room.value("est_minutes", 0.0);
-    r.room.hidden_seconds = room.value("hidden_seconds", 0.0);
-    r.room.calibration = room.value("calibration", false);
-    r.room.clock = timer_from_json(room.at("clock"));
-    r.room.halves_lost = room.value("halves_lost", 0);
-    r.room.revealed = room.value("revealed", false);
-    r.room.exam = room.value("exam", false);
-    r.room.damage = room.value("damage", 0);
-    r.room.points = room.value("points", std::vector<int>{});
-    r.room.hardcore = room.value("hardcore", false);
-    r.room.review_topic = room.value("review_topic", std::string());
-    r.room.rate_weight = room.value("rate_weight", 1.0);
-    r.room.correction_start = room.value("correction_start", 0.0);
-    r.room.correction_paused = room.value("correction_paused", 0.0);
-    r.room.correction_study = room.value("correction_study", 0.0);
-    r.room.correction_seconds = room.value("correction_seconds", 0.0);
+    r.room = room_from_json(j.at("room"));
     r.in_room = j.value("in_room", false);
     r.between = timer_from_json(j.at("between"));
     r.between_applied = j.value("between_applied", 1.0);

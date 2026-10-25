@@ -117,6 +117,14 @@ private:
     // Foto di materiale di carta: le classifica, le raggruppa per libro e tipo e ne fa un PDF per gruppo, che
     // prende il posto delle foto tra i file. note: percorso del PDF -> descrizione per la ricognizione.
     bool photos(std::vector<std::string>& paths, const std::filesystem::path& pdir, const std::string& prefix);
+    // I suoi passi: le foto copiate in pdir/img con nomi semplici (le HEIC diventano JPEG), i sub-agenti che le
+    // riconoscono (libro, tipo, pagina stampata, in pdir/sort/), un PDF per gruppo compilato con pdflatex
+    std::vector<std::pair<std::string, std::filesystem::path>> copy_photos(const std::vector<std::string>& images,
+                                                                           const std::filesystem::path& pdir);
+    bool classify_photos(const std::vector<std::pair<std::string, std::filesystem::path>>& imgs, const std::filesystem::path& pdir,
+                         const std::string& prefix);
+    bool group_photos(const std::vector<std::pair<std::string, std::filesystem::path>>& imgs, const std::filesystem::path& pdir,
+                      nlohmann::json* groups);
     std::map<std::string, std::string> photo_notes() const;
     bool plan();
     bool program();

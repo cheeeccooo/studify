@@ -103,6 +103,13 @@ void draw_bet_chips(float x, float y, bool enabled) {
     }
 }
 
+// La frase sotto il gioco, con il suo colore, e un suono
+template <class Anim>
+void say(Anim& a, const std::string& msg, Color c, const Sound& snd) {
+    a.msg = msg, a.msg_col = c;
+    PlaySound(snd);
+}
+
 void back_to_lobby(float x, float y, bool enabled) {
     if (btn({x, y, 200, 42}, "< SALA GIOCHI", enabled, col::panel_hi, 17) || (enabled && back_pressed())) cas().view = View::Lobby;
 }
@@ -340,6 +347,100 @@ void draw_car(Vector2 c, float w, float h, Color body, bool down) {
 
 const Color kCars[] = {{220, 60, 60, 255}, {60, 140, 220, 255}, {240, 190, 50, 255}, {120, 200, 110, 255}, {200, 110, 220, 255}};
 
+// La strada del pollo: il marciapiede, le corsie con le strisce, il prato con il traguardo a scacchi
+struct ChickenScene {
+    Rectangle road;
+    float side, lw, cy; // il marciapiede e il prato, la larghezza di una corsia, la linea del pollo
+    float lane_x(int k) const { return k == 0 ? road.x + side / 2 : road.x + side + (float(k) - 0.5f) * lw; }
+};
+
+void draw_chicken_road(const ChickenScene& sc) {
+    DrawRectangleRec(sc.road, Color{58, 58, 64, 255});
+    DrawRectangleRec({sc.road.x, sc.road.y, sc.side, sc.road.height}, Color{120, 115, 110, 255});                        // marciapiede
+    DrawRectangleRec({sc.road.x + sc.road.width - sc.side, sc.road.y, sc.side, sc.road.height}, Color{80, 150, 70, 255}); // prato
+    for (int i = 0; i < 6; ++i) // scacchi del traguardo
+        for (int k = 0; k < 2; ++k)
+            if ((i + k) % 2)
+                DrawRectangleRec({sc.road.x + sc.road.width - sc.side + float(k) * 14, sc.road.y + float(i) * 14, 14, 14}, WHITE);
+    for (int i = 1; i < kChickenLanes; ++i) { // strisce
+        float x = sc.road.x + sc.side + float(i) * sc.lw;
+        for (float y = sc.road.y + 8; y < sc.road.y + sc.road.height; y += 34) DrawRectangleRec({x - 2, y, 4, 18}, Color{230, 230, 230, 200});
+    }
+    DrawRectangleLinesEx(sc.road, 2, kInk);
+}
+
+// I moltiplicatori in testa alle corsie: le superate in verde, la prossima in oro
+void draw_lane_multipliers(const ChickenScene& sc, bool playing, int lane) {
+    for (int i = 0; i < kChickenLanes; ++i) {
+        float x = sc.road.x + sc.side + float(i) * sc.lw;
+        bool next = playing && i == lane;
+        bool passed = playing && i < lane;
+        Rectangle chip{x + 4, sc.road.y - 38, sc.lw - 8, 30};
+        DrawRectangleRounded(chip, 0.4f, 6, passed ? Color{60, 120, 70, 255} : next ? col::gold : col::panel_hi);
+        ui::text_center(fmt_x(chicken_multiplier(i + 1)), x + sc.lw / 2, chip.y + 6, 16, next ? kInk : col::text, true);
+    }
+}
+
+// Le macchine: due per corsia, metà scendono e metà salgono; dove sta il pollo (at) c'è la sbarra e si fermano; nella
+// corsia dell'investimento arriva quella a tutta velocità
+void draw_cars(const ChickenScene& sc, const ChickenAnim& ch, bool playing, int at, double now) {
+    float cw = std::min(sc.lw * 0.62f, 46.f), chh = cw * 1.7f, span = sc.road.height + chh;
+    ui::clip_begin(int(sc.road.x + sc.side), int(sc.road.y), int(sc.road.width - 2 * sc.side), int(sc.road.height));
+    for (int i = 0; i < kChickenLanes; ++i) {
+        bool down = i % 2 == 0;
+        float x = sc.road.x + sc.side + (float(i) + 0.5f) * sc.lw;
+        float v = 150 + 40 * float((i * 37) % 5);
+        bool here = (playing || ch.t0 >= 0) && i + 1 == at && !ch.hit;
+        bool killer_lane = ch.hit && i + 1 == ch.to;
+        for (int j = 0; j < 2; ++j) {
+            float off = std::fmod(float(now) * v + float(i) * 97 + float(j) * span / 2, span);
+            float y = down ? sc.road.y - chh / 2 + off : sc.road.y + sc.road.height + chh / 2 - off;
+            if (killer_lane) continue;
+            if (here) { // fermi alla sbarra
+                float stop = down ? sc.cy - 70 - chh / 2 : sc.cy + 70 + chh / 2;
+                if (j > 0) continue;
+                y = stop;
+            }
+            draw_car({x, y}, cw, chh, kCars[(i + j) % 5], down);
+        }
+        if (here) {
+            float by = down ? sc.cy - 52 : sc.cy + 46;
+            for (int s = 0; s < 4; ++s)
+                DrawRectangleRec({x - sc.lw / 2 + 6 + float(s) * (sc.lw - 12) / 4, by, (sc.lw - 12) / 4, 7}, s % 2 ? kInk : Color{250, 200, 40, 255});
+        }
+        if (killer_lane) {
+            float t = float(now - ch.t0);
+            float k = std::clamp((t - 0.25f) / 0.35f, 0.f, 2.f);
+            float y = down ? sc.road.y - chh + k * (sc.cy - sc.road.y + chh) : sc.road.y + sc.road.height + chh - k * (sc.road.y + sc.road.height - sc.cy + chh);
+            draw_car({x, y}, cw, chh, Color{230, 50, 50, 255}, down);
+        }
+    }
+    ui::clip_end();
+}
+
+// Il pollo dove sta (o a metà salto), schiacciato dopo l'investimento
+void draw_chicken_at(const ChickenScene& sc, const ChickenAnim& ch, int at, double now) {
+    float px = sc.lane_x(at), py = sc.cy;
+    if (ch.t0 >= 0) {
+        float t = std::clamp(float(now - ch.t0) / 0.3f, 0.f, 1.f);
+        px = sc.lane_x(ch.from) + (sc.lane_x(ch.to) - sc.lane_x(ch.from)) * t;
+        py = sc.cy - std::sin(t * PI) * 34;
+    }
+    bool squashed = ch.hit && (ch.t0 < 0 || now - ch.t0 > 0.55); // resta a terra finché non si riparte
+    draw_chicken({px, py}, std::min(22.f, sc.lw * 0.32f), squashed);
+    if (squashed) ui::text_center("SPLAT!", px, sc.cy - 80, 30, col::red, true);
+}
+
+// Il salto in una corsia: la mossa nel core, l'animazione e la frase
+void chicken_jump(ChickenAnim& ch, int from, int bet, double now) {
+    int res = chicken_step(app->game);
+    ch.t0 = now, ch.from = from, ch.to = from + 1, ch.hit = res == 0;
+    if (ch.hit) say(ch, (from == 0 ? "Investito alla prima corsia: persi " : "Investito! Persi ") + std::to_string(bet) + " coins.", col::red, app->snd.hurt);
+    else if (from == 0) say(ch, "Prima corsia superata!", col::green, app->snd.click);
+    else say(ch, "Corsia " + std::to_string(from + 1) + " superata: " + fmt_x(chicken_multiplier(from + 1)), col::green, app->snd.click);
+    save_all();
+}
+
 void draw_chicken_game(Rectangle a, double now) {
     Casino& c = cas();
     ChickenAnim& ch = c.chick;
@@ -352,131 +453,40 @@ void draw_chicken_game(Rectangle a, double now) {
     ui::text("Una corsia alla volta: più avanzi, più vinci.", a.x + 190, a.y + 30, 16, col::dim);
     back_to_lobby(a.x + a.width - 224, a.y + 16, !playing && !animating);
 
-    Rectangle road{a.x + 24, a.y + 110, a.width - 48, a.height - 110 - 150};
-    float side = 64, lw = (road.width - 2 * side) / kChickenLanes;
-    DrawRectangleRec(road, Color{58, 58, 64, 255});
-    DrawRectangleRec({road.x, road.y, side, road.height}, Color{120, 115, 110, 255});                     // marciapiede
-    DrawRectangleRec({road.x + road.width - side, road.y, side, road.height}, Color{80, 150, 70, 255}); // prato
-    for (int i = 0; i < 6; ++i) // scacchi del traguardo
-        for (int k = 0; k < 2; ++k)
-            if ((i + k) % 2)
-                DrawRectangleRec({road.x + road.width - side + float(k) * 14, road.y + float(i) * 14, 14, 14}, WHITE);
-    for (int i = 1; i < kChickenLanes; ++i) { // strisce
-        float x = road.x + side + float(i) * lw;
-        for (float y = road.y + 8; y < road.y + road.height; y += 34) DrawRectangleRec({x - 2, y, 4, 18}, Color{230, 230, 230, 200});
-    }
-    DrawRectangleLinesEx(road, 2, kInk);
-
-    // Posizione del pollo: corsia raggiunta (o in salto)
-    int at = playing ? r.mini_lane : 0;
+    ChickenScene sc;
+    sc.road = {a.x + 24, a.y + 110, a.width - 48, a.height - 110 - 150};
+    sc.side = 64, sc.lw = (sc.road.width - 2 * sc.side) / kChickenLanes, sc.cy = sc.road.y + sc.road.height / 2;
+    int at = playing ? r.mini_lane : 0; // la corsia raggiunta (o quella del salto)
     if (ch.t0 >= 0 || ch.hit) at = ch.to;
-    auto lane_x = [&](int k) { return k == 0 ? road.x + side / 2 : road.x + side + (float(k) - 0.5f) * lw; };
-    float cy = road.y + road.height / 2;
-
-    // Moltiplicatori in testa alle corsie
-    for (int i = 0; i < kChickenLanes; ++i) {
-        float x = road.x + side + float(i) * lw;
-        bool next = playing && i == r.mini_lane;
-        bool passed = playing && i < r.mini_lane;
-        Rectangle chip{x + 4, road.y - 38, lw - 8, 30};
-        DrawRectangleRounded(chip, 0.4f, 6, passed ? Color{60, 120, 70, 255} : next ? col::gold : col::panel_hi);
-        ui::text_center(fmt_x(chicken_multiplier(i + 1)), x + lw / 2, chip.y + 6, 16, next ? kInk : col::text, true);
-    }
-
-    // Macchine: due per corsia, metà scendono e metà salgono; dove sta il pollo c'è la sbarra e si fermano
-    float cw = std::min(lw * 0.62f, 46.f), chh = cw * 1.7f, span = road.height + chh;
-    ui::clip_begin(int(road.x + side), int(road.y), int(road.width - 2 * side), int(road.height));
-    for (int i = 0; i < kChickenLanes; ++i) {
-        bool down = i % 2 == 0;
-        float x = road.x + side + (float(i) + 0.5f) * lw;
-        float v = 150 + 40 * float((i * 37) % 5);
-        bool here = (playing || ch.t0 >= 0) && i + 1 == at && !ch.hit;
-        bool killer_lane = ch.hit && i + 1 == ch.to;
-        for (int j = 0; j < 2; ++j) {
-            float off = std::fmod(float(now) * v + float(i) * 97 + float(j) * span / 2, span);
-            float y = down ? road.y - chh / 2 + off : road.y + road.height + chh / 2 - off;
-            if (killer_lane) continue;
-            if (here) { // fermi alla sbarra
-                float stop = down ? cy - 70 - chh / 2 : cy + 70 + chh / 2;
-                if (j > 0) continue;
-                y = stop;
-            }
-            draw_car({x, y}, cw, chh, kCars[(i + j) % 5], down);
-        }
-        if (here) {
-            float by = down ? cy - 52 : cy + 46;
-            for (int s = 0; s < 4; ++s)
-                DrawRectangleRec({x - lw / 2 + 6 + float(s) * (lw - 12) / 4, by, (lw - 12) / 4, 7},
-                                 s % 2 ? kInk : Color{250, 200, 40, 255});
-        }
-        if (killer_lane) { // la macchina che arriva a tutta velocità
-            float t = float(now - ch.t0);
-            float k = std::clamp((t - 0.25f) / 0.35f, 0.f, 2.f);
-            float y = down ? road.y - chh + k * (cy - road.y + chh) : road.y + road.height + chh - k * (road.y + road.height - cy + chh);
-            draw_car({x, y}, cw, chh, Color{230, 50, 50, 255}, down);
-        }
-    }
-    ui::clip_end();
-
-    // Il pollo
-    float px = lane_x(at), py = cy;
-    if (ch.t0 >= 0) {
-        float t = std::clamp(float(now - ch.t0) / 0.3f, 0.f, 1.f);
-        px = lane_x(ch.from) + (lane_x(ch.to) - lane_x(ch.from)) * t;
-        py = cy - std::sin(t * PI) * 34;
-    }
-    bool squashed = ch.hit && ch.t0 >= 0 && now - ch.t0 > 0.55;
-    if (ch.hit && ch.t0 < 0) squashed = true; // resta a terra finché non si riparte
-    draw_chicken({px, py}, std::min(22.f, lw * 0.32f), squashed);
-    if (squashed) ui::text_center("SPLAT!", px, cy - 80, 30, col::red, true);
+    draw_chicken_road(sc);
+    draw_lane_multipliers(sc, playing, r.mini_lane);
+    draw_cars(sc, ch, playing, at, now);
+    draw_chicken_at(sc, ch, at, now);
 
     // Comandi
-    float y = road.y + road.height + 22;
+    float y = sc.road.y + sc.road.height + 22;
     draw_bet_chips(a.x + 24, y, !playing && !animating);
     float bx = a.x + 24 + 80 + 54 * 4 + 16;
     if (!playing) {
         bool can = !animating && r.coins >= c.bet;
-        if (btn({bx, y - 4, 260, 50}, "PARTI  ·  punta " + std::to_string(c.bet), can, col::green, 19) ||
-            (can && IsKeyPressed(KEY_SPACE))) {
-            if (chicken_start(app->game, c.bet)) {
-                ch = ChickenAnim{};
-                int res = chicken_step(app->game);
-                ch.t0 = now, ch.from = 0, ch.to = 1, ch.hit = res == 0;
-                if (ch.hit) {
-                    ch.msg = "Investito alla prima corsia: persi " + std::to_string(c.bet) + " coins.", ch.msg_col = col::red;
-                    PlaySound(app->snd.hurt);
-                } else {
-                    ch.msg = "Prima corsia superata!", ch.msg_col = col::green;
-                    PlaySound(app->snd.click);
-                }
-                save_all();
-            }
+        if ((btn({bx, y - 4, 260, 50}, "PARTI  ·  punta " + std::to_string(c.bet), can, col::green, 19) || (can && IsKeyPressed(KEY_SPACE))) &&
+            chicken_start(app->game, c.bet)) {
+            ch = ChickenAnim{};
+            chicken_jump(ch, 0, c.bet, now);
         }
     } else {
         bool more = r.mini_lane < kChickenLanes;
         if (btn({bx, y - 4, 190, 50}, more ? "AVANTI  ·  " + fmt_x(chicken_multiplier(r.mini_lane + 1)) : "TRAGUARDO", more && !animating,
                 col::orange, 19) ||
-            (more && !animating && IsKeyPressed(KEY_SPACE))) {
-            int from = r.mini_lane, bet = r.mini_bet;
-            int res = chicken_step(app->game);
-            ch.t0 = now, ch.from = from, ch.to = from + 1, ch.hit = res == 0;
-            if (ch.hit) {
-                ch.msg = "Investito! Persi " + std::to_string(bet) + " coins.", ch.msg_col = col::red;
-                PlaySound(app->snd.hurt);
-            } else {
-                ch.msg = "Corsia " + std::to_string(from + 1) + " superata: " + fmt_x(chicken_multiplier(from + 1)), ch.msg_col = col::green;
-                PlaySound(app->snd.click);
-            }
-            save_all();
-        }
+            (more && !animating && IsKeyPressed(KEY_SPACE)))
+            chicken_jump(ch, r.mini_lane, r.mini_bet, now);
         int value = int(std::floor(r.mini_bet * chicken_multiplier(r.mini_lane)));
         if (btn({bx + 200, y - 4, 230, 50}, "INCASSA  " + std::to_string(value) + " coins", !animating, col::green, 19) ||
             (!animating && enter_pressed())) {
             std::vector<Offer> loot;
             int won = chicken_cashout(app->game, &loot);
             ch = ChickenAnim{};
-            ch.msg = "Incassati " + std::to_string(won) + " coins!", ch.msg_col = col::gold;
-            PlaySound(app->snd.coin);
+            say(ch, "Incassati " + std::to_string(won) + " coins!", col::gold, app->snd.coin);
             save_all();
         }
     }
@@ -748,8 +758,7 @@ void draw_roulette(Rectangle a, double now) {
                 float base = std::fmod(ro.angle, 360.f);
                 ro = RouletteAnim{};
                 ro.spin_t0 = now, ro.spin_from = base, ro.spin_to = 360.f * 4 + 60.f * float(GetRandomValue(0, 5));
-                ro.msg = "Il tamburo gira... nessuno sa dov'è il colpo.", ro.msg_col = col::dim;
-                PlaySound(app->snd.click);
+                say(ro, "Il tamburo gira... nessuno sa dov'è il colpo.", col::dim, app->snd.click);
                 save_all();
             }
         }
@@ -769,8 +778,7 @@ void draw_roulette(Rectangle a, double now) {
                 if (died) ro.msg = "BANG! Era l'ultimo cuore.";
             } else {
                 ro.angle += 60;
-                ro.msg = "Click. Salvo: " + fmt_x(roulette_multiplier(r.mini_lane)), ro.msg_col = col::green;
-                PlaySound(app->snd.click);
+                say(ro, "Click. Salvo: " + fmt_x(roulette_multiplier(r.mini_lane)), col::green, app->snd.click);
             }
             handle_events(events);
             save_all();
@@ -779,9 +787,8 @@ void draw_roulette(Rectangle a, double now) {
         if (btn({bx + 210, y - 4, 230, 50}, "INCASSA  " + std::to_string(value) + " coins", r.mini_lane > 0 && !busy, col::green, 18) ||
             (r.mini_lane > 0 && !busy && enter_pressed())) {
             int won = roulette_cashout(app->game, nullptr);
-            ro.msg = "Incassati " + std::to_string(won) + " coins. Meglio fermarsi.", ro.msg_col = col::gold;
+            say(ro, "Incassati " + std::to_string(won) + " coins. Meglio fermarsi.", col::gold, app->snd.coin);
             ro.bang = false, ro.pull_t0 = -1;
-            PlaySound(app->snd.coin);
             save_all();
         }
     }

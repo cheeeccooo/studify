@@ -185,13 +185,10 @@ std::vector<Image> Renderer::take_ready() {
     return out;
 }
 
-void Renderer::loop() {
-    FPDF_LIBRARY_CONFIG config{};
-    config.version = 2;
-    FPDF_InitLibraryWithConfig(&config);
+// I documenti aperti nel thread di rendering, i più recenti (al più kOpenDocs)
+struct Renderer::DocCache {
     std::list<std::pair<std::string, FPDF_DOCUMENT>> open; // più recente in testa
-
-    auto get_doc = [&](const std::string& path, std::string* err) -> FPDF_DOCUMENT {
+    FPDF_DOCUMENT get(const std::string& path, std::string* err) {
         for (auto it = open.begin(); it != open.end(); ++it)
             if (it->first == path) {
                 open.splice(open.begin(), open, it);
@@ -208,102 +205,117 @@ void Renderer::loop() {
             open.pop_back();
         }
         return doc;
-    };
-
-    while (true) {
-        Job job;
-        {
-            std::unique_lock lk(mu_);
-            cv_.wait(lk, [&] { return quit_ || !queue_.empty(); });
-            if (quit_) break;
-            job = queue_.front();
-            queue_.pop_front();
-        }
-        if (job.page == -2) {
-            Composed c;
-            FPDF_DOCUMENT dest = FPDF_CreateNewDocument();
-            int pages = 0;
-            for (const Part& part : job.parts) {
-                std::string err;
-                FPDF_DOCUMENT src = get_doc(part.path, &err);
-                c.starts.push_back(pages);
-                if (!src) continue;
-                int n = FPDF_GetPageCount(src);
-                int a = std::clamp(part.first, 1, n), b = std::clamp(part.last, a, n);
-                std::string range = std::to_string(a) + "-" + std::to_string(b);
-                if (FPDF_ImportPages(dest, src, range.c_str(), pages)) pages = FPDF_GetPageCount(dest);
-            }
-            std::string tmp = job.path + ".tmp";
-            FileWriter w{};
-            w.version = 1;
-            w.WriteBlock = write_block;
-            w.f = open_utf8(tmp, "wb");
-            if (w.f) {
-                c.ok = pages > 0 && FPDF_SaveAsCopy(dest, &w, FPDF_NO_INCREMENTAL);
-                std::fclose(w.f);
-                std::error_code ec;
-                if (c.ok) std::filesystem::rename(utf8_path(tmp), utf8_path(job.path), ec);
-                c.ok = c.ok && !ec;
-            }
-            if (!c.ok) c.error = pages == 0 ? "nessuna pagina trovata nei file" : "impossibile salvare il PDF";
-            FPDF_CloseDocument(dest);
-            c.done = true;
-            std::lock_guard lk(mu_);
-            composed_[job.path] = c;
-            continue;
-        }
-
-        std::string err;
-        FPDF_DOCUMENT doc = get_doc(job.path, &err);
-
-        if (job.page < 0) {
-            DocInfo info;
-            info.loaded = doc != nullptr;
-            info.failed = doc == nullptr;
-            info.error = err;
-            if (doc) {
-                int n = FPDF_GetPageCount(doc);
-                for (int i = 0; i < n; ++i) {
-                    FS_SIZEF size{612, 792};
-                    FPDF_GetPageSizeByIndexF(doc, i, &size);
-                    info.page_sizes.emplace_back(size.width, size.height);
-                }
-                // Un PDF composto mette insieme pagine di file diversi: i loro numeri non dicono niente
-                bool composed;
-                {
-                    std::lock_guard lk(mu_);
-                    composed = composed_.count(job.path) > 0;
-                }
-                info.page_offset = composed ? 0 : detect_page_offset(doc);
-            }
-            std::lock_guard lk(mu_);
-            docs_[job.path] = info;
-            continue;
-        }
-        if (!doc || job.page >= FPDF_GetPageCount(doc)) continue;
-
-        FPDF_PAGE page = FPDF_LoadPage(doc, job.page);
-        if (!page) continue;
-        float pw = FPDF_GetPageWidthF(page), ph = FPDF_GetPageHeightF(page);
-        int w = job.width;
-        int h = std::clamp(int(float(w) * ph / std::max(1.f, pw)), 1, kMaxPixels);
-        Image img;
-        img.path = job.path;
-        img.page = job.page;
-        img.width = job.width;
-        img.w = w;
-        img.h = h;
-        img.rgba.resize(size_t(w) * size_t(h) * 4);
-        // Il bitmap scrive direttamente nel buffer finale, in ordine RGBA
-        FPDF_BITMAP bmp = FPDFBitmap_CreateEx(w, h, FPDFBitmap_BGRA, img.rgba.data(), w * 4);
-        FPDFBitmap_FillRect(bmp, 0, 0, w, h, 0xFFFFFFFF);
-        FPDF_RenderPageBitmap(bmp, page, 0, 0, w, h, 0, FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER);
-        FPDFBitmap_Destroy(bmp);
-        FPDF_ClosePage(page);
-        std::lock_guard lk(mu_);
-        ready_.push_back(std::move(img));
     }
-    for (auto& [p, d] : open) FPDF_CloseDocument(d);
+    ~DocCache() {
+        for (auto& [p, d] : open) FPDF_CloseDocument(d);
+    }
+};
+
+void Renderer::compose_job(const Job& job, DocCache& docs) {
+    Composed c;
+    FPDF_DOCUMENT dest = FPDF_CreateNewDocument();
+    int pages = 0;
+    for (const Part& part : job.parts) {
+        std::string err;
+        FPDF_DOCUMENT src = docs.get(part.path, &err);
+        c.starts.push_back(pages);
+        if (!src) continue;
+        int n = FPDF_GetPageCount(src);
+        int a = std::clamp(part.first, 1, n), b = std::clamp(part.last, a, n);
+        std::string range = std::to_string(a) + "-" + std::to_string(b);
+        if (FPDF_ImportPages(dest, src, range.c_str(), pages)) pages = FPDF_GetPageCount(dest);
+    }
+    std::string tmp = job.path + ".tmp";
+    FileWriter w{};
+    w.version = 1;
+    w.WriteBlock = write_block;
+    w.f = open_utf8(tmp, "wb");
+    if (w.f) {
+        c.ok = pages > 0 && FPDF_SaveAsCopy(dest, &w, FPDF_NO_INCREMENTAL);
+        std::fclose(w.f);
+        std::error_code ec;
+        if (c.ok) std::filesystem::rename(utf8_path(tmp), utf8_path(job.path), ec);
+        c.ok = c.ok && !ec;
+    }
+    if (!c.ok) c.error = pages == 0 ? "nessuna pagina trovata nei file" : "impossibile salvare il PDF";
+    FPDF_CloseDocument(dest);
+    c.done = true;
+    std::lock_guard lk(mu_);
+    composed_[job.path] = c;
+}
+
+void Renderer::info_job(const Job& job, DocCache& docs) {
+    std::string err;
+    FPDF_DOCUMENT doc = docs.get(job.path, &err);
+    DocInfo info;
+    info.loaded = doc != nullptr;
+    info.failed = doc == nullptr;
+    info.error = err;
+    if (doc) {
+        int n = FPDF_GetPageCount(doc);
+        for (int i = 0; i < n; ++i) {
+            FS_SIZEF size{612, 792};
+            FPDF_GetPageSizeByIndexF(doc, i, &size);
+            info.page_sizes.emplace_back(size.width, size.height);
+        }
+        // Un PDF composto mette insieme pagine di file diversi: i loro numeri non dicono niente
+        bool composed;
+        {
+            std::lock_guard lk(mu_);
+            composed = composed_.count(job.path) > 0;
+        }
+        info.page_offset = composed ? 0 : detect_page_offset(doc);
+    }
+    std::lock_guard lk(mu_);
+    docs_[job.path] = info;
+}
+
+void Renderer::render_job(const Job& job, DocCache& docs) {
+    std::string err;
+    FPDF_DOCUMENT doc = docs.get(job.path, &err);
+    if (!doc || job.page >= FPDF_GetPageCount(doc)) return;
+    FPDF_PAGE page = FPDF_LoadPage(doc, job.page);
+    if (!page) return;
+    float pw = FPDF_GetPageWidthF(page), ph = FPDF_GetPageHeightF(page);
+    int w = job.width;
+    int h = std::clamp(int(float(w) * ph / std::max(1.f, pw)), 1, kMaxPixels);
+    Image img;
+    img.path = job.path;
+    img.page = job.page;
+    img.width = job.width;
+    img.w = w;
+    img.h = h;
+    img.rgba.resize(size_t(w) * size_t(h) * 4);
+    // Il bitmap scrive direttamente nel buffer finale, in ordine RGBA
+    FPDF_BITMAP bmp = FPDFBitmap_CreateEx(w, h, FPDFBitmap_BGRA, img.rgba.data(), w * 4);
+    FPDFBitmap_FillRect(bmp, 0, 0, w, h, 0xFFFFFFFF);
+    FPDF_RenderPageBitmap(bmp, page, 0, 0, w, h, 0, FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER);
+    FPDFBitmap_Destroy(bmp);
+    FPDF_ClosePage(page);
+    std::lock_guard lk(mu_);
+    ready_.push_back(std::move(img));
+}
+
+void Renderer::loop() {
+    FPDF_LIBRARY_CONFIG config{};
+    config.version = 2;
+    FPDF_InitLibraryWithConfig(&config);
+    {
+        DocCache docs;
+        while (true) {
+            Job job;
+            {
+                std::unique_lock lk(mu_);
+                cv_.wait(lk, [&] { return quit_ || !queue_.empty(); });
+                if (quit_) break;
+                job = queue_.front();
+                queue_.pop_front();
+            }
+            if (job.page == -2) compose_job(job, docs);
+            else if (job.page < 0) info_job(job, docs);
+            else render_job(job, docs);
+        }
+    }
     FPDF_DestroyLibrary();
 }
 

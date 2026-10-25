@@ -8,6 +8,7 @@
 #include <ctime>
 #include <filesystem>
 #include <map>
+#include <optional>
 
 #include "ai/agent.hpp"
 #include "ai/process.hpp"
@@ -17,6 +18,27 @@
 namespace fs = std::filesystem;
 
 namespace sapp {
+
+// I file del world che il dettaglio legge (modifiche in attesa, prova finale pronta, partita salvata, stato del
+// Demiurgo): non a ogni frame, ma una volta al secondo, o quando cambia world
+struct DetailFiles {
+    std::string dir;
+    double at = -10;
+    std::optional<ai::WorldUpdate> pending;
+    std::optional<FinalBoss> boss;
+    bool parked = false;
+    ai::Status status;
+};
+static const DetailFiles& detail_files(const std::string& dir, double now) {
+    static DetailFiles f;
+    if (f.dir == dir && now - f.at < 1) return f;
+    f.dir = dir, f.at = now;
+    f.pending = ai::pending_update(dir);
+    f.boss = ai::load_final_boss(dir);
+    f.parked = fs::exists(parked_run_path(dir));
+    f.status = demiurge_status(dir);
+    return f;
+}
 
 // Il world è ancora in costruzione: le fasi del Demiurgo, il suo log, FERMA o RIPRENDI
 static void draw_demiurge_panel(const std::string& dir, float W, float H) {
@@ -311,10 +333,11 @@ static bool draw_demiurge_box(Rectangle right, const World& w, const std::string
     std::string forge_line; // a che punto è la scrittura degli esercizi per le lacune (o l'aggiornamento del world)
     Color forge_color = col::purple;
     // Modifiche dalle impostazioni del world: il Demiurgo le sta applicando
-    auto pending = w.by_demiurge ? ai::pending_update(dir) : std::nullopt;
+    const DetailFiles& files = detail_files(dir, now);
+    auto pending = w.by_demiurge ? files.pending : std::nullopt;
     if (pending) {
         Rectangle gb{right.x + right.width - 196, right.y + 14, 180, 36};
-        ai::Status ds = demiurge_status(dir);
+        ai::Status ds = files.status;
         if (ds.running) {
             btn(gb, "AGGIORNA...", false, col::purple, 16);
             forge_line = ds.waiting_until > 0 ? "Limite di Claude: il Demiurgo riprende " + fmt_when(ds.waiting_until)
@@ -371,7 +394,7 @@ static bool draw_demiurge_box(Rectangle right, const World& w, const std::string
         }
     }
     std::string head = !w.by_demiurge ? "Scritto a mano" : is_quick_dir(dir) ? "L'Enigmista" : "Il Demiurgo di " + w.name;
-    ui::text(ui::ellipsize(head, !w.by_demiurge ? rw : pending && !demiurge_status(dir).running ? rw - 390 : rw - 196, 24, true), x, y, 24,
+    ui::text(ui::ellipsize(head, !w.by_demiurge ? rw : pending && !files.status.running ? rw - 390 : rw - 196, 24, true), x, y, 24,
              col::purple, true);
     y += 40;
     int added = int(std::count_if(w.exercises.begin(), w.exercises.end(), [](const Exercise& e) { return e.generated; }));
@@ -427,7 +450,7 @@ static void draw_floors_picker(float by, double now) {
 static void draw_run_actions(const std::string& dir, const World& w, bool quick, bool pending, bool this_run, bool other_run, bool session,
                              float by, double now) {
     bool pages_left = app->progress.next_page < int(w.pages.size());
-    bool parked = fs::exists(parked_run_path(dir));
+    bool parked = detail_files(dir, now).parked;
     if (this_run) {
         if (btn({40, by, 300, 64}, "RIPRENDI RUN", true, col::red, 26) || enter_pressed()) go(Screen::Run);
     } else if (quick) {
@@ -482,7 +505,7 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, const Pl
         Rectangle fb{W / 2 - 170, by, 340, 64};
         std::string who = quick ? "L'ENIGMISTA" : "IL DEMIURGO";
         bool forging = app->forge && app->forge->world_dir() == dir && app->forge->status().running;
-        auto ready = ai::load_final_boss(dir);
+        auto ready = detail_files(dir, now).boss;
         if (forging) {
             ai::ForgeStatus fs_ = app->forge->status();
             btn(fb, "     SCRIVE LA PROVA...", false, col::purple, 22);
