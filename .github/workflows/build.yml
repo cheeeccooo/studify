@@ -1,4 +1,4 @@
-# Compila e testa Studify sui tre sistemi a ogni push.
+# Compila e testa Studify sui tre sistemi a ogni push (branch e tag) e a ogni pull request.
 name: build
 
 on: [push, pull_request]
@@ -16,16 +16,17 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Windows ]; then echo n | pwsh -NoProfile -File install.ps1; else echo n | ./install.sh; fi
-      - name: Controllo di aggiornamento e disinstallazione (rispondono no)
+      # L'aggiornamento vuole un branch che segue GitHub: con un tag o una pull request git non è su un branch, e lì
+      # si ferma apposta. Si prova solo quando si fa push su un branch
+      - name: Controllo dell'aggiornamento (risponde no)
+        if: github.event_name == 'push' && github.ref_type == 'branch'
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            pwsh -NoProfile -File update.ps1 </dev/null
-            pwsh -NoProfile -File uninstall.ps1 </dev/null
-          else
-            ./update.sh </dev/null
-            ./uninstall.sh </dev/null
-          fi
+          if [ "$RUNNER_OS" = Windows ]; then pwsh -NoProfile -File update.ps1 </dev/null; else ./update.sh </dev/null; fi
+      - name: Controllo della disinstallazione (risponde no)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then pwsh -NoProfile -File uninstall.ps1 </dev/null; else ./uninstall.sh </dev/null; fi
       - name: Librerie di sistema (Linux)
         if: runner.os == 'Linux'
         run: |
