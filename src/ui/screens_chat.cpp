@@ -65,7 +65,7 @@ void thumb_click(Rectangle r, const std::string& path) {
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) cs().viewing = path;
 }
 
-float app_width_reserved() { return kTabW + 6; }
+float app_width_reserved() { return kTabW - 5; } // con il margine delle schermate, ~10 px tra il contenuto e la linguetta
 
 std::string when(double t) {
     std::time_t s = std::time_t(t);

@@ -193,7 +193,10 @@ float draw_list(QuizState& q, float x, float y, float w, float max_h, bool corre
         }
         if (hover) {
             ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
-            if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) q.current = int(i), q.scroll = 0;
+            if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+                if (q.current != int(i)) app->theory_topic.clear(), app->theory_full = false; // un altro esercizio: la teoria accanto si chiude
+                q.current = int(i), q.scroll = 0;
+            }
         }
     }
     ui::clip_end();
@@ -425,8 +428,13 @@ void draw_nav(QuizState& q, Rectangle area) {
     if (ui::key_next() && q.current < n - 1) q.current++, q.scroll = 0;
     if (n <= 1) return;
     float y = area.y - 46;
-    if (btn({area.x + area.width - 300, y, 140, 38}, "< precedente", q.current > 0, col::panel_hi, 16)) q.current--, q.scroll = 0;
-    if (btn({area.x + area.width - 150, y, 140, 38}, "successivo >", q.current < n - 1, col::panel_hi, 16)) q.current++, q.scroll = 0;
+    // Stretti (la teoria aperta accanto) i tasti diventano frecce, per non finire sopra quelli a sinistra
+    bool narrow = area.width < 780;
+    float bw = narrow ? 56 : 140;
+    if (btn({area.x + area.width - 2 * bw - 20, y, bw, 38}, narrow ? "<" : "< precedente", q.current > 0, col::panel_hi, 16))
+        q.current--, q.scroll = 0;
+    if (btn({area.x + area.width - bw - 10, y, bw, 38}, narrow ? ">" : "successivo >", q.current < n - 1, col::panel_hi, 16))
+        q.current++, q.scroll = 0;
 }
 
 } // namespace
@@ -575,14 +583,19 @@ void draw_theory_side(Rectangle r) {
     x = r.x + 236;
     bx = r.x + r.width - 14;
     if (app->theory_topics.size() > 1) {
-        for (size_t i = 0; i < app->theory_topics.size() && x + 140 < bx; ++i) {
+        // Tutti gli argomenti dell'esercizio, sempre: i tasti si stringono ("Argomento 1", o "Arg. 1") e, se non ci stanno
+        // accanto a INIZIO e FINE, vanno a capo
+        size_t n = app->theory_topics.size();
+        float tw = std::clamp((bx - x + 8) / float(n) - 8, 64.f, 130.f);
+        for (size_t i = 0; i < n; ++i) {
+            if (x + tw > bx) x = r.x + 14, y += 40; // a capo
             const std::string& t = app->theory_topics[i];
             const Topic* tp = app->world.topic(t);
-            std::string name = "Argomento " + std::to_string(i + 1);
-            if (btn({x, y, 130, 32}, name, true, t == app->theory_topic ? col::purple : col::panel_hi, 14)) app->theory_topic = t;
-            if (tp && ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), {x, y, 130, 32}))
+            std::string name = (tw >= 118 ? "Argomento " : "Arg. ") + std::to_string(i + 1);
+            if (btn({x, y, tw, 32}, name, true, t == app->theory_topic ? col::purple : col::panel_hi, 14)) app->theory_topic = t;
+            if (tp && ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), {x, y, tw, 32}))
                 ui::tooltip(tp->title, x, y + 40, col::text, 15);
-            x += 138;
+            x += tw + 8;
         }
     }
     y += 42;
@@ -772,13 +785,19 @@ void draw_quiz_correction(double now) {
     if (!app->theory_full) {
         // Le soluzioni si nascondono: tutte le risposte date e quelle giuste a colpo d'occhio
         if (static bool once = false; !once && std::getenv("STUDIFY_OVERVIEW")) once = true, q.overview = true; // per le prove
-        if (btn({area.x, area.y - 46, 250, 38}, q.overview ? "MOSTRA LE SOLUZIONI" : "NASCONDI LE SOLUZIONI", true,
-                q.overview ? col::blue : col::panel_hi, 15))
+        // Sopra l'esercizio: vista rapida e APRI TUTTE a sinistra, le frecce a destra; con poco posto (la teoria accanto)
+        // i tasti si accorciano per non sovrapporsi
+        float room_left = area.width - (area.width < 780 ? 2 * 56 + 30 : 2 * 140 + 30) - 10;
+        bool short_labels = room_left < 430;
+        float w1 = short_labels ? std::min(130.f, room_left * 0.5f) : 250, w2 = short_labels ? std::min(130.f, room_left * 0.5f - 10) : 170;
+        if (btn({area.x, area.y - 46, w1, 38},
+                q.overview ? (short_labels ? "SOLUZIONI" : "MOSTRA LE SOLUZIONI") : (short_labels ? "VISTA RAPIDA" : "NASCONDI LE SOLUZIONI"),
+                true, q.overview ? col::blue : col::panel_hi, short_labels ? 13 : 15))
             q.overview = !q.overview;
         if (q.overview) {
             draw_answers_overview(q, area);
         } else {
-            fold_all_button({area.x + 260, area.y - 46, 170, 38});
+            fold_all_button({area.x + w1 + 10, area.y - 46, w2, 38});
             draw_nav(q, area);
             if (const Exercise* e = app->world.exercise(room.exercises[size_t(q.current)])) draw_exercise(q, *e, area, true);
         }

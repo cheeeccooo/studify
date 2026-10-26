@@ -173,7 +173,7 @@ Ogni stanza inizia entrando e finisce con **Cleared room** (o la conferma delle 
 
 ### 5.2 Esercizi a tempo
 
-- Gli esercizi si fanno **nell'app**, sulla trascrizione: testo comune e parti, un esercizio alla volta. Le parti vero/falso hanno i tasti **Vero** e **Falso**; le aperte si svolgono sul quaderno, e nell'app si dice **La so** o **Non la so**, volendo con un appunto. *Vai al capitolo* apre accanto la teoria dell'esercizio (anche a tutto schermo). Se l'esercizio ha un grafico, *Genera grafico* mostra il ritaglio dell'originale accanto al disegno rifatto in TikZ dall'AI.
+- Gli esercizi si fanno **nell'app**, sulla trascrizione: testo comune e parti, un esercizio alla volta. Le parti vero/falso hanno i tasti **Vero** e **Falso**; le aperte si svolgono sul quaderno, e nell'app si dice **La so** o **Non la so**, volendo con un appunto. *Vai al capitolo* apre accanto la teoria dell'esercizio (anche a tutto schermo), con un tasto per ognuno dei suoi argomenti (si stringono e vanno a capo per starci tutti); scegliere un altro esercizio dall'elenco la chiude. Se l'esercizio ha un grafico, *Genera grafico* mostra il ritaglio dell'originale accanto al disegno rifatto in TikZ dall'AI.
 - Se gli esercizi non sono trascritti, l'app compone un PDF con le loro pagine originali, e un secondo con le soluzioni.
 - La stanza si riempie con i minuti che ci mette lo studente (stima per la velocità sugli esercizi): chi è più lento fa meno esercizi. Timer nascosto e cuori come nella teoria.
 - Score: i minuti reali. **Bonus**: metà dei minuti, in proporzione alle parti azzeccate (anche degli esercizi non giusti del tutto).

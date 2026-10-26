@@ -89,6 +89,24 @@ static void demo_map(const std::string& d, double now) {
     if (const char* casino = std::getenv("STUDIFY_CASINO")) casino_demo(casino, now);
 }
 
+// STUDIFY_THEORY=<argomento>[,<argomento>...][:full]: la teoria aperta accanto agli esercizi (con più argomenti, i tasti
+// per sceglierli)
+void open_theory_demo() {
+    const char* t = std::getenv("STUDIFY_THEORY");
+    if (!t) return;
+    std::string v = t;
+    app->theory_full = v.find(":full") != std::string::npos;
+    v = v.substr(0, v.find(':'));
+    app->theory_topics.clear();
+    for (size_t a = 0; a <= v.size();) {
+        size_t b = v.find(',', a);
+        if (b == std::string::npos) b = v.size();
+        if (b > a) app->theory_topics.push_back(v.substr(a, b - a));
+        a = b + 1;
+    }
+    if (!app->theory_topics.empty()) app->theory_topic = app->theory_topics[0];
+}
+
 void apply_demo(const std::string& d, double now) {
     app->overlay_t0 = now - 3;
     if (d == "math") {
@@ -125,15 +143,10 @@ void apply_demo(const std::string& d, double now) {
         open_world(app->root + "/worlds/" + d.substr(6));
         app->screen = Screen::DebugRooms;
         if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
+        open_theory_demo();
     } else if (d == "run" && app->has_run) {
         app->screen = Screen::Run;
-        // STUDIFY_THEORY=<argomento>[:full]: la teoria aperta accanto agli esercizi
-        if (const char* t = std::getenv("STUDIFY_THEORY")) {
-            std::string v = t;
-            app->theory_full = v.find(":full") != std::string::npos;
-            app->theory_topic = v.substr(0, v.find(':'));
-            app->theory_topics = {app->theory_topic};
-        }
+        open_theory_demo();
     } else if (d == "resetall") {
         // resetall: azzera tutto (provare solo su una copia) e mostra i settings
         std::string error;
