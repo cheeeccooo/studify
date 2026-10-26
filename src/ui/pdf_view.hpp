@@ -19,6 +19,7 @@ struct PdfView {
     int hl_from = -1;   // pagine evidenziate (indice 0, estremi inclusi)
     int hl_to = -1;
     int jump_to = -1;   // salto in attesa che il documento sia caricato
+    bool jump_end = false; // il salto porta il fondo della pagina (la fine dell'obiettivo) a metà della vista
     int current = 0;    // pagina al centro della vista
     bool dragging = false; // si sta trascinando la barra di scorrimento
     float wheel_zoom = 0;  // rotella con Ctrl/Cmd accumulata: uno scatto di zoom per tacca, anche dal trackpad
@@ -42,6 +43,8 @@ void pdf_close(PdfView& v);
 int pdf_draw(PdfView& v, Rectangle area);
 // Porta la vista a una pagina (indice 0).
 void pdf_goto(PdfView& v, int page);
+// Porta il fondo di una pagina a metà della vista (la fine di un obiettivo, con la sua bandierina, al centro)
+void pdf_goto_end(PdfView& v, int page);
 // Vista doppia (due pagine affiancate) per tutti i PDF; on_change viene chiamata quando il tasto la cambia.
 void pdf_set_spread(bool on, std::function<void(bool)> on_change);
 

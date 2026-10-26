@@ -107,7 +107,8 @@ void pdf_init() {
 
 st::pdf::Renderer* pdf_renderer() { return renderer.get(); }
 
-void pdf_goto(PdfView& v, int page) { v.jump_to = std::max(0, page); }
+void pdf_goto(PdfView& v, int page) { v.jump_to = std::max(0, page), v.jump_end = false; }
+void pdf_goto_end(PdfView& v, int page) { v.jump_to = std::max(0, page), v.jump_end = true; }
 
 void pdf_set_spread(bool on, std::function<void(bool)> on_change) {
     spread = on;
@@ -181,6 +182,7 @@ void pdf_open(PdfView& v, const std::string& path, int page, int hl_from, int hl
     v.hl_from = hl_from;
     v.hl_to = hl_to;
     v.jump_to = std::max(0, page);
+    v.jump_end = false;
 }
 
 void pdf_close(PdfView& v) {
@@ -233,7 +235,12 @@ struct Frame {
         int r = int(std::upper_bound(row_top.begin(), row_top.end(), y) - row_top.begin()) - 1;
         return std::min(n - 1, std::clamp(r, 0, int(row_top.size()) - 2) * per_row);
     }
-    void go_to(int p) { v.scroll = top[size_t(std::clamp(p, 0, n - 1))] - kMargin; }
+    void go_to(int p) { v.scroll = top[size_t(std::clamp(p, 0, n - 1))] - kMargin - 14; } // con l'etichetta INIZIO in vista
+    void go_to_end(int p) { // il fondo della pagina a metà della vista
+        p = std::clamp(p, 0, n - 1);
+        auto [w, h] = info.page_sizes[size_t(p)];
+        v.scroll = top[size_t(p)] + page_w * h / std::max(1.f, w) - view.height / 2;
+    }
     void set_zoom(float z) { // il centro della vista resta dov'era
         float anchor = (v.scroll + view.height / 2) / std::max(1.f, total_h);
         v.zoom = std::clamp(z, kMinZoom, kMaxZoom);
@@ -318,24 +325,27 @@ struct Frame {
             if (!v.textures.count(p) || v.textures[p].width != want_w) renderer->request(v.path, p, want_w);
     }
 
-    // Cornice spessa e pulsante intorno alle pagine dell'obiettivo, con INIZIO e TRAGUARDO (a scacchi) agli estremi
+    // Le pagine dell'obiettivo: una cornice sottile dagli angoli arrotondati, staccata dalla pagina, che respira piano;
+    // all'inizio e alla fine due etichette piccole appoggiate sulla cornice (INIZIO in alto a sinistra, FINE in basso a destra)
     void draw_target_frame(Rectangle r, int p) const {
-        float glow = 0.5f + 0.5f * std::sin(float(GetTime()) * 3.f);
-        DrawRectangleLinesEx({r.x - 14, r.y - 14, r.width + 28, r.height + 28}, 6, Fade(col::gold, 0.25f + 0.25f * glow));
-        DrawRectangleLinesEx({r.x - 8, r.y - 8, r.width + 16, r.height + 16}, 7, col::gold);
-        auto flag = [&](const char* label, float fx, float fy, Color c) {
-            Vector2 m = measure(label, 24, true);
-            Rectangle tag{fx, fy, m.x + 36, 44};
-            DrawRectangleRounded(tag, 0.35f, 8, c);
-            DrawRectangleRoundedLinesEx(tag, 0.35f, 8, 3, col::bg);
-            text(label, tag.x + 18, tag.y + 9, 24, col::bg, true);
+        float glow = 0.5f + 0.5f * std::sin(float(GetTime()) * 2.f);
+        const float gap = 10, rad = 12;
+        Rectangle fr{r.x - gap, r.y - gap, r.width + 2 * gap, r.height + 2 * gap};
+        float rr = std::min(1.f, 2 * rad / std::min(fr.width, fr.height));
+        DrawRectangleRoundedLinesEx({fr.x - 3, fr.y - 3, fr.width + 6, fr.height + 6}, rr, 12, 3, Fade(col::gold, 0.10f + 0.10f * glow));
+        DrawRectangleRoundedLinesEx(fr, rr, 12, 2, Fade(col::gold, 0.85f));
+        auto label = [&](const char* t, float lx, float ly, Color c) { // centrata in verticale sulla linea della cornice
+            Vector2 m = measure(t, 14, true);
+            Rectangle tag{lx, ly - 12, m.x + 22, 24};
+            DrawRectangleRounded(tag, 0.5f, 8, col::bg);
+            DrawRectangleRoundedLinesEx(tag, 0.5f, 8, 1.5f, c);
+            text(t, tag.x + 11, tag.y + 5, 14, c, true);
+            return tag.width;
         };
-        if (p == v.hl_from) flag("INIZIO", r.x - 8, r.y - 8, col::green);
+        if (p == v.hl_from) label("INIZIO", fr.x + 18, fr.y, col::green);
         if (p == v.hl_to) {
-            Vector2 m = measure("TRAGUARDO", 24, true);
-            flag("TRAGUARDO", r.x + r.width + 8 - (m.x + 36), r.y + r.height + 8 - 44, col::gold);
-            for (int k = 0; k < int((r.width + 16) / 14); ++k)
-                DrawRectangle(int(r.x - 8 + float(k) * 14), int(r.y + r.height + 8), 14, 7, (k % 2) ? col::text : col::bg);
+            float w = measure("FINE", 14, true).x + 22;
+            label("FINE", fr.x + fr.width - 18 - w, fr.y + fr.height, col::gold);
         }
     }
 
@@ -443,8 +453,9 @@ int pdf_draw(PdfView& v, Rectangle area) {
     }
     Frame f(v, info, view);
     if (v.jump_to >= 0) {
-        f.go_to(v.jump_to);
-        v.jump_to = -1;
+        if (v.jump_end) f.go_to_end(v.jump_to);
+        else f.go_to(v.jump_to);
+        v.jump_to = -1, v.jump_end = false;
     }
     f.read_input();
     float dpi = GetWindowScaleDPI().x;

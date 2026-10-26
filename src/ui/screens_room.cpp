@@ -174,7 +174,7 @@ static bool draw_room_reader(double now) {
             page = std::max(page, saved.value("page", page));
         ui::pdf_open(app->room_view, pdf, page, seg.first - 1, seg.last - 1);
     }
-    // L'obiettivo può cambiare a stanza aperta (il Dado): cornice e traguardo lo seguono, la pagina letta resta
+    // L'obiettivo può cambiare a stanza aperta (il Dado): cornice e fine lo seguono, la pagina letta resta
     app->room_view.hl_from = seg.first - 1;
     app->room_view.hl_to = seg.last - 1;
 
@@ -182,11 +182,11 @@ static bool draw_room_reader(double now) {
     float sw = 340, x = 24, top = 116, w = sw - 24;
     float ct = draw_room_banner(sw + 16, W - sw - 32);
     ui::pdf_draw(app->room_view, {sw + 16, ct, W - sw - 32, H - ct - 16});
-    // Tasti rapidi, in alto a destra nella barra del PDF: inizio e traguardo della stanza
+    // Tasti rapidi, in alto a destra nella barra del PDF: inizio e fine della stanza (la fine a metà vista)
     {
         float bx = W - 16 - 8 - 2 * 142;
         if (btn({bx, ct + 6, 136, 34}, "< INIZIO", true, col::green, 15)) ui::pdf_goto(app->room_view, seg.first - 1);
-        if (btn({bx + 142, ct + 6, 136, 34}, "TRAGUARDO >", true, col::gold, 15)) ui::pdf_goto(app->room_view, seg.last - 1);
+        if (btn({bx + 142, ct + 6, 136, 34}, "FINE >", true, col::gold, 15)) ui::pdf_goto_end(app->room_view, seg.last - 1);
     }
     if (room.calibration) ui::text("calibrazione", x, top + 4, 18, col::dim, true);
     // Numeri come sono stampati sulle pagine (un capitolo estratto da un libro parte da più avanti)

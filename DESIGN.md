@@ -169,11 +169,11 @@ Ogni stanza inizia entrando e finisce con **Cleared room** (o la conferma delle 
 
 - Obiettivo "arriva a pagina X" (§3.3), nel PDF dentro l'app o sul libro di carta.
 - Timer nascosto (§5.8). Score: i minuti reali.
-- A sinistra obiettivo, cronometro, *Cleared room*, uscite; a destra il PDF alla prima pagina della stanza, con le pagine dell'obiettivo evidenziate e i tasti INIZIO e TRAGUARDO.
+- A sinistra obiettivo, cronometro, *Cleared room*, uscite; a destra il PDF alla prima pagina della stanza, con le pagine dell'obiettivo in una cornice dorata sottile, l'etichetta INIZIO in alto sulla prima e FINE in basso sull'ultima, e i tasti INIZIO (la prima pagina in cima) e FINE (la fine dell'obiettivo a metà vista).
 
 ### 5.2 Esercizi a tempo
 
-- Gli esercizi si fanno **nell'app**, sulla trascrizione: testo comune e parti, un esercizio alla volta. Le parti vero/falso hanno i tasti **Vero** e **Falso**; le aperte si svolgono sul quaderno, e nell'app si dice **La so** o **Non la so**, volendo con un appunto. *Vai al capitolo* apre accanto la teoria dell'esercizio (anche a tutto schermo), con un tasto per ognuno dei suoi argomenti (si stringono e vanno a capo per starci tutti); scegliere un altro esercizio dall'elenco la chiude. Se l'esercizio ha un grafico, *Genera grafico* mostra il ritaglio dell'originale accanto al disegno rifatto in TikZ dall'AI.
+- Gli esercizi si fanno **nell'app**, sulla trascrizione: testo comune e parti, un esercizio alla volta. Le parti vero/falso hanno i tasti **Vero** e **Falso**; le aperte si svolgono sul quaderno, e nell'app si dice **La so** o **Non la so**, volendo con un appunto. *Vai al capitolo* apre accanto la teoria dell'esercizio (anche a tutto schermo): la colonna di sinistra sparisce ed esercizio e teoria si dividono tutta la larghezza; un tasto per ognuno dei suoi argomenti porta all'inizio di quell'argomento (i tasti si stringono e vanno a capo per starci tutti). Se l'esercizio ha un grafico, *Genera grafico* mostra il ritaglio dell'originale accanto al disegno rifatto in TikZ dall'AI.
 - Se gli esercizi non sono trascritti, l'app compone un PDF con le loro pagine originali, e un secondo con le soluzioni.
 - La stanza si riempie con i minuti che ci mette lo studente (stima per la velocità sugli esercizi): chi è più lento fa meno esercizi. Timer nascosto e cuori come nella teoria.
 - Score: i minuti reali. **Bonus**: metà dei minuti, in proporzione alle parti azzeccate (anche degli esercizi non giusti del tutto).

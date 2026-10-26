@@ -552,18 +552,6 @@ Rectangle theory_split(Rectangle& area) {
 void draw_theory_side(Rectangle r) {
     if (app->theory_topic.empty() || r.width <= 0) return;
     ui::panel(r, Color{24, 19, 21, 255});
-    // Le pagine dell'argomento, nel file che ne ha di più
-    std::map<std::string, std::pair<int, int>> span; // file -> pagine fisiche (prima, ultima)
-    std::map<std::string, int> count;
-    for (const auto& p : app->world.pages)
-        if (p.topic == app->theory_topic) {
-            auto& s = span.try_emplace(p.source, p.page, p.page).first->second;
-            s.first = std::min(s.first, p.page), s.second = std::max(s.second, p.page);
-            count[p.source]++;
-        }
-    std::string source;
-    for (const auto& [f, n] : count)
-        if (source.empty() || n > count[source]) source = f;
     float x = r.x + 14, y = r.y + 10;
     // Intestazione: argomento (o i tasti per scegliere fra quelli dell'esercizio), tutto schermo, chiudi
     float bx = r.x + r.width - 14;
@@ -599,6 +587,18 @@ void draw_theory_side(Rectangle r) {
         }
     }
     y += 42;
+    // Le pagine dell'argomento (dopo i tasti: se se n'è appena scelto un altro, sono già le sue), nel file che ne ha di più
+    std::map<std::string, std::pair<int, int>> span; // file -> pagine fisiche (prima, ultima)
+    std::map<std::string, int> count;
+    for (const auto& p : app->world.pages)
+        if (p.topic == app->theory_topic) {
+            auto& s = span.try_emplace(p.source, p.page, p.page).first->second;
+            s.first = std::min(s.first, p.page), s.second = std::max(s.second, p.page);
+            count[p.source]++;
+        }
+    std::string source;
+    for (const auto& [f, n] : count)
+        if (source.empty() || n > count[source]) source = f;
     std::string pdf = source.empty() ? "" : app->world.resolve(source);
     if (pdf.empty() || std::filesystem::path(pdf).extension() != ".pdf") {
         ui::text_wrapped("La teoria di questo argomento è su carta: " + (source.empty() ? std::string("pagine non trovate") : source) + ".",
@@ -618,7 +618,7 @@ void draw_theory_side(Rectangle r) {
     ui::pdf_draw(app->theory_view, view);
     ui::clip_end();
     if (btn(go_first, "< INIZIO", true, col::green, 14)) ui::pdf_goto(app->theory_view, first - 1);
-    if (btn(go_last, "FINE >", true, col::gold, 14)) ui::pdf_goto(app->theory_view, last - 1);
+    if (btn(go_last, "FINE >", true, col::gold, 14)) ui::pdf_goto_end(app->theory_view, last - 1); // la fine dell'argomento a metà vista
 }
 
 float draw_know_row(float x, float y, float w, int& know, int& note_on, ui::TextField& note) {
@@ -683,27 +683,32 @@ void draw_quiz_room(double now) {
     q.current = std::clamp(q.current, 0, int(room.exercises.size()) - 1);
     float W = app_width(), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
-    float ct = draw_room_banner(sw + 16, W - sw - 32);
-    ui::text(std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi"), x, top + 28, 30,
-             room.boss ? col::purple : col::gold, true);
-    float y = top + 70;
-    // Sotto l'elenco: cronometro (fino a 116, quello della prova finale), conferma (78), le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
-    y += draw_list(q, x, y, w, std::max(58.f, H - y - (10 + 116 + 78 + 152 + 126)), false) + 10;
+    // Con la teoria aperta accanto la colonna di sinistra sparisce: esercizio e teoria si dividono tutta la larghezza
+    bool side_open = !app->theory_topic.empty();
+    float left = side_open ? 0 : sw;
+    float ct = draw_room_banner(left + 16, W - left - 32);
+    if (!side_open) { // la teoria accanto prende tutta la larghezza: la colonna di sinistra non c'è
+        ui::text(std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi"), x, top + 28, 30,
+                 room.boss ? col::purple : col::gold, true);
+        float y = top + 70;
+        // Sotto l'elenco: cronometro (fino a 116, quello della prova finale), conferma (78), le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
+        y += draw_list(q, x, y, w, std::max(58.f, H - y - (10 + 116 + 78 + 152 + 126)), false) + 10;
 
-    y += draw_room_clock(x, y, w, now, 56);
-    double el = room_elapsed(r, now);
-    bool ok = can_clear(app->game, now);
-    std::string label = ok ? (room.exam ? "CONSEGNA" : "CONFERMA RISPOSTE")
-                           : std::string(room.exam ? "CONSEGNA" : "CONFERMA") + " (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
-    if (btn({x, y, w, 64}, label, ok, col::green, 21) || (ok && enter_pressed())) {
-        quiz_on_submitted();
-        submit_exercise_room(now);
-        return;
+        y += draw_room_clock(x, y, w, now, 56);
+        double el = room_elapsed(r, now);
+        bool ok = can_clear(app->game, now);
+        std::string label = ok ? (room.exam ? "CONSEGNA" : "CONFERMA RISPOSTE")
+                               : std::string(room.exam ? "CONSEGNA" : "CONFERMA") + " (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")";
+        if (btn({x, y, w, 64}, label, ok, col::green, 21) || (ok && enter_pressed())) {
+            quiz_on_submitted();
+            submit_exercise_room(now);
+            return;
+        }
+        y += 78;
+        draw_secondary_actions(now, y, true, x, w);
     }
-    y += 78;
-    draw_secondary_actions(now, y, true, x, w);
 
-    Rectangle area{sw + 16, ct + 46, W - sw - 32, H - ct - 62};
+    Rectangle area{left + 16, ct + 46, W - left - 32, H - ct - 62 - (side_open ? 120 : 0)}; // sotto: Menu e Abbandona
     // Le trascrizioni 1:1 delle soluzioni si preparano mentre si fanno gli esercizi: in correzione sono pronte
     for (const auto& id : room.exercises)
         if (const Exercise* e = app->world.exercise(id)) want_original(*e);
@@ -723,64 +728,69 @@ void draw_quiz_correction(double now) {
     q.current = std::clamp(q.current, 0, int(room.exercises.size()) - 1);
     float W = app_width(), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
-    float ct = draw_room_banner(sw + 16, W - sw - 32, "AUTOCORREZIONE");
+    // Con la teoria aperta accanto la colonna di sinistra sparisce: esercizio e teoria si dividono tutta la larghezza
+    bool side_open = !app->theory_topic.empty();
+    float left = side_open ? 0 : sw;
+    float ct = draw_room_banner(left + 16, W - left - 32, "AUTOCORREZIONE");
 
-    ui::text(room_title(room), x, top + 4, 18, col::dim, true);
-    ui::text("Com'è andata?", x, top + 28, 30, col::gold, true);
-    // La prova del Demiurgo corretta da sé: si può tornare alla consegna (e farla correggere a lui)
-    if (r.final_boss && btn({x + w - 130, top, 130, 30}, "< CONSEGNA", true, col::panel_hi, 14)) app->self_grade = false;
-    float y = top + 70;
-    // Sotto l'elenco: tempo per correggere (54), esito e istruzioni (80, più 26 per il costo delle vite), CONCLUDI (80),
-    // le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
-    float below = 12 + 54 + 28 + 40 + (room.kind == RoomKind::Lives || room.exam || r.final_boss ? 26 : 0) + 80 + 152 + 126;
-    y += draw_list(q, x, y, w, std::max(58.f, H - y - below), true) + 12;
-    y += draw_correction_timer(x, y, w, now) + 10;
+    if (!side_open) { // la teoria accanto prende tutta la larghezza: la colonna di sinistra non c'è
+        ui::text(room_title(room), x, top + 4, 18, col::dim, true);
+        ui::text("Com'è andata?", x, top + 28, 30, col::gold, true);
+        // La prova del Demiurgo corretta da sé: si può tornare alla consegna (e farla correggere a lui)
+        if (r.final_boss && btn({x + w - 130, top, 130, 30}, "< CONSEGNA", true, col::panel_hi, 14)) app->self_grade = false;
+        float y = top + 70;
+        // Sotto l'elenco: tempo per correggere (54), esito e istruzioni (80, più 26 per il costo delle vite), CONCLUDI (80),
+        // le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)
+        float below = 12 + 54 + 28 + 40 + (room.kind == RoomKind::Lives || room.exam || r.final_boss ? 26 : 0) + 80 + 152 + 126;
+        y += draw_list(q, x, y, w, std::max(58.f, H - y - below), true) + 12;
+        y += draw_correction_timer(x, y, w, now) + 10;
 
-    int pending = 0, wrong = 0;
-    // Per ogni esercizio la parte azzeccata (il voto dell'Enigmista conta anche le parti)
-    std::vector<double> credit;
-    for (const auto& id : room.exercises) {
-        const Exercise* e = app->world.exercise(id);
-        double got = 0;
-        if (e) {
-            int res = exercise_result(q, *e);
-            pending += res < 0;
-            wrong += res == 0;
-            for (size_t i = 0; i < e->parts.size(); ++i) got += part_result(q, *e, i) == 1;
-            if (!e->parts.empty()) got /= double(e->parts.size());
-        }
-        credit.push_back(got);
-    }
-    std::string info = r.final_boss ? "Segna le parti giuste: le altre contano come sbagliate"
-                     : pending      ? std::to_string(pending) + " esercizi con risposte aperte da valutare"
-                                    : "Tutto valutato";
-    y += std::max(30.f, ui::text_wrapped(info, x, y, w, 17, pending ? col::orange : col::green, 2) + 8);
-    if (room.kind == RoomKind::Lives && wrong)
-        ui::text("Costo: " + std::to_string(wrong * (room.hardcore ? 2 : 1)) + " mezzi cuori", x, y, 17, col::orange), y += 26;
-    if (room.exam || r.final_boss) { // il voto, man mano che si corregge: ogni parte azzeccata vale
-        double grade = exam_grade(room, credit), pass = r.final_boss ? r.final_target : kPassGrade;
-        ui::text("Voto: " + ui::fmt_num(grade, grade == std::floor(grade) ? 0 : 1) + "/30" + (pending ? " finora" : ""), x, y, 19,
-                 grade >= pass ? col::green : col::orange, true);
-        y += 26;
-    }
-    y += 10;
-    if (btn({x, y, w, 64}, "CONCLUDI", pending == 0, col::green, 24) || (pending == 0 && enter_pressed())) {
-        std::vector<bool> ok;
+        int pending = 0, wrong = 0;
+        // Per ogni esercizio la parte azzeccata (il voto dell'Enigmista conta anche le parti)
+        std::vector<double> credit;
         for (const auto& id : room.exercises) {
             const Exercise* e = app->world.exercise(id);
-            ok.push_back(e && exercise_result(q, *e) == 1);
+            double got = 0;
+            if (e) {
+                int res = exercise_result(q, *e);
+                pending += res < 0;
+                wrong += res == 0;
+                for (size_t i = 0; i < e->parts.size(); ++i) got += part_result(q, *e, i) == 1;
+                if (!e->parts.empty()) got /= double(e->parts.size());
+            }
+            credit.push_back(got);
         }
-        nlohmann::json extra = nlohmann::json::object();
-        if (room.exam) extra = {{"grade", exam_grade(room, credit)}, {"target", kPassGrade}, {"graded_by", "studente"}};
-        if (r.final_boss) extra = {{"grade", exam_grade(room, credit)}, {"target", r.final_target}, {"graded_by", "studente"}};
-        finish_correction(now, ok, &credit, extra);
-        return;
+        std::string info = r.final_boss ? "Segna le parti giuste: le altre contano come sbagliate"
+                         : pending      ? std::to_string(pending) + " esercizi con risposte aperte da valutare"
+                                        : "Tutto valutato";
+        y += std::max(30.f, ui::text_wrapped(info, x, y, w, 17, pending ? col::orange : col::green, 2) + 8);
+        if (room.kind == RoomKind::Lives && wrong)
+            ui::text("Costo: " + std::to_string(wrong * (room.hardcore ? 2 : 1)) + " mezzi cuori", x, y, 17, col::orange), y += 26;
+        if (room.exam || r.final_boss) { // il voto, man mano che si corregge: ogni parte azzeccata vale
+            double grade = exam_grade(room, credit), pass = r.final_boss ? r.final_target : kPassGrade;
+            ui::text("Voto: " + ui::fmt_num(grade, grade == std::floor(grade) ? 0 : 1) + "/30" + (pending ? " finora" : ""), x, y, 19,
+                     grade >= pass ? col::green : col::orange, true);
+            y += 26;
+        }
+        y += 10;
+        if (btn({x, y, w, 64}, "CONCLUDI", pending == 0, col::green, 24) || (pending == 0 && enter_pressed())) {
+            std::vector<bool> ok;
+            for (const auto& id : room.exercises) {
+                const Exercise* e = app->world.exercise(id);
+                ok.push_back(e && exercise_result(q, *e) == 1);
+            }
+            nlohmann::json extra = nlohmann::json::object();
+            if (room.exam) extra = {{"grade", exam_grade(room, credit)}, {"target", kPassGrade}, {"graded_by", "studente"}};
+            if (r.final_boss) extra = {{"grade", exam_grade(room, credit)}, {"target", r.final_target}, {"graded_by", "studente"}};
+            finish_correction(now, ok, &credit, extra);
+            return;
+        }
+        // Anche durante l'autocorrezione ci si può fermare: il tempo per correggere resta fermo
+        if (r.phase == Phase::Correction) draw_secondary_actions(now, y + 80, true, x, w);
     }
-    // Anche durante l'autocorrezione ci si può fermare: il tempo per correggere resta fermo
-    if (r.phase == Phase::Correction) draw_secondary_actions(now, y + 80, true, x, w);
 
 
-    Rectangle area{sw + 16, ct + 46, W - sw - 32, H - ct - 62};
+    Rectangle area{left + 16, ct + 46, W - left - 32, H - ct - 62 - (side_open ? 120 : 0)}; // sotto: Menu e Abbandona
     Rectangle side = theory_split(area);
     if (!app->theory_full) {
         // Le soluzioni si nascondono: tutte le risposte date e quelle giuste a colpo d'occhio
