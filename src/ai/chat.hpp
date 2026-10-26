@@ -33,7 +33,8 @@ struct Chat {
 // La cartella delle chat (save/chat) e quella degli allegati di una chat (save/chat/<id>/)
 std::string chat_root(const std::string& save_dir);
 std::string chat_dir(const std::string& save_dir, const std::string& chat_id);
-// Il percorso del prossimo screenshot da allegare a una chat (img_<n>.png, il primo numero libero)
+// Il percorso del prossimo screenshot da allegare a una chat (img_<n>.png, un numero mai usato in quella chat: un nome
+// già visto non torna, così chi tiene l'immagine in memoria non mostra quella vecchia)
 std::string chat_image_path(const std::string& save_dir, const std::string& chat_id);
 
 Chat new_chat(double now);

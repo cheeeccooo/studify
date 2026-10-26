@@ -123,7 +123,7 @@ static std::string evoke_world(NewWorldForm& f) {
 }
 
 void draw_new_world(double /*now*/) {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     NewWorldForm& f = app->form;
     if (f.quick) draw_title("NUOVA PARTITA RAPIDA", "L'Enigmista preparerà il materiale per una run unica, con checkpoint.");
     else draw_title("NUOVO WORLD", "Il Demiurgo leggerà il materiale del corso e costruirà il world.");
@@ -286,7 +286,7 @@ static bool apply_world_edit(const EditValues& v, ai::WorldMeta& meta, WorldEdit
 }
 
 void draw_world_edit(double now) {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     const std::string dir = app->detail_dir;
     WorldEditForm& f = app->edit;
     if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {

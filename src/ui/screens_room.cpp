@@ -178,7 +178,7 @@ static bool draw_room_reader(double now) {
     app->room_view.hl_from = seg.first - 1;
     app->room_view.hl_to = seg.last - 1;
 
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
     float ct = draw_room_banner(sw + 16, W - sw - 32);
     ui::pdf_draw(app->room_view, {sw + 16, ct, W - sw - 32, H - ct - 16});
@@ -225,7 +225,7 @@ static void draw_theory_paper(double now) {
     const float top = kRunContentTop;
     Run& r = app->game.run;
     const Room& room = r.room;
-    float W = float(GetScreenWidth()), cx = W / 2;
+    float W = app_width(), cx = W / 2;
     draw_room_banner(0, W);
     if (room.calibration) ui::text_center("calibrazione", cx, top, 22, col::dim, true);
     const Page& last = page_at(room.to_page - 1);
@@ -418,7 +418,7 @@ static void draw_pdf_exercise_room(double now) {
     const Room& room = r.room;
     prepare_exercise_pdfs();
     st::pdf::Composed c = composed_of(app->ex_pdf);
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
     float ct = draw_room_banner(sw + 16, W - sw - 32);
     draw_exercise_view({sw + 16, ct, W - sw - 32, H - ct - 16}, app->ex_pdf, c);
@@ -483,7 +483,7 @@ static void draw_pdf_correction(double now) {
     prepare_exercise_pdfs();
     const std::string& pdf = app->show_solutions ? app->sol_pdf : app->ex_pdf;
     st::pdf::Composed c = composed_of(pdf);
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     float sw = 360, x = 24, top = 116, w = sw - 24;
     float ct = draw_room_banner(sw + 16, W - sw - 32, "AUTOCORREZIONE");
     draw_exercise_view({sw + 16, ct, W - sw - 32, H - ct - 16}, pdf, c);

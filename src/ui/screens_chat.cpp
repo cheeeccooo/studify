@@ -24,6 +24,7 @@ constexpr float kHandle = 10;             // le prese del riquadro
 constexpr float kMinBox = 24;             // il riquadro più piccolo che si può catturare
 constexpr float kComposerMax = 320;       // il campo della domanda non cresce oltre
 float g_composer_h = 64;                  // l'altezza del campo al frame prima
+bool g_demo_view = false;                 // STUDIFY_DEMO=chatview: lo screenshot ritagliato si apre in grande
 double g_demo_grab_at = 0;                // STUDIFY_DEMO=chatgrab: quando ritagliare (non al primo frame: la finestra si sta ancora sistemando)
 std::map<std::string, Texture2D> g_thumbs; // gli screenshot già caricati
 
@@ -40,9 +41,31 @@ Rectangle tab_rect() {
 
 const Texture2D* thumb(const std::string& path) {
     auto it = g_thumbs.find(path);
-    if (it == g_thumbs.end()) it = g_thumbs.emplace(path, LoadTexture(path.c_str())).first;
+    if (it == g_thumbs.end()) {
+        Texture2D t = LoadTexture(path.c_str());
+        if (t.id) SetTextureFilter(t, TEXTURE_FILTER_BILINEAR); // rimpicciolita resta leggibile
+        it = g_thumbs.emplace(path, t).first;
+    }
     return it->second.id ? &it->second : nullptr;
 }
+
+// Uno screenshot tolto o rifatto: la copia in memoria si butta, la prossima volta si rilegge il file
+void forget_thumb(const std::string& path) {
+    auto it = g_thumbs.find(path);
+    if (it == g_thumbs.end()) return;
+    if (it->second.id) UnloadTexture(it->second);
+    g_thumbs.erase(it);
+}
+
+// Una miniatura che si apre in grande dentro l'app con un clic
+void thumb_click(Rectangle r, const std::string& path) {
+    if (!ui::input_enabled() || !ui::mouse_in_clip() || !CheckCollisionPointRec(GetMousePosition(), r)) return;
+    ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+    ui::tooltip("Apri l'immagine", r.x, r.y + r.height + 4);
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) cs().viewing = path;
+}
+
+float app_width_reserved() { return kTabW + 6; }
 
 std::string when(double t) {
     std::time_t s = std::time_t(t);
@@ -246,11 +269,7 @@ float draw_images(const std::vector<std::string>& images, float x, float y, floa
             ui::text_center("immagine mancante", r.x + r.width / 2, r.y + th / 2 - 8, 14, col::dim);
         }
         DrawRectangleLinesEx(r, 1, col::line);
-        if (ui::input_enabled() && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), r)) {
-            ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
-            ui::tooltip("Apri l'immagine", r.x, r.y + th + 4);
-            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) proc::open_with_system(p);
-        }
+        thumb_click(r, p);
         h += th + 6;
     }
     return h;
@@ -326,8 +345,11 @@ float draw_attachments(float x, float y, float w) {
         if (t) DrawTexturePro(*t, {0, 0, float(t->width), float(t->height)}, r, {0, 0}, 0, WHITE);
         else DrawRectangleRec(r, col::panel_hi);
         DrawRectangleLinesEx(r, 1, col::gold);
-        if (icon_button({r.x + r.width - 20, r.y + 2, 18, 18}, false, col::red)) {
+        Rectangle x_box{r.x + r.width - 20, r.y + 2, 18, 18};
+        if (!CheckCollisionPointRec(GetMousePosition(), x_box)) thumb_click(r, c.attachments[i]);
+        if (icon_button(x_box, false, col::red)) {
             std::error_code ec;
+            forget_thumb(c.attachments[i]);
             fs::remove(c.attachments[i], ec);
             c.attachments.erase(c.attachments.begin() + long(i));
             return th + 10;
@@ -594,7 +616,7 @@ void draw_capture_placed() {
 
 bool chat_blocks_app() {
     const ChatState& c = cs();
-    if (c.capture != ChatCapture::None || c.grab_pending) return true;
+    if (c.capture != ChatCapture::None || c.grab_pending || !c.viewing.empty()) return true;
     Vector2 m = GetMousePosition();
     if (CheckCollisionPointRec(m, tab_rect())) return true;
     return c.open && CheckCollisionPointRec(m, panel_rect());
@@ -617,16 +639,44 @@ void chat_grab_if_pending() {
         ImageCrop(&img, crop);
         if (c.current.id.empty()) c.current = ai::new_chat(now_s());
         std::string path = ai::chat_image_path(app->save_dir, c.current.id);
+        forget_thumb(path);
         if (ExportImage(img, path.c_str())) {
             c.attachments.push_back(path);
+            if (g_demo_view) c.viewing = path, g_demo_view = false;
             show_toast("Riquadro allegato alla chat: scrivi la domanda e INVIA", 3);
         } else show_toast("Non sono riuscito a salvare lo screenshot");
         UnloadImage(img);
     } else show_toast("Non sono riuscito a leggere lo schermo");
 }
 
+float app_width() { return float(GetScreenWidth()) - app_width_reserved(); }
+
+// Lo screenshot in grande, sopra tutto: un clic (fuori dal tasto) o Esc lo chiude
+void draw_viewer() {
+    ChatState& c = cs();
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.82f));
+    const Texture2D* t = thumb(c.viewing);
+    if (t) {
+        float k = std::min({(W - 80) / float(t->width), (H - 120) / float(t->height), 2.f});
+        float tw = float(t->width) * k, th = float(t->height) * k;
+        Rectangle r{(W - tw) / 2, (H - th) / 2 + 10, tw, th};
+        DrawTexturePro(*t, {0, 0, float(t->width), float(t->height)}, r, {0, 0}, 0, WHITE);
+        DrawRectangleLinesEx(r, 1, col::line);
+    } else {
+        ui::text_center("Immagine mancante", W / 2, H / 2 - 10, 20, col::dim);
+    }
+    ui::text_center("clic o Esc per chiudere", W / 2, 22, 15, col::dim);
+    bool close = icon_button({W - 52, 16, 36, 36}, false, col::red);
+    if (close || IsKeyPressed(KEY_ESCAPE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) c.viewing.clear();
+}
+
 void draw_chat(double now) {
     ChatState& c = cs();
+    if (!c.viewing.empty()) { // lo screenshot aperto in grande: sopra tutto, il resto aspetta
+        draw_viewer();
+        return;
+    }
     poll_job(now);
     if (g_demo_grab_at && now > g_demo_grab_at) c.grab_pending = true, g_demo_grab_at = 0;
     if (c.capture == ChatCapture::Selecting) {
@@ -676,12 +726,13 @@ void chat_demo(const std::string& what) {
         b.title = ai::chat_title(b);
         b.model = ai::kChatModelOpus;
         c.chats = {c.current, a, b};
-    } else if (what == "chatcapture" || what == "chatgrab") {
+    } else if (what == "chatcapture" || what == "chatgrab" || what == "chatview") {
         // chatgrab: il riquadro viene ritagliato e allegato al primo frame, come dopo la spunta
         float W = float(GetScreenWidth()), H = float(GetScreenHeight());
         c.capture = ChatCapture::Placed;
         c.capture_rect = {W * 0.12f, H * 0.22f, W * 0.42f, H * 0.4f};
-        if (what == "chatgrab") g_demo_grab_at = now + 1;
+        if (what != "chatcapture") g_demo_grab_at = now + 1;
+        g_demo_view = what == "chatview";
     } else {
         c.composer.text = "E se il logaritmo è al quadrato?";
         if (what == "chatsend") send(now); // la domanda parte subito (con un `claude` finto nei Settings per le prove)

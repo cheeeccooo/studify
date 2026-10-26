@@ -266,7 +266,7 @@ void draw_node_icon(const Node& n, const NodeLook& l, Vector2 p, float rad, Colo
 }
 
 Rectangle map_area() {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     return {356, 116, W - 372, H - 116 - 124};
 }
 
@@ -661,7 +661,7 @@ void draw_active_button(Rectangle r, double now) {
     if (CheckCollisionPointRec(GetMousePosition(), r)) {
         std::string tip = d->desc + (run.charge < max ? "  (carica " + std::to_string(run.charge) + "/" + std::to_string(max) + ")" : "");
         Vector2 m = ui::measure(tip, 16);
-        float tx = std::min(r.x, float(GetScreenWidth()) - m.x - 40);
+        float tx = std::min(r.x, app_width() - m.x - 40);
         DrawRectangleRounded({tx, r.y + r.height + 6, m.x + 24, 32}, 0.4f, 8, col::panel_hi);
         ui::text(tip, tx + 12, r.y + r.height + 13, 16, col::text);
     }

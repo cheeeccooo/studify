@@ -136,6 +136,7 @@ enum class ExamView { Correction, Exam, Solutions };
 enum class ChatCapture { None, Selecting, Placed }; // si sta disegnando il riquadro; il riquadro c'è e si aggiusta
 struct ChatState {
     bool open = false;
+    std::string viewing;           // lo screenshot aperto in grande sopra l'app (vuoto: nessuno)
     bool history = false;          // lo storico delle chat al posto della conversazione
     bool chats_loaded = false;     // lo storico è stato letto dal disco
     ai::Chat current;              // la chat aperta (anche vuota, non ancora salvata)
@@ -350,6 +351,8 @@ std::string world_name(const std::string& dir);
 
 // Ogni frame, sopra la schermata: la linguetta sul bordo destro, la finestra se è aperta, il riquadro da catturare
 void draw_chat(double now);
+// La larghezza per le schermate: la finestra meno la striscia a destra dove sta la linguetta della chat
+float app_width();
 // La chat prende il mouse (è sopra la finestra, o si sta disegnando il riquadro): la schermata sotto non reagisce
 bool chat_blocks_app();
 // Appena prima della chat e sopra tutto il resto: se la spunta è stata premuta, ritaglia lo schermo nel riquadro e

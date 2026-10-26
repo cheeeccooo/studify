@@ -62,7 +62,7 @@ static void draw_profile_panel(Rectangle r, double now) {
 // ---------------------------------------------------------------- start
 
 void draw_start(double now) {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     ui::text("STUDIFY", 60, 50, 92, col::gold, true);
     ui::text("studio roguelike  ·  " STUDIFY_VERSION, 66, 150, 22, col::dim);
 
@@ -210,7 +210,7 @@ static void draw_world_cards(const std::vector<const WorldEntry*>& list, float t
 }
 
 void draw_worlds(double /*now*/) {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     refresh_worlds();
     draw_title("WORLDS", "Un world per ogni esame. Il boss finale è il Demiurgo della materia.");
     draw_back(W);
@@ -229,7 +229,7 @@ void draw_worlds(double /*now*/) {
 }
 
 void draw_quick_play(double /*now*/) {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     refresh_worlds();
     draw_title("PARTITA RAPIDA", "Poco materiale o un capitolo solo: una run unica, con checkpoint a fine piano.");
     draw_back(W);
@@ -289,7 +289,7 @@ struct SettingsRows {
 };
 
 static void draw_general_settings(SettingsRows& r, Settings& s) {
-    float W = float(GetScreenWidth());
+    float W = app_width();
     r.label("Volume");
     if (ui::slider({r.cx, r.y + 14, 300, 10}, s.volume)) {
         SetMasterVolume(s.volume);
@@ -406,7 +406,7 @@ static void draw_data_settings(SettingsRows& r, double now) {
 }
 
 void draw_settings(double now) {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     Settings& s = app->settings;
     draw_title("SETTINGS");
     draw_back(W);
@@ -429,7 +429,7 @@ void draw_settings(double now) {
 // ---------------------------------------------------------------- supermarket (il meta shop)
 
 void draw_shop(double now) {
-    float W = float(GetScreenWidth());
+    float W = app_width();
     draw_title("SUPERMARKET");
     ui::text("Score disponibile: " + ui::fmt_num(app->profile.score), 44, 92, 24, col::text, true);
     // Modalità debug: score per provare il supermarket

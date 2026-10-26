@@ -656,9 +656,9 @@ static void draw_history_detail(HistoryState& h, const HistoryItem& it, bool per
 void draw_history(double now) {
     HistoryState& h = hs();
     if (h.dirty) load_items();
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     draw_title("STORICO", app->world.name);
-    if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi, 18) || IsKeyPressed(KEY_ESCAPE)) {
+    if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi, 18) || back_pressed()) {
         go(Screen::WorldDetail);
         return;
     }

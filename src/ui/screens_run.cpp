@@ -50,7 +50,7 @@ void room_rate_switch(float x, float y) {
 // La barra in alto: cuori, score, token, megatoken, coins, i cronometri totale e della run
 static void draw_hud(double now) {
     const Run& r = app->game.run;
-    float W = float(GetScreenWidth());
+    float W = app_width();
     ui::panel({16, 12, W - 32, 92});
     // La sfida al Demiurgo non è una run: niente cuori, coins, chiavi e bombe; solo score, token e megatoken
     bool exam = r.final_boss;
@@ -106,7 +106,7 @@ static void draw_hud(double now) {
 // Uscita di emergenza e megatoken: due tasti affiancati, o uno sotto l'altro larghi w se x >= 0.
 void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, float w) {
     Run& r = app->game.run;
-    float W = float(GetScreenWidth());
+    float W = app_width();
     bool stacked = x >= 0;
     Rectangle a = stacked ? Rectangle{x, y, w, 44} : Rectangle{W / 2 - 330, y, 320, 48};
     Rectangle b = stacked ? Rectangle{x, y + 54, w, 44} : Rectangle{W / 2 + 10, y, 320, 48};
@@ -223,7 +223,7 @@ void finish_correction(double now, const std::vector<bool>& ok, const std::vecto
 
 static void draw_break(double now, float top) {
     Run& r = app->game.run;
-    float W = float(GetScreenWidth()), cx = W / 2;
+    float W = app_width(), cx = W / 2;
     double rem = break_remaining(r, now);
     std::string kind = r.break_kind == BreakKind::Megatoken ? "MEGATOKEN" : r.break_kind == BreakKind::Meal ? "PASTO" : "TOKEN";
     if (rem > 0) {
@@ -250,7 +250,7 @@ static void draw_break(double now, float top) {
 
 static void draw_emergency(double now, float top) {
     Run& r = app->game.run;
-    float W = float(GetScreenWidth()), cx = W / 2;
+    float W = app_width(), cx = W / 2;
     double left = kEmergencyMax - (now - r.emergency_start);
     ui::text_center("USCITA DI EMERGENZA", cx, top + 10, 34, col::orange, true);
     ui::clock_center(ui::fmt_left(left), cx, top + 56, 120, col::orange);
@@ -268,7 +268,7 @@ static void draw_emergency(double now, float top) {
 
 static void draw_run_end(float top) {
     Run& r = app->game.run;
-    float W = float(GetScreenWidth()), cx = W / 2;
+    float W = app_width(), cx = W / 2;
     if (r.phase == Phase::Completed && r.final_boss) { // la sfida non è una run: hai vinto o hai perso
         bool won = app->last_clear.final_won;
         std::string who = r.final_enigmista ? "L'Enigmista" : "Il Demiurgo";
@@ -309,7 +309,7 @@ static void draw_run_end(float top) {
 
 static void draw_checkpoint(float top) {
     Run& r = app->game.run;
-    float W = float(GetScreenWidth()), cx = W / 2;
+    float W = app_width(), cx = W / 2;
     bool lost = !r.end_reason.empty();
     if (lost) {
         ui::text_center("PIANO PERSO", cx, top + 10, 60, col::red, true);
@@ -333,7 +333,7 @@ static void draw_checkpoint(float top) {
 }
 
 void draw_run(double now) {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     draw_hud(now);
     Run& r = app->game.run;
     bool reader = (r.phase == Phase::Room && (r.room.kind != RoomKind::Theory || room_has_reader(r.room))) ||
@@ -413,7 +413,7 @@ static void draw_checkers(Rectangle r, float cell) {
 }
 
 void draw_overlay(double now) {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight()), cx = W / 2;
+    float W = app_width(), H = float(GetScreenHeight()), cx = W / 2;
     if (app->overlay == Overlay::None) return;
     float t = float(now - app->overlay_t0);
     DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, std::min(0.75f, t * 3)));
@@ -514,7 +514,7 @@ void draw_overlay(double now) {
 void draw_hurt_flash(double now) {
     if (now >= app->hurt_until) return;
     float a = float((app->hurt_until - now) / 0.7);
-    int W = GetScreenWidth(), H = GetScreenHeight();
+    int W = int(app_width()), H = GetScreenHeight();
     Color c = Fade(col::red, 0.45f * a);
     for (int i = 0; i < 4; ++i) {
         int th = 10 + i * 10;
@@ -528,7 +528,7 @@ void draw_hurt_flash(double now) {
 
 void draw_toast(double now) {
     if (now >= app->toast_until || app->toast.empty()) return;
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     if (ui::has_latex(app->toast)) { // nomi di argomenti con formule
         float w = ui::rich_width(app->toast, 20), h = ui::rich_text(app->toast, 0, 0, w + 2, 20, col::text, 1, false);
         Rectangle r{W / 2 - w / 2 - 20, H - 120, w + 40, std::max(44.f, h + 22)};

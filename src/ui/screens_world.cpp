@@ -231,7 +231,7 @@ static void draw_unreadable_world(const std::string& dir, bool quick, double now
 
 // In alto, accanto a INDIETRO: RESETTA PROGRESSI (doppio clic, come l'eliminazione) e STORICO
 static void draw_reset_and_history(const std::string& dir, double now) {
-    float W = float(GetScreenWidth());
+    float W = app_width();
     std::string key = "reset:" + dir;
     bool confirming = app->confirm_dir == key && now < app->confirm_until;
     Rectangle rb{W - 200 - (confirming ? 330.f : 250.f), 36, confirming ? 320.f : 240.f, 50};
@@ -487,7 +487,7 @@ static void draw_run_actions(const std::string& dir, const World& w, bool quick,
 // prova, poi si affronta. Ritorna true se la sfida è appena cominciata
 static bool draw_boss_challenge(const std::string& dir, const World& w, const Platinum& pl, bool quick, bool unlocked, bool this_run,
                                 bool other_run, bool session, float by, double now) {
-    float W = float(GetScreenWidth());
+    float W = app_width();
     auto boss_icon = [&](Rectangle b, bool dim) {
         Vector2 c{b.x + 34, b.y + b.height / 2};
         if (quick) draw_enigmista({c.x, c.y + 2}, 20, dim);
@@ -551,7 +551,7 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, const Pl
 }
 
 void draw_world_detail(double now) {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     const std::string& dir = app->detail_dir;
     bool quick = is_quick_dir(dir);
     if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
@@ -611,7 +611,7 @@ static const char* role_title(const std::string& role) {
 }
 
 void draw_library(double /*now*/) {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     if (!app->has_world) {
         go(Screen::Worlds);
         return;

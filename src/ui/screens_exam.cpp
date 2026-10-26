@@ -182,7 +182,7 @@ void draw_final_room(double now) {
     Run& r = app->game.run;
     const Room& room = r.room;
     prepare_exercise_pdfs();
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
     float ct = draw_room_banner(sw + 16, W - sw - 32);
     Rectangle area{sw + 16, ct + 42, W - sw - 32, H - ct - 58}; // sopra: APP | PDF
@@ -392,7 +392,7 @@ void draw_final_correction(double now) {
         for (unsigned i = 0; i < dropped.count; ++i) app->exam_files.push_back(dropped.paths[i]);
         UnloadDroppedFiles(dropped);
     }
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     float sw = 360, x = 24, top = 116, w = sw - 24;
     float ct = draw_room_banner(sw + 16, W - sw - 32, "CONSEGNA");
 

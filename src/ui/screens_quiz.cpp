@@ -532,7 +532,7 @@ Rectangle theory_split(Rectangle& area) {
         return {0, 0, 0, 0};
     }
     // Tutto schermo: sotto la barra in alto, sopra i tasti Menu e Abbandona
-    if (app->theory_full) return {16, 112, float(GetScreenWidth()) - 32, float(GetScreenHeight()) - 112 - 132};
+    if (app->theory_full) return {16, 112, app_width() - 32, float(GetScreenHeight()) - 112 - 132};
     float half = std::floor(area.width * 0.5f);
     Rectangle side{area.x + half + 6, area.y - 46, area.width - half - 6, area.height + 46};
     area.width = half - 6;
@@ -559,7 +559,7 @@ void draw_theory_side(Rectangle r) {
     float x = r.x + 14, y = r.y + 10;
     // Intestazione: argomento (o i tasti per scegliere fra quelli dell'esercizio), tutto schermo, chiudi
     float bx = r.x + r.width - 14;
-    if (btn({bx - 110, y, 110, 34}, "CHIUDI", true, col::panel_hi, 15) || IsKeyPressed(KEY_ESCAPE)) {
+    if (btn({bx - 110, y, 110, 34}, "CHIUDI", true, col::panel_hi, 15) || back_pressed()) {
         app->theory_topic.clear();
         app->theory_full = false;
         return;
@@ -668,7 +668,7 @@ void draw_quiz_room(double now) {
     const Room& room = r.room;
     QuizState& q = quiz();
     q.current = std::clamp(q.current, 0, int(room.exercises.size()) - 1);
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
     float ct = draw_room_banner(sw + 16, W - sw - 32);
     ui::text(std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi"), x, top + 28, 30,
@@ -708,7 +708,7 @@ void draw_quiz_correction(double now) {
     const Room& room = r.room;
     QuizState& q = quiz();
     q.current = std::clamp(q.current, 0, int(room.exercises.size()) - 1);
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     float sw = 340, x = 24, top = 116, w = sw - 24;
     float ct = draw_room_banner(sw + 16, W - sw - 32, "AUTOCORREZIONE");
 
@@ -797,12 +797,12 @@ void draw_figure_window() {
         app->figure_ex.clear();
         return;
     }
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
-    DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.7f));
+    float W = app_width(), H = float(GetScreenHeight());
+    DrawRectangle(0, 0, GetScreenWidth(), int(H), Fade(BLACK, 0.7f));
     Rectangle box{60, 70, W - 120, H - 140};
     ui::panel(box);
     ui::text("Il grafico: originale e ridisegnato", box.x + 24, box.y + 18, 24, col::gold, true);
-    if (btn({box.x + box.width - 164, box.y + 14, 140, 40}, "CHIUDI", true, col::panel_hi, 17) || IsKeyPressed(KEY_ESCAPE)) {
+    if (btn({box.x + box.width - 164, box.y + 14, 140, 40}, "CHIUDI", true, col::panel_hi, 17) || (ui::input_enabled() && IsKeyPressed(KEY_ESCAPE))) {
         app->figure_ex.clear();
         return;
     }

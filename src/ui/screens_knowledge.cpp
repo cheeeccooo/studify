@@ -236,7 +236,7 @@ void draw_topic_panel(double now) {
     if (id.empty()) return;
     PlacementState& s = pl();
     WorldProgress& p = app->progress;
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.6f));
     Rectangle a{W / 2 - 330, H / 2 - 230, 660, 460};
     ui::panel(a, col::panel);
@@ -357,7 +357,7 @@ static void conclude_placement(PlacementState& s, double now, int right, double 
 
 void draw_placement(double now) {
     PlacementState& s = pl();
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     draw_title("VALUTA CONOSCENZE", topic_title(s.topic));
     size_t n = s.test.questions.size();
     if (n == 0) {

@@ -276,7 +276,7 @@ void sandbox_end() {
 
 void draw_sandbox_banner(double /*now*/) {
     if (!app->sandbox) return;
-    float W = float(GetScreenWidth());
+    float W = app_width();
     Rectangle b{W - 372, 22, 200, 40};
     DrawRectangleRounded({b.x - 6, b.y - 6, b.width + 12, b.height + 32}, 0.2f, 6, Fade(col::purple, 0.25f));
     if (btn(b, "FINE TEST", true, col::purple, 18)) {
@@ -287,7 +287,7 @@ void draw_sandbox_banner(double /*now*/) {
 }
 
 void draw_debug_rooms(double now) {
-    float W = float(GetScreenWidth()), H = float(GetScreenHeight());
+    float W = app_width(), H = float(GetScreenHeight());
     Sandbox& s = sb();
     draw_title("TEST DELLE STANZE", app->has_world ? app->world.name : "");
     if (btn({W - 220, 30, 190, 50}, "< SETTINGS", true, col::panel_hi, 20) || back_pressed()) go(Screen::Settings);

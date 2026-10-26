@@ -2,8 +2,10 @@
 #include "ai/chat.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 
 #include <nlohmann/json.hpp>
 
@@ -26,10 +28,16 @@ std::string chat_dir(const std::string& save_dir, const std::string& chat_id) {
 std::string chat_image_path(const std::string& save_dir, const std::string& chat_id) {
     fs::path dir = chat_dir(save_dir, chat_id);
     fs::create_directories(dir);
-    for (int n = 1;; ++n) {
-        fs::path p = dir / ("img_" + std::to_string(n) + ".png");
-        if (!fs::exists(p)) return p.string();
+    // Il numero dopo il più alto mai usato (anche di screenshot già tolti, segnato in .next)
+    int next = 1;
+    if (std::ifstream in(dir / ".next"); in) in >> next;
+    std::error_code ec;
+    for (const auto& f : fs::directory_iterator(dir, ec)) {
+        std::string s = f.path().stem().string();
+        if (s.rfind("img_", 0) == 0) next = std::max(next, std::atoi(s.c_str() + 4) + 1);
     }
+    std::ofstream(dir / ".next") << next + 1;
+    return (dir / ("img_" + std::to_string(next) + ".png")).string();
 }
 
 Chat new_chat(double now) {
