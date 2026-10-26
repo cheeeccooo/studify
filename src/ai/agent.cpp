@@ -92,13 +92,10 @@ AgentResult run_agent(const std::string& claude_command, const AgentCall& call, 
         out << call.prompt;
     }
 
-    std::vector<std::string> argv = {exe,
-                                     "-p",
-                                     "--output-format", "json",
-                                     "--no-session-persistence",
-                                     "--tools", "Read,Glob,Grep",
-                                     "--permission-mode", "dontAsk",
-                                     "--json-schema", call.schema.dump()};
+    std::vector<std::string> argv = {exe, "-p", "--output-format", "json", "--tools", "Read,Glob,Grep", "--permission-mode", "dontAsk"};
+    if (!call.persist) argv.push_back("--no-session-persistence");
+    if (!call.resume_session.empty()) argv.insert(argv.end(), {"--resume", call.resume_session});
+    if (call.structured) argv.insert(argv.end(), {"--json-schema", call.schema.dump()});
     if (!call.model.empty()) argv.insert(argv.end(), {"--model", call.model});
     for (const auto& d : call.read_dirs) argv.insert(argv.end(), {"--add-dir", d});
     argv.insert(argv.end(), {"--allowedTools", "Read", "Glob", "Grep"});
@@ -138,6 +135,12 @@ AgentResult run_agent(const std::string& claude_command, const AgentCall& call, 
     }
     if (j.value("is_error", false)) {
         res.error = "errore di Claude: " + tail(j.value("result", std::string("?")), 400);
+        return res;
+    }
+    res.session_id = j.value("session_id", std::string());
+    res.text = result;
+    if (!call.structured) {
+        res.ok = true;
         return res;
     }
     if (j.contains("structured_output") && j["structured_output"].is_object()) {

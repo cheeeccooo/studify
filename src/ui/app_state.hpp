@@ -12,6 +12,7 @@
 
 #include <raylib.h>
 
+#include "ai/chat.hpp"
 #include "ai/demiurge.hpp"
 #include "ai/forge.hpp"
 #include "core/inflation.hpp"
@@ -130,6 +131,30 @@ struct WorldEditForm {
 
 // La consegna del boss finale: cosa si vede a destra
 enum class ExamView { Correction, Exam, Solutions };
+
+// La chat con il Demiurgo (screens_chat.cpp): la finestra laterale, lo storico e il riquadro da catturare
+enum class ChatCapture { None, Selecting, Placed }; // si sta disegnando il riquadro; il riquadro c'è e si aggiusta
+struct ChatState {
+    bool open = false;
+    bool history = false;          // lo storico delle chat al posto della conversazione
+    bool chats_loaded = false;     // lo storico è stato letto dal disco
+    ai::Chat current;              // la chat aperta (anche vuota, non ancora salvata)
+    std::vector<ai::Chat> chats;   // lo storico, dalla più recente
+    ui::TextField composer;
+    std::vector<std::string> attachments; // gli screenshot pronti per la prossima domanda
+    std::future<ai::ChatReply> job;
+    std::shared_ptr<std::atomic<bool>> cancel;
+    float scroll = 0, content_h = 0, history_scroll = 0, history_h = 0;
+    bool follow = true;            // la conversazione resta in fondo (finché non si scorre su)
+    std::string confirm;           // la chat in attesa della conferma di eliminazione
+    double confirm_until = 0;
+    ChatCapture capture = ChatCapture::None;
+    Rectangle capture_rect{};
+    Vector2 drag_start{};
+    Rectangle drag_from{};         // il riquadro all'inizio del trascinamento
+    int drag_mode = -1;            // -1 niente; 0 sposta; 1..8 i bordi e gli angoli
+    bool grab_pending = false;     // la spunta è stata premuta: al prossimo frame si ritaglia lo schermo
+};
 
 struct Particle { // i coriandoli
     Vector2 p, v;
@@ -265,6 +290,7 @@ struct App {
     std::string confirm_dir;  // cosa si sta per confermare (un world da eliminare, "meal", "reset:all"...)
     std::string toast;
     double toast_until = 0;
+    ChatState chat;
     bool enter_consumed = false; // Invio vale per un solo tasto per frame
     double last_save = 0;
     bool quit = false;
@@ -319,6 +345,18 @@ int days_until(const std::string& date);
 const Page& page_at(int idx);
 void draw_title(const std::string& title, const std::string& subtitle = "");
 std::string world_name(const std::string& dir);
+
+// ---------------------------------------------------------------- screens_chat.cpp: la chat con il Demiurgo
+
+// Ogni frame, sopra la schermata: la linguetta sul bordo destro, la finestra se è aperta, il riquadro da catturare
+void draw_chat(double now);
+// La chat prende il mouse (è sopra la finestra, o si sta disegnando il riquadro): la schermata sotto non reagisce
+bool chat_blocks_app();
+// Appena prima della chat e sopra tutto il resto: se la spunta è stata premuta, ritaglia lo schermo nel riquadro e
+// lo allega. Va chiamato quando il frame ha la sola schermata (senza finestra della chat né riquadro)
+void chat_grab_if_pending();
+void chat_shutdown(); // ferma la risposta in corso e libera le immagini
+void chat_demo(const std::string& what); // chat, chathistory, chatcapture: per gli screenshot
 
 // ---------------------------------------------------------------- demo.cpp: gli hook per le prove e gli screenshot
 

@@ -14,6 +14,8 @@ Studify trasforma lo studio in un roguelike alla *The Binding of Isaac*. Si dà 
 
 Per poco materiale o un capitolo solo c'è la *Partita rapida*: una run unica con checkpoint, chiusa dall'Enigmista. Se carichi solo teoria, gli esercizi li scrive lui, su misura per quelle pagine.
 
+In qualunque momento la linguetta *CHAT* sul bordo destro apre la **chat con il Demiurgo**: conosce il world aperto e sa dove sei; con *SCREENSHOT* ritagli un pezzo dello schermo (una pagina, un esercizio, una correzione) e glielo alleghi. Si scelgono il modello (Sonnet 5.5, o Opus 5.5 per le domande difficili) e le chat passate dallo storico.
+
 ## Installazione
 
 Clona o copia la cartella, poi:
@@ -49,6 +51,7 @@ ctest --test-dir build -C Release
 | `quick/<nome>/` | Le partite rapide, come i world |
 | `save/profile.json`, `run.json`, `room_ui.json`, `settings.json` | Profilo, run in corso, cosa si stava facendo nella stanza, impostazioni |
 | `save/log.jsonl` | Ogni evento con timestamp: alimenta l'inflazione e il tempo al platino |
+| `save/chat/<data>.json`, `save/chat/<data>/` | Le chat con il Demiurgo e i loro screenshot |
 
 Tutti i tempi sono timestamp: chiudere l'app non ferma nulla. Al riavvio l'assenza conta come un'uscita di emergenza e si riprende da dove si era.
 
@@ -76,9 +79,9 @@ C++20, CMake, dipendenze scaricate da CMake a versione fissa: raylib (finestra, 
 | `src/core/` | `st` | Le regole di gioco, senza grafica: `run` (run, mappa, stanze, cuori, score, break, boss, sala giochi), `items` (item, contenitori, shop, diavolo), `events`, `profile` (score, token, svago), `inflation` (ritmo, tasso di cambio, tempo al platino), `settings`, `rng` |
 | `src/world/` | `st` | Il world e il progresso: `world` (caricamento, velocità personali, platino, scelta degli esercizi), `knowledge` (argomenti, valutazioni, padronanza, ripasso), `history` (lo storico) |
 | `src/save/` | `st` | Lettura e scrittura di profilo, run, progresso, impostazioni, log |
-| `src/ai/` | `st::ai`, `st::proc` | Claude Code: `agent` (una chiamata `claude -p`), `demiurge*` (la costruzione del world, fase per fase, e l'aggiornamento), `forge` (prova finale, correzione, lacune, grafici, trascrizioni 1:1, valutazioni), `process` (processi, finestre di sistema, TeX), `common` (file e prompt) |
+| `src/ai/` | `st::ai`, `st::proc` | Claude Code: `agent` (una chiamata `claude -p`), `demiurge*` (la costruzione del world, fase per fase, e l'aggiornamento), `forge` (prova finale, correzione, lacune, grafici, trascrizioni 1:1, valutazioni), `chat` (le chat salvate e la domanda al Demiurgo), `process` (processi, finestre di sistema, TeX), `common` (file e prompt) |
 | `src/pdf/` | `st::pdf` | PDFium: pagine e PDF composti |
-| `src/ui/` | `ui`, `sapp` | L'interfaccia con raylib. `ui.*` i mattoni (testi, tasti, campi, pannelli); `math`, `rich_text`, `sheets` le formule, il testo con formule e i fogli; `pdf_view` il lettore di PDF; `audio`, `awake`, `platform`, `macos.mm` il sistema. `app_state.hpp` lo stato dell'app e le funzioni che le schermate si scambiano; `app.cpp` il main, i salvataggi e la run; le schermate in `screens_*.cpp` (menu, world, world_forms, run, room, exam, quiz, map, casino, knowledge, history, debug); `demo.cpp` gli hook per le prove |
+| `src/ui/` | `ui`, `sapp` | L'interfaccia con raylib. `ui.*` i mattoni (testi, tasti, campi, pannelli); `math`, `rich_text`, `sheets` le formule, il testo con formule e i fogli; `pdf_view` il lettore di PDF; `audio`, `awake`, `platform`, `macos.mm` il sistema. `app_state.hpp` lo stato dell'app e le funzioni che le schermate si scambiano; `app.cpp` il main, i salvataggi e la run; le schermate in `screens_*.cpp` (menu, world, world_forms, run, room, exam, quiz, map, casino, knowledge, history, debug) e la chat con il Demiurgo in `screens_chat.cpp`; `demo.cpp` gli hook per le prove |
 | `tests/` | | `test_core.cpp` (le regole, deterministiche dal seed) e `test_ai.cpp` (le parti del Demiurgo senza Claude). Si lanciano con `ctest` |
 | `tools/` | | `demiurge_cli.cpp` |
 
@@ -89,7 +92,7 @@ Il filo di un frame: `main` in `app.cpp` aggiorna il core (`update`), fa avanzar
 Variabili d'ambiente per provare l'app senza toccare i dati veri (`STUDIFY_ROOT=<cartella>` indica una copia della cartella del gioco, `STUDIFY_SAVE_DIR=<cartella>` un'altra cartella di salvataggio):
 
 - `STUDIFY_SHOT=<file.png>` salva uno screenshot dopo 2 secondi (`STUDIFY_SHOT_AT=<secondi>`) ed esce. Il percorso è relativo alla cartella di lavoro.
-- `STUDIFY_DEMO=<cosa>` apre direttamente una schermata o una situazione: `worlds`, `quick`, `new`, `settings`, `shop`, `clear`, `death`, `run`, `resetall`, `math`, `mathcheck`; `detail:<world>`, `edit:<world>`, `library:<world>`, `reset:<world>`, `history:<world>[:0-3]`, `final:<world>`, `debug:<world>`; `map:<world>` (anche `mapshop`, `maptreasure`, `mapbreak`, `mapevent`, `mapgamble`, `mapdevil`, `mapangel`, `maphard`).
+- `STUDIFY_DEMO=<cosa>` apre direttamente una schermata o una situazione: `worlds`, `quick`, `new`, `settings`, `shop`, `clear`, `death`, `run`, `resetall`, `math`, `mathcheck`; `detail:<world>`, `edit:<world>`, `library:<world>`, `reset:<world>`, `history:<world>[:0-3]`, `final:<world>`, `debug:<world>`; `map:<world>` (anche `mapshop`, `maptreasure`, `mapbreak`, `mapevent`, `mapgamble`, `mapdevil`, `mapangel`, `maphard`); la chat con una conversazione di prova: `chat`, `chathistory`, `chatcapture` (il riquadro da catturare), `chatgrab` (lo ritaglia e lo allega), `chatsend` (manda la domanda: con un `claude` finto nei Settings si prova tutto il giro), tutti anche con `:<world>`.
 - Con `detail:` valgono `STUDIFY_FLOORS=1-4` (la scelta dei piani), `STUDIFY_TOPIC=<argomento>` (il suo pannello), `STUDIFY_PLACEMENT=<argomento>[:corretto]` (la valutazione delle conoscenze). Con `history:` `STUDIFY_REVEAL=<esercizio>` lo apre nella libreria. Con `run` `STUDIFY_THEORY=<argomento>[:full]` apre la teoria accanto agli esercizi.
 - Con `debug:<world>` `STUDIFY_DEBUG_TEST=<test>` avvia un test del menu di debug: `teoria`, `grande`, `tempo`, `vite`, `correzione`, `boss_tempo`, `boss_vite`, `boss_correzione`, `enigmista`, `enigmista_correzione`, `finale`, `finale_scadenza`, `consegna`, `consegna_da_solo`, `mappa`, `mappa_fine`, `shop`, `tesoro`, `tesoro_chiuso`, `segreta`, `giochi`, `diavolo`, `angel`, `break`, `clear`, `morte`. Con `consegna`: `STUDIFY_EXAM_TEX=<cartella>` scrive lì la prova finta come la riceve chi corregge, `STUDIFY_GRADE=<voto.json>` mostra una correzione già fatta, `STUDIFY_EXAM_APP=1` la prova nell'app; con `correzione`: `STUDIFY_OVERVIEW=1` la vista a colpo d'occhio, `STUDIFY_QSCROLL=<px>` lo scorrimento.
 - Con `map*:` `STUDIFY_CASINO=slot|slotwin|chicken|chickenhit|aviator|aviatorcrash|roulette|roulettebang|wheel|wheelspin|wheelmid` apre la sala giochi su quel minigioco.

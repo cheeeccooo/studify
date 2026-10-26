@@ -827,7 +827,8 @@ static void draw_frame(double now, float dt) {
     BeginDrawing();
     ClearBackground(col::bg);
     bool topic_modal = app->screen == Screen::WorldDetail && !app->topic_panel.empty();
-    ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty() && !topic_modal);
+    bool chat_blocks = chat_blocks_app();
+    ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty() && !topic_modal && !chat_blocks);
     // L'overlay consuma Invio prima delle schermate sotto
     if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
     if (math_demo_active()) draw_math_demo();
@@ -848,15 +849,18 @@ static void draw_frame(double now, float dt) {
         case Screen::History: draw_history(now); break;
         }
     if (topic_modal) {
-        ui::set_input_enabled(true);
+        ui::set_input_enabled(!chat_blocks);
         draw_topic_panel(now);
     }
     draw_hurt_flash(now);
-    ui::set_input_enabled(true);
+    ui::set_input_enabled(!chat_blocks);
     draw_figure_window();
     app->enter_consumed = false;
     draw_overlay(now);
     update_particles(dt);
+    ui::set_input_enabled(true);
+    chat_grab_if_pending(); // lo screenshot per la chat: il frame com'è adesso, senza la finestra della chat
+    draw_chat(now);
     draw_toast(now);
     ui::end_frame();
     EndDrawing();
@@ -868,6 +872,7 @@ static void shutdown() {
     save_all();
     if (app->demiurge) app->demiurge->stop(); // riprenderà al prossimo avvio
     if (app->forge) app->forge->stop();
+    chat_shutdown();
     ui::pdf_shutdown();
     audio::unload(app->snd);
     ui::math_shutdown();

@@ -176,6 +176,15 @@ void apply_demo(const std::string& d, double now) {
             open_world(app->detail_dir);
             placement_demo(id.substr(0, id.find(':')), checked, now);
         }
+    } else if (d.rfind("chat", 0) == 0) {
+        // chat, chathistory, chatcapture, con [:<world>] per aprirli sulla scheda del world
+        size_t colon = d.find(':');
+        if (colon != std::string::npos) {
+            app->detail_dir = app->root + "/worlds/" + d.substr(colon + 1);
+            open_world(app->detail_dir);
+            app->screen = Screen::WorldDetail;
+        }
+        chat_demo(d.substr(0, colon));
     } else {
         if (d.rfind("library:", 0) == 0) {
             open_world(app->root + "/worlds/" + d.substr(8));
