@@ -1,10 +1,12 @@
 // Test del Demiurgo che non richiedono Claude: l'ora di reset del limite di utilizzo, il nome della cartella di un
-// world, i blocchi della plasmatura.
+// world, i blocchi della plasmatura, le chat salvate.
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
 
 #include "ai/agent.hpp"
+#include "ai/chat.hpp"
 #include "ai/demiurge.hpp"
 
 using st::ai::parse_reset_time;
@@ -51,4 +53,54 @@ void test_ai(int& failures) {
     check(st::ai::shape_units(long_topic, 5) == U{{0, 1, 2, 3}, {4, 5, 6, 7}}, "argomento lungo in parti uguali");
     check(st::ai::shape_units({{"f1", "t1"}, {"f2", "t1"}}, 5) == U{{0}, {1}}, "il cambio di file chiude il blocco");
     check(st::ai::shape_units({}, 5).empty(), "niente pagine, niente blocchi");
+
+    // Le chat: salvate una per file, rilette dalla più recente, eliminate con gli allegati
+    namespace fs = std::filesystem;
+    std::string save = (fs::temp_directory_path() / "studify_test_chat").string();
+    fs::remove_all(save);
+    check(st::ai::list_chats(save).empty(), "nessuna chat all'inizio");
+    st::ai::Chat a = st::ai::new_chat(1700000000), b = st::ai::new_chat(1700003600);
+    check(a.model == st::ai::kChatModelSonnet, "il modello di default è Sonnet");
+    check(st::ai::chat_other_model(a.model) == st::ai::kChatModelOpus && st::ai::chat_model_label(st::ai::kChatModelOpus) == "Opus 5.5",
+          "l'altro modello");
+    check(st::ai::chat_title(a) == "Nuova chat", "titolo di una chat vuota");
+    a.messages.push_back({"utente", "Perché la serie armonica diverge?\nSeconda riga", {"x.png"}, 1700000001});
+    a.messages.push_back({"demiurgo", "Confrontala con $\\int_1^\\infty dx/x$.", {}, 1700000030});
+    check(st::ai::chat_title(a) == "Perché la serie armonica diverge?", "il titolo è la prima riga della prima domanda");
+    std::string shortened = st::ai::chat_title(a, 10);
+    check(shortened.rfind("Perché", 0) == 0 && shortened.size() < 20 && shortened.substr(shortened.size() - 3) == "...", "titolo accorciato");
+    b.messages.push_back({"utente", "", {"solo.png"}, 1700003601});
+    check(st::ai::chat_title(b) == "Uno screenshot", "titolo di una domanda fatta solo di allegati");
+    b.model = st::ai::kChatModelOpus;
+    b.session_id = "abc";
+    st::ai::save_chat(save, a);
+    st::ai::save_chat(save, b);
+    std::string img = st::ai::chat_image_path(save, b.id);
+    check(img.find("img_1.png") != std::string::npos, "il primo allegato è img_1");
+    { std::FILE* f = std::fopen(img.c_str(), "wb"); if (f) std::fclose(f); }
+    check(st::ai::chat_image_path(save, b.id).find("img_2.png") != std::string::npos, "il secondo allegato è img_2");
+    auto chats = st::ai::list_chats(save);
+    check(chats.size() == 2 && chats[0].id == b.id && chats[1].id == a.id, "due chat, la più recente prima");
+    check(chats.size() == 2 && chats[0].model == st::ai::kChatModelOpus && chats[0].session_id == "abc", "modello e sessione riletti");
+    check(chats.size() == 2 && chats[1].messages.size() == 2 && chats[1].messages[0].images == std::vector<std::string>{"x.png"} &&
+              chats[1].messages[1].text == a.messages[1].text,
+          "messaggi e allegati riletti");
+    check(st::ai::delete_chat(save, b.id) && !fs::exists(st::ai::chat_dir(save, b.id)), "eliminata con la cartella degli allegati");
+    check(st::ai::list_chats(save).size() == 1, "ne resta una");
+    check(!st::ai::delete_chat(save, "non-c-e"), "eliminare una chat che non c'è fallisce");
+    // Il prompt: la prima volta identità e contesto, poi solo la domanda; senza sessione la conversazione finora
+    st::ai::ChatContext ctx;
+    ctx.root = STUDIFY_ROOT;
+    ctx.world_name = "Analisi";
+    ctx.world_dir = "/w/analisi";
+    ctx.situation = "In una stanza di teoria.";
+    std::string first = st::ai::chat_prompt(ctx, st::ai::Chat{}, "Ciao", {"/img/1.png"});
+    check(first.find("## La domanda") != std::string::npos && first.find("/img/1.png") != std::string::npos, "prima domanda con allegati");
+    st::ai::Chat with_session = a;
+    with_session.session_id = "s1";
+    check(st::ai::chat_prompt(ctx, with_session, "E poi?", {}) == "E poi?", "con la sessione solo la domanda");
+    std::string restart = st::ai::chat_prompt(ctx, a, "E poi?", {});
+    check(restart.find("La conversazione finora") != std::string::npos && restart.find("**Studente:** Perché") != std::string::npos,
+          "senza sessione la conversazione va rimessa nel prompt");
+    fs::remove_all(save);
 }
