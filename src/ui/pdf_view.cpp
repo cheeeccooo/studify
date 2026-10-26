@@ -352,9 +352,12 @@ struct Frame {
     void draw_pages(int first, int last) {
         ui::clip_begin(int(view.x), int(view.y), int(view.width), int(view.height));
         float x0 = view.x + std::max(kMargin, (view.width - content_w) / 2) - v.scroll_x;
-        for (int p = first; p <= last; ++p) {
+        auto page_rect = [&](int p) {
             auto [w, h] = info.page_sizes[size_t(p)];
-            Rectangle r{x0 + left[size_t(p)], view.y + top[size_t(p)] - v.scroll, page_w, page_w * h / std::max(1.f, w)};
+            return Rectangle{x0 + left[size_t(p)], view.y + top[size_t(p)] - v.scroll, page_w, page_w * h / std::max(1.f, w)};
+        };
+        for (int p = first; p <= last; ++p) {
+            Rectangle r = page_rect(p);
             auto it = v.textures.find(p);
             if (it != v.textures.end()) {
                 it->second.used = GetTime();
@@ -364,8 +367,11 @@ struct Frame {
                 DrawRectangleRec(r, Color{245, 242, 236, 255});
                 text_center("pagina " + std::to_string(p + 1) + "...", r.x + r.width / 2, r.y + 30, 18, col::dim);
             }
-            if (p >= v.hl_from && p <= v.hl_to) draw_target_frame(r, p);
         }
+        // Cornici ed etichette dopo tutte le pagine: escono dai bordi (FINE sotto l'ultima pagina) e la pagina dopo non
+        // deve coprirle; anche quella appena sopra la vista, che può lasciare la sua etichetta in cima
+        for (int p = std::max(0, first - per_row); p <= last; ++p)
+            if (p >= v.hl_from && p <= v.hl_to) draw_target_frame(page_rect(p), p);
         ui::clip_end();
     }
 
