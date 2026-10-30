@@ -29,7 +29,7 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, DebugRooms, Placement, History };
+enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, Placement, History };
 enum class Overlay { None, Clear, Death }; // il riepilogo di fine stanza e la morte, sopra tutto
 
 // ---------------------------------------------------------------- pezzi di stato con un nome
@@ -396,7 +396,9 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp); // screens_knowledg
 void draw_topic_panel(double now);
 void draw_placement(double now);
 void placement_demo(const std::string& topic, bool checked, double now);
-void draw_debug_rooms(double now);  // screens_debug.cpp
+void draw_debug(double now);        // screens_debug.cpp
+void draw_debug_rooms(double now);
+void draw_debug_rates(double now);  // screens_rates.cpp
 void draw_sandbox_banner(double now);
 void sandbox_end();                   // fine del test: tornano profilo, progresso e run veri
 void debug_test(const std::string& what, double now); // avvia un test (per gli screenshot)

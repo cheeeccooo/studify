@@ -336,34 +336,8 @@ static void draw_demiurge_settings(SettingsRows& r, Settings& s) {
     r.y += r.row + 10;
 }
 
-// Solo il contatore delle run perse (doppio clic): tutto il resto del profilo resta com'è
-static void draw_reset_runs_lost(Rectangle b, double now) {
-    bool confirming = app->confirm_dir == "runs_lost" && now < app->confirm_until;
-    std::string text = confirming ? "SICURO?" : "AZZERA RUN PERSE (" + std::to_string(app->profile.runs_lost) + ")";
-    if (!btn(b, text, app->profile.runs_lost > 0, confirming ? col::red : col::panel_hi, 17)) return;
-    if (confirming) {
-        app->profile.runs_lost = 0;
-        app->confirm_dir.clear();
-        save_all();
-        show_toast("Contatore delle run perse azzerato", 3);
-    } else {
-        app->confirm_dir = "runs_lost";
-        app->confirm_until = now + 3;
-    }
-}
-
-static void draw_economy_settings(SettingsRows& r, Settings& s, double now) {
+static void draw_economy_settings(SettingsRows& r, Settings& s) {
     r.section("Economia", col::gold);
-    r.label("Modalità debug", "tasti per saltare le attese e far passare il tempo");
-    if (ui::toggle({r.cx, r.y + 4, 64, 34}, s.debug)) {
-        app->game.debug = s.debug;
-        save_settings_now();
-    }
-    if (s.debug) {
-        if (btn({r.cx + 90, r.y, 240, 44}, "TEST DELLE STANZE", true, col::purple, 18)) go(Screen::DebugRooms);
-        draw_reset_runs_lost({r.cx + 346, r.y, 280, 44}, now);
-    }
-    r.y += r.row;
     r.label("Inflazione automatica", "il prezzo dello svago segue quanto sei in ritardo sull'esame");
     if (ui::toggle({r.cx, r.y + 4, 64, 34}, s.auto_rate)) {
         save_settings_now();
@@ -380,6 +354,13 @@ static void draw_economy_settings(SettingsRows& r, Settings& s, double now) {
     if (btn({r.cx, r.y, 44, 44}, "-", manual && rate > kMinExchangeRate, col::panel_hi)) rate = std::max(kMinExchangeRate, rate - 0.25), save_all();
     ui::text_center(ui::fmt_num(rate, 2), r.cx + 80, r.y + 8, 26, col::text, true);
     if (btn({r.cx + 116, r.y, 44, 44}, "+", manual && rate < kMaxExchangeRate, col::panel_hi)) rate = std::min(kMaxExchangeRate, rate + 0.25), save_all();
+    r.y += r.row + 10;
+}
+
+static void draw_debug_settings(SettingsRows& r) {
+    r.section("Debug", col::orange);
+    r.label("Strumenti di debug", "modalità debug, test delle stanze, rates");
+    if (btn({r.cx, r.y, 200, 44}, "DEBUG", true, col::orange, 20)) go(Screen::Debug);
     r.y += r.row + 10;
 }
 
@@ -420,7 +401,8 @@ void draw_settings(double now) {
     float y0 = r.y;
     draw_general_settings(r, s);
     draw_demiurge_settings(r, s);
-    draw_economy_settings(r, s, now);
+    draw_economy_settings(r, s);
+    draw_debug_settings(r);
     draw_data_settings(r, now);
     content_h = r.y - y0 + 20;
     ui::clip_end();

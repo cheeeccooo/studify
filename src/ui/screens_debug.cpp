@@ -1,5 +1,5 @@
-// Menu di debug (Settings, modalità debug attiva): prova una stanza o un nodo alla volta, su una copia del profilo,
-// del progresso e della run. Durante il test non si salva niente; alla fine si torna esattamente a prima.
+// La schermata di debug (dai Settings) e i test delle stanze: provano una stanza o un nodo alla volta, su una copia del
+// profilo, del progresso e della run. Durante il test non si salva niente; alla fine si torna esattamente a prima.
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -286,11 +286,53 @@ void draw_sandbox_banner(double /*now*/) {
     ui::text_center("test: non si salva niente", b.x + b.width / 2, b.y + b.height + 4, 13, col::purple);
 }
 
+// Solo il contatore delle run perse (doppio clic): tutto il resto del profilo resta com'è
+static void draw_reset_runs_lost(Rectangle b, bool enabled, double now) {
+    bool confirming = app->confirm_dir == "runs_lost" && now < app->confirm_until;
+    std::string text = confirming ? "SICURO?" : "AZZERA RUN PERSE (" + std::to_string(app->profile.runs_lost) + ")";
+    if (!btn(b, text, enabled && app->profile.runs_lost > 0, confirming ? col::red : col::panel_hi, 17)) return;
+    if (confirming) {
+        app->profile.runs_lost = 0;
+        app->confirm_dir.clear();
+        save_all();
+        show_toast("Contatore delle run perse azzerato", 3);
+    } else {
+        app->confirm_dir = "runs_lost";
+        app->confirm_until = now + 3;
+    }
+}
+
+void draw_debug(double now) {
+    float W = app_width();
+    Settings& s = app->settings;
+    draw_title("DEBUG");
+    if (btn({W - 220, 30, 190, 50}, "< SETTINGS", true, col::panel_hi, 20) || back_pressed()) go(Screen::Settings);
+    float x = 40, cx = 460, y = 140;
+    auto label = [&](const std::string& l, const std::string& hint) {
+        ui::text(l, x, y + 4, 22, col::text, true);
+        ui::text(hint, x, y + 32, 15, col::dim);
+    };
+    label("Modalità debug", "tasti per saltare le attese e far passare il tempo");
+    if (ui::toggle({cx, y + 4, 64, 34}, s.debug)) {
+        app->game.debug = s.debug;
+        save_settings_now();
+    }
+    y += 64;
+    label("Test delle stanze", s.debug ? "stanze e nodi su una copia dei dati" : "si attiva con la modalità debug");
+    if (btn({cx, y, 280, 44}, "TEST DELLE STANZE", s.debug, col::purple, 18)) go(Screen::DebugRooms);
+    y += 64;
+    label("Run perse", s.debug ? "azzera solo il contatore" : "si attiva con la modalità debug");
+    draw_reset_runs_lost({cx, y, 280, 44}, s.debug, now);
+    y += 64;
+    label("Rates", "velocità, ritmo e tasso di cambio di ogni world");
+    if (btn({cx, y, 280, 44}, "RATES", true, col::blue, 18)) go(Screen::DebugRates);
+}
+
 void draw_debug_rooms(double now) {
     float W = app_width(), H = float(GetScreenHeight());
     Sandbox& s = sb();
     draw_title("TEST DELLE STANZE", app->has_world ? app->world.name : "");
-    if (btn({W - 220, 30, 190, 50}, "< SETTINGS", true, col::panel_hi, 20) || back_pressed()) go(Screen::Settings);
+    if (btn({W - 220, 30, 190, 50}, "< DEBUG", true, col::panel_hi, 20) || back_pressed()) go(Screen::Debug);
     if (!app->has_world) {
         ui::text_center("Apri prima un world (dal suo dettaglio): i test usano il suo materiale.", W / 2, 220, 22, col::orange);
         return;

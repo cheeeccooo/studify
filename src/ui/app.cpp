@@ -253,8 +253,8 @@ void go(Screen s) {
     app->scroll = 0;
     app->detail_scroll[0] = app->detail_scroll[1] = 0;
     app->confirm_until = 0;
-    if (s == Screen::Worlds) refresh_worlds(true);
-    if (s == Screen::Shop || s == Screen::Start) refresh_inflation();
+    if (s == Screen::Worlds || s == Screen::DebugRates) refresh_worlds(true);
+    if (s == Screen::Shop || s == Screen::Start || s == Screen::DebugRates) refresh_inflation();
 }
 
 // Lacune automatiche: capacità d'esame che sbagli e senza esercizi nuovi, il Demiurgo ne scrive (una volta al giorno)
@@ -844,7 +844,9 @@ static void draw_frame(double now, float dt) {
         case Screen::Shop: draw_shop(now); break;
         case Screen::Run: draw_run(now); break;
         case Screen::Library: draw_library(now); break;
+        case Screen::Debug: draw_debug(now); break;
         case Screen::DebugRooms: draw_debug_rooms(now); break;
+        case Screen::DebugRates: draw_debug_rates(now); break;
         case Screen::Placement: draw_placement(now); break;
         case Screen::History: draw_history(now); break;
         }

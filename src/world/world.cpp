@@ -233,8 +233,34 @@ void set_room_rate_weight(WorldProgress& p, const std::string& room, double weig
     LastRate& l = p.last_rate;
     if (l.room != room) return;
     l.weight = weight;
-    if (l.ex) p.ex_speed = std::clamp(l.ex_before * (1 + l.ex_alpha * weight * (l.ex_ratio - 1)), 0.3, 4.0);
-    if (l.corr) p.correction_speed = std::clamp(l.corr_before + l.corr_alpha * weight * (l.corr_ratio - l.corr_before), 0.05, 3.0);
+    if (l.ex) p.ex_speed = std::clamp(l.ex_before * (1 + l.ex_alpha * weight * (l.ex_ratio - 1)), kExSpeedMin, kExSpeedMax);
+    if (l.corr) p.correction_speed = std::clamp(l.corr_before + l.corr_alpha * weight * (l.corr_ratio - l.corr_before), kCorrectionSpeedMin, kCorrectionSpeedMax);
+}
+
+void set_ex_speed(WorldProgress& p, double speed) {
+    p.ex_speed = std::clamp(speed, kExSpeedMin, kExSpeedMax);
+    p.last_rate.ex = false;
+}
+
+void set_correction_speed(WorldProgress& p, double speed) {
+    p.correction_speed = std::clamp(speed, kCorrectionSpeedMin, kCorrectionSpeedMax);
+    p.last_rate.corr = false;
+}
+
+void delete_theory_sample(WorldProgress& p, size_t index) {
+    if (index < p.theory_samples.size()) p.theory_samples.erase(p.theory_samples.begin() + std::ptrdiff_t(index));
+}
+
+void reset_speeds(WorldProgress& p) {
+    WorldProgress fresh;
+    p.theory_samples.clear();
+    p.speed = fresh.speed;
+    p.speed_minutes = fresh.speed_minutes;
+    p.ex_speed = fresh.ex_speed;
+    p.correction_speed = fresh.correction_speed;
+    p.last_rate = fresh.last_rate;
+    p.rooms_cleared = 0;
+    p.ex_rooms = 0;
 }
 
 std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p) {

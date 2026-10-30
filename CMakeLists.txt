@@ -139,6 +139,7 @@ add_executable(studify
     src/ui/screens_quiz.cpp
     src/ui/screens_casino.cpp
     src/ui/screens_debug.cpp
+    src/ui/screens_rates.cpp
     src/ui/screens_knowledge.cpp
     src/ui/screens_history.cpp
     src/ui/screens_chat.cpp

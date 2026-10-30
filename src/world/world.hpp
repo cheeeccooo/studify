@@ -204,6 +204,14 @@ void update_speed(const World& w, WorldProgress& p, int from, int to, double act
 // Cambia quanto conta una stanza già chiusa (dal riepilogo): il campione di teoria, o le velocità degli esercizi e
 // della correzione se è l'ultima stanza di esercizi
 void set_room_rate_weight(WorldProgress& p, const std::string& room, double weight);
+// I limiti delle velocità sugli esercizi e di autocorrezione
+inline constexpr double kExSpeedMin = 0.3, kExSpeedMax = 4.0, kCorrectionSpeedMin = 0.05, kCorrectionSpeedMax = 3.0;
+// I rates a mano (Debug > Rates). Una velocità scelta così resta: cambiare quanto conta l'ultima stanza non la ricalcola
+void set_ex_speed(WorldProgress& p, double speed);
+void set_correction_speed(WorldProgress& p, double speed);
+void delete_theory_sample(WorldProgress& p, size_t index);
+// Velocità ai valori iniziali e stanze di calibrazione da capo. Pagine ed esercizi fatti restano
+void reset_speeds(WorldProgress& p);
 
 struct TopicProgress {
     std::string id;

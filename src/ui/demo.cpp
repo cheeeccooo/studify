@@ -144,6 +144,11 @@ void apply_demo(const std::string& d, double now) {
         app->screen = Screen::DebugRooms;
         if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
         open_theory_demo();
+    } else if (d.rfind("rates:", 0) == 0) { // rates:<world>: i rates del world
+        open_world(app->root + "/worlds/" + d.substr(6));
+        refresh_worlds(true);
+        refresh_inflation();
+        app->screen = Screen::DebugRates;
     } else if (d == "run" && app->has_run) {
         app->screen = Screen::Run;
         open_theory_demo();
@@ -206,7 +211,7 @@ void apply_demo(const std::string& d, double now) {
         }
         static const std::map<std::string, Screen> screens = {
             {"worlds", Screen::Worlds}, {"new", Screen::NewWorld}, {"quick", Screen::QuickPlay},
-            {"settings", Screen::Settings}, {"shop", Screen::Shop}};
+            {"settings", Screen::Settings}, {"shop", Screen::Shop}, {"debugmenu", Screen::Debug}};
         if (screens.count(d)) app->screen = screens.at(d);
     }
 }

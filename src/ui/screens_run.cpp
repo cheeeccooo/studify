@@ -16,7 +16,7 @@ bool rate_switch(float x, float y, double& weight, bool always) {
     static const double values[3] = {kRateFull, kRateLow, kRateNone};
     static const Color colors[3] = {col::green, col::orange, col::red};
     const float sw = kRateSwitchW / 3, sh = 28;
-    bool live = always || ui::input_enabled();
+    bool live = (always || ui::input_enabled()) && ui::mouse_in_clip();
     Rectangle all{x, y, kRateSwitchW, sh};
     DrawRectangleRounded(all, 0.5f, 8, col::panel);
     bool changed = false;

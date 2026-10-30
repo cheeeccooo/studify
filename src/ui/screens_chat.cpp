@@ -136,7 +136,9 @@ std::string situation() {
     case Screen::Library: return "Nella libreria del world (il materiale ordinato).";
     case Screen::History: return "Nello storico del world (valutazioni, stanze, esami).";
     case Screen::Placement: return "Sta facendo una valutazione delle conoscenze su un argomento.";
-    case Screen::DebugRooms: return "Nel menu di debug.";
+    case Screen::Debug: return "Nel menu di debug.";
+    case Screen::DebugRooms: return "Nel menu di debug, tra i test delle stanze.";
+    case Screen::DebugRates: return "Nel menu di debug, tra i rates del world.";
     case Screen::Run: break;
     }
     if (!app->has_run) return "Nella run.";
