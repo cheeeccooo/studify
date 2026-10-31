@@ -77,33 +77,36 @@ struct QuizState {
 };
 
 // Lo storico del world (screens_history.cpp)
-enum class HistoryTab { Rooms, Exams };
-// Gli elenchi dello storico: uno per scheda, più la libreria e gli esami divisi per chi li fa
-enum HistoryList { kListRooms, kListExams, kListLibrary, kListExamsBoss, kListExamsEnigmista, kListExamsDemiurge, kListExamsPadrone, kListCount };
+enum class HistoryTab { Theory, Exercises, Exams };
+// Gli elenchi dello storico: uno per scheda, più gli esami divisi per chi li fa
+enum HistoryList { kListTheory, kListExercises, kListExams, kListExamsBoss, kListExamsEnigmista, kListExamsDemiurge, kListExamsPadrone, kListCount };
 struct HistoryItem {
-    std::string group;     // libreria: la fonte
+    std::string group;     // esercizi: l'argomento o la fonte
     std::string title, subtitle;
     std::string status;    // il riquadro a destra della riga ("DA FARE", "4/7", "24/30")
     Color status_color{};
     double t = 0;
     bool pending = false;  // non ancora fatta (prova finale pronta)
-    std::string path;      // il file, o la cartella della prova pronta
-    nlohmann::json data;
+    std::string path;      // il file, o la cartella della prova pronta; esercizi: "ex:<id>"
+    int section = 0;       // esercizi: 0 nel set essenziale, 1 fuori dal set (sbiadito), 2 scritto dall'AI
+    nlohmann::json data;   // esercizi: id e tentativi, dal più recente
     st::HistoryEntry entry; // stanze ed esami
 };
 struct HistoryState {
-    HistoryTab tab = HistoryTab::Rooms;
+    HistoryTab tab = HistoryTab::Theory;
     int exam_kind = 0;   // esami: 0 boss di fine piano, 1 Enigmista, 2 Demiurgo, 3 Padrone
-    bool by_exercise = false; // esercizi: la libreria (una riga per esercizio del world) invece delle stanze
+    bool by_source = false; // esercizi: per fonte invece che per argomento
+    bool only_core = false; // esercizi: solo il set essenziale
     int selected = -1;
+    int attempt = 0;     // esercizi: il tentativo che si vede
     float list_scroll = 0, list_h = 0, detail_scroll = 0, detail_h = 0;
     std::string confirm; // l'elemento in attesa della conferma di eliminazione
     double confirm_until = 0;
     bool dirty = true;   // da rileggere dal disco
     std::vector<HistoryItem> items[kListCount];
-    std::set<std::string> open_sources; // libreria: le fonti aperte
-    std::string reveal;                 // libreria: l'esercizio da mostrare (cliccato in una stanza)
-    bool scroll_to_selected = false;    // libreria: l'elenco scorre fino all'esercizio scelto
+    std::set<std::string> open_groups; // esercizi: gli argomenti o le fonti aperte
+    std::string reveal;                // esercizi: l'esercizio da mostrare (cliccato in una stanza)
+    bool scroll_to_selected = false;   // esercizi: l'elenco scorre fino all'esercizio scelto
 };
 
 // La valutazione delle conoscenze in corso (screens_knowledge.cpp)

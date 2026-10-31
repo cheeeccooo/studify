@@ -1,5 +1,6 @@
-// Lo storico del world: valutazioni (anche quelle da fare), stanze di esercizi ed esami fatti, da rivedere sui fogli
-// come quando li si è fatti, o da togliere. Togliere una scheda non tocca progressi e tempo studiato.
+// Lo storico del world, in tre schede: la teoria (stanze e sessioni, con tempi, stime e velocità), gli esercizi (per
+// argomento o per fonte, con i loro tentativi) e gli esami. Ogni stanza si rivede sui fogli e si elimina: va nel cestino
+// di Gestisci run con tutto ciò che ne è conseguito.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -120,52 +121,84 @@ std::string source_order(const std::string& label) {
     return "2" + natural(label);
 }
 
-// La libreria: ogni esercizio del world, raggruppato per fonte, con l'ultima risposta data (dalle stanze e dagli esami
-// dello storico); senza: com'era andato prima dello storico, se lo si sa, o "non incontrato"
-void load_exercises(std::vector<HistoryItem>& out) {
-    std::map<std::string, std::pair<double, json>> last;
+// Gli esercizi del world, raggruppati per argomento o per fonte, con i loro tentativi (dalle stanze e dagli esami dello
+// storico, dal più recente). In ogni gruppo prima il set essenziale, poi gli altri sbiaditi, poi quelli scritti dall'AI
+void load_exercises(std::vector<HistoryItem>& out, bool by_source, bool only_core) {
+    std::map<std::string, std::vector<json>> tries;
     for (const char* kind : {kHistoryRooms, kHistoryExams})
         for (const auto& e : load_history(app->world.dir, kind)) {
-            if (e.data.value("final", false)) continue;
-            for (const auto& x : e.data.value("exercises", json::array())) {
-                std::string id = x.value("id", "");
-                if (!last.count(id) || last[id].first < e.t) last[id] = {e.t, x};
-            }
+            const json& d = e.data;
+            if (d.value("final", false)) continue;
+            std::string id = d.value("id", std::string());
+            std::string where = d.value("master", false) ? "Test del Padrone"
+                              : id.rfind("sessione_", 0) == 0 ? "Esercitati"
+                              : d.value("boss", false) ? "boss del piano " + std::to_string(d.value("floor", 1))
+                                                         : "piano " + std::to_string(d.value("floor", 1)) + (d.value("lives", false) ? ", a vite" : "");
+            for (const auto& x : d.value("exercises", json::array()))
+                tries[x.value("id", std::string())].push_back({{"t", e.t}, {"x", x}, {"seed", d.value("seed", uint64_t(0))}, {"room", id}, {"where", where}});
         }
+    std::map<std::string, int> topic_index;
+    for (size_t i = 0; i < app->world.topics.size(); ++i) topic_index[app->world.topics[i].id] = int(i);
+    std::vector<std::pair<std::string, HistoryItem>> keyed;
     for (const auto& ex : app->world.exercises) {
+        if (only_core && !ex.core) continue;
         HistoryItem it;
+        it.section = ex.core ? 0 : ex.generated ? 2 : 1;
         it.title = ex.label.empty() ? "Esercizio" : ex.label;
-        it.group = exercise_source(ex);
-        it.subtitle = it.group;
-        auto f = last.find(ex.id);
-        if (f != last.end()) {
-            it.t = f->second.first;
-            it.data = f->second.second;
-            bool ok = it.data.value("ok", false);
-            it.status = ok ? "GIUSTO" : "SBAGLIATO";
-            it.status_color = ok ? col::green : col::red;
-            it.subtitle += ", " + when(it.t);
-        } else if (auto p = app->progress.exercises.find(ex.id); p != app->progress.exercises.end()) {
-            it.data = {{"id", ex.id}, {"ok", p->second}, {"before", true}};
+        std::string source = exercise_source(ex), topic = exercise_topic(app->world, ex);
+        const Topic* tp = app->world.topic(topic);
+        std::string topic_title = tp ? ui::plain_math(tp->title) : "Senza argomento";
+        it.group = by_source ? source : topic_title;
+        it.subtitle = by_source ? topic_title : source;
+        auto& list = tries[ex.id];
+        std::sort(list.begin(), list.end(), [](const json& a, const json& b) { return a.value("t", 0.0) > b.value("t", 0.0); });
+        it.data = {{"id", ex.id}, {"attempts", list}};
+        auto p = app->progress.exercises.find(ex.id);
+        if (p != app->progress.exercises.end()) {
             it.status = p->second ? "GIUSTO" : "SBAGLIATO";
             it.status_color = p->second ? col::green : col::red;
+            if (!list.empty()) it.t = list.front().value("t", 0.0), it.subtitle += ", " + when(it.t);
         } else {
-            it.data = {{"id", ex.id}};
-            it.status = "NON INCONTRATO";
+            it.status = "MAI FATTO";
             it.status_color = col::dim;
         }
         it.path = "ex:" + ex.id;
+        char group[16];
+        std::snprintf(group, sizeof group, "%04d", tp ? topic_index[topic] : 9999);
+        std::string key = (by_source ? source_order(source) : std::string(group)) + "|" + std::to_string(it.section) + "|" + source_order(source) + "|" + source_order(it.title);
+        keyed.emplace_back(key, std::move(it));
+    }
+    std::stable_sort(keyed.begin(), keyed.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (auto& [k, it] : keyed) out.push_back(std::move(it));
+}
+
+// La teoria: stanze delle run e sessioni di studio, dalla più recente
+void load_theory(std::vector<HistoryItem>& out) {
+    std::vector<HistoryItem> all;
+    load_rooms(all, kHistoryRooms);
+    for (auto& it : all) {
+        const json& d = it.data;
+        if (d.value("kind", std::string()) != kCardTheory) continue;
+        double est = d.value("est_minutes", 0.0);
+        if (est <= 0) est = d.value("est_raw", 0.0) * (d.value("speed_before", 0.0) > 0 ? d.value("speed_before", 0.0) : 1.0);
+        double real = d.value("seconds", 0.0) / 60;
+        if (!d.value("review_topic", std::string()).empty()) {
+            it.status = "RIPASSO";
+            it.status_color = col::dim;
+        } else if (est > 0) {
+            int diff = int(std::lround((real / est - 1) * 100));
+            it.status = (diff > 0 ? "+" : "") + std::to_string(diff) + "%";
+            it.status_color = diff > 5 ? col::orange : diff < -5 ? col::green : col::dim;
+        }
         out.push_back(std::move(it));
     }
-    std::stable_sort(out.begin(), out.end(),
-                     [](const HistoryItem& a, const HistoryItem& b) { return source_order(a.group) < source_order(b.group); });
 }
 
 void load_items() {
     HistoryState& h = hs();
     for (auto& v : h.items) v.clear();
-    load_rooms(h.items[kListRooms], kHistoryRooms);
-    load_exercises(h.items[kListLibrary]);
+    load_theory(h.items[kListTheory]);
+    load_exercises(h.items[kListExercises], h.by_source, h.only_core);
     // La prova finale già scritta e non ancora fatta, prima degli esami fatti
     if (auto fb = ai::load_final_boss(app->world.dir)) {
         HistoryItem it;
@@ -179,16 +212,25 @@ void load_items() {
         h.items[kListExams].push_back(std::move(it));
     }
     load_rooms(h.items[kListExams], kHistoryExams);
-    // Gli esami divisi: boss di fine piano, l'Enigmista (fine run e partita rapida), il Demiurgo (la sfida)
+    // Gli esami divisi: boss di fine piano, l'Enigmista (fine run e partita rapida), il Demiurgo (la sfida), il Padrone
     for (const HistoryItem& it : h.items[kListExams]) {
         const json& d = it.data;
         bool enig = it.pending ? it.title.rfind("Prova dell'Enigmista", 0) == 0
-                               : d.value("final", false) ? d.value("enigmista", false) : d.contains("grade");
+                               : d.value("final", false) ? d.value("enigmista", false) : d.contains("grade") && !d.value("master", false);
         bool demi = (it.pending || d.value("final", false)) && !enig;
         bool padrone = d.value("master", false);
         h.items[padrone ? kListExamsPadrone : demi ? kListExamsDemiurge : enig ? kListExamsEnigmista : kListExamsBoss].push_back(it);
     }
     h.dirty = false;
+}
+
+// Elimina una stanza (tutta, con i suoi progressi): va nel cestino di Gestisci run
+void trash_room(uint64_t seed, const std::string& id) {
+    trash_rooms(app->log_path, app->world, app->progress, app->profile, seed, {id}, now_s());
+    refresh_inflation();
+    save_all();
+    hs().dirty = true;
+    show_toast("Nel cestino di Gestisci run, con i suoi progressi", 4);
 }
 
 void remove_item(const HistoryItem& it) {
@@ -362,9 +404,93 @@ float draw_room(const HistoryItem& it, float x, float y, float w) {
     return y;
 }
 
+// Una stanza di teoria o una sessione: il tempo rispetto alla stima, le velocità prima e dopo, quanto conta
+float draw_theory_card(const HistoryItem& it, float x, float y, float w) {
+    const json& d = it.data;
+    auto row = [&](const std::string& k, const std::string& v, Color c = col::text) {
+        ui::text(k, x, y, 17, col::dim);
+        ui::text(v, x + 300, y, 17, c, true);
+        y += 30;
+    };
+    double est = d.value("est_minutes", 0.0), before = d.value("speed_before", 0.0), after = d.value("speed_after", 0.0);
+    if (est <= 0) est = d.value("est_raw", 0.0) * (before > 0 ? before : 1.0);
+    double real = d.value("seconds", 0.0) / 60;
+    bool review = !d.value("review_topic", std::string()).empty();
+    row("Pagine", std::to_string(d.value("from_page", 0) + 1) + "-" + std::to_string(d.value("to_page", 0)) +
+                      (review ? "  (ripasso)" : "  (" + std::to_string(d.value("pages", json::array()).size()) + " lette)"));
+    row("Tempo reale", ui::fmt_time(real * 60));
+    if (est > 0) {
+        int diff = int(std::lround((real / est - 1) * 100));
+        row("Tempo stimato", ui::fmt_duration(est) + "   (" + (diff > 0 ? "+" : "") + std::to_string(diff) + "%)", diff > 5 ? col::orange : diff < -5 ? col::green : col::text);
+    }
+    if (d.value("distraction", -1) >= 0) row("Distrazione", ui::fmt_num(d.value("distraction", 0) / 2.0, 1) + " pallini su 5");
+    row("Velocità per la stima", before > 0 ? ui::fmt_num(before, 2) : "non salvata (stanza di prima)");
+    row("Velocità dopo", after > 0 ? ui::fmt_num(after, 2) : "non salvata (stanza di prima)",
+        after > 0 && before > 0 ? (after > before + 0.005 ? col::orange : after < before - 0.005 ? col::green : col::text) : col::text);
+    if (d.contains("score")) row("Score", ui::fmt_num(d.value("score", 0.0), 1));
+    y += 6;
+    ui::text("Conta per le velocità", x, y + 4, 17, col::dim);
+    double weight = d.value("weight", 1.0);
+    if (rate_switch(x + 300, y, weight, true)) {
+        set_card_weight(app->world, app->progress, d.value("id", std::string()), weight);
+        refresh_inflation();
+        save_all();
+        hs().dirty = true;
+    }
+    y += 44;
+    if (review) y += ui::text_wrapped("Un ripasso non misura la velocità di lettura, se non lo si mette su CONTA.", x, y, w, 15, col::dim, 2) + 6;
+    return y;
+}
+
+// Un esercizio del world: i suoi tentativi, uno si sceglie e si vede con le risposte date, e la sua stanza si elimina
+float draw_exercise_item(HistoryState& h, const HistoryItem& it, float x, float y, float w, double now) {
+    const json& tries = it.data.value("attempts", json::array());
+    if (tries.empty()) {
+        ui::text("Mai fatto in una stanza", x, y, 16, col::dim);
+        y += 34;
+        if (auto p = app->progress.exercises.find(it.data.value("id", std::string())); p != app->progress.exercises.end())
+            y += ui::text_wrapped("L'esito viene da Debug > Progressi.", x, y - 6, w, 15, col::dim, 1) + 10;
+        return draw_room_exercise({{"id", it.data.value("id", std::string())}, {"example", true}}, size_t(-1), it, x, y, w);
+    }
+    h.attempt = std::clamp(h.attempt, 0, int(tries.size()) - 1);
+    ui::text(tries.size() == 1 ? "1 TENTATIVO" : std::to_string(tries.size()) + " TENTATIVI", x, y, 16, col::gold, true);
+    y += 28;
+    for (size_t k = 0; k < tries.size(); ++k) {
+        const json& a = tries[k];
+        bool ok = a["x"].value("ok", false), sel = int(k) == h.attempt;
+        Rectangle row{x, y, w - 220, 34};
+        bool hover = ui::input_enabled() && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), row);
+        if (sel || hover) DrawRectangleRounded(row, 0.3f, 6, sel ? col::panel_hi : Fade(col::panel_hi, 0.5f));
+        ui::text(when(a.value("t", 0.0)), x + 10, y + 8, 16, col::text, sel);
+        ui::text(a.value("where", std::string()), x + 190, y + 8, 15, col::dim);
+        ui::text_right(ok ? "GIUSTO" : "SBAGLIATO", x + w - 230, y + 8, 15, ok ? col::green : col::red, true);
+        if (hover) {
+            ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) h.attempt = int(k);
+        }
+        // La stanza di questo tentativo, tutta: della run in corso non si elimina niente
+        uint64_t seed = a.value("seed", uint64_t(0));
+        std::string room = a.value("room", std::string()), key = "room:" + room;
+        bool live = seed && app->has_run && run_active() && app->game.run.seed == seed;
+        bool confirming = h.confirm == key && now < h.confirm_until;
+        if (!room.empty() && btn({x + w - 210, y + 2, 210, 30}, confirming ? "SICURO? ELIMINA" : "ELIMINA LA STANZA", !live, confirming ? col::red : col::panel_hi, 13)) {
+            if (confirming) {
+                trash_room(seed, room);
+                h.confirm.clear();
+                return y;
+            }
+            h.confirm = key;
+            h.confirm_until = now + 4;
+        }
+        y += 38;
+    }
+    y += 12;
+    return draw_room_exercise(tries[size_t(h.attempt)]["x"], size_t(-1), it, x, y, w);
+}
+
 } // namespace
 
-// Le schede in alto: VALUTAZIONI, ESERCIZI (con STANZE / LIBRERIA) ed ESAMI (con BOSS / ENIGMISTA / DEMIURGO)
+// Un esercizio mostrato con la soluzione, senza esito (Completa ora)
 float draw_example_exercise(const std::string& id, float x, float y, float w) {
     static const HistoryItem none = [] {
         HistoryItem it;
@@ -374,29 +500,42 @@ float draw_example_exercise(const std::string& id, float x, float y, float w) {
     return draw_room_exercise({{"id", id}, {"example", true}}, size_t(-1), none, x, y, w);
 }
 
+static int list_of(const HistoryState& h) {
+    return h.tab == HistoryTab::Theory ? kListTheory : h.tab == HistoryTab::Exercises ? kListExercises : kListExamsBoss + h.exam_kind;
+}
+
+// Le schede in alto: TEORIA, ESERCIZI (per argomento o per fonte, solo il set essenziale) ed ESAMI (BOSS, ENIGMISTA,
+// DEMIURGO, PADRONE)
 static void draw_history_tabs(HistoryState& h) {
-    const char* names[2] = {"STANZE", "ESAMI"};
+    const char* names[3] = {"TEORIA", "ESERCIZI", "ESAMI"};
+    const int lists[3] = {kListTheory, kListExercises, kListExams};
     float tx = 40;
-    for (int i = 0; i < 2; ++i) {
-        std::string label = std::string(names[i]) + "  " + std::to_string(h.items[i].size());
-        if (HistoryTab(i) == HistoryTab::Rooms && h.by_exercise) label = std::string(names[i]) + "  " + std::to_string(h.items[kListLibrary].size());
+    for (int i = 0; i < 3; ++i) {
+        std::string label = std::string(names[i]) + "  " + std::to_string(h.items[lists[i]].size());
         float tw = ui::measure(label, 17, true).x + 40;
         if (btn({tx, 130, tw, 44}, label, true, h.tab == HistoryTab(i) ? col::purple : col::panel_hi, 17) && h.tab != HistoryTab(i))
             h.tab = HistoryTab(i), h.selected = -1, h.list_scroll = h.detail_scroll = 0, h.confirm.clear();
         tx += tw + 10;
     }
-    // Esercizi: le stanze fatte, o la libreria (tutti gli esercizi del world per fonte, con l'ultima risposta)
-    if (h.tab == HistoryTab::Rooms) {
-        if (btn({tx + 20, 130, 170, 44}, "FATTE", true, !h.by_exercise ? col::blue : col::panel_hi, 15) && h.by_exercise)
-            h.by_exercise = false, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
-        if (btn({tx + 200, 130, 190, 44}, "LIBRERIA", true, h.by_exercise ? col::blue : col::panel_hi, 15) && !h.by_exercise)
-            h.by_exercise = true, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
+    float kx = tx + 20;
+    if (h.tab == HistoryTab::Exercises) {
+        auto pick = [&](const char* label, bool on, float w) {
+            bool pressed = btn({kx, 130, w, 44}, label, true, on ? col::blue : col::panel_hi, 15);
+            kx += w + 10;
+            return pressed;
+        };
+        bool to_topic = pick("PER ARGOMENTO", !h.by_source, 170), to_source = pick("PER FONTE", h.by_source, 140);
+        kx += 10;
+        bool core = pick("SOLO SET ESSENZIALE", h.only_core, 210);
+        if ((to_topic && h.by_source) || (to_source && !h.by_source) || core) {
+            if (to_topic || to_source) h.by_source = to_source;
+            if (core) h.only_core = !h.only_core;
+            h.dirty = true, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
+        }
     }
-    // Esami: boss di fine piano, Enigmista, Demiurgo
     if (h.tab == HistoryTab::Exams) {
         const char* kinds[4] = {"BOSS", "ENIGMISTA", "DEMIURGO", "PADRONE"};
         Color kc[4] = {col::blue, col::green, col::gold, col::orange};
-        float kx = tx + 20;
         for (int k = 0; k < 4; ++k) {
             std::string label = std::string(kinds[k]) + "  " + std::to_string(h.items[kListExamsBoss + k].size());
             float kw = ui::measure(label, 15, true).x + 36;
@@ -407,9 +546,9 @@ static void draw_history_tabs(HistoryState& h) {
     }
 }
 
-// La testata di una fonte nella libreria: si apre e si chiude con un clic, con quanti esercizi ha e quanti sono giusti
-static void draw_source_header(HistoryState& h, const std::string& group, int n, int ok, Rectangle hr, bool over_list) {
-    bool open = h.open_sources.count(group) > 0;
+// La testata di un gruppo di esercizi: si apre e si chiude con un clic, con quanti esercizi ha e quanti sono giusti
+static void draw_group_header(HistoryState& h, const std::string& group, int n, int ok, Rectangle hr, bool over_list) {
+    bool open = h.open_groups.count(group) > 0;
     bool hov = over_list && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), hr);
     DrawRectangleRounded(hr, 0.25f, 6, Fade(col::panel_hi, hov ? 0.9f : 0.5f));
     float cx = hr.x + 18, cy = hr.y + 20;
@@ -421,15 +560,15 @@ static void draw_source_header(HistoryState& h, const std::string& group, int n,
     ui::text(count, hr.x + hr.width - cw - 12, hr.y + 12, 14, ok == n ? col::green : col::dim, true);
     if (hov) {
         ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) open ? (void)h.open_sources.erase(group) : (void)h.open_sources.insert(group);
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) open ? (void)h.open_groups.erase(group) : (void)h.open_groups.insert(group);
     }
 }
 
-// L'elenco a sinistra: le voci della scheda, raggruppate per argomento (valutazioni) o per fonte (libreria)
-static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& items, bool per_ex, Rectangle list) {
-    // Libreria: per ogni fonte quanti esercizi e quanti giusti
-    std::map<std::string, std::pair<int, int>> tally;
-    if (per_ex)
+// L'elenco a sinistra: le voci della scheda; gli esercizi raggruppati, con i non essenziali sbiaditi in fondo e sotto
+// quelli scritti dall'AI
+static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& items, bool grouped, Rectangle list) {
+    std::map<std::string, std::pair<int, int>> tally; // per gruppo: quanti e quanti giusti
+    if (grouped)
         for (const auto& it : items) tally[it.group].first++, tally[it.group].second += it.status == "GIUSTO";
 
     ui::panel(list);
@@ -439,7 +578,7 @@ static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& i
     ui::clip_begin(int(list.x), int(list.y + 2), int(list.width), int(list.height - 4));
     float y = list.y + 12 - h.list_scroll, y0 = y, lx = list.x + 12, lw = list.width - 24;
     if (items.empty()) {
-        const char* empty[2] = {"Nessuna stanza ancora.", "Nessun esame ancora: boss di fine piano e prove finali si registrano qui."};
+        const char* empty[3] = {"Nessuna stanza di teoria ancora.", "Nessun esercizio.", ""};
         const char* empty_exam[4] = {"Nessun boss di fine piano ancora.",
                                      "Nessuna prova dell'Enigmista ancora: lo si incontra alla fine delle run da due piani in su.",
                                      "Nessuna sfida al Demiurgo ancora: si sblocca dal dettaglio del world.",
@@ -447,14 +586,23 @@ static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& i
         y += ui::text_wrapped(h.tab == HistoryTab::Exams ? empty_exam[h.exam_kind] : empty[int(h.tab)], lx, y + 8, lw, 16, col::dim, 4) + 16;
     }
     std::string group;
+    int section = -1;
     for (size_t i = 0; i < items.size(); ++i) {
         const HistoryItem& it = items[i];
-        if (per_ex && it.group != group) {
+        if (grouped && it.group != group) {
             group = it.group;
-            draw_source_header(h, group, tally[group].first, tally[group].second, {lx, y, lw, 40}, over_list);
+            section = 0;
+            draw_group_header(h, group, tally[group].first, tally[group].second, {lx, y, lw, 40}, over_list);
             y += 46;
         }
-        if (per_ex && !h.open_sources.count(it.group)) continue; // fonte chiusa
+        if (grouped && !h.open_groups.count(it.group)) continue; // gruppo chiuso
+        if (grouped && it.section != section) {
+            section = it.section;
+            if (section > 0) {
+                ui::text(section == 1 ? "Fuori dal set essenziale" : "Scritti dall'AI", lx + 6, y + 2, 14, col::dim, true);
+                y += 24;
+            }
+        }
         if (h.scroll_to_selected && int(i) == h.selected) { // arrivati dall'esercizio di una stanza: in vista
             h.list_scroll = std::max(0.f, h.list_scroll + (y - list.y) - 80);
             h.scroll_to_selected = false;
@@ -466,16 +614,17 @@ static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& i
         }
         bool hover = over_list && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), row);
         bool sel = int(i) == h.selected;
+        float alpha = grouped && it.section > 0 && !sel ? 0.55f : 1.f;
         DrawRectangleRounded(row, 0.2f, 6, sel ? col::panel_hi : hover ? Fade(col::panel_hi, 0.6f) : Fade(col::bg, 0.5f));
         if (sel) DrawRectangleRounded({row.x, row.y + 8, 4, row.height - 16}, 1, 4, col::purple);
         float sw = ui::measure(it.status, 15, true).x + 20;
-        ui::text(ui::ellipsize(it.title, lw - sw - 30, 17, true), row.x + 14, row.y + 8, 17, col::text, true);
-        ui::text(ui::ellipsize(it.subtitle, lw - sw - 30, 14), row.x + 14, row.y + 32, 14, col::dim);
-        DrawRectangleRounded({row.x + row.width - sw - 10, row.y + 16, sw, 26}, 0.4f, 6, Fade(it.status_color, 0.2f));
-        ui::text(it.status, row.x + row.width - sw, row.y + 21, 15, it.status_color, true);
+        ui::text(ui::ellipsize(it.title, lw - sw - 30, 17, true), row.x + 14, row.y + 8, 17, Fade(col::text, alpha), true);
+        ui::text(ui::ellipsize(it.subtitle, lw - sw - 30, 14), row.x + 14, row.y + 32, 14, Fade(col::dim, alpha));
+        DrawRectangleRounded({row.x + row.width - sw - 10, row.y + 16, sw, 26}, 0.4f, 6, Fade(it.status_color, 0.2f * alpha));
+        ui::text(it.status, row.x + row.width - sw, row.y + 21, 15, Fade(it.status_color, alpha), true);
         if (hover) {
             ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
-            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !sel) h.selected = int(i), h.detail_scroll = 0, h.confirm.clear();
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !sel) h.selected = int(i), h.attempt = 0, h.detail_scroll = 0, h.confirm.clear();
         }
         y += 66;
     }
@@ -484,19 +633,19 @@ static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& i
     ui::scrollbar({list.x + list.width - 9, list.y + 6, 5, list.height - 12}, h.list_scroll, h.list_h, list.height - 20);
 }
 
-// Il dettaglio a destra: la scheda scelta sui fogli, con APRI TUTTE e (non nella libreria) ELIMINA, a doppio clic
-static void draw_history_detail(HistoryState& h, const HistoryItem& it, bool per_ex, Rectangle det, double now) {
+// Il dettaglio a destra: la voce scelta sui fogli, con APRI TUTTE ed ELIMINA (a doppio clic: va nel cestino)
+static void draw_history_detail(HistoryState& h, const HistoryItem& it, Rectangle det, double now) {
     float dx = det.x + 24, dw = det.width - 48 - 14;
-    // Intestazione fissa: cosa è, e i tasti a destra
-    std::string head = it.title;
-    ui::rich_text(head, dx, det.y + 16, dw - 450, 20, col::gold, 1);
-    ui::text(it.subtitle, dx, det.y + 46, 15, col::dim);
-    if (per_ex) { // un esercizio del world: niente da eliminare
+    bool exercise = h.tab == HistoryTab::Exercises, theory = h.tab == HistoryTab::Theory;
+    ui::rich_text(it.title, dx, det.y + 16, dw - 450, 20, col::gold, 1);
+    ui::text(ui::ellipsize(it.subtitle, dw - 450, 15), dx, det.y + 46, 15, col::dim);
+    if (exercise) {
         fold_all_button({det.x + det.width - 190, det.y + 16, 170, 42});
     } else {
         bool confirming = h.confirm == it.path && now < h.confirm_until;
         // Della run in corso non si elimina niente
-        bool live = app->has_run && run_active() && it.entry.data.value("seed", uint64_t(0)) == app->game.run.seed;
+        uint64_t seed = it.entry.data.value("seed", uint64_t(0));
+        bool live = seed && app->has_run && run_active() && seed == app->game.run.seed;
         Rectangle del{det.x + det.width - (confirming ? 250.f : 170.f) - 20, det.y + 16, confirming ? 250.f : 170.f, 42};
         if (btn(del, confirming ? "SICURO? ELIMINA" : "ELIMINA", !live, confirming ? col::red : col::panel_hi, 16)) {
             if (confirming) {
@@ -508,7 +657,7 @@ static void draw_history_detail(HistoryState& h, const HistoryItem& it, bool per
             h.confirm_until = now + 4;
         }
         if (confirming) ui::text_right("va nel cestino di Gestisci run, con i suoi progressi", del.x + del.width, del.y + 48, 13, col::red);
-        if (!it.pending) fold_all_button({del.x - 180, del.y, 170, 42}); // le soluzioni: tutte aperte o tutte chiuse
+        if (!it.pending && !theory) fold_all_button({del.x - 180, del.y, 170, 42}); // le soluzioni: tutte aperte o tutte chiuse
     }
     DrawLineEx({det.x + 12, det.y + 78}, {det.x + det.width - 12, det.y + 78}, 1, col::line);
 
@@ -518,13 +667,9 @@ static void draw_history_detail(HistoryState& h, const HistoryItem& it, bool per
     h.detail_scroll = std::clamp(h.detail_scroll, 0.f, std::max(0.f, h.detail_h - body.height + 30));
     ui::clip_begin(int(body.x), int(body.y), int(body.width), int(body.height));
     float by = body.y + 16 - h.detail_scroll, b0 = by;
-    if (per_ex) {
-        if (it.data.value("before", false))
-            by += ui::text_wrapped("Fatto prima che lo storico tenesse le risposte: si sa solo com'è andato.", dx, by, dw, 15, col::orange, 2) + 10;
-        by = draw_room_exercise(it.data, size_t(-1), it, dx, by, dw);
-    } else {
-        by = draw_room(it, dx, by, dw);
-    }
+    if (exercise) by = draw_exercise_item(h, it, dx, by, dw, now);
+    else if (theory) by = draw_theory_card(it, dx, by, dw);
+    else by = draw_room(it, dx, by, dw);
     h.detail_h = by - b0 + 20;
     ui::clip_end();
     ui::scrollbar({body.x + body.width - 11, body.y + 6, 6, body.height - 12}, h.detail_scroll, h.detail_h, body.height - 30);
@@ -539,33 +684,35 @@ void draw_history(double now) {
         go(Screen::WorldDetail);
         return;
     }
-    // Un esercizio cliccato in una stanza o in un esame: si apre nella libreria, con la sua fonte aperta
+    // Un esercizio cliccato in una stanza o in un esame: si apre negli esercizi, con il suo gruppo aperto
     if (!h.reveal.empty()) {
-        h.tab = HistoryTab::Rooms, h.by_exercise = true, h.detail_scroll = 0, h.confirm.clear();
-        for (size_t i = 0; i < h.items[kListLibrary].size(); ++i)
-            if (h.items[kListLibrary][i].path == "ex:" + h.reveal) {
+        h.tab = HistoryTab::Exercises, h.detail_scroll = 0, h.attempt = 0, h.confirm.clear();
+        const Exercise* e = app->world.exercise(h.reveal);
+        if (h.only_core && e && !e->core) h.only_core = false, load_items();
+        for (size_t i = 0; i < h.items[kListExercises].size(); ++i)
+            if (h.items[kListExercises][i].path == "ex:" + h.reveal) {
                 h.selected = int(i);
-                h.open_sources.insert(h.items[kListLibrary][i].group);
+                h.open_groups.insert(h.items[kListExercises][i].group);
                 h.scroll_to_selected = true;
             }
         h.reveal.clear();
     }
     draw_history_tabs(h);
-    bool per_ex = h.tab == HistoryTab::Rooms && h.by_exercise;
-    std::vector<HistoryItem>& items = h.items[per_ex ? kListLibrary : h.tab == HistoryTab::Exams ? kListExamsBoss + h.exam_kind : int(h.tab)];
+    if (h.dirty) load_items();
+    bool grouped = h.tab == HistoryTab::Exercises;
+    std::vector<HistoryItem>& items = h.items[list_of(h)];
     if (h.selected >= int(items.size())) h.selected = -1;
-    if (h.selected < 0 && !items.empty() && !per_ex) h.selected = 0;
+    if (h.selected < 0 && !items.empty() && !grouped) h.selected = 0;
 
     Rectangle list{40, 190, std::min(460.f, W * 0.34f), H - 230};
-    draw_history_list(h, items, per_ex, list);
+    draw_history_list(h, items, grouped, list);
     Rectangle det{list.x + list.width + 20, 190, W - list.width - 100, H - 230};
     ui::panel(det, Color{30, 23, 25, 255});
     if (h.selected < 0) {
-        if (per_ex) ui::text_wrapped("Apri una fonte e scegli un esercizio: si vede con l'ultima risposta che gli hai dato.", det.x + 24,
-                                     det.y + 24, det.width - 48, 16, col::dim, 3);
+        if (grouped) ui::text_wrapped("Apri un gruppo e scegli un esercizio: si vede con i suoi tentativi.", det.x + 24, det.y + 24, det.width - 48, 16, col::dim, 3);
         return;
     }
-    draw_history_detail(h, items[size_t(h.selected)], per_ex, det, now);
+    draw_history_detail(h, items[size_t(h.selected)], det, now);
 }
 
 } // namespace sapp

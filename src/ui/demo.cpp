@@ -235,10 +235,9 @@ void apply_demo(const std::string& d, double now) {
     } else if (d.rfind("history:", 0) == 0) { // history:<world>[:scheda]: lo storico
         std::string rest = d.substr(8);
         open_world(app->root + "/worlds/" + rest.substr(0, rest.find(':')));
-        if (rest.find(':') != std::string::npos) { // 0 stanze, 1 esami, 2 la libreria
+        if (rest.find(':') != std::string::npos) {
             int tab = std::atoi(rest.c_str() + rest.find(':') + 1);
-            app->history.tab = tab == 1 ? HistoryTab::Exams : HistoryTab::Rooms;
-            app->history.by_exercise = tab == 2;
+            app->history.tab = HistoryTab(std::clamp(tab, 0, 2)); // 0 teoria, 1 esercizi, 2 esami
         }
         if (const char* r = std::getenv("STUDIFY_REVEAL")) app->history.reveal = r; // come un clic su un esercizio in una stanza
         app->detail_dir = app->world.dir;
