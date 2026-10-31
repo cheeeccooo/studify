@@ -90,7 +90,7 @@ void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta) {
         y += 54;
     };
     computed("Tempo studiato", "su questo world, in tutto", ui::fmt_time(world_studied_seconds(app->log_path, w.dir)));
-    computed("Studio al giorno", "su questo world: stanze, autocorrezione, valutazioni; ultimi 5 giorni",
+    computed("Studio al giorno", "su questo world, ultimi 5 giorni",
              (rate.per_day < 60 ? ui::fmt_num(rate.per_day, 0) + " min" : ui::fmt_duration(rate.per_day)) + " al giorno");
     int days = days_until_date(w.exam.date, now);
     computed("Ritmo necessario", "quello che manca a questo world / giorni all'esame", days < 0 ? "nessuna data d'esame" : ui::fmt_duration(eta.minutes / days) + " al giorno");
