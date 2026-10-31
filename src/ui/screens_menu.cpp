@@ -410,6 +410,130 @@ void draw_settings(double now) {
 
 // ---------------------------------------------------------------- supermarket (il meta shop)
 
+// Da dove viene il tasso: programma per ritardo, gli esami che pesano, quanto scende studiando di più. Ritorna la y sotto
+static float draw_inflation_breakdown(const Inflation& inf, double rate, Color rc, float x, float y, float w) {
+    auto pace = [](double minutes) { return minutes < 1 ? std::string("0 min") : ui::fmt_duration(minutes); };
+    auto heading = [&](const std::string& s) {
+        ui::text(s, x, y, 16, col::gold, true);
+        y += 26;
+    };
+    // Una riga del conto: il nome, il valore e cosa vuol dire
+    auto factor = [&](const std::string& name, const std::string& value, Color c, const std::string& why) {
+        ui::text(name, x, y, 18, col::text, true);
+        ui::text_right(value, x + 190, y, 18, c, true);
+        y += std::max(26.f, ui::text_wrapped(why, x + 214, y + 1, w - 214, 17, col::dim) + 7);
+    };
+
+    heading("PERCHÉ QUESTO TASSO");
+    double free = inf.awake_per_day - inf.needed_per_day;
+    factor("Programma", "x " + ui::fmt_num(inf.base, 2), col::text,
+           "Servono " + pace(inf.needed_per_day) + " di studio al giorno su " + pace(inf.awake_per_day) + " da sveglio: " +
+               (free > 0 ? "restano " + pace(free) + " di tempo libero." : "non resta tempo libero."));
+    factor("Ritardo", "x " + ui::fmt_num(inf.pressure, 2), col::text,
+           "Studi " + pace(inf.actual_per_day) + " al giorno e ne servono " + pace(inf.needed_per_day) +
+               (inf.pressure > 1.02 ? ": sei indietro." : inf.pressure < 0.98 ? ": sei avanti." : ": sei in pari.") +
+               " Contano gli ultimi 5 giorni, i più recenti di più." + (inf.actual_per_day < 20 ? " Sotto i 20 min conta come 20." : ""));
+    double product = inf.base * inf.pressure;
+    factor("Tasso", ui::fmt_num(rate, 2), rc,
+           ui::fmt_num(inf.base, 2) + " x " + ui::fmt_num(inf.pressure, 2) + " = " + ui::fmt_num(product, 2) +
+               (product > kMaxExchangeRate ? ", oltre il massimo di " + ui::fmt_num(kMaxExchangeRate, 0) + "."
+                : product < kMinExchangeRate ? ", sotto il minimo di " + ui::fmt_num(kMinExchangeRate, 1) + "." : "."));
+    y += 12;
+
+    float c1 = x + w * 0.46f, c2 = x + w * 0.62f;
+    ui::text("tra", c1, y + 1, 15, col::dim);
+    ui::text("manca al platino", c2, y + 1, 15, col::dim);
+    ui::text_right("serve al giorno", x + w, y + 1, 15, col::dim);
+    heading("ESAMI");
+    for (const auto& e : inf.worlds) {
+        ui::text(ui::ellipsize(e.world, w * 0.44f, 18, true), x, y, 18, col::text, true);
+        ui::text(std::to_string(e.days_left) + (e.days_left == 1 ? " giorno" : " giorni"), c1, y, 18, col::text);
+        ui::text(ui::fmt_duration(e.remaining_minutes), c2, y, 18, col::text);
+        ui::text_right(ui::fmt_duration(e.needed_per_day), x + w, y, 18, col::text);
+        y += 26;
+    }
+    if (inf.worlds.size() > 1) {
+        DrawRectangle(int(x), int(y), int(w), 1, col::line);
+        y += 6;
+        ui::text("Insieme", x, y, 18, col::text, true);
+        ui::text_right(ui::fmt_duration(inf.needed_per_day), x + w, y, 18, col::text, true);
+        y += 26;
+    }
+    y += 12;
+
+    heading("SE STUDI DI PIÙ");
+    // Solo i ritmi che abbassano davvero il tasso: al massimo, un'ora in più può non cambiare niente
+    float cx = x;
+    auto cell = [&](const std::string& s, Color c) {
+        float cw = ui::measure(s, 17).x + 36;
+        if (cx > x && cx + cw > x + w) cx = x, y += 26;
+        ui::text(s, cx, y, 17, c);
+        cx += cw;
+    };
+    bool any = false;
+    for (double m : {60.0, 120.0, 240.0, 360.0, 480.0}) {
+        if (m <= inf.actual_per_day + 5 || m >= inf.needed_per_day - 5) continue;
+        double at = rate_at_pace(inf, m);
+        if (at < rate - 0.005) cell(ui::fmt_duration(m) + " al giorno: " + ui::fmt_num(at, 2), col::text), any = true;
+    }
+    double level = rate_at_pace(inf, inf.needed_per_day);
+    if (level < rate - 0.005) cell("in pari, " + ui::fmt_duration(inf.needed_per_day) + " al giorno: " + ui::fmt_num(level, 2), col::green), any = true;
+    if (!any) {
+        std::string why = rate <= kMinExchangeRate + 0.005 ? "Il tasso è già al minimo."
+                        : inf.actual_per_day >= inf.needed_per_day ? "Sei già in pari: continuando così il tasso resta questo."
+                                                                   : "Il programma è troppo pieno: anche in pari il tasso resta al massimo.";
+        ui::text(why, x, y, 17, col::dim);
+    }
+    y += 26;
+    if (inf.unrealistic) {
+        y += 8;
+        y += ui::text_wrapped("Più di " + ui::fmt_duration(0.75 * inf.awake_per_day) + " di studio al giorno non sono sostenibili: conviene togliere "
+                              "materiale o spostare la data d'esame.",
+                              x, y, w, 17, col::orange) + 6;
+    }
+    return y;
+}
+
+// Il riquadro dell'inflazione: chiuso solo il tasso attuale, un clic apre il resto. Ritorna l'altezza
+static float draw_inflation_panel(float px, float py, float pw) {
+    const Inflation& inf = app->inflation;
+    bool& open = app->shop_inflation_open;
+    constexpr float kHeadH = 60;
+    static float open_h = 0; // misurata nel frame precedente
+    float h = open ? std::max(kHeadH, open_h) : kHeadH;
+    ui::panel({px, py, pw, h});
+    Rectangle head{px, py, pw, kHeadH};
+    bool hover = ui::input_enabled() && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), head);
+    if (hover) {
+        ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) open = !open, PlaySound(app->snd.click);
+    }
+    float x = px + 24, w = pw - 48, my = py + kHeadH / 2;
+    Color arrow = hover ? col::text : col::dim;
+    if (open) ui::triangle({x, my - 5}, {x + 14, my - 5}, {x + 7, my + 7}, arrow);
+    else ui::triangle({x + 2, my - 7}, {x + 2, my + 7}, {x + 14, my}, arrow);
+    ui::text("INFLAZIONE", x + 26, my - 11, 18, col::gold, true);
+    double rate = app->profile.exchange_rate;
+    Color rc = rate > 3 ? col::red : rate > kBaseExchangeRate + 0.05 ? col::orange : rate < kBaseExchangeRate - 0.05 ? col::green : col::text;
+    ui::text_right("1 min di svago = " + ui::fmt_num(rate, 2) + " min di studio", x + w, my - 16, 26, rc, true);
+    if (!open) return h;
+
+    float y = py + kHeadH + 2;
+    DrawRectangle(int(x), int(y - 4), int(w), 1, col::line);
+    y += 10;
+    if (!app->settings.auto_rate) {
+        ui::text("Tasso scelto a mano nei Settings: non segue gli esami.", x, y, 18, col::dim);
+        y += 28;
+    } else if (inf.worlds.empty()) {
+        ui::text("Nessun world con una data d'esame: tasso neutro (" + ui::fmt_num(kBaseExchangeRate, 2) + ").", x, y, 18, col::dim);
+        y += 28;
+    } else {
+        y = draw_inflation_breakdown(inf, rate, rc, x, y, w);
+    }
+    open_h = y + 8 - py;
+    return h;
+}
+
 void draw_shop(double now) {
     float W = app_width();
     draw_title("SUPERMARKET");
@@ -429,65 +553,17 @@ void draw_shop(double now) {
     }
     draw_back(W);
 
-    // Il tasso di cambio e da dove viene: tutti i world con una data d'esame, sommati
-    const Inflation& inf = app->inflation;
-    bool automatic = app->settings.auto_rate && !inf.worlds.empty();
-    float bh = automatic ? 162 + 26 * float(inf.worlds.size()) + (inf.unrealistic ? 24 : 0) : 92;
-    Rectangle box{40, 136, W - 80, bh};
-    ui::panel(box);
-    float bx = box.x + 24, by = box.y + 16, bw = box.width - 48;
-    double rate = app->profile.exchange_rate;
-    Color rc = rate > 3 ? col::red : rate > kBaseExchangeRate + 0.05 ? col::orange : rate < kBaseExchangeRate - 0.05 ? col::green : col::text;
-    ui::text("INFLAZIONE", bx, by + 4, 18, col::gold, true);
-    ui::text_right("1 min di svago = " + ui::fmt_num(rate, 2) + " min di studio", bx + bw, by - 4, 30, rc, true);
-    by += 40;
-    if (!app->settings.auto_rate) {
-        ui::text("Tasso scelto a mano nei Settings: non segue gli esami.", bx, by, 18, col::dim);
-    } else if (inf.worlds.empty()) {
-        ui::text("Nessun world con una data d'esame: tasso neutro (" + ui::fmt_num(kBaseExchangeRate, 2) + ").", bx, by, 18, col::dim);
-    } else {
-        // Un world per riga: quanto manca al platino e quanto serve al giorno per arrivarci prima dell'esame
-        for (const auto& w : inf.worlds) {
-            ui::text(ui::ellipsize(w.world, bw * 0.4f, 18, true), bx, by, 18, col::text, true);
-            ui::text("tra " + std::to_string(w.days_left) + (w.days_left == 1 ? " giorno" : " giorni"), bx + bw * 0.42f, by, 18, col::dim);
-            ui::text("mancano ~" + ui::fmt_duration(w.remaining_minutes), bx + bw * 0.58f, by, 18, col::dim);
-            ui::text_right("servono " + ui::fmt_duration(w.needed_per_day) + " al giorno", bx + bw, by, 18, col::text);
-            by += 26;
-        }
-        DrawRectangle(int(bx), int(by + 2), int(bw), 1, col::line);
-        by += 10;
-        // Da dove viene il tasso: il tempo libero che resta, per il ritardo sul ritmo
-        double free = inf.awake_per_day - inf.needed_per_day;
-        std::string base = "Servono " + ui::fmt_duration(inf.needed_per_day) + " di studio al giorno su " + ui::fmt_duration(inf.awake_per_day) +
-                           " da sveglio: " + (free > 0 ? "restano " + ui::fmt_duration(free) + " di tempo libero" : "non resta tempo libero") +
-                           ", base 1:" + ui::fmt_num(inf.base, 1) + ".";
-        ui::text(base, bx, by, 18, col::text, true);
-        by += 26;
-        std::string lag = "Il tuo ritmo (ultimi 5 giorni, i più recenti pesano di più) è " +
-                          (inf.actual_per_day < 1 ? std::string("0") : ui::fmt_duration(inf.actual_per_day)) + " al giorno: " +
-                          (inf.pressure > 1.02 ? "in ritardo, ×" : inf.pressure < 0.98 ? "in anticipo, ×" : "in pari, ×") +
-                          ui::fmt_num(inf.pressure, 1) + ". Tasso 1:" + ui::fmt_num(rate, 1) + ".";
-        ui::text(lag, bx, by, 18, col::text);
-        by += 26;
-        if (inf.unrealistic) {
-            ui::text("Più di " + ui::fmt_duration(0.75 * inf.awake_per_day) + " di studio al giorno non sono un programma sostenibile: "
-                     "conviene rivedere il piano (meno materiale, o una data più in là).",
-                     bx, by, 17, col::orange);
-            by += 24;
-        }
-        // Qualche esempio: quanto scende il tasso studiando di più
-        std::string hint = "Con più studio il tasso scende:";
-        bool any = false;
-        for (double m : {60.0, 120.0, 240.0, 360.0, 480.0})
-            if (m > inf.actual_per_day + 5 && m < inf.needed_per_day - 5)
-                hint += std::string(any ? "," : "") + " " + ui::fmt_duration(m) + " al giorno 1:" + ui::fmt_num(rate_at_pace(inf, m), 1), any = true;
-        hint += std::string(any ? ";" : "") + " in pari (" + ui::fmt_duration(inf.needed_per_day) + ") 1:" +
-                ui::fmt_num(rate_at_pace(inf, inf.needed_per_day), 1) + ".";
-        ui::text(hint, bx, by, 17, rc);
+    // La pagina scorre con la rotella: con l'inflazione aperta i premi possono uscire dalla finestra
+    float H = float(GetScreenHeight()), top = 128;
+    static float content_h = 0;
+    app->scroll = std::clamp(app->scroll - GetMouseWheelMove() * 40, 0.f, std::max(0.f, content_h - (H - top)));
+    ui::clip_begin(0, int(top), int(W), int(H - top));
+    float y0 = 136 - app->scroll, y = y0;
+    y += draw_inflation_panel(40, y, W - 80) + 16;
+    if (!app->shop_error.empty()) {
+        ui::text(app->shop_error, 44, y - 8, 20, col::red);
+        y += 24;
     }
-    if (!app->shop_error.empty()) ui::text(app->shop_error, 44, box.y + bh + 8, 20, col::red);
-
-    float y = box.y + bh + (app->shop_error.empty() ? 16 : 40);
     for (const auto& r : app->shop) {
         Rectangle row{40, y, W - 80, 64};
         ui::panel(row);
@@ -513,6 +589,8 @@ void draw_shop(double now) {
         }
         y += 76;
     }
+    content_h = y - y0 + 12;
+    ui::clip_end();
 }
 
 } // namespace sapp

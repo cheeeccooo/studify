@@ -176,6 +176,7 @@ struct App {
     Profile profile;
     std::vector<RewardDef> shop; // i premi del supermarket
     std::string shop_error;
+    bool shop_inflation_open = false; // il riquadro dell'inflazione aperto, nel supermarket
     Inflation inflation;         // tutti i world con una data d'esame (DESIGN.md §13)
     std::string claude_version;  // vuota = Claude Code non trovato
     std::string pdf_problem;     // pdftoppm assente o senza JPEG: Claude Code non legge i PDF

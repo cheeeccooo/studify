@@ -388,7 +388,7 @@ L'inflazione adatta il costo dello svago al ritardo sull'esame. Non tocca mai il
 
 - **Tasso di cambio** del supermarket = **base × ritardo**, tra 0,5 e 10. La **base** è il tempo libero che il programma lascia: delle ore da sveglio (16, nei Settings) quelle che servono a studiare non sono libere, e in pari col programma lo studio di un giorno compra il tempo libero che resta: 12 ore su 16 comprano 4 ore di svago (base 3), 8 su 16 la parità. Un programma oltre i tre quarti della giornata è segnalato come insostenibile. Senza date d'esame il tasso è 1:1.
 - **Coins in run**: moltiplicate per il ritardo, fino a ×1,5.
-- Dove si vedono i prezzi (Supermarket, start) il tasso si ricalcola ogni 30 secondi. In cima al Supermarket un riquadro mostra il tasso, per ogni world quanto manca e quanto serve al giorno, la base, il ritardo e quanto sarebbe il tasso con più studio.
+- Dove si vedono i prezzi (Supermarket, start) il tasso si ricalcola ogni 30 secondi. In cima al Supermarket un riquadro chiuso mostra solo il tasso attuale; un clic lo apre su tre parti: perché questo tasso (programma × ritardo, con il limite tra 0,5 e 10), gli esami (quanto manca e quanto serve al giorno, per ogni world) e quanto scende studiando di più.
 
 ## 14. Il Demiurgo
 
