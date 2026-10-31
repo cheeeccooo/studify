@@ -278,7 +278,9 @@ bool start_theory_session(Game& g, uint64_t seed, double now, const std::string&
 // Il prossimo esercizio: il set essenziale; per il ripasso i non essenziali, poi i generati. Vuoto: non ce ne sono
 std::string next_session_exercise(const World& w, const WorldProgress& p, const std::string& topic, bool review, double now);
 bool start_exercise_session(Game& g, uint64_t seed, double now, const std::string& topic, const std::string& exercise, bool review);
-void toggle_session_page(Run& r, int page);
+// Le pagine si leggono in ordine: una si segna solo se la precedente è segnata, e si toglie solo se la successiva non lo è
+bool session_page_can_toggle(const Room& room, int page);
+bool toggle_session_page(Run& r, int page); // false: non si può ancora
 void finish_theory_session(Game& g, double now); // la lettura è finita: si passa alla distrazione (senza pagine lette, si chiude e basta)
 double session_score(const Run& r, int distraction);
 void close_session(Game& g, double now, int distraction);

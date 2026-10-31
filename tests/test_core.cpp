@@ -2091,10 +2091,14 @@ static void test_study_sessions() {
     CHECK(f.g.run.session && f.g.run.room.pages.size() == 5);
     double hearts = f.g.run.hearts;
     f.tick(1200); // 20 minuti: la stima delle 2 pagine segnate è 10, il tetto 20
-    toggle_session_page(f.g.run, 0);
-    toggle_session_page(f.g.run, 3);
-    toggle_session_page(f.g.run, 1);
-    toggle_session_page(f.g.run, 1); // tolta
+    // Si leggono in ordine: una pagina si segna solo dopo la precedente, e si toglie solo se la successiva non è segnata
+    CHECK(!toggle_session_page(f.g.run, 3) && f.g.run.room.pages_read.empty());
+    CHECK(toggle_session_page(f.g.run, 0));
+    CHECK(toggle_session_page(f.g.run, 1));
+    CHECK(!toggle_session_page(f.g.run, 0)); // la successiva è segnata
+    CHECK(toggle_session_page(f.g.run, 2));
+    CHECK(toggle_session_page(f.g.run, 2)); // tolta
+    CHECK(f.g.run.room.pages_read.size() == 2);
     finish_theory_session(f.g, f.t);
     CHECK(f.g.run.phase == Phase::SessionEnd && f.g.run.hearts == hearts);
     CHECK(near(session_score(f.g.run, 0), 20));
@@ -2104,10 +2108,10 @@ static void test_study_sessions() {
     CHECK(f.g.run.phase == Phase::Completed);
     CHECK(near(f.profile.score, 14) && near(f.profile.total_study_seconds, 1200));
     CHECK(f.profile.tokens == 0 && f.g.run.coins == 0);
-    CHECK(page_read(f.world, f.progress, 0) && page_read(f.world, f.progress, 3) && !page_read(f.world, f.progress, 1));
+    CHECK(page_read(f.world, f.progress, 0) && page_read(f.world, f.progress, 1) && !page_read(f.world, f.progress, 2));
     // La velocità conta per intero, qualunque sia la distrazione: 20 minuti su 10 stimati
     CHECK(f.progress.theory_samples.size() == 1 && near(f.progress.theory_samples[0].weight, 1) && near(f.progress.theory_samples[0].ratio, 2));
-    CHECK(next_theory_page(f.world, f.progress) == 1); // le run riprendono dalla prima non letta, e saltano le altre
+    CHECK(next_theory_page(f.world, f.progress) == 2); // le run riprendono dalla prima non letta
     CHECK(world_studied_seconds(log, f.world.dir) > 1199);
 
     // Esercitati: il set essenziale, anche senza i prerequisiti; autocorrezione e poi distrazione
@@ -2162,11 +2166,11 @@ static void test_study_sessions() {
     CHECK(runs.size() == 1 && runs[0].sessions && runs[0].rooms.size() == 3);
     std::string first = runs[0].rooms[0].id;
     trash_rooms(log, f.world, f.progress, f.profile, 0, {first}, f.t);
-    CHECK(near(f.profile.score, score - 14) && !f.progress.pages_read.count(page_key(f.world.pages[3])));
+    CHECK(near(f.profile.score, score - 14) && !f.progress.pages_read.count(page_key(f.world.pages[1])));
     runs = load_run_records(log, f.world.dir);
     CHECK(runs[0].rooms[0].deleted && !runs[0].deleted);
     restore_room(log, f.world, f.progress, f.profile, 0, first);
-    CHECK(near(f.profile.score, score) && f.progress.pages_read.count(page_key(f.world.pages[3])));
+    CHECK(near(f.profile.score, score) && f.progress.pages_read.count(page_key(f.world.pages[1])));
 
     // Salvata e ripresa
     CHECK(start_theory_session(f.g, 5, f.t, "t2", false));

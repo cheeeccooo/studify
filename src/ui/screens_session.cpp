@@ -97,15 +97,16 @@ void draw_session_reading(double now) {
             ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
             if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) show_page(segs, i);
         }
-        if (btn({x + w - 118, ly, 110, 32}, done ? "LETTA" : "SEGNA", true, done ? col::green : col::panel_hi, 15)) {
+        // Si leggono in ordine: il tasto è sbiadito finché non si è letta la precedente
+        bool can = session_page_can_toggle(room, i);
+        Rectangle mark{x + w - 118, ly, 110, 32};
+        if (done && !can) { // letta, con altre lette dopo: resta verde e ferma
+            DrawRectangleRounded(mark, 0.25f, 8, col::green);
+            Vector2 m = ui::measure("LETTA", 15, true);
+            ui::text("LETTA", mark.x + (mark.width - m.x) / 2, mark.y + (mark.height - m.y) / 2, 15, col::bg, true);
+        } else if (btn(mark, done ? "LETTA" : "LETTA?", can, done ? col::green : col::blue, 15)) {
             toggle_session_page(r, i);
-            // Appena segnata si va alla prossima ancora da leggere
-            if (!done)
-                for (size_t n = k + 1; n < room.pages.size(); ++n)
-                    if (!page_marked(room, room.pages[n])) {
-                        show_page(segs, room.pages[n]);
-                        break;
-                    }
+            if (!done && k + 1 < room.pages.size()) show_page(segs, room.pages[k + 1]); // appena letta, si va alla prossima
             save_all();
         }
         ly += 40;

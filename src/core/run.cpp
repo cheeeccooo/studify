@@ -751,11 +751,21 @@ bool start_exercise_session(Game& g, uint64_t seed, double now, const std::strin
     return true;
 }
 
-void toggle_session_page(Run& r, int page) {
+bool session_page_can_toggle(const Room& room, int page) {
+    auto marked = [&](int i) { return std::find(room.pages_read.begin(), room.pages_read.end(), i) != room.pages_read.end(); };
+    auto it = std::find(room.pages.begin(), room.pages.end(), page);
+    if (it == room.pages.end()) return false;
+    if (marked(page)) return std::next(it) == room.pages.end() || !marked(*std::next(it));
+    return it == room.pages.begin() || marked(*std::prev(it));
+}
+
+bool toggle_session_page(Run& r, int page) {
+    if (!session_page_can_toggle(r.room, page)) return false;
     auto& read = r.room.pages_read;
     auto it = std::find(read.begin(), read.end(), page);
     if (it != read.end()) read.erase(it);
     else read.push_back(page);
+    return true;
 }
 
 void finish_theory_session(Game& g, double now) {
