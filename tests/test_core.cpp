@@ -1580,8 +1580,8 @@ static void test_weighted_pace_and_cap() {
     CHECK(combine_pressures({a}, 16).unrealistic);
 }
 
-// I rates a mano (Debug > Rates): cambiano il tempo al platino, restano dopo il riavvio, non toccano i progressi
-static void test_rates_by_hand() {
+// Debug > Rates: una stanza su NO resta e non conta, cambia il tempo al platino e resta dopo il riavvio
+static void test_room_on_no() {
     World w;
     w.name = "rates";
     w.dir = temp_path("studify-rates-world");
@@ -1600,43 +1600,16 @@ static void test_rates_by_hand() {
     p.rooms_cleared = p.ex_rooms = 5;
     update_speed(w, p, 0, 1, 16); // il doppio della stima
     update_speed(w, p, 1, 2, 4);  // la metà della stima
-    double eta = platinum_eta(w, p, StudyRate{}).minutes;
-
-    // Le velocità sugli esercizi e di autocorrezione: limiti, e l'ultima stanza non le ricalcola più
-    p.last_rate.room = "r";
-    p.last_rate.ex = p.last_rate.corr = true;
-    p.last_rate.ex_before = p.last_rate.ex_ratio = 1;
-    p.last_rate.ex_alpha = 0.3;
-    set_ex_speed(p, 2);
-    set_correction_speed(p, 1);
-    CHECK(near(p.ex_speed, 2) && near(p.correction_speed, 1));
-    CHECK(platinum_eta(w, p, StudyRate{}).minutes > eta);
-    set_room_rate_weight(p, "r", 0);
-    CHECK(near(p.ex_speed, 2) && near(p.correction_speed, 1));
-    set_ex_speed(p, 100);
-    CHECK(near(p.ex_speed, kExSpeedMax));
-    set_correction_speed(p, 0);
-    CHECK(near(p.correction_speed, kCorrectionSpeedMin));
-    set_ex_speed(p, 1.5);
-
     // Una stanza su NO resta nell'elenco ma non conta: resta quella del doppio, e la teoria che manca costa di più
     double before = platinum_eta(w, p, StudyRate{}).theory;
     p.theory_samples[1].weight = 0;
     CHECK(p.theory_samples.size() == 2 && near(theory_speed(p), 2));
     CHECK(platinum_eta(w, p, StudyRate{}).theory > before);
 
-    // Restano dopo il riavvio
+    // Resta dopo il riavvio
     save_progress(w.dir, p);
     WorldProgress loaded = load_progress(w.dir);
-    CHECK(near(loaded.ex_speed, 1.5) && near(loaded.correction_speed, kCorrectionSpeedMin));
     CHECK(loaded.theory_samples.size() == 2 && near(theory_speed(loaded), 2));
-
-    // Azzera: si riparte dai valori iniziali e dalla calibrazione; i progressi restano
-    reset_speeds(p);
-    CHECK(p.theory_samples.empty() && near(theory_speed(p), 1));
-    CHECK(near(p.ex_speed, 1) && near(p.correction_speed, 0.5));
-    CHECK(p.rooms_cleared == 0 && p.ex_rooms == 0);
-    CHECK(p.next_page == 2 && p.exercises.count("e0") == 1);
     std::filesystem::remove_all(w.dir);
 }
 
@@ -2175,7 +2148,7 @@ int main() {
     test_correction_speed_is_measured();
     test_weighted_pace_and_cap();
     test_theory_speed_adapts();
-    test_rates_by_hand();
+    test_room_on_no();
     test_evaluation_badges();
     test_progress_roundtrip();
     test_transcription_blocks_paths();

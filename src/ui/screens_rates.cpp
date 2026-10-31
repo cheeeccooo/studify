@@ -1,5 +1,5 @@
-// I rates di un world (Debug > Rates): le velocità personali si vedono e si correggono a mano, i campioni di lettura
-// contano per intero, poco o niente. Ritmo, pressione e tasso di cambio si vedono soltanto: sono calcolati. Si scrive sui progressi veri.
+// I rates di un world (Debug > Rates): tutti calcolati dalle stanze fatte, si vedono soltanto. Si sceglie solo quanto
+// conta ogni stanza di teoria: per intero, poco o niente. Ritmo, pressione e tasso di cambio si vedono soltanto: sono calcolati. Si scrive sui progressi veri.
 #include <algorithm>
 
 #include "ui/app_state.hpp"
@@ -26,8 +26,6 @@ float draw_world_picker(float x, float y, float W) {
 }
 
 namespace {
-
-constexpr double kSpeedStep = 0.05;
 
 // Il tasso di cambio dipende dal tempo al platino: dopo ogni modifica si ricalcola, e si salva subito
 void rates_changed() {
@@ -69,20 +67,17 @@ void draw_speeds_panel(Rectangle r, const World& w, double now) {
     ui::text("dai campioni qui a fianco", x, y + 26, 14, col::dim);
     ui::text_right(ui::fmt_num(theory_speed(p), 2), x + bw - 44, y + 7, 24, col::text, true);
     y += 58;
-    auto editable = [&](const char* label, const char* hint, double value, double lo, double hi, void (*set)(WorldProgress&, double)) {
+    auto speed = [&](const char* label, const char* hint, double value) {
         ui::text(label, x, y + 2, 19, col::text, true);
         ui::text(hint, x, y + 26, 14, col::dim);
-        if (btn({x + bw - 160, y, 44, 40}, "-", value > lo + 1e-9, col::panel_hi)) set(p, std::max(lo, value - kSpeedStep)), rates_changed();
-        ui::text_center(ui::fmt_num(value, 2), x + bw - 80, y + 7, 24, col::text, true);
-        if (btn({x + bw - 44, y, 44, 40}, "+", value < hi - 1e-9, col::panel_hi)) set(p, std::min(hi, value + kSpeedStep)), rates_changed();
+        ui::text_right(ui::fmt_num(value, 2), x + bw - 44, y + 7, 24, col::text, true);
         y += 58;
     };
-    editable("Esercizi", "reale / stimato nelle stanze di esercizi", p.ex_speed, kExSpeedMin, kExSpeedMax, set_ex_speed);
-    editable("Autocorrezione", "tempo usato / tempo concesso", p.correction_speed, kCorrectionSpeedMin, kCorrectionSpeedMax, set_correction_speed);
+    speed("Esercizi", "reale / stimato nelle stanze di esercizi", p.ex_speed);
+    speed("Autocorrezione", "tempo usato / tempo concesso", p.correction_speed);
     y += 8;
 
-    ui::text("CALCOLATI", x, y, 18, col::gold, true);
-    ui::text("si vedono soltanto", x + 124, y + 3, 15, col::dim);
+    ui::text("RITMO E INFLAZIONE", x, y, 18, col::gold, true);
     y += 34;
     auto computed = [&](const std::string& label, const std::string& hint, const std::string& value) {
         ui::text(label, x, y + 2, 19, col::text, true);
@@ -106,7 +101,7 @@ void draw_speeds_panel(Rectangle r, const World& w, double now) {
 
     ui::text("FATTORE DI OGNI ARGOMENTO", x, y, 18, col::gold, true);
     y += 26;
-    ui::text("rispetto alla velocità di lettura; si vede soltanto", x, y, 15, col::dim);
+    ui::text("rispetto alla velocità di lettura", x, y, 15, col::dim);
     y += 28;
     double general = theory_speed(p);
     for (const auto& t : w.topics) {
@@ -164,19 +159,6 @@ void draw_debug_rates(double now) {
     if (!app->has_world) {
         ui::text_center("Scegli un world.", W / 2, top + 40, 22, col::orange);
         return;
-    }
-    // Azzera: doppio clic, come gli altri reset
-    bool confirming = app->confirm_dir == "rates:reset" && now < app->confirm_until;
-    if (btn({W - 530, 30, 300, 50}, confirming ? "SICURO? SI RIPARTE DA CAPO" : "AZZERA VELOCITÀ", true, confirming ? col::red : col::panel_hi, confirming ? 16 : 18)) {
-        if (confirming) {
-            app->confirm_dir.clear();
-            reset_speeds(app->progress);
-            rates_changed();
-            show_toast("Velocità ai valori iniziali: si ricalibrano con le prossime stanze", 4);
-        } else {
-            app->confirm_dir = "rates:reset";
-            app->confirm_until = now + 3;
-        }
     }
     float ph = H - top - 30;
     draw_speeds_panel({40, top, W * 0.5f - 52, ph}, app->world, now);
