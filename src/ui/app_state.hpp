@@ -318,6 +318,8 @@ bool run_active();
 void start_new_run(int lap, bool quick = false, const Run* carry = nullptr, int floors = 2);
 bool is_quick_dir(const std::string& dir);
 void close_run();
+void remember_run_start();                   // com'è tutto adesso: se la run si scarta, si torna qui
+void discard_run();                          // modalità debug: la run sparisce come se non fosse partita
 std::string parked_run_path(const std::string& world_dir);
 void park_run();                             // partita rapida: salva al checkpoint ed esce
 bool resume_parked(const std::string& dir);  // riprende una partita rapida salvata

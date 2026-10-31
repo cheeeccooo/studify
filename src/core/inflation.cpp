@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <string>
 #include <cmath>
 #include <cstdio>
@@ -16,29 +17,44 @@ namespace st {
 
 namespace {
 
-// Studio negli ultimi kPaceDays giorni, su tutti i world, ogni minuto pesato per quanto è recente: 5 adesso, 0 a kPaceDays
-// giorni. *first: il primo studio registrato.
-double weighted_minutes(const std::string& log_path, double now, double* first) {
-    double sum = 0;
-    *first = now;
+// Studio su un world negli ultimi kPaceDays giorni, ogni minuto pesato per quanto è recente: 5 adesso, 0 a kPaceDays
+// giorni. Le righe senza world non contano; nemmeno le stanze delle run scartate (run_discarded). *first: il primo studio
+// registrato di quel world.
+double weighted_minutes(const std::string& log_path, const std::string& world, double now, double* first) {
+    struct Entry {
+        double t, seconds;
+        uint64_t run;
+    };
+    std::vector<Entry> entries;
+    std::set<uint64_t> discarded;
     std::ifstream in(log_path);
     std::string line;
     while (std::getline(in, line)) {
         // Lettura veloce: si analizzano solo le righe di studio
-        bool cleared = line.find("\"room_cleared\"") != std::string::npos;
-        if (!cleared && line.find("\"placement_test\"") == std::string::npos && line.find("\"room_interrupted\"") == std::string::npos) continue;
+        bool cleared = line.find("\"room_cleared\"") != std::string::npos, gone = line.find("\"run_discarded\"") != std::string::npos;
+        if (!cleared && !gone && line.find("\"placement_test\"") == std::string::npos && line.find("\"room_interrupted\"") == std::string::npos) continue;
         try {
             auto j = nlohmann::json::parse(line);
-            double t = j.value("t", 0.0), age = (now - t) / 86400.0;
-            *first = std::min(*first, t);
-            if (age < 0 || age >= kPaceDays) continue;
             const auto& d = j["data"];
+            if (gone) {
+                discarded.insert(d.value("seed", uint64_t(0)));
+                continue;
+            }
+            if (d.value("world", std::string()) != world) continue;
             double seconds = d.value("seconds", 0.0);
             // L'autocorrezione conta quanto i cronometri (fino alla stima); le stanze di prima hanno solo il tempo vero
             if (cleared) seconds = d.value("actual_seconds", 0.0) + (d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0));
-            sum += (kPaceDays - age) * seconds / 60.0;
+            entries.push_back({j.value("t", 0.0), seconds, d.value("run", uint64_t(0))});
         } catch (const nlohmann::json::exception&) {
         }
+    }
+    double sum = 0;
+    *first = now;
+    for (const auto& e : entries) {
+        if (e.run && discarded.count(e.run)) continue;
+        *first = std::min(*first, e.t);
+        double age = (now - e.t) / 86400.0;
+        if (age >= 0 && age < kPaceDays) sum += (kPaceDays - age) * e.seconds / 60.0;
     }
     return sum;
 }
@@ -52,10 +68,10 @@ double weighted_pace(double sum, double first, double now) {
 
 } // namespace
 
-double study_pace(const std::string& log_path, double now) {
+StudyRate world_study_rate(const std::string& log_path, const std::string& world_dir, double now) {
     double first;
-    double sum = weighted_minutes(log_path, now, &first);
-    return weighted_pace(sum, first, now);
+    double sum = weighted_minutes(log_path, world_dir, now, &first);
+    return {weighted_pace(sum, first, now)};
 }
 
 int days_until_date(const std::string& date, double now) {
@@ -81,8 +97,7 @@ Pressure world_pressure(const World& w, const WorldProgress& p, double actual_pe
     pr.actual_per_day = actual_per_day;
     if (pr.days_left < 0) return pr; // senza data d'esame la pressione è neutra
     pr.needed_per_day = pr.remaining_minutes / pr.days_left;
-    // Chi non ha ancora studiato non viene schiacciato: si parte da un ritmo minimo di 20 minuti al giorno
-    pr.pressure = std::pow(pr.needed_per_day / std::max(20.0, actual_per_day), kRateExponent);
+    pr.pressure = std::pow(pr.needed_per_day / std::max(20.0, actual_per_day), kRateExponent); // come lag_of
     return pr;
 }
 
@@ -157,28 +172,41 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
     return eta;
 }
 
-Inflation combine_pressures(std::vector<Pressure> worlds, double actual_per_day, double awake_hours) {
+namespace {
+
+// Il ritardo su un world. Chi non ha ancora studiato non viene schiacciato: il ritmo conta almeno 20 minuti al giorno
+double lag_of(double needed, double minutes) { return std::pow(needed / std::max(20.0, minutes), kRateExponent); }
+
+// Il tempo libero che resta (almeno un'ora, se no il conto esplode)
+double base_of(const Inflation& in) { return in.needed_per_day / std::max(60.0, in.awake_per_day - in.needed_per_day); }
+
+} // namespace
+
+Inflation combine_pressures(std::vector<Pressure> worlds, double awake_hours) {
     Inflation in;
-    in.actual_per_day = actual_per_day;
     in.awake_per_day = awake_hours * 60;
     for (const auto& p : worlds)
-        if (p.days_left >= 0) in.worlds.push_back(p), in.needed_per_day += p.needed_per_day;
+        if (p.days_left >= 0) in.worlds.push_back(p), in.needed_per_day += p.needed_per_day, in.actual_per_day += p.actual_per_day;
     std::sort(in.worlds.begin(), in.worlds.end(), [](const Pressure& a, const Pressure& b) { return a.days_left < b.days_left; });
     if (in.worlds.empty()) return in;
     in.unrealistic = in.needed_per_day > 0.75 * in.awake_per_day;
-    in.rate = rate_at_pace(in, actual_per_day);
-    // Il tempo libero che resta (almeno un'ora, se no il conto esplode) e il ritardo sul ritmo
-    in.base = in.needed_per_day / std::max(60.0, in.awake_per_day - in.needed_per_day);
-    in.pressure = std::pow(in.needed_per_day / std::max(20.0, actual_per_day), kRateExponent);
+    in.base = base_of(in);
+    in.pressure = 0;
+    // Ogni world pesa per quanto serve al giorno: quanto manca da fare, in quanto tempo
+    for (auto& p : in.worlds) {
+        p.weight = in.needed_per_day > 0 ? p.needed_per_day / in.needed_per_day : 0;
+        p.pressure = lag_of(p.needed_per_day, p.actual_per_day);
+        in.pressure += p.weight * p.pressure;
+    }
+    in.rate = std::clamp(in.base * in.pressure, kMinExchangeRate, kMaxExchangeRate);
     return in;
 }
 
 double rate_at_pace(const Inflation& in, double minutes) {
     if (in.worlds.empty()) return kBaseExchangeRate;
-    double base = in.needed_per_day / std::max(60.0, in.awake_per_day - in.needed_per_day);
-    // Chi non ha ancora studiato non viene schiacciato: il ritmo conta almeno 20 minuti al giorno
-    double lag = std::pow(in.needed_per_day / std::max(20.0, minutes), kRateExponent);
-    return std::clamp(base * lag, kMinExchangeRate, kMaxExchangeRate);
+    double lag = 0;
+    for (const auto& p : in.worlds) lag += p.weight * lag_of(p.needed_per_day, minutes * p.weight);
+    return std::clamp(base_of(in) * lag, kMinExchangeRate, kMaxExchangeRate);
 }
 
 double coin_multiplier_for(double pressure) { return std::clamp(pressure, 1.0, 1.5); }

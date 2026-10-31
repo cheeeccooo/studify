@@ -144,6 +144,16 @@ void apply_demo(const std::string& d, double now) {
         app->screen = Screen::DebugRooms;
         if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
         open_theory_demo();
+    } else if (d.rfind("discard:", 0) == 0) {
+        // discard:<world>: una run di prova che cambia progressi e log, scartata subito (provare solo su una copia)
+        open_world(app->root + "/worlds/" + d.substr(8));
+        refresh_worlds(true);
+        start_new_run(0);
+        app->progress.next_page += 3;
+        app->progress.ex_speed = 3;
+        app->profile.total_study_seconds += 600;
+        app->game.log("room_cleared", {{"world", app->world.dir}, {"run", app->game.run.seed}, {"actual_seconds", 36000}});
+        discard_run();
     } else if (d.rfind("rates:", 0) == 0) { // rates:<world>: i rates del world
         open_world(app->root + "/worlds/" + d.substr(6));
         refresh_worlds(true);

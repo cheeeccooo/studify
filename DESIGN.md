@@ -138,7 +138,7 @@ Ogni piano ha 10 strati da sinistra a destra: una sola stanza di partenza (di ca
 
 - **Run finita**: lo score della run viene incassato.
 - **Victory lap**: a run finita si può ripartire subito **tenendo oggetti, coins e pickup**. Ogni lap alza la difficoltà: obiettivi più grandi del 15% per lap e margine di tempo più stretto.
-- **Abbandono**: a metà run **si perde tutto** lo score della run, compresa la parte bloccata (§7), e i token guadagnati e non spesi.
+- **Abbandono**: a metà run **si perde tutto** lo score della run, compresa la parte bloccata (§7), e i token guadagnati e non spesi. Contano solo le stanze completate: il tempo di quella in corso non è studio. In **modalità debug** la run si scarta: non conta come persa e tornano progressi, velocità, tempo studiato e storico di quando è partita.
 - **Uscita prima di cominciare**: finché nessun nodo è stato scelto, al posto di *Abbandona* c'è *Esci dalla run*: la run si chiude come se non fosse partita, senza contare come persa. Non vale per i victory lap né per la sfida al Demiurgo.
 
 ### 4.4 Uscita di emergenza
@@ -380,15 +380,15 @@ L'inflazione adatta il costo dello svago al ritardo sull'esame. Non tocca mai il
 
 ### 13.1 Ritmo e ritardo
 
-- **Materiale che manca**: lo stesso conto del tempo al platino (§3.5), sommato su tutti i world con una data d'esame (il tempo per studiare è uno solo). **Ritmo necessario**: quello che manca diviso i giorni all'esame.
-- **Ritmo reale**: minuti di studio su tutti i world (stanze, anche interrotte, autocorrezione e valutazioni: ciò che fa avanzare le barre) degli **ultimi 5 giorni, pesati con continuità** (un minuto studiato adesso pesa 5, uno di 5 giorni fa 0): il ritmo cambia ora dopo ora, non a scatti. Chi ha cominciato da poco conta solo i giorni da allora; chi parte da zero non viene schiacciato: mai meno di 20 minuti al giorno.
-- **Ritardo** = (ritmo necessario ÷ ritmo reale)^0,7, sotto 1 se si è in anticipo.
+- **Materiale che manca**: lo stesso conto del tempo al platino (§3.5), per ogni world con una data d'esame. **Ritmo necessario**: quello che manca diviso i giorni all'esame.
+- **Ritmo reale**, uno per ogni world: minuti di studio su quel world (stanze, anche interrotte da una morte, autocorrezione e valutazioni: ciò che fa avanzare le barre) degli **ultimi 5 giorni, pesati con continuità** (un minuto studiato adesso pesa 5, uno di 5 giorni fa 0): il ritmo cambia ora dopo ora, non a scatti. Chi ha cominciato da poco conta solo i giorni da allora; chi parte da zero non viene schiacciato: mai meno di 20 minuti al giorno.
+- **Ritardo** di un world = (ritmo necessario ÷ ritmo reale)^0,7, sotto 1 se si è in anticipo. Quello complessivo è la **media dei world, pesata** sul ritmo necessario di ciascuno: quanto manca da fare, in quanto tempo. Studiare su un world abbassa solo il suo ritardo.
 
 ### 13.2 Cosa cambia
 
 - **Tasso di cambio** del supermarket = **base × ritardo**, tra 0,5 e 10. La **base** è il tempo libero che il programma lascia: delle ore da sveglio (16, nei Settings) quelle che servono a studiare non sono libere, e in pari col programma lo studio di un giorno compra il tempo libero che resta: 12 ore su 16 comprano 4 ore di svago (base 3), 8 su 16 la parità. Un programma oltre i tre quarti della giornata è segnalato come insostenibile. Senza date d'esame il tasso è 1:1.
 - **Coins in run**: moltiplicate per il ritardo, fino a ×1,5.
-- Dove si vedono i prezzi (Supermarket, start) il tasso si ricalcola ogni 30 secondi. In cima al Supermarket un riquadro chiuso mostra solo il tasso attuale; un clic lo apre su tre parti: perché questo tasso (programma × ritardo, con il limite tra 0,5 e 10), gli esami (quanto manca e quanto serve al giorno per ogni world, e quanto si studia al giorno in tutto) e quanto scende studiando di più.
+- Dove si vedono i prezzi (Supermarket, start) il tasso si ricalcola ogni 30 secondi. In cima al Supermarket un riquadro chiuso mostra solo il tasso attuale; un clic lo apre su tre parti: perché questo tasso (programma × ritardo, con il limite tra 0,5 e 10), gli esami (per ogni world quanto manca, quanto serve e quanto si studia al giorno, il ritardo e il peso) e quanto scende studiando di più.
 
 ## 14. Il Demiurgo
 

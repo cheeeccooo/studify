@@ -13,31 +13,33 @@ struct Pressure {
     int days_left = -1;          // -1: nessuna data d'esame
     double remaining_minutes = 0; // studio che manca al platino (come platinum_eta)
     double needed_per_day = 0;
-    double actual_per_day = 0;
-    double pressure = 1;
+    double actual_per_day = 0;   // lo studio su questo world
+    double pressure = 1;         // il suo ritardo
+    double weight = 0;           // quanto pesa sull'inflazione: la sua parte di studio necessario al giorno
 };
 
 // Tasso di cambio (minuti di studio per un minuto di svago) = base × ritardo, tra 0,5 e 10:
 // - base: il tempo libero che il programma lascia. Delle ore da sveglio, quelle che servono a studiare non sono
 //   libere: in pari col programma, lo studio di un giorno compra il tempo libero che resta (12 ore di studio su 16 da
 //   sveglio comprano 4 ore: base 3; 8 su 16: base 1, la parità);
-// - ritardo: (studio che serve al giorno / studio che si fa)^0,7, sotto 1 se si è in anticipo.
+// - ritardo: per ogni world (studio che gli serve al giorno / studio che gli si dedica)^0,7, sotto 1 se si è in anticipo;
+//   quello complessivo è la media dei world, pesata su quanto serve a ciascuno: quanto manca da fare, in quanto tempo.
 constexpr double kBaseExchangeRate = 1.0, kMinExchangeRate = 0.5, kMaxExchangeRate = 10.0;
 constexpr double kRateExponent = 0.7;
 
-// Il ritmo di studio: minuti al giorno su tutti i world (dal log: stanze, anche interrotte, autocorrezione, valutazioni) negli ultimi 5 giorni, pesati con continuità:
-// un minuto studiato adesso pesa 5, uno di 5 giorni fa 0, in mezzo in proporzione. Così una giornata buona si sente
-// subito e il ritmo (e il tasso) cambia piano, ora dopo ora, invece che a scatti.
+// Il ritmo di studio di un world: minuti al giorno (dal log: stanze, anche interrotte, autocorrezione, valutazioni) negli
+// ultimi 5 giorni, o da quando lo si è iniziato, pesati con continuità: un minuto studiato adesso pesa 5, uno di 5 giorni
+// fa 0, in mezzo in proporzione. Così una giornata buona si sente subito e il ritmo (e il tasso) cambia piano, ora dopo
+// ora, invece che a scatti.
 constexpr int kPaceDays = 5;
-double study_pace(const std::string& log_path, double now);
+struct StudyRate {
+    double per_day = 0;
+};
+StudyRate world_study_rate(const std::string& log_path, const std::string& world_dir, double now);
 // Giorni interi da adesso alla data AAAA-MM-GG (almeno 1 se nel futuro, -1 se non valida o passata).
 int days_until_date(const std::string& date, double now);
 Pressure world_pressure(const World& w, const WorldProgress& p, double actual_per_day, double now);
 
-// Il ritmo con cui stimare quando si arriva al platino: quello generale (study_pace)
-struct StudyRate {
-    double per_day = 0;
-};
 
 // Quanto manca al platino (DESIGN.md §3.7) e a che data ci si arriva continuando al ritmo attuale (days = -1 se il
 // ritmo non basta per una stima). Teoria con la velocità misurata per difficoltà; esercizi del set essenziale con la
@@ -58,20 +60,20 @@ constexpr double kFloorRoomMinutes = 170;
 PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate& rate);
 
 // L'inflazione di tutti i world con una data d'esame (§13.2): il tempo per studiare è uno solo, quindi i minuti al
-// giorno che servono a ciascuno si sommano, e la pressione è il totale diviso il ritmo reale.
+// giorno che servono a ciascuno si sommano; il ritardo è la media di quelli dei world, pesata su quanto serve a ciascuno.
 struct Inflation {
     std::vector<Pressure> worlds; // i world con una data d'esame, dal più urgente
     double needed_per_day = 0;    // somma dei minuti al giorno che servono
-    double actual_per_day = 0;
+    double actual_per_day = 0;    // lo studio sui world con una data, sommato
     double awake_per_day = 16 * 60; // minuti da sveglio
     double base = 1;              // il tempo libero che resta: studio necessario / tempo libero
-    double pressure = 1;          // il ritardo: necessario / ritmo, all'esponente 0,7 (1 senza world con data)
+    double pressure = 1;          // il ritardo: la media pesata di quelli dei world (1 senza world con data)
     double rate = kBaseExchangeRate;
     bool unrealistic = false;     // il necessario supera i tre quarti della giornata
 };
-// Il tasso che ci sarebbe studiando `minutes` al giorno, a parità di tutto il resto
+// Il tasso che ci sarebbe studiando `minutes` al giorno in tutto, divisi tra i world in base al peso
 double rate_at_pace(const Inflation& in, double minutes);
-Inflation combine_pressures(std::vector<Pressure> worlds, double actual_per_day, double awake_hours = 16);
+Inflation combine_pressures(std::vector<Pressure> worlds, double awake_hours = 16);
 
 
 // Moltiplicatore delle coins in run: sotto pressione si guadagna di più

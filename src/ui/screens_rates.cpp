@@ -42,7 +42,12 @@ void draw_speeds_panel(Rectangle r, const World& w, double now) {
     ui::scroll_begin(area, app->detail_scroll[0], content_h);
     float x = r.x + 24, y = r.y + 20 - app->detail_scroll[0], y0 = y, bw = r.width - 48;
 
-    PlatinumEta eta = platinum_eta(w, p, StudyRate{app->inflation.actual_per_day});
+    // Il ritmo legge il log: non a ogni frame
+    static std::string rate_dir;
+    static double rate_at = 0;
+    static StudyRate rate;
+    if (rate_dir != w.dir || now - rate_at > 15) rate_dir = w.dir, rate_at = now, rate = world_study_rate(app->log_path, w.dir, now);
+    PlatinumEta eta = platinum_eta(w, p, rate);
 
     ui::text("TEMPO AL PLATINO", x, y + 2, 18, col::purple, true);
     ui::text_right(p.demiurge_defeated ? "ottenuto" : ui::fmt_duration(eta.minutes), x + bw, y - 2, 24, col::purple, true);
@@ -84,11 +89,17 @@ void draw_speeds_panel(Rectangle r, const World& w, double now) {
         ui::text_right(value, x + bw, y + 8, 20, col::text, true);
         y += 54;
     };
-    computed("Studio al giorno", "tutti i world: stanze, autocorrezione, valutazioni; ultimi 5 giorni",
-             (app->inflation.actual_per_day < 60 ? ui::fmt_num(app->inflation.actual_per_day, 0) + " min" : ui::fmt_duration(app->inflation.actual_per_day)) + " al giorno");
+    computed("Studio al giorno", "su questo world: stanze, autocorrezione, valutazioni; ultimi 5 giorni",
+             (rate.per_day < 60 ? ui::fmt_num(rate.per_day, 0) + " min" : ui::fmt_duration(rate.per_day)) + " al giorno");
     int days = days_until_date(w.exam.date, now);
     computed("Ritmo necessario", "quello che manca a questo world / giorni all'esame", days < 0 ? "nessuna data d'esame" : ui::fmt_duration(eta.minutes / days) + " al giorno");
-    computed("Pressione", "tutti i world con una data d'esame", ui::fmt_num(app->inflation.pressure, 2));
+    const auto& rows = app->inflation.worlds;
+    auto row = std::find_if(rows.begin(), rows.end(), [&](const Pressure& e) { return e.world == w.name; });
+    if (row != rows.end()) {
+        computed("Ritardo", "di questo world: (necessario / studio)^" + ui::fmt_num(kRateExponent, 1), "x " + ui::fmt_num(row->pressure, 2));
+        computed("Peso sull'inflazione", "la sua parte di studio necessario al giorno", ui::fmt_num(row->weight * 100, 0) + "%");
+    }
+    computed("Ritardo di tutti i world", "media pesata", "x " + ui::fmt_num(app->inflation.pressure, 2));
     computed("Tasso di cambio", app->settings.auto_rate ? "minuti di studio per minuto di svago" : "scelto a mano nei Settings", ui::fmt_num(app->profile.exchange_rate, 2));
     y += 8;
 

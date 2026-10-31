@@ -231,18 +231,18 @@ void refresh_worlds(bool force) {
 
 void refresh_inflation() {
     double now = now_s();
-    double actual = study_pace(app->log_path, now);
     std::vector<Pressure> worlds;
     for (const auto& w : app->worlds) {
         if (!w.built || w.quick) continue;
         try {
             // Il world aperto ha i progressi in memoria, più freschi di quelli su disco
             bool open = app->has_world && app->world.dir == w.dir;
-            worlds.push_back(world_pressure(open ? app->world : load_world(w.dir), open ? app->progress : load_progress(w.dir), actual, now));
+            worlds.push_back(world_pressure(open ? app->world : load_world(w.dir), open ? app->progress : load_progress(w.dir),
+                                            world_study_rate(app->log_path, w.dir, now).per_day, now));
         } catch (const std::exception&) {
         }
     }
-    app->inflation = combine_pressures(worlds, actual, app->settings.awake_hours);
+    app->inflation = combine_pressures(worlds, app->settings.awake_hours);
     if (app->settings.auto_rate) app->profile.exchange_rate = app->inflation.rate;
     app->game.coin_multiplier = coin_multiplier_for(app->inflation.pressure);
 }
@@ -323,9 +323,24 @@ bool run_active() {
 
 bool is_quick_dir(const std::string& dir) { return fs::path(dir).parent_path().filename() == "quick"; }
 
+// Com'era tutto alla partenza della run: serve solo se poi la si scarta (discard_run)
+static fs::path run_start_dir(const std::string& world_dir) { return fs::path(world_dir) / "run_start"; }
+
+void remember_run_start() {
+    if (app->sandbox) return;
+    fs::path d = run_start_dir(app->world.dir);
+    std::error_code ec;
+    fs::remove_all(d, ec);
+    fs::create_directories(d, ec);
+    save_progress(d.string(), app->progress);
+    save_profile((d / "profile.json").string(), app->profile);
+    std::ofstream(d / "seed.txt") << app->game.run.seed;
+}
+
 void start_new_run(int lap, bool quick, const Run* carry, int floors) {
     uint64_t seed = app->rng() % 1000000000ull; // corto, da poter leggere e annotare
     start_run(app->game, seed, lap, now_s(), quick, carry, floors);
+    remember_run_start();
     app->floors_for.clear();
     app->has_run = true;
     go(Screen::Run);
@@ -340,9 +355,35 @@ void close_run() {
     }
     delete_run(app->run_path);
     app->has_run = false;
+    std::error_code ec;
+    fs::remove_all(run_start_dir(app->world.dir), ec);
     app->detail_dir = app->world.dir;
     go(Screen::WorldDetail);
     save_all();
+}
+
+void discard_run() {
+    uint64_t seed = app->game.run.seed, saved_seed = 0;
+    fs::path d = run_start_dir(app->world.dir);
+    std::ifstream(d / "seed.txt") >> saved_seed;
+    if (saved_seed == seed) {
+        app->progress = load_progress(d.string());
+        Profile start = load_profile((d / "profile.json").string());
+        app->profile.score = start.score;
+        app->profile.tokens = start.tokens;
+        app->profile.megatokens = start.megatokens;
+        app->profile.total_study_seconds = start.total_study_seconds;
+        app->profile.rooms_cleared = start.rooms_cleared;
+    }
+    // Le sue stanze escono dallo studio al giorno e dallo storico
+    append_log(app->log_path, now_s(), "run_discarded", {{"seed", seed}});
+    for (const char* kind : {kHistoryRooms, kHistoryExams})
+        for (const auto& e : load_history(app->world.dir, kind))
+            if (e.data.value("seed", uint64_t(0)) == seed) delete_history(e);
+    close_run();
+    refresh_inflation();
+    save_all();
+    show_toast(saved_seed == seed ? "Run scartata (debug): non è salvato niente" : "Run scartata (debug): non conta come persa", 4);
 }
 
 std::string parked_run_path(const std::string& world_dir) { return (fs::path(world_dir) / "run.json").string(); }

@@ -81,14 +81,17 @@ void resume(Run& r, Phase to, double now) {
     }
 }
 
-void lose(Game& g, const std::string& reason, double now, std::vector<Event>* events = nullptr) {
+void lose(Game& g, const std::string& reason, double now, std::vector<Event>* events = nullptr, bool count_open_room = true) {
     Run& r = g.run;
     if (r.in_room) {
-        // Lo studio fatto resta studio: il cronometro totale lo conta comunque (anche l'autocorrezione fatta)
+        // Lo studio fatto resta studio: il cronometro totale lo conta comunque (anche l'autocorrezione fatta).
+        // Chi abbandona no: contano solo le stanze completate
         double cs = correction_study_elapsed(r, now);
-        g.profile->total_study_seconds += r.room.clock.elapsed(now) + cs;
-        r.study_seconds += r.room.clock.elapsed(now) + cs;
-        g.log("room_interrupted", {{"world", r.world_dir}, {"seconds", r.room.clock.elapsed(now) + cs}});
+        if (count_open_room) {
+            g.profile->total_study_seconds += r.room.clock.elapsed(now) + cs;
+            r.study_seconds += r.room.clock.elapsed(now) + cs;
+            g.log("room_interrupted", {{"world", r.world_dir}, {"run", r.seed}, {"seconds", r.room.clock.elapsed(now) + cs}});
+        }
         r.room.clock.stop(now);
         r.in_room = false;
     }
@@ -257,7 +260,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
     r.study_seconds += res.actual_seconds + res.correction_study;
     g.profile->rooms_cleared++;
 
-    g.log("room_cleared", {{"world", r.world_dir}, {"kind", int(room.kind)}, {"boss", room.boss}, {"from_page", room.from_page},
+    g.log("room_cleared", {{"world", r.world_dir}, {"run", r.seed}, {"kind", int(room.kind)}, {"boss", room.boss}, {"from_page", room.from_page},
                            {"to_page", room.to_page}, {"exercises", room.exercises}, {"correct", res.correct},
                            {"actual_seconds", res.actual_seconds}, {"correction_seconds", res.correction_seconds}, {"correction_study_seconds", res.correction_study},
                            {"hidden_seconds", room.hidden_seconds},
@@ -1849,7 +1852,7 @@ void resume_from_emergency(Game& g, double now) {
 void abandon(Game& g, double now) {
     Phase p = g.run.phase;
     if (p == Phase::Completed || p == Phase::Lost || p == Phase::Checkpoint) return;
-    lose(g, g.run.quick ? "Piano abbandonato" : "Run abbandonata", now);
+    lose(g, g.run.quick ? "Piano abbandonato" : "Run abbandonata", now, nullptr, false);
 }
 
 bool can_leave_unstarted(const Run& r) {

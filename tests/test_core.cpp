@@ -1418,7 +1418,7 @@ static void test_inflation() {
     CHECK(pr.needed_per_day > 60 && pr.needed_per_day < 80);
     CHECK(pr.pressure > 1.5); // ~70 contro 30, all'esponente 0,7
     // Tasso = base (tempo libero che resta) × ritardo. 75 minuti su 16 ore lasciano molto tempo libero: tasso basso
-    CHECK(combine_pressures({pr}, 30).rate < kBaseExchangeRate);
+    CHECK(combine_pressures({pr}).rate < kBaseExchangeRate);
     CHECK(coin_multiplier_for(3) <= 1.5);
     // Chi studia più del necessario vede i prezzi scendere
     CHECK(world_pressure(w, p, 200, now).pressure < 1);
@@ -1497,68 +1497,97 @@ static void test_correction_speed_is_measured() {
     CHECK(f.progress.correction_speed < before && f.progress.correction_speed > 0.2);
 }
 
-// Ritmo: ultimi 5 giorni, i più recenti pesano di più; per i prezzi il necessario ha un tetto di 8 ore al giorno
+// Ritmo: per ogni world, ultimi 5 giorni, i più recenti pesano di più; per i prezzi il necessario ha un tetto di 8 ore al giorno
 static void test_weighted_pace_and_cap() {
     std::string log = temp_path("studify-test-pace.jsonl");
     double now = 1'800'000'000;
     {
         std::ofstream out(log);
-        auto room = [&](double days_ago, double minutes) {
+        auto room = [&](const char* world, double days_ago, double minutes) {
             out << nlohmann::json{{"t", now - days_ago * 86400}, {"type", "room_cleared"},
-                                  {"data", {{"actual_seconds", minutes * 60}, {"correction_seconds", 0}}}}
+                                  {"data", {{"world", world}, {"actual_seconds", minutes * 60}, {"correction_seconds", 0}}}}
                        .dump()
                 << "\n";
         };
-        room(4.5, 100); // il giorno più vecchio: peso 1
-        room(0.5, 100); // oggi: peso 5
-        room(9, 1000);  // fuori dalla finestra
+        room("a", 4.5, 100); // il giorno più vecchio: peso 1
+        room("a", 0.5, 100); // oggi: peso 5
+        room("a", 9, 1000);  // fuori dalla finestra
+        room("b", 0.5, 500); // un altro world
+        room("", 0.5, 500);  // senza world: non è di nessuno
     }
     // Pesi continui: 4,5 per lo studio di mezza giornata fa, 0,5 per quello di 4 giorni e mezzo fa; finestra intera
     // (si studia da 9 giorni): il peso dei 5 giorni è 5·5 - 5²/2 = 12,5
-    CHECK(near(study_pace(log, now), (4.5 * 100 + 0.5 * 100) / 12.5));
-    // Contano anche le valutazioni e le stanze interrotte, di qualsiasi world
+    double pace = (4.5 * 100 + 0.5 * 100) / 12.5;
+    CHECK(near(world_study_rate(log, "a", now).per_day, pace));
+    // Contano anche le valutazioni e le stanze interrotte
     {
         std::ofstream out(log, std::ios::app);
         for (const char* type : {"placement_test", "room_interrupted"})
-            out << nlohmann::json{{"t", now - 86400}, {"type", type}, {"data", {{"world", "altro"}, {"seconds", 60 * 60}}}}.dump() << "\n";
-        out << nlohmann::json{{"t", now - 86400}, {"type", "gain"}, {"data", {{"seconds", 60 * 60}}}}.dump() << "\n"; // questo no
+            out << nlohmann::json{{"t", now - 86400}, {"type", type}, {"data", {{"world", "a"}, {"seconds", 60 * 60}}}}.dump() << "\n";
+        out << nlohmann::json{{"t", now - 86400}, {"type", "gain"}, {"data", {{"world", "a"}, {"seconds", 60 * 60}}}}.dump() << "\n"; // questo no
     }
-    CHECK(near(study_pace(log, now), (4.5 * 100 + 0.5 * 100 + 4 * 120) / 12.5));
+    pace += 4 * 120 / 12.5;
+    CHECK(near(world_study_rate(log, "a", now).per_day, pace));
+    // Le stanze di una run scartata non contano più, anche se la riga che lo dice viene dopo
+    {
+        std::ofstream out(log, std::ios::app);
+        out << nlohmann::json{{"t", now - 86400}, {"type", "room_cleared"}, {"data", {{"world", "a"}, {"run", 77}, {"actual_seconds", 36000}}}}.dump() << "\n";
+    }
+    CHECK(world_study_rate(log, "a", now).per_day > pace);
+    {
+        std::ofstream out(log, std::ios::app);
+        out << nlohmann::json{{"t", now}, {"type", "run_discarded"}, {"data", {{"seed", 77}}}}.dump() << "\n";
+    }
+    CHECK(near(world_study_rate(log, "a", now).per_day, pace));
     std::remove(log.c_str());
-    // Una stanza lasciata a metà resta studio: il log la registra, e il suo tempo non va perso
+    // Chi abbandona conta solo le stanze completate: quella in corso non è studio
     Fixture f;
-    double interrupted = -1;
-    f.g.log = [&](const std::string& type, const nlohmann::json& data) {
-        if (type == "room_interrupted") interrupted = data.value("seconds", 0.0);
-    };
+    bool interrupted = false;
+    f.g.log = [&](const std::string& type, const nlohmann::json&) { interrupted = interrupted || type == "room_interrupted"; };
     start_run(f.g, 7, 0, f.t);
+    f.play_room(10 * 60);
+    double studied = f.profile.total_study_seconds, run_studied = f.g.run.study_seconds;
     CHECK(f.enter());
     f.tick(600);
     abandon(f.g, f.t);
-    CHECK(near(interrupted, 600));
+    CHECK(f.g.run.phase == Phase::Lost);
+    CHECK(!interrupted && near(f.profile.total_study_seconds, studied) && near(f.g.run.study_seconds, run_studied) && studied > 0);
     // 12 ore al giorno su 16 da sveglio: restano 4 ore di tempo libero, base 3; con 4 ore di studio al giorno il
     // ritardo è (720/240)^0,7
     Pressure a;
     a.days_left = 5;
     a.needed_per_day = 720;
-    Inflation in = combine_pressures({a}, 240, 16);
+    a.actual_per_day = 240;
+    Inflation in = combine_pressures({a}, 16);
     CHECK(near(in.base, 3));
     CHECK(near(in.pressure, std::pow(3.0, 0.7)));
     CHECK(near(in.rate, 3 * std::pow(3.0, 0.7)) && !in.unrealistic);
-    CHECK(near(combine_pressures({a}, 60, 16).rate, kMaxExchangeRate)); // un'ora al giorno: al tetto
+    a.actual_per_day = 60;
+    CHECK(near(combine_pressures({a}, 16).rate, kMaxExchangeRate)); // un'ora al giorno: al tetto
     CHECK(near(rate_at_pace(in, 720), 3)); // in pari: resta la base
     // Niente zone piatte: ogni minuto in più al giorno abbassa il tasso
     for (double m = 20; m < 720; m += 10) CHECK(rate_at_pace(in, m + 10) <= rate_at_pace(in, m));
     // 8 ore su 16 in pari: la parità
-    a.needed_per_day = 480;
-    CHECK(near(combine_pressures({a}, 480, 16).rate, 1));
-    // Due world con una data si sommano
+    a.needed_per_day = a.actual_per_day = 480;
+    CHECK(near(combine_pressures({a}, 16).rate, 1));
+    // Due world: il necessario si somma; ognuno ha il suo ritardo e pesa per quanto gli serve al giorno
     Pressure b = a;
-    a.needed_per_day = b.needed_per_day = 240;
-    CHECK(near(combine_pressures({a, b}, 480, 16).needed_per_day, 480));
+    a.needed_per_day = a.actual_per_day = 300; // in pari
+    b.needed_per_day = 100, b.actual_per_day = 0; // indietro: il ritmo conta come 20
+    Inflation two = combine_pressures({a, b}, 16);
+    CHECK(near(two.needed_per_day, 400) && near(two.actual_per_day, 300));
+    CHECK(near(two.pressure, 0.75 * 1 + 0.25 * std::pow(5.0, 0.7)));
+    CHECK(near(two.rate, 400.0 / 560.0 * two.pressure));
+    // Lo studio su un world non abbassa il ritardo dell'altro
+    a.actual_per_day = 600;
+    Inflation more = combine_pressures({a, b}, 16);
+    CHECK(near(more.worlds[1].pressure, two.worlds[1].pressure) && more.worlds[0].pressure < two.worlds[0].pressure);
+    CHECK(more.pressure < two.pressure);
+    // Studiando il necessario, diviso in base al peso, ogni world è in pari
+    CHECK(near(rate_at_pace(two, 400), 400.0 / 560.0));
     // Un programma oltre i tre quarti della giornata è irrealistico
     a.needed_per_day = 13 * 60;
-    CHECK(combine_pressures({a}, 60, 16).unrealistic);
+    CHECK(combine_pressures({a}, 16).unrealistic);
 }
 
 // I rates a mano (Debug > Rates): cambiano il tempo al platino, restano dopo il riavvio, non toccano i progressi

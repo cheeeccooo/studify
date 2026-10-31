@@ -364,10 +364,15 @@ void draw_run(double now) {
             ui::tooltip("Nessuna stanza ancora: uscire non conta come run persa", lb.x, lb.y - 40, col::text, 15);
     } else if (run_active() && r.phase != Phase::Checkpoint) {
         bool confirming = now < app->confirm_until;
-        std::string sure = r.quick ? "SICURO? PERDI IL PIANO" : "SICURO? PERDI TUTTO";
+        // In modalità debug la run si scarta: non conta come persa e non resta niente (nei test c'è già la copia)
+        bool discard = app->game.debug && !app->sandbox;
+        std::string sure = discard ? "SICURO? NON SALVA NIENTE" : r.quick ? "SICURO? PERDI IL PIANO" : "SICURO? PERDI TUTTO";
         if (btn({24, H - 64, confirming ? 300.f : 200.f, 44}, confirming ? sure : (r.quick ? "Abbandona piano" : "Abbandona run"), true,
                 confirming ? col::red : col::panel_hi, 18)) {
-            if (confirming) {
+            if (confirming && discard) {
+                discard_run();
+                return;
+            } else if (confirming) {
                 abandon(app->game, now);
                 PlaySound(app->snd.death);
                 save_all();

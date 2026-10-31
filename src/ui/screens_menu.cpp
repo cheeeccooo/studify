@@ -430,11 +430,14 @@ static float draw_inflation_breakdown(const Inflation& inf, double rate, Color r
     factor("Programma", "x " + ui::fmt_num(inf.base, 2), col::text,
            "Servono " + pace(inf.needed_per_day) + " di studio al giorno su " + pace(inf.awake_per_day) + " da sveglio: " +
                (free > 0 ? "restano " + pace(free) + " di tempo libero." : "non resta tempo libero."));
+    std::string exponent = ui::fmt_num(kRateExponent, 1);
+    std::string verdict = inf.pressure > 1.02 ? " Sei indietro." : inf.pressure < 0.98 ? " Sei avanti." : " Sei in pari.";
+    std::string floor = " Lo studio conta gli ultimi 5 giorni, i più recenti di più; sotto i 20 min al giorno conta come 20.";
     factor("Ritardo", "x " + ui::fmt_num(inf.pressure, 2), col::text,
-           "Quanto serve / quanto studi, elevato a " + ui::fmt_num(kRateExponent, 1) + ": (" + ui::fmt_num(inf.needed_per_day, 0) + " min / " +
-               ui::fmt_num(std::max(20.0, inf.actual_per_day), 0) + " min)^" + ui::fmt_num(kRateExponent, 1) +
-               (inf.pressure > 1.02 ? ". Sei indietro." : inf.pressure < 0.98 ? ". Sei avanti." : ". Sei in pari.") +
-               " Lo studio conta gli ultimi 5 giorni, i più recenti di più" + (inf.actual_per_day < 20 ? "; sotto i 20 min conta come 20." : "."));
+           inf.worlds.size() == 1
+               ? "Quanto serve / quanto studi, elevato a " + exponent + ": (" + ui::fmt_num(inf.needed_per_day, 0) + " min / " +
+                     ui::fmt_num(std::max(20.0, inf.actual_per_day), 0) + " min)^" + exponent + "." + verdict + floor
+               : "Media dei ritardi dei world, pesata su quanto serve a ciascuno. Ogni world: (quanto serve / quanto studi)^" + exponent + "." + verdict + floor);
     double product = inf.base * inf.pressure;
     factor("Tasso", ui::fmt_num(rate, 2), rc,
            ui::fmt_num(inf.base, 2) + " x " + ui::fmt_num(inf.pressure, 2) + " = " + ui::fmt_num(product, 2) +
@@ -442,19 +445,22 @@ static float draw_inflation_breakdown(const Inflation& inf, double rate, Color r
                 : product < kMinExchangeRate ? ", sotto il minimo di " + ui::fmt_num(kMinExchangeRate, 1) + "." : "."));
     y += 12;
 
-    // Lo studio al giorno è uno solo, su tutti i world: sta sulla riga del totale
-    float c1 = x + w * 0.38f, c2 = x + w * 0.50f, c3 = x + w * 0.82f;
+    float c1 = x + w * 0.30f, c2 = x + w * 0.39f, c3 = x + w * 0.66f, c4 = x + w * 0.78f, c5 = x + w * 0.89f;
     ui::text("tra", c1, y + 1, 15, col::dim);
     ui::text("manca al platino", c2, y + 1, 15, col::dim);
     ui::text_right("serve al giorno", c3, y + 1, 15, col::dim);
-    ui::text_right("studi al giorno", x + w, y + 1, 15, col::dim);
+    ui::text_right("studi al giorno", c4, y + 1, 15, col::dim);
+    ui::text_right("ritardo", c5, y + 1, 15, col::dim);
+    ui::text_right("peso", x + w, y + 1, 15, col::dim);
     heading("ESAMI");
     for (const auto& e : inf.worlds) {
-        ui::text(ui::ellipsize(e.world, w * 0.36f, 18, true), x, y, 18, col::text, true);
+        ui::text(ui::ellipsize(e.world, w * 0.28f, 18, true), x, y, 18, col::text, true);
         ui::text(std::to_string(e.days_left) + (e.days_left == 1 ? " giorno" : " giorni"), c1, y, 18, col::text);
         ui::text(ui::fmt_duration(e.remaining_minutes), c2, y, 18, col::text);
         ui::text_right(ui::fmt_duration(e.needed_per_day), c3, y, 18, col::text);
-        if (inf.worlds.size() == 1) ui::text_right(pace(inf.actual_per_day), x + w, y, 18, col::text, true);
+        ui::text_right(pace(e.actual_per_day), c4, y, 18, col::text, true);
+        ui::text_right("x " + ui::fmt_num(e.pressure, 2), c5, y, 18, col::text);
+        ui::text_right(ui::fmt_num(e.weight * 100, 0) + "%", x + w, y, 18, col::text);
         y += 26;
     }
     if (inf.worlds.size() > 1) {
@@ -462,12 +468,13 @@ static float draw_inflation_breakdown(const Inflation& inf, double rate, Color r
         y += 6;
         ui::text("Insieme", x, y, 18, col::text, true);
         ui::text_right(ui::fmt_duration(inf.needed_per_day), c3, y, 18, col::text, true);
-        ui::text_right(pace(inf.actual_per_day), x + w, y, 18, col::text, true);
+        ui::text_right(pace(inf.actual_per_day), c4, y, 18, col::text, true);
+        ui::text_right("x " + ui::fmt_num(inf.pressure, 2), c5, y, 18, col::text, true);
         y += 26;
     }
     y += 12;
 
-    heading("SE STUDI DI PIÙ");
+    heading(inf.worlds.size() > 1 ? "SE STUDI DI PIÙ (DIVISO TRA I WORLD IN BASE AL PESO)" : "SE STUDI DI PIÙ");
     // Solo i ritmi che abbassano davvero il tasso: al massimo, un'ora in più può non cambiare niente
     float cx = x;
     auto cell = [&](const std::string& s, Color c) {
