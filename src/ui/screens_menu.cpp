@@ -412,7 +412,8 @@ void draw_settings(double now) {
 
 // Da dove viene il tasso: programma per ritardo, gli esami che pesano, quanto scende studiando di più. Ritorna la y sotto
 static float draw_inflation_breakdown(const Inflation& inf, double rate, Color rc, float x, float y, float w) {
-    auto pace = [](double minutes) { return minutes < 1 ? std::string("0 min") : ui::fmt_duration(minutes); };
+    // Sotto l'ora il minuto esatto: è lo stesso numero del conto del ritardo
+    auto pace = [](double minutes) { return minutes < 60 ? ui::fmt_num(minutes, 0) + " min" : ui::fmt_duration(minutes); };
     auto heading = [&](const std::string& s) {
         ui::text(s, x, y, 16, col::gold, true);
         y += 26;
@@ -430,9 +431,10 @@ static float draw_inflation_breakdown(const Inflation& inf, double rate, Color r
            "Servono " + pace(inf.needed_per_day) + " di studio al giorno su " + pace(inf.awake_per_day) + " da sveglio: " +
                (free > 0 ? "restano " + pace(free) + " di tempo libero." : "non resta tempo libero."));
     factor("Ritardo", "x " + ui::fmt_num(inf.pressure, 2), col::text,
-           "Studi " + pace(inf.actual_per_day) + " al giorno e ne servono " + pace(inf.needed_per_day) +
-               (inf.pressure > 1.02 ? ": sei indietro." : inf.pressure < 0.98 ? ": sei avanti." : ": sei in pari.") +
-               " Contano gli ultimi 5 giorni, i più recenti di più." + (inf.actual_per_day < 20 ? " Sotto i 20 min conta come 20." : ""));
+           "Quanto serve / quanto studi, elevato a " + ui::fmt_num(kRateExponent, 1) + ": (" + ui::fmt_num(inf.needed_per_day, 0) + " min / " +
+               ui::fmt_num(std::max(20.0, inf.actual_per_day), 0) + " min)^" + ui::fmt_num(kRateExponent, 1) +
+               (inf.pressure > 1.02 ? ". Sei indietro." : inf.pressure < 0.98 ? ". Sei avanti." : ". Sei in pari.") +
+               " Lo studio conta gli ultimi 5 giorni, i più recenti di più" + (inf.actual_per_day < 20 ? "; sotto i 20 min conta come 20." : "."));
     double product = inf.base * inf.pressure;
     factor("Tasso", ui::fmt_num(rate, 2), rc,
            ui::fmt_num(inf.base, 2) + " x " + ui::fmt_num(inf.pressure, 2) + " = " + ui::fmt_num(product, 2) +
@@ -440,23 +442,27 @@ static float draw_inflation_breakdown(const Inflation& inf, double rate, Color r
                 : product < kMinExchangeRate ? ", sotto il minimo di " + ui::fmt_num(kMinExchangeRate, 1) + "." : "."));
     y += 12;
 
-    float c1 = x + w * 0.46f, c2 = x + w * 0.62f;
+    // Lo studio al giorno è uno solo, su tutti i world: sta sulla riga del totale
+    float c1 = x + w * 0.38f, c2 = x + w * 0.50f, c3 = x + w * 0.82f;
     ui::text("tra", c1, y + 1, 15, col::dim);
     ui::text("manca al platino", c2, y + 1, 15, col::dim);
-    ui::text_right("serve al giorno", x + w, y + 1, 15, col::dim);
+    ui::text_right("serve al giorno", c3, y + 1, 15, col::dim);
+    ui::text_right("studi al giorno", x + w, y + 1, 15, col::dim);
     heading("ESAMI");
     for (const auto& e : inf.worlds) {
-        ui::text(ui::ellipsize(e.world, w * 0.44f, 18, true), x, y, 18, col::text, true);
+        ui::text(ui::ellipsize(e.world, w * 0.36f, 18, true), x, y, 18, col::text, true);
         ui::text(std::to_string(e.days_left) + (e.days_left == 1 ? " giorno" : " giorni"), c1, y, 18, col::text);
         ui::text(ui::fmt_duration(e.remaining_minutes), c2, y, 18, col::text);
-        ui::text_right(ui::fmt_duration(e.needed_per_day), x + w, y, 18, col::text);
+        ui::text_right(ui::fmt_duration(e.needed_per_day), c3, y, 18, col::text);
+        if (inf.worlds.size() == 1) ui::text_right(pace(inf.actual_per_day), x + w, y, 18, col::text, true);
         y += 26;
     }
     if (inf.worlds.size() > 1) {
         DrawRectangle(int(x), int(y), int(w), 1, col::line);
         y += 6;
         ui::text("Insieme", x, y, 18, col::text, true);
-        ui::text_right(ui::fmt_duration(inf.needed_per_day), x + w, y, 18, col::text, true);
+        ui::text_right(ui::fmt_duration(inf.needed_per_day), c3, y, 18, col::text, true);
+        ui::text_right(pace(inf.actual_per_day), x + w, y, 18, col::text, true);
         y += 26;
     }
     y += 12;

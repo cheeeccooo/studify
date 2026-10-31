@@ -88,6 +88,7 @@ void lose(Game& g, const std::string& reason, double now, std::vector<Event>* ev
         double cs = correction_study_elapsed(r, now);
         g.profile->total_study_seconds += r.room.clock.elapsed(now) + cs;
         r.study_seconds += r.room.clock.elapsed(now) + cs;
+        g.log("room_interrupted", {{"world", r.world_dir}, {"seconds", r.room.clock.elapsed(now) + cs}});
         r.room.clock.stop(now);
         r.in_room = false;
     }

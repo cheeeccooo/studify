@@ -1453,13 +1453,13 @@ static void test_platinum_eta_is_adaptive() {
     double s2 = theory_speed(p, "t1");
     CHECK(near(s2, 0.5));
     CHECK(near(theory_speed(p, "t2"), 0.5));
-    PlatinumEta e = platinum_eta(w, p, StudyRate{60, true});
+    PlatinumEta e = platinum_eta(w, p, StudyRate{60});
     CHECK(near(e.theory, 120 * s2));  // 20 pagine da 6 minuti, alla velocità misurata
     CHECK(near(e.boss, 150));
     CHECK(near(e.days, e.minutes / 60));
     // Un argomento già studiato non si rilegge: basta il test d'ingresso
     mark_topic(p, "t2", kMarkDeclared);
-    CHECK(near(platinum_eta(w, p, StudyRate{60, true}).theory, 60 * s2 + 10));
+    CHECK(near(platinum_eta(w, p, StudyRate{60}).theory, 60 * s2 + 10));
     // Esercizi: più tentativi se la padronanza è bassa
     Exercise ex;
     ex.id = "e1";
@@ -1516,7 +1516,26 @@ static void test_weighted_pace_and_cap() {
     // Pesi continui: 4,5 per lo studio di mezza giornata fa, 0,5 per quello di 4 giorni e mezzo fa; finestra intera
     // (si studia da 9 giorni): il peso dei 5 giorni è 5·5 - 5²/2 = 12,5
     CHECK(near(study_pace(log, now), (4.5 * 100 + 0.5 * 100) / 12.5));
+    // Contano anche le valutazioni e le stanze interrotte, di qualsiasi world
+    {
+        std::ofstream out(log, std::ios::app);
+        for (const char* type : {"placement_test", "room_interrupted"})
+            out << nlohmann::json{{"t", now - 86400}, {"type", type}, {"data", {{"world", "altro"}, {"seconds", 60 * 60}}}}.dump() << "\n";
+        out << nlohmann::json{{"t", now - 86400}, {"type", "gain"}, {"data", {{"seconds", 60 * 60}}}}.dump() << "\n"; // questo no
+    }
+    CHECK(near(study_pace(log, now), (4.5 * 100 + 0.5 * 100 + 4 * 120) / 12.5));
     std::remove(log.c_str());
+    // Una stanza lasciata a metà resta studio: il log la registra, e il suo tempo non va perso
+    Fixture f;
+    double interrupted = -1;
+    f.g.log = [&](const std::string& type, const nlohmann::json& data) {
+        if (type == "room_interrupted") interrupted = data.value("seconds", 0.0);
+    };
+    start_run(f.g, 7, 0, f.t);
+    CHECK(f.enter());
+    f.tick(600);
+    abandon(f.g, f.t);
+    CHECK(near(interrupted, 600));
     // 12 ore al giorno su 16 da sveglio: restano 4 ore di tempo libero, base 3; con 4 ore di studio al giorno il
     // ritardo è (720/240)^0,7
     Pressure a;

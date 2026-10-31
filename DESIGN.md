@@ -381,14 +381,14 @@ L'inflazione adatta il costo dello svago al ritardo sull'esame. Non tocca mai il
 ### 13.1 Ritmo e ritardo
 
 - **Materiale che manca**: lo stesso conto del tempo al platino (§3.5), sommato su tutti i world con una data d'esame (il tempo per studiare è uno solo). **Ritmo necessario**: quello che manca diviso i giorni all'esame.
-- **Ritmo reale**: minuti di studio (stanze e autocorrezione) degli **ultimi 5 giorni, pesati con continuità** (un minuto studiato adesso pesa 5, uno di 5 giorni fa 0): il ritmo cambia ora dopo ora, non a scatti. Chi ha cominciato da poco conta solo i giorni da allora; chi parte da zero non viene schiacciato: mai meno di 20 minuti al giorno.
+- **Ritmo reale**: minuti di studio su tutti i world (stanze, anche interrotte, autocorrezione e valutazioni: ciò che fa avanzare le barre) degli **ultimi 5 giorni, pesati con continuità** (un minuto studiato adesso pesa 5, uno di 5 giorni fa 0): il ritmo cambia ora dopo ora, non a scatti. Chi ha cominciato da poco conta solo i giorni da allora; chi parte da zero non viene schiacciato: mai meno di 20 minuti al giorno.
 - **Ritardo** = (ritmo necessario ÷ ritmo reale)^0,7, sotto 1 se si è in anticipo.
 
 ### 13.2 Cosa cambia
 
 - **Tasso di cambio** del supermarket = **base × ritardo**, tra 0,5 e 10. La **base** è il tempo libero che il programma lascia: delle ore da sveglio (16, nei Settings) quelle che servono a studiare non sono libere, e in pari col programma lo studio di un giorno compra il tempo libero che resta: 12 ore su 16 comprano 4 ore di svago (base 3), 8 su 16 la parità. Un programma oltre i tre quarti della giornata è segnalato come insostenibile. Senza date d'esame il tasso è 1:1.
 - **Coins in run**: moltiplicate per il ritardo, fino a ×1,5.
-- Dove si vedono i prezzi (Supermarket, start) il tasso si ricalcola ogni 30 secondi. In cima al Supermarket un riquadro chiuso mostra solo il tasso attuale; un clic lo apre su tre parti: perché questo tasso (programma × ritardo, con il limite tra 0,5 e 10), gli esami (quanto manca e quanto serve al giorno, per ogni world) e quanto scende studiando di più.
+- Dove si vedono i prezzi (Supermarket, start) il tasso si ricalcola ogni 30 secondi. In cima al Supermarket un riquadro chiuso mostra solo il tasso attuale; un clic lo apre su tre parti: perché questo tasso (programma × ritardo, con il limite tra 0,5 e 10), gli esami (quanto manca e quanto serve al giorno per ogni world, e quanto si studia al giorno in tutto) e quanto scende studiando di più.
 
 ## 14. Il Demiurgo
 

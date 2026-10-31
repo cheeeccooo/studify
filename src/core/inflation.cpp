@@ -16,28 +16,27 @@ namespace st {
 
 namespace {
 
-// Studio negli ultimi kPaceDays giorni (stanze e autocorrezione), ogni minuto pesato per quanto è recente: 5 adesso,
-// 0 a kPaceDays giorni. world vuoto: tutti i world. *first: il primo studio registrato (di quel world).
-double weighted_minutes(const std::string& log_path, const std::string& world, double now, double* first, bool* tagged) {
+// Studio negli ultimi kPaceDays giorni, su tutti i world, ogni minuto pesato per quanto è recente: 5 adesso, 0 a kPaceDays
+// giorni. *first: il primo studio registrato.
+double weighted_minutes(const std::string& log_path, double now, double* first) {
     double sum = 0;
     *first = now;
-    *tagged = false;
     std::ifstream in(log_path);
     std::string line;
     while (std::getline(in, line)) {
-        // Lettura veloce: si analizzano solo le righe delle stanze completate
-        if (line.find("\"room_cleared\"") == std::string::npos) continue;
+        // Lettura veloce: si analizzano solo le righe di studio
+        bool cleared = line.find("\"room_cleared\"") != std::string::npos;
+        if (!cleared && line.find("\"placement_test\"") == std::string::npos && line.find("\"room_interrupted\"") == std::string::npos) continue;
         try {
             auto j = nlohmann::json::parse(line);
-            if (!world.empty() && j["data"].value("world", std::string()) != world) continue;
-            *tagged = true;
             double t = j.value("t", 0.0), age = (now - t) / 86400.0;
             *first = std::min(*first, t);
             if (age < 0 || age >= kPaceDays) continue;
-            // L'autocorrezione conta quanto i cronometri (fino alla stima); le stanze di prima hanno solo il tempo vero
             const auto& d = j["data"];
-            double corr = d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0);
-            sum += (kPaceDays - age) * (d.value("actual_seconds", 0.0) + corr) / 60.0;
+            double seconds = d.value("seconds", 0.0);
+            // L'autocorrezione conta quanto i cronometri (fino alla stima); le stanze di prima hanno solo il tempo vero
+            if (cleared) seconds = d.value("actual_seconds", 0.0) + (d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0));
+            sum += (kPaceDays - age) * seconds / 60.0;
         } catch (const nlohmann::json::exception&) {
         }
     }
@@ -55,8 +54,7 @@ double weighted_pace(double sum, double first, double now) {
 
 double study_pace(const std::string& log_path, double now) {
     double first;
-    bool tagged;
-    double sum = weighted_minutes(log_path, "", now, &first, &tagged);
+    double sum = weighted_minutes(log_path, now, &first);
     return weighted_pace(sum, first, now);
 }
 
@@ -86,15 +84,6 @@ Pressure world_pressure(const World& w, const WorldProgress& p, double actual_pe
     // Chi non ha ancora studiato non viene schiacciato: si parte da un ritmo minimo di 20 minuti al giorno
     pr.pressure = std::pow(pr.needed_per_day / std::max(20.0, actual_per_day), kRateExponent);
     return pr;
-}
-
-StudyRate world_study_rate(const std::string& log_path, const std::string& world_dir, double now) {
-    StudyRate r;
-    double first;
-    double sum = weighted_minutes(log_path, world_dir, now, &first, &r.per_world);
-    if (!r.per_world) return {study_pace(log_path, now), false}; // stanze registrate prima che il log dicesse il world
-    r.per_day = weighted_pace(sum, first, now);
-    return r;
 }
 
 PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate& rate) {

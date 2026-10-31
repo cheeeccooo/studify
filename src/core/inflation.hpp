@@ -25,7 +25,7 @@ struct Pressure {
 constexpr double kBaseExchangeRate = 1.0, kMinExchangeRate = 0.5, kMaxExchangeRate = 10.0;
 constexpr double kRateExponent = 0.7;
 
-// Il ritmo di studio: minuti al giorno (stanze e autocorrezione, dal log) negli ultimi 5 giorni, pesati con continuità:
+// Il ritmo di studio: minuti al giorno su tutti i world (dal log: stanze, anche interrotte, autocorrezione, valutazioni) negli ultimi 5 giorni, pesati con continuità:
 // un minuto studiato adesso pesa 5, uno di 5 giorni fa 0, in mezzo in proporzione. Così una giornata buona si sente
 // subito e il ritmo (e il tasso) cambia piano, ora dopo ora, invece che a scatti.
 constexpr int kPaceDays = 5;
@@ -34,13 +34,10 @@ double study_pace(const std::string& log_path, double now);
 int days_until_date(const std::string& date, double now);
 Pressure world_pressure(const World& w, const WorldProgress& p, double actual_per_day, double now);
 
-// Il ritmo di studio su un world, pesato come study_pace (o da quando lo si è iniziato, se è più recente). Le stanze
-// registrate prima che il log dicesse il world contano per il ritmo complessivo.
+// Il ritmo con cui stimare quando si arriva al platino: quello generale (study_pace)
 struct StudyRate {
     double per_day = 0;
-    bool per_world = false; // false: ritmo complessivo, su tutti i world
 };
-StudyRate world_study_rate(const std::string& log_path, const std::string& world_dir, double now);
 
 // Quanto manca al platino (DESIGN.md §3.7) e a che data ci si arriva continuando al ritmo attuale (days = -1 se il
 // ritmo non basta per una stima). Teoria con la velocità misurata per difficoltà; esercizi del set essenziale con la

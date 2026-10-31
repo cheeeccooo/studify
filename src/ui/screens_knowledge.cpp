@@ -349,7 +349,7 @@ static void conclude_placement(PlacementState& s, double now, int right, double 
     ai::archive_placement(app->world.dir, s.topic); // la prossima valutazione avrà domande nuove
     app->profile.total_study_seconds += el;
     app->profile.score += el / 60.0;
-    append_log(app->log_path, now, "placement_test", {{"topic", s.topic}, {"right", right}, {"questions", n}, {"seconds", el}});
+    append_log(app->log_path, now, "placement_test", {{"world", app->world.dir}, {"topic", s.topic}, {"right", right}, {"questions", n}, {"seconds", el}});
     PlaySound(pct >= kEvalPass ? app->snd.fanfare : app->snd.click);
     if (pct >= kEvalPass) spawn_confetti(pct >= 1 ? 260 : 150);
     save_all();

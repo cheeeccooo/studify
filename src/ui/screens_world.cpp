@@ -118,14 +118,13 @@ static std::string fmt_floors(double f) { return f < 9.95 ? ui::fmt_num(std::rou
 
 // Riquadro del tempo al platino: le ore che mancano, di cosa sono fatte, quando ci si arriva al ritmo di adesso e
 // quanto conviene studiare (in ore e in piani) per arrivarci prima dell'esame
-static void draw_platinum_eta(Rectangle r, const World& w, const std::string& dir, double now) {
+static void draw_platinum_eta(Rectangle r, const World& w, double now) {
     ui::panel(r);
     float x = r.x + 24, y = r.y + 16, rw = r.width - 48;
     ui::text("TEMPO AL PLATINO", x, y + 4, 18, col::purple, true);
     // Il log si rilegge ogni tanto, non a ogni frame
-    static std::map<std::string, std::pair<double, StudyRate>> cache;
-    auto& c = cache[dir];
-    if (c.first == 0 || now - c.first > 15) c = {now, world_study_rate(app->log_path, dir, now)};
+    static std::pair<double, StudyRate> c;
+    if (c.first == 0 || now - c.first > 15) c = {now, StudyRate{study_pace(app->log_path, now)}};
     PlatinumEta eta = platinum_eta(w, app->progress, c.second);
     if (eta.minutes <= 0) {
         ui::text_right("ottenuto", x + rw, y - 2, 34, col::green, true);
@@ -175,7 +174,7 @@ static void draw_platinum_eta(Rectangle r, const World& w, const std::string& di
         std::time_t t = std::time_t(now + days * 86400.0);
         char date[16];
         std::strftime(date, sizeof date, "%d/%m", std::localtime(&t));
-        when = "Al tuo ritmo (" + ui::fmt_duration(eta.rate.per_day) + " al giorno" + (eta.rate.per_world ? "" : " in tutto") + ") " +
+        when = "Al tuo ritmo (" + ui::fmt_duration(eta.rate.per_day) + " al giorno) " +
                (days <= 1 ? std::string("ci arrivi entro domani") : "ci arrivi in ~" + std::to_string(days) + " giorni, il " + date);
         if (left > 0) {
             when += days <= left ? ", prima dell'esame" : ", " + std::to_string(days - left) + " giorni dopo l'esame";
@@ -582,7 +581,7 @@ void draw_world_detail(double now) {
     // I due riquadri a sinistra e a destra scorrono con la rotella; sotto restano le scritte e i tasti delle azioni
     draw_progress_panel({40, 140, W * 0.5f - 52, H - 280}, w, pl, quick, unlocked);
     constexpr float kEtaH = 196;
-    draw_platinum_eta({W * 0.5f + 12, 140, W * 0.5f - 52, kEtaH}, w, dir, now);
+    draw_platinum_eta({W * 0.5f + 12, 140, W * 0.5f - 52, kEtaH}, w, now);
     bool pending = draw_demiurge_box({W * 0.5f + 12, 140 + kEtaH + 14, W * 0.5f - 52, H - 280 - kEtaH - 14}, w, dir, now);
 
     float by = H - 100;
