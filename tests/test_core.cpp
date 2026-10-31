@@ -2040,6 +2040,19 @@ static void test_exercise_types() {
     // Chi riunisce i tipi può ricopiare il conteggio: il nome si riconosce lo stesso; i nomi inventati no
     auto map = ai::merge_map({{"groups", {{{"name", "Tipo"}, {"members", {"Calcolo (3)", "Prova", "Inventato (2)"}}}}}}, {"Calcolo", "Prova"});
     CHECK(map.size() == 2 && map["Calcolo"] == "Tipo" && map["Prova"] == "Tipo");
+    // Il set essenziale: un esercizio per tipo, scelto tra quelli che coprono capacità scoperte, poi le capacità rimaste
+    nlohmann::json set = {{"capabilities", {{{"id", "c1"}}, {{"id", "c2"}}, {{"id", "c3"}}, {{"id", "c4"}}}},
+                          {"exercises", {{{"id", "a"}, {"type", "x"}, {"core", true}, {"capabilities", {"c1"}}},
+                                         {{"id", "b"}, {"type", "y"}, {"capabilities", {"c1"}}, {"est_minutes", 5}},
+                                         {{"id", "c"}, {"type", "y"}, {"capabilities", {"c2"}}, {"est_minutes", 30}},
+                                         {{"id", "d"}, {"type", "x"}, {"capabilities", {"c3"}}},
+                                         {{"id", "e"}, {"type", "x"}, {"capabilities", {"c3"}}, {"kind", "quesito_esame"}},
+                                         {{"id", "f"}, {"type", "z"}, {"generated", true}, {"capabilities", {"c4"}}}}}};
+    CHECK(ai::complete_essential_set(set) == 2);
+    CHECK(set["exercises"][2].value("core", false) && !set["exercises"][1].value("core", false)); // c copre c2: meglio di b, più breve
+    CHECK(set["exercises"][4].value("core", false) && !set["exercises"][3].value("core", false)); // per c3, il quesito d'esame
+    CHECK(!set["exercises"][5].value("core", false));                                             // i generati non entrano
+    CHECK(ai::complete_essential_set(set) == 0);                                                  // non aggiunge altro
     namespace fs = std::filesystem;
     fs::path dir = temp_path("studify-test-types");
     fs::remove_all(dir);

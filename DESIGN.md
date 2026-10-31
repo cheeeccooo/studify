@@ -69,7 +69,7 @@ I minuti stimati per pagina li dà il Demiurgo leggendola (tipicamente 3-12). So
 
 Un world (o una partita rapida) ha due traguardi, con due barre separate:
 
-- **Platino**: la teoria e il **set essenziale** di esercizi e quesiti degli argomenti ancora nelle run, che il Demiurgo sceglie in verifica (ogni capacità allenata da 1-2 elementi, difficoltà variata, quesiti d'esame rappresentativi; di solito il 20-35%), più la sfida al Demiurgo vinta (§6). Tutti i diamanti (§3.6) sono il platino, tranne la sfida. Nei world senza set essenziale conta ogni capacità allenata (un esercizio giusto che la allena; se nessuno la allena, basta la teoria).
+- **Platino**: la teoria e il **set essenziale** di esercizi e quesiti degli argomenti ancora nelle run, che il Demiurgo sceglie in verifica (ogni capacità allenata da 1-2 elementi, difficoltà variata, quesiti d'esame rappresentativi; di solito il 20-35%) e che l'app completa quando ci sono i tipi (§14.1): prima almeno un esercizio per ogni tipo, scelto tra quelli che coprono più capacità ancora scoperte, poi almeno uno per ogni capacità rimasta scoperta, più la sfida al Demiurgo vinta (§6). Tutti i diamanti (§3.6) sono il platino, tranne la sfida. Nei world senza set essenziale conta ogni capacità allenata (un esercizio giusto che la allena; se nessuno la allena, basta la teoria).
 - **Dead God**: l'unico traguardo che conta i non essenziali: ogni pagina, esercizio e quesito in scope, anche degli argomenti tolti dalle run, più la sfida vinta.
 
 Per la teoria contano le pagine lette; quelle degli argomenti solo segnati come già studiati no. Il materiale AGGIUNTO dall'AI non conta per nessuna barra.

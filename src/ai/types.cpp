@@ -6,6 +6,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "ai/agent.hpp"
@@ -43,6 +44,60 @@ void in_parallel(int workers, size_t jobs, const std::function<bool(size_t)>& jo
 
 int exercises_without_type(const World& w) {
     return int(std::count_if(w.exercises.begin(), w.exercises.end(), [](const Exercise& e) { return e.type.empty(); }));
+}
+
+int complete_essential_set(json& world) {
+    json& exercises = world["exercises"];
+    std::set<std::string> covered_types, covered_caps;
+    for (const auto& e : exercises) {
+        if (!e.value("core", false)) continue;
+        if (!e.value("type", std::string()).empty()) covered_types.insert(e.value("type", std::string()));
+        for (const auto& c : e.value("capabilities", std::vector<std::string>{})) covered_caps.insert(c);
+    }
+    // L'esercizio migliore da aggiungere: quello che copre più capacità ancora scoperte; a parità un quesito d'esame, poi
+    // uno con la soluzione, poi il più breve
+    auto better = [&](const json& a, const json& b) {
+        auto gain = [&](const json& e) {
+            int n = 0;
+            for (const auto& c : e.value("capabilities", std::vector<std::string>{})) n += !covered_caps.count(c);
+            return n;
+        };
+        auto rank = [&](const json& e) {
+            return std::make_tuple(gain(e), e.value("kind", std::string()) == "quesito_esame", e.contains("solution") && !e["solution"].value("source", std::string()).empty(),
+                                   -e.value("est_minutes", 10.0));
+        };
+        return rank(a) > rank(b);
+    };
+    int added = 0;
+    auto add_best = [&](const std::function<bool(const json&)>& eligible) {
+        json* best = nullptr;
+        for (auto& e : exercises)
+            if (!e.value("generated", false) && !e.value("core", false) && eligible(e) && (!best || better(e, *best))) best = &e;
+        if (!best) return;
+        (*best)["core"] = true;
+        added++;
+        if (!best->value("type", std::string()).empty()) covered_types.insert(best->value("type", std::string()));
+        for (const auto& c : best->value("capabilities", std::vector<std::string>{})) covered_caps.insert(c);
+    };
+    // Prima i tipi: ogni metodo va visto almeno una volta. Si cominciano dai tipi con più esercizi: contano di più
+    std::map<std::string, int> sizes;
+    for (const auto& e : exercises)
+        if (!e.value("generated", false) && !e.value("type", std::string()).empty()) sizes[e.value("type", std::string())]++;
+    std::vector<std::pair<int, std::string>> order;
+    for (const auto& [type, n] : sizes) order.emplace_back(-n, type);
+    std::sort(order.begin(), order.end());
+    for (const auto& [n, type] : order)
+        if (!covered_types.count(type)) add_best([&, t = type](const json& e) { return e.value("type", std::string()) == t; });
+    // Poi le capacità rimaste scoperte
+    for (const auto& c : world.value("capabilities", json::array())) {
+        std::string id = c.value("id", std::string());
+        if (covered_caps.count(id)) continue;
+        add_best([&](const json& e) {
+            auto caps = e.value("capabilities", std::vector<std::string>{});
+            return std::find(caps.begin(), caps.end(), id) != caps.end();
+        });
+    }
+    return added;
 }
 
 json merge_map(const json& output, const std::set<std::string>& names) {
@@ -227,6 +282,8 @@ TypesResult assign_exercise_types(const std::string& root, const std::string& wo
         write_json(work_path, work);
 
         write_exercise_types(*world, work);
+        int added = complete_essential_set(*world);
+        if (added > 0) say("Set essenziale: " + std::to_string(added) + " esercizi aggiunti per coprire tipi e capacità");
         write_json(world_path, *world);
         res.types = int((*world)["exercise_types"].size());
         res.exercises = int(work["assign"].size());
