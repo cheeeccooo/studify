@@ -115,7 +115,10 @@ json card_to_json(const RoomCard& c) {
             {"capabilities", caps},
             {"score", c.score},
             {"tokens", c.tokens},
-            {"megatoken", c.megatoken}};
+            {"megatoken", c.megatoken},
+            {"speed_before", c.speed_before},
+            {"speed_after", c.speed_after},
+            {"distraction", c.distraction}};
 }
 
 bool card_from_json(const json& j, RoomCard& c) {
@@ -144,6 +147,9 @@ bool card_from_json(const json& j, RoomCard& c) {
     c.score = j.value("score", 0.0);
     c.tokens = j.value("tokens", 0);
     c.megatoken = j.value("megatoken", false);
+    c.speed_before = j.value("speed_before", 0.0);
+    c.speed_after = j.value("speed_after", 0.0);
+    c.distraction = j.value("distraction", -1);
     return true;
 }
 
@@ -193,7 +199,8 @@ void trash_rooms(const std::string& log_path, const World& w, WorldProgress& p, 
     for (auto& e : mine) {
         if (!chosen.count(e.data.value("id", std::string())) || e.data.contains("deleted")) continue;
         // Di quello che la run ha incassato, la parte di questa stanza
-        double score = all_score > 0 ? cashed.score * e.data.value("score", 0.0) / all_score : 0;
+        // Le sessioni di studio (run 0) incassano subito tutto il loro score
+        double score = run == 0 ? e.data.value("score", 0.0) : all_score > 0 ? cashed.score * e.data.value("score", 0.0) / all_score : 0;
         int tokens = all_tokens > 0 ? int(std::lround(double(cashed.tokens) * e.data.value("tokens", 0) / all_tokens)) : 0;
         int mega = all_mega > 0 && e.data.value("megatoken", false) ? int(std::lround(double(cashed.megatokens) / all_mega)) : 0;
         json gone = {{"at", now}, {"score", score}, {"tokens", tokens}, {"megatokens", mega}, {"seconds", study_of(e.data)}, {"rooms", 1}};
@@ -201,7 +208,7 @@ void trash_rooms(const std::string& log_path, const World& w, WorldProgress& p, 
         give_back(profile, gone, -1);
         write_entry(e);
     }
-    flag_rows(log_path, [&](const json& row) { return row_of_run(row, run) && row.value("type", std::string()) == "room_cleared" && chosen.count(row.at("data").value("room", std::string())) > 0; }, true);
+    flag_rows(log_path, [&](const json& row) { return row_of_run(row, run) && (row.value("type", std::string()) == "room_cleared" || row.value("type", std::string()) == "study_session") && chosen.count(row.at("data").value("room", std::string())) > 0; }, true);
     // Eliminate tutte le stanze, la run diventa eliminata
     int left = 0, rooms = 0;
     for (const auto& r : load_run_records(log_path, w.dir))

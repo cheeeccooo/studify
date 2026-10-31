@@ -382,7 +382,7 @@ static void draw_run_actions(const std::string& dir, const World& w, bool quick,
     bool pages_left = next_theory_page(w, app->progress) < int(w.pages.size());
     bool parked = detail_files(dir, now).parked;
     if (this_run) {
-        if (btn({40, by, 300, 64}, "RIPRENDI RUN", true, col::red, 26) || enter_pressed()) go(Screen::Run);
+        if (btn({40, by, 300, 64}, app->game.run.session ? "RIPRENDI SESSIONE" : "RIPRENDI RUN", true, col::red, 24) || enter_pressed()) go(Screen::Run);
     } else if (quick) {
         bool ok = !other_run && !session && (parked || pages_left);
         if (btn({40, by, 300, 64}, parked ? "RIPRENDI" : "GIOCA", ok, col::orange, 28) || (ok && enter_pressed())) {

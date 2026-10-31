@@ -96,23 +96,88 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bar
     ui::text_right(right, bx - 10, row.y, 16, tp.review ? col::orange : tp.mark ? col::green : col::dim);
 }
 
-// Pannello di un argomento: già studiato, valuta conoscenze, azzera valutazione
-// Lo stato dell'argomento: letto, dichiarato, verificato, da ripassare, la padronanza. Ritorna l'altezza
-static float draw_topic_state(const std::string& id, const TopicProgress& tp, int mark, int badge, float x, float y, float w) {
+// Pannello di un argomento: le tre barre, le velocità, le sessioni di studio; già studiato e valuta conoscenze
+// Le tre barre e quanto ci si mette, con la velocità di adesso. Ritorna l'altezza
+static float draw_topic_bars(const std::string& id, const TopicBars& b, float x, float y, float w) {
+    const World& world = app->world;
     const WorldProgress& p = app->progress;
     float y0 = y;
-    std::string state = mark == kMarkDeclared ? "Segnato come già studiato: sblocca gli esercizi, ma per il platino serve la valutazione."
-                      : tp.done >= tp.total && tp.total ? "Pagine lette tutte."
-                                                        : "Pagine lette: " + std::to_string(tp.done) + " su " + std::to_string(tp.total) + ".";
-    y += ui::text_wrapped(state, x, y, w, 17, mark ? col::green : col::dim, 3) + 6;
-    if (badge != kBadgeNone)
-        y += ui::text_wrapped(badge == kBadgeDiamond ? "Diamante: teoria ed esercizi al 100%." : "Stella: teoria o esercizi al 100%.",
-                              x, y, w, 17, badge == kBadgeDiamond ? Color{120, 210, 245, 255} : col::gold, 2) + 6;
-    if (p.review.count(id)) y += ui::text_wrapped("Da ripassare: la prossima stanza di teoria ripassa le pagine dove sei più debole.", x, y, w, 17, col::orange, 2) + 6;
-    if (tp.mastery >= 0)
-        y += ui::text_wrapped("Padronanza delle sue capacità: " + std::to_string(int(std::lround(tp.mastery * 100))) + "%", x, y, w, 17,
-                              col::text, 1) + 6;
-    return y - y0 + 14;
+    auto bar = [&](const char* name, float f, int done, int total) {
+        ui::text(name, x, y, 17, col::text, true);
+        if (total == 0) ui::text_right("-", x + w, y, 16, col::dim);
+        else {
+            ui::progress_bar({x + 110, y + 5, w - 220, 10}, f, f >= 1 ? col::green : col::purple);
+            ui::text_right(std::to_string(done) + " / " + std::to_string(total), x + w, y, 16, col::dim);
+        }
+        y += 28;
+    };
+    bar("Teoria", b.theory(), b.pages_read, b.pages_total);
+    bar("Esercizi", b.exercises(), b.core_done, b.core_total);
+    bar("Tutto", b.all(), b.pages_read + b.core_done, b.pages_total + b.core_total);
+    // Quanto manca e quanto si impiega, alla velocità di adesso
+    double theory_left = 0, core_left = 0, pages = 0, page_min = 0, exercises = 0, ex_min = 0;
+    for (int i = 0; i < int(world.pages.size()); ++i) {
+        const Page& pg = world.pages[size_t(i)];
+        if (pg.topic != id) continue;
+        pages++, page_min += pg.est_minutes;
+        if (!page_read(world, p, i)) theory_left += pg.est_minutes;
+    }
+    double speed = theory_speed(p, id);
+    for (const auto& e : world.exercises) {
+        if (!e.core || e.generated || exercise_topic(world, e) != id) continue;
+        exercises++, ex_min += e.est_minutes;
+        auto it = p.exercises.find(e.id);
+        if (it == p.exercises.end() || !it->second) core_left += e.est_minutes;
+    }
+    auto mins = [](double m) { return std::to_string(std::max(1, int(std::lround(m)))) + " min"; };
+    std::string rates;
+    if (pages > 0) rates = mins(page_min / pages * speed) + " a pagina";
+    if (exercises > 0) rates += (rates.empty() ? "" : "  ·  ") + mins(ex_min / exercises * p.ex_speed) + " a esercizio";
+    if (theory_left + core_left > 0) rates += (rates.empty() ? "" : "  ·  ") + std::string("mancano ~") + ui::fmt_duration(theory_left * speed + core_left * p.ex_speed);
+    if (!rates.empty()) ui::text(ui::ellipsize(rates, w, 15), x, y, 15, col::dim), y += 24;
+    return y - y0 + 6;
+}
+
+// Da ripassare, o segnato come già studiato. Ritorna l'altezza
+static float draw_topic_state(const std::string& id, int mark, float x, float y, float w) {
+    float y0 = y;
+    if (mark == kMarkDeclared) y += ui::text_wrapped("Segnato come già studiato.", x, y, w, 16, col::green, 1) + 4;
+    if (app->progress.review.count(id)) y += ui::text_wrapped("Da ripassare: la prossima stanza di teoria ripassa le pagine dove sei più debole.", x, y, w, 16, col::orange, 2) + 4;
+    return y - y0 + (y > y0 ? 6 : 0);
+}
+
+// I due tasti delle sessioni: studia e fai esercizi, o ripassa a barra piena
+static float draw_session_buttons(const std::string& id, const TopicBars& b, float x, float y, float w, double now) {
+    bool free = !run_active() && !app->profile.active_session;
+    float bw = (w - 12) / 2;
+    bool theory_full = b.pages_total && b.pages_read == b.pages_total;
+    if (btn({x, y, bw, 56}, theory_full ? "RIPASSA TEORIA" : "STUDIA ARGOMENTO", free && b.pages_total, col::blue, 18)) {
+        start_topic_session(id, false, theory_full);
+        return 68;
+    }
+    // Il set essenziale finito (o assente): si ripassa con il resto, e quando è finito il Demiurgo ne scrive altri
+    bool review = b.core_total == 0 || b.core_done == b.core_total;
+    bool forging = app->forge && app->forge->status().running;
+    if (btn({x + bw + 12, y, bw, 56}, review ? "RIPASSA ESERCIZI" : "ESERCITATI", free, col::blue, 18)) {
+        if (!next_session_exercise(app->world, app->progress, id, review, now).empty()) {
+            start_topic_session(id, true, review);
+            return 68;
+        }
+        std::vector<std::string> caps;
+        for (const auto& c : app->world.capabilities)
+            if (c.topic == id && caps.size() < 6) caps.push_back(c.id);
+        if (forging || caps.empty() || app->claude_version.empty()) {
+            show_toast(forging ? "Il Demiurgo sta già scrivendo: riprova tra poco" : "Niente esercizi su questo argomento");
+        } else {
+            std::vector<std::string> allowed;
+            for (const auto& t : app->world.topics) allowed.push_back(t.id);
+            app->forge = std::make_unique<ai::BossForge>(app->root, app->world.dir, app->settings, ai::ForgeMode::Gaps);
+            app->forge->set_focus(caps, true, allowed);
+            app->forge->start();
+            show_toast("Esercizi finiti: il Demiurgo ne scrive di nuovi su questo argomento", 6);
+        }
+    }
+    return 68;
 }
 
 // GIÀ STUDIATO e QUESTO E I PRECEDENTI: dichiarano l'argomento (e quelli prima) senza leggerlo. Ritorna l'altezza
@@ -179,27 +244,28 @@ void draw_topic_panel(double now) {
     WorldProgress& p = app->progress;
     float W = app_width(), H = float(GetScreenHeight());
     DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.6f));
-    Rectangle a{W / 2 - 330, H / 2 - 230, 660, 460};
+    float ah = std::min(H - 40, 620.f);
+    Rectangle a{W / 2 - 340, H / 2 - ah / 2, 680, ah};
     ui::panel(a, col::panel);
     DrawRectangleRoundedLinesEx(a, 0.06f, 8, 2, col::purple);
     float x = a.x + 28, w = a.width - 56, y = a.y + 22;
-    int badge = topic_bars(app->world, p, id).badge();
+    TopicBars bars = topic_bars(app->world, p, id);
+    int badge = bars.badge();
     if (badge != kBadgeNone) draw_eval_badge({a.x + a.width - 44, a.y + 38}, 16, badge);
-    if (ui::has_latex(topic_title(id))) y += ui::rich_text(topic_title(id), x, y, w - (badge ? 40 : 0), 26, col::text, 2) + 10;
-    else y += ui::text_wrapped(topic_title(id), x, y, w - (badge ? 40 : 0), 26, col::text, 2) + 10;
-
+    if (ui::has_latex(topic_title(id))) y += ui::rich_text(topic_title(id), x, y, w - (badge ? 40 : 0), 24, col::text, 2) + 12;
+    else y += ui::text_wrapped(topic_title(id), x, y, w - (badge ? 40 : 0), 24, col::text, 2) + 12;
+    y += draw_topic_bars(id, bars, x, y, w);
     int mark = topic_mark(p, id);
+    y += draw_topic_state(id, mark, x, y, w);
+    y += draw_session_buttons(id, bars, x, y, w, now);
+    if (app->topic_panel.empty()) return; // è partita una sessione
+
     TopicProgress tp;
     for (const auto& t : topic_progress(app->world, p))
         if (t.id == id) tp = t;
-    y += draw_topic_state(id, tp, mark, badge, x, y, w);
     bool can_mark = mark == kMarkNone && !(tp.done >= tp.total && tp.total);
     if (can_mark) y += draw_mark_buttons(id, s, x, y, w);
-    if (s.offer_test == id && mark == kMarkDeclared)
-        y += ui::text_wrapped("Segnato. Vuoi verificarlo con una valutazione di 5-10 minuti? Serve per il platino, e dice al Demiurgo "
-                              "da dove partire con gli esercizi.",
-                              x, y, w, 16, col::purple, 3) + 8;
-    // Valuta conoscenze: sempre, anche su un argomento già superato (per il diamante, o per controllare)
+    // Valuta conoscenze: sempre, anche su un argomento già superato
     if (draw_evaluate_button(id, s, now, x, y, w)) return;
     if (mark != kMarkNone && btn({x, a.y + a.height - 64, 300, 44}, "TOGLI IL SEGNO", true, col::panel_hi, 16)) {
         mark_topic(p, id, kMarkNone);

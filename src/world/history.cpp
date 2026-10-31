@@ -97,11 +97,19 @@ std::vector<RunRecord> load_run_records(const std::string& log_path, const std::
                 out.push_back(r);
                 continue;
             }
+            if (type == "study_session" && d.value("world", std::string()) == world_dir && !index.count(0)) {
+                RunRecord r;
+                r.sessions = true;
+                r.started = r.ended = t;
+                r.state = RunState::Completed;
+                index[0] = out.size();
+                out.push_back(r);
+            }
             auto it = index.find(d.value("run", uint64_t(0)));
             if (it == index.end()) continue;
             RunRecord& r = out[it->second];
             r.ended = t;
-            if (type == "room_cleared" || type == "room_interrupted") {
+            if (type == "room_cleared" || type == "room_interrupted" || type == "study_session") {
                 RunRoom room;
                 room.t = t;
                 room.interrupted = type == "room_interrupted";

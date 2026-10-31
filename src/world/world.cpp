@@ -235,20 +235,32 @@ void update_speed(const World& w, WorldProgress& p, int from, int to, double act
 
 std::string page_key(const Page& page) { return page.source + "#" + std::to_string(page.page); }
 
-RoomCard theory_card(const World& w, int from, int to, const std::string& review_topic) {
+RoomCard theory_card_of(const World& w, const std::vector<int>& pages, bool mark_read) {
     RoomCard c;
     c.kind = kCardTheory;
-    c.review_topic = review_topic;
-    c.from_page = from;
-    c.to_page = to;
-    for (int i = std::max(0, from); i < to && i < int(w.pages.size()); ++i) {
+    for (int i : pages) {
+        if (i < 0 || i >= int(w.pages.size())) continue;
         const Page& pg = w.pages[size_t(i)];
         c.est_raw += pg.est_minutes;
         c.topics[pg.topic] += pg.est_minutes;
-        if (review_topic.empty()) c.pages.push_back(page_key(pg));
+        if (mark_read) c.pages.push_back(page_key(pg));
     }
     if (c.est_raw > 0)
         for (auto& [t, m] : c.topics) m /= c.est_raw;
+    if (!pages.empty()) {
+        c.from_page = *std::min_element(pages.begin(), pages.end());
+        c.to_page = *std::max_element(pages.begin(), pages.end()) + 1;
+    }
+    return c;
+}
+
+RoomCard theory_card(const World& w, int from, int to, const std::string& review_topic) {
+    std::vector<int> pages;
+    for (int i = std::max(0, from); i < to && i < int(w.pages.size()); ++i) pages.push_back(i);
+    RoomCard c = theory_card_of(w, pages, review_topic.empty());
+    c.review_topic = review_topic;
+    c.from_page = from;
+    c.to_page = to;
     return c;
 }
 

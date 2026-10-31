@@ -238,6 +238,9 @@ struct RoomCard {
     double score = 0;
     int tokens = 0;
     bool megatoken = false;
+    // Per lo storico della teoria e delle sessioni: non servono al ricalcolo
+    double speed_before = 0, speed_after = 0; // la velocità di lettura prima e dopo la stanza
+    int distraction = -1;                     // sessioni: quanto ci si è distratti, in mezzi pallini (0-10)
 };
 
 constexpr int kCalibrationRooms = 3;
@@ -257,6 +260,8 @@ double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to
 std::string page_key(const Page& page);
 // Scheda di una stanza di teoria appena finita: le pagine [from, to), o un ripasso di un argomento se review_topic c'è
 RoomCard theory_card(const World& w, int from, int to, const std::string& review_topic);
+// La stessa, per pagine scelte una per una (una sessione di studio)
+RoomCard theory_card_of(const World& w, const std::vector<int>& pages, bool mark_read);
 // Applica una scheda al progresso: la stessa cosa dal vivo e rifacendo il registro. Ritorna gli argomenti diventati da
 // ripassare. Le valutazioni passano da apply_evaluation_card, che dice anche com'è andata
 std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const RoomCard& c);

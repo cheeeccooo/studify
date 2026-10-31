@@ -688,7 +688,7 @@ void draw_quiz_room(double now) {
     float left = side_open ? 0 : sw;
     float ct = draw_room_banner(left + 16, W - left - 32);
     if (!side_open) { // la teoria accanto prende tutta la larghezza: la colonna di sinistra non c'è
-        ui::text(std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi"), x, top + 28, 30,
+        ui::text(std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : room.exercises.size() == 1 ? " esercizio" : " esercizi"), x, top + 28, 30,
                  room.boss ? col::purple : col::gold, true);
         float y = top + 70;
         // Sotto l'elenco: cronometro (fino a 116, quello della prova finale), conferma (78), le tre uscite (152) e lo spazio sopra Menu e Abbandona (126)

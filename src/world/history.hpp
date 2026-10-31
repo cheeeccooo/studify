@@ -51,6 +51,7 @@ struct RunRecord {
     int lap = 0;
     bool quick = false;
     bool exam = false;               // la sfida al Demiurgo o all'Enigmista
+    bool sessions = false;           // non è una run: le sessioni di studio del world, seed 0
     double grade = -1;               // il voto della sfida
     double score = 0;                // incassato o perso
     double study_seconds = 0;

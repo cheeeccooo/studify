@@ -25,7 +25,7 @@ double weighted_minutes(const std::string& log_path, const std::string& world, d
     std::string line;
     while (std::getline(in, line)) {
         // Lettura veloce: si analizzano solo le righe di studio
-        bool cleared = line.find("\"room_cleared\"") != std::string::npos;
+        bool cleared = line.find("\"room_cleared\"") != std::string::npos || line.find("\"study_session\"") != std::string::npos;
         if (!cleared && line.find("\"placement_test\"") == std::string::npos && line.find("\"room_interrupted\"") == std::string::npos) continue;
         try {
             auto j = nlohmann::json::parse(line);
@@ -57,7 +57,7 @@ double world_studied_seconds(const std::string& log_path, const std::string& wor
     std::ifstream in(log_path);
     std::string line;
     while (std::getline(in, line)) {
-        bool cleared = line.find("\"room_cleared\"") != std::string::npos;
+        bool cleared = line.find("\"room_cleared\"") != std::string::npos || line.find("\"study_session\"") != std::string::npos;
         if (!cleared && line.find("\"placement_test\"") == std::string::npos && line.find("\"room_interrupted\"") == std::string::npos) continue;
         try {
             auto j = nlohmann::json::parse(line);

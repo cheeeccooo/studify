@@ -2067,6 +2067,117 @@ static void test_exercise_types() {
     fs::remove_all(dir);
 }
 
+// Le sessioni di studio: fuori dalle run, score con la distrazione, si salvano e si eliminano come le stanze
+static void test_study_sessions() {
+    namespace fs = std::filesystem;
+    Fixture f;
+    f.world.pages.resize(10);
+    add_exercises(f.world);
+    add_capabilities(f.world);
+    for (auto& e : f.world.exercises) e.core = e.id == "e0" || e.id == "e1", e.requires_ = {"t1"};
+    f.world.exercises[1].kind = "esercizio";
+    fs::path root = temp_path("studify-test-sessions");
+    fs::remove_all(root);
+    fs::create_directories(root);
+    f.world.dir = (root / "w").string();
+    fs::create_directories(f.world.dir);
+    std::string log = (root / "log.jsonl").string();
+    f.g.log = [&](const std::string& type, const nlohmann::json& data) { append_log(log, f.t, type, data); };
+    f.g.card = [&](const RoomCard& c) { save_card(f.world.dir, kHistoryRooms, c); };
+    f.progress.rooms_cleared = 0;
+
+    // Teoria: si legge solo quello che si segna; t1 ha le pagine 0-4 (5 minuti l'una, velocità 1)
+    CHECK(start_theory_session(f.g, 1, f.t, "t1", false));
+    CHECK(f.g.run.session && f.g.run.room.pages.size() == 5);
+    double hearts = f.g.run.hearts;
+    f.tick(1200); // 20 minuti: la stima delle 2 pagine segnate è 10, il tetto 20
+    toggle_session_page(f.g.run, 0);
+    toggle_session_page(f.g.run, 3);
+    toggle_session_page(f.g.run, 1);
+    toggle_session_page(f.g.run, 1); // tolta
+    finish_theory_session(f.g, f.t);
+    CHECK(f.g.run.phase == Phase::SessionEnd && f.g.run.hearts == hearts);
+    CHECK(near(session_score(f.g.run, 0), 20));
+    CHECK(near(session_score(f.g.run, 3), 14)); // un pallino e mezzo: -30%
+    CHECK(near(session_score(f.g.run, 10), 0));
+    close_session(f.g, f.t, 3);
+    CHECK(f.g.run.phase == Phase::Completed);
+    CHECK(near(f.profile.score, 14) && near(f.profile.total_study_seconds, 1200));
+    CHECK(f.profile.tokens == 0 && f.g.run.coins == 0);
+    CHECK(page_read(f.world, f.progress, 0) && page_read(f.world, f.progress, 3) && !page_read(f.world, f.progress, 1));
+    // La velocità conta per intero, qualunque sia la distrazione: 20 minuti su 10 stimati
+    CHECK(f.progress.theory_samples.size() == 1 && near(f.progress.theory_samples[0].weight, 1) && near(f.progress.theory_samples[0].ratio, 2));
+    CHECK(next_theory_page(f.world, f.progress) == 1); // le run riprendono dalla prima non letta, e saltano le altre
+    CHECK(world_studied_seconds(log, f.world.dir) > 1199);
+
+    // Esercitati: il set essenziale, anche senza i prerequisiti; autocorrezione e poi distrazione
+    std::string next = next_session_exercise(f.world, f.progress, "t1", false, f.t);
+    CHECK(next == "e0" || next == "e1");
+    CHECK(available_exercises(f.world, f.progress).empty()); // nelle run non sarebbe ancora sbloccato
+    CHECK(start_exercise_session(f.g, 2, f.t, "t1", next, false));
+    f.tick(300);
+    RoomResult res = clear_room(f.g, f.t);
+    CHECK(res.needs_correction && f.g.run.phase == Phase::Correction);
+    f.tick(120);
+    submit_correction(f.g, f.t, {true});
+    CHECK(f.g.run.phase == Phase::SessionEnd && f.progress.exercises[next]);
+    close_session(f.g, f.t, 0);
+    CHECK(f.progress.ex_rooms == 1 && !near(f.progress.ex_speed, 1));
+    CHECK(near(f.profile.score, 14 + 5) && f.g.run.coins == 0 && f.g.run.tokens_earned == 0);
+
+    // Il set finito: si ripassa con i non essenziali, e le barre non cambiano
+    std::string other = next == "e0" ? "e1" : "e0";
+    f.progress.exercises[other] = true;
+    CHECK(next_session_exercise(f.world, f.progress, "t1", false, f.t).empty());
+    std::string review = next_session_exercise(f.world, f.progress, "t1", true, f.t);
+    CHECK(!review.empty() && !f.world.exercise(review)->core);
+    f.progress.exercises.erase(other);
+
+    // Ripassa teoria: tutte le pagine, non conta per la velocità di lettura
+    for (int i = 0; i < 5; ++i) f.progress.pages_read.insert(page_key(f.world.pages[size_t(i)]));
+    double speed = theory_speed(f.progress);
+    CHECK(start_theory_session(f.g, 3, f.t, "t1", true) && f.g.run.room.pages.size() == 5);
+    f.tick(60);
+    toggle_session_page(f.g.run, 0);
+    finish_theory_session(f.g, f.t);
+    close_session(f.g, f.t, 0);
+    CHECK(near(theory_speed(f.progress), speed));
+    for (int i = 1; i < 5; ++i) f.progress.pages_read.erase(page_key(f.world.pages[size_t(i)]));
+    WorldProgress played = f.progress;
+
+    // Senza niente di segnato non resta niente
+    size_t cards = load_cards(f.world.dir).size();
+    double score = f.profile.score;
+    start_theory_session(f.g, 4, f.t, "t1", false);
+    finish_theory_session(f.g, f.t);
+    CHECK(f.g.run.phase == Phase::Completed && load_cards(f.world.dir).size() == cards && near(f.profile.score, score));
+
+    // Rifare il registro dà lo stesso progresso
+    WorldProgress again = f.progress;
+    replay_from_disk(f.world, again);
+    CHECK(again.ex_rooms == 1 && near(again.ex_speed, f.progress.ex_speed) && again.pages_read.count(page_key(f.world.pages[0])));
+
+    // Nel log stanno tutte sotto la voce delle sessioni, e si eliminano e recuperano come le stanze
+    auto runs = load_run_records(log, f.world.dir);
+    CHECK(runs.size() == 1 && runs[0].sessions && runs[0].rooms.size() == 3);
+    std::string first = runs[0].rooms[0].id;
+    trash_rooms(log, f.world, f.progress, f.profile, 0, {first}, f.t);
+    CHECK(near(f.profile.score, score - 14) && !f.progress.pages_read.count(page_key(f.world.pages[3])));
+    runs = load_run_records(log, f.world.dir);
+    CHECK(runs[0].rooms[0].deleted && !runs[0].deleted);
+    restore_room(log, f.world, f.progress, f.profile, 0, first);
+    CHECK(near(f.profile.score, score) && f.progress.pages_read.count(page_key(f.world.pages[3])));
+
+    // Salvata e ripresa
+    CHECK(start_theory_session(f.g, 5, f.t, "t2", false));
+    toggle_session_page(f.g.run, f.g.run.room.pages[0]);
+    std::string file = (root / "run.json").string();
+    save_run(file, f.g.run);
+    auto loaded = load_run(file);
+    CHECK(loaded && loaded->session && loaded->session_topic == "t2" && loaded->room.pages_read.size() == 1 && loaded->room.pages.size() == 5);
+    fs::remove_all(root);
+}
+
 // Ciò che si elimina sparisce: righe del log, cartelle vuote, conversazioni di Claude Code; e le run si rileggono dal log
 static void test_real_deletion() {
     namespace fs = std::filesystem;
@@ -2443,6 +2554,7 @@ int main() {
     test_run_roundtrip();
     test_history_roundtrip();
     test_real_deletion();
+    test_study_sessions();
     test_exercise_types();
     test_registry_replay_and_trash();
     test_topic_bars();

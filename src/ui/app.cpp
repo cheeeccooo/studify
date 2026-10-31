@@ -367,6 +367,34 @@ void start_new_run(int lap, bool quick, const Run* carry, int floors) {
     save_all();
 }
 
+void start_topic_session(const std::string& topic, bool exercises, bool review) {
+    uint64_t seed = app->rng() % 1000000000ull;
+    double now = now_s();
+    bool ok = false;
+    if (exercises) {
+        std::string next = next_session_exercise(app->world, app->progress, topic, review, now);
+        ok = !next.empty() && start_exercise_session(app->game, seed, now, topic, next, review);
+    } else {
+        ok = start_theory_session(app->game, seed, now, topic, review);
+    }
+    if (!ok) {
+        show_toast("Non c'è niente da fare su questo argomento");
+        return;
+    }
+    app->has_run = true;
+    app->topic_panel.clear();
+    app->room_view_key.clear();
+    go(Screen::Run);
+    save_all();
+}
+
+void end_topic_session() {
+    app->topic_panel = app->game.run.session_topic; // si torna all'argomento, per continuare
+    app->history.dirty = true;
+    close_run();
+    refresh_inflation();
+}
+
 void close_run() {
     if (app->sandbox) {
         sandbox_end();
@@ -728,7 +756,7 @@ static void load_state(double now) {
     app->game.log = [](const std::string& type, const nlohmann::json& data) {
         if (app->sandbox) return;
         nlohmann::json row = data.is_object() ? data : nlohmann::json::object();
-        row["run"] = app->game.run.seed;
+        if (!app->game.run.session) row["run"] = app->game.run.seed; // una sessione di studio non è una run
         append_log(app->log_path, now_s(), type, row);
     };
     app->game.card = [](const RoomCard& c) { save_room_card(c); };

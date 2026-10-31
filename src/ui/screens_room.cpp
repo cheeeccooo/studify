@@ -14,14 +14,17 @@ namespace fs = std::filesystem;
 
 namespace sapp {
 
-struct Segment {
-    std::string source;
-    int first = 0, last = 0; // pagine fisiche del PDF (1 = prima)
-};
-
 // Le pagine della stanza raggruppate per file (di solito uno solo).
 std::vector<Segment> room_segments(const Room& room) {
     std::vector<Segment> out;
+    if (!room.pages.empty()) { // una sessione: pagine scelte, un segmento per ogni tratto di fila
+        for (int i : room.pages) {
+            const Page& p = app->world.pages[size_t(i)];
+            if (out.empty() || out.back().source != p.source || p.page != out.back().last + 1) out.push_back({p.source, p.page, p.page});
+            else out.back().last = p.page;
+        }
+        return out;
+    }
     for (int i = room.from_page; i < room.to_page && i < int(app->world.pages.size()); ++i) {
         const Page& p = app->world.pages[size_t(i)];
         if (out.empty() || out.back().source != p.source) out.push_back({p.source, p.page, p.page});
@@ -39,6 +42,7 @@ bool room_has_reader(const Room& room) {
 
 std::string room_title(const Room& room) {
     if (app->game.run.final_boss) return app->game.run.final_enigmista ? "L'ENIGMISTA" : "IL DEMIURGO";
+    if (app->game.run.session) return app->game.run.session_review ? "RIPASSO" : "ESERCIZIO";
     if (room.exam) return "L'ENIGMISTA"; // simulazione d'esame: per forza a tempo
     if (room.boss) return room.kind == RoomKind::Lives ? "BOSS · A VITE" : "BOSS · A TEMPO";
     std::string big = room.size == RoomSize::Big ? " · GRANDE" : "";
@@ -103,7 +107,7 @@ float draw_room_banner(float x, float w, const std::string& title_in) {
     if (room.hardcore) draw_hardcore_badge(bx + 56 + m.x + 56, y + 14);
     // Quanto conta la stanza per le velocità: accanto al cartellino, dove c'è posto (o in alto, dopo i coins)
     const Run& rr = app->game.run;
-    if ((rr.phase == Phase::Room || rr.phase == Phase::Correction) && !rr.final_boss) {
+    if ((rr.phase == Phase::Room || rr.phase == Phase::Correction) && !rr.final_boss && !rr.session) {
         float need = kRateSwitchW + 24;
         if (bx - x >= need) room_rate_switch(x + 4, y);
         else if (x + w - (bx + bw) >= need) room_rate_switch(x + w - kRateSwitchW - 4, y);
@@ -131,7 +135,7 @@ float draw_room_clock(float x, float y, float w, double now, float size) {
         ui::text("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), x, y, 17, col::red, true);
         ui::text("prossimo mezzo cuore tra " + ui::fmt_left(room.hidden_seconds * (room.halves_lost + 1) - el), x, y + 22, 16, col::red);
     } else {
-        ui::text("Tempo da battere: ???", x, y, 17, col::dim);
+        if (!app->game.run.session) ui::text("Tempo da battere: ???", x, y, 17, col::dim); // fuori dalle run non c'è
     }
     return y + 46 - y0;
 }
@@ -422,7 +426,7 @@ static void draw_pdf_exercise_room(double now) {
     float sw = 340, x = 24, top = 116, w = sw - 24;
     float ct = draw_room_banner(sw + 16, W - sw - 32);
     draw_exercise_view({sw + 16, ct, W - sw - 32, H - ct - 16}, app->ex_pdf, c);
-    std::string head = std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : " esercizi");
+    std::string head = std::to_string(room.exercises.size()) + (room.boss ? " quesiti d'esame" : room.exercises.size() == 1 ? " esercizio" : " esercizi");
     ui::text(head, x, top + 28, 32, room.boss ? col::purple : col::gold, true);
     float y = top + 72;
     y += draw_exercise_list(x, y, w, H - y - 420, false, c) + 10;
@@ -539,7 +543,9 @@ static void draw_pdf_correction(double now) {
 
 void draw_room(double now) {
     const Run& r = app->game.run;
-    if (r.room.kind == RoomKind::Theory) {
+    if (r.session && r.room.kind == RoomKind::Theory) {
+        draw_session_reading(now);
+    } else if (r.room.kind == RoomKind::Theory) {
         if (!draw_room_reader(now)) draw_theory_paper(now);
     } else if (r.final_boss) {
         draw_final_room(now);

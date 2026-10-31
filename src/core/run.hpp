@@ -32,7 +32,7 @@ constexpr double kMinutesPerToken = 20;      // un token (10 minuti di break) og
 // I valori sono salvati su disco: aggiungere solo in fondo.
 enum class NodeType { Enemy, Break, Boss, Shop, Treasure, Event, Gamble, Devil };
 enum class RoomSize { Normal, Big };
-enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoint, Correction };
+enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoint, Correction, SessionEnd };
 // Il tipo si scopre entrando: i nodi nemico non lo dicono (§4.3)
 enum class RoomKind { Theory, Exercises, Lives }; // Lives: esercizi a vite (senza tempo, ogni errore costa cuori)
 enum class BreakKind { Token, Megatoken, Meal };
@@ -65,6 +65,8 @@ struct Room {
     bool boss = false;
     int from_page = 0;  // teoria: indici nel world, [from, to)
     int to_page = 0;
+    std::vector<int> pages;      // sessione di studio: le pagine da leggere, indici nel world (e from/to le contengono)
+    std::vector<int> pages_read; // quelle segnate come lette
     std::vector<std::string> exercises; // esercizi e quesiti: id nel world, nell'ordine del PDF
     RoomSize size = RoomSize::Normal;
     double est_minutes = 0;
@@ -148,6 +150,10 @@ struct Run {
     double mini_crash = 0;   // aereo: moltiplicatore a cui vola via; roulette: camera del proiettile (1-6)
     double mini_start = 0;   // aereo: decollo (orario assoluto)
     bool final_boss = false;           // run speciale: la sfida al Demiurgo o all'Enigmista
+    bool session = false;              // non è una run: una sessione di studio su un argomento, una stanza sola
+    std::string session_topic;
+    bool session_review = false;       // ripasso: non conta per la velocità di lettura e non cambia le barre
+    RoomCard session_card;             // finita la stanza, in attesa della distrazione
     std::string final_dir;
     int final_target = 18;
     bool final_enigmista = false;
@@ -262,6 +268,20 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick = false, 
 void resume_checkpoint(Game& g, double now); // partita rapida: riparte dal checkpoint
 // Sfida al boss finale: una run di una sola stanza, la prova generata. Vincere vale il platino.
 void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb);
+// Le sessioni di studio su un argomento (DESIGN.md §3.6), fuori dalle run: niente cuori, token, coins o drop. Ignorano i
+// prerequisiti. Finita la stanza si chiede la distrazione, poi lo score: i minuti reali, al più il doppio della stima, per
+// il 100% a 0 pallini e il 10% in meno ogni mezzo pallino
+inline constexpr int kDistractionHalves = 10;
+inline constexpr double kSessionTimeCap = 2.0;
+// Le pagine: quelle da leggere, o tutte se è un ripasso. Ritorna false se non ce ne sono
+bool start_theory_session(Game& g, uint64_t seed, double now, const std::string& topic, bool review);
+// Il prossimo esercizio: il set essenziale; per il ripasso i non essenziali, poi i generati. Vuoto: non ce ne sono
+std::string next_session_exercise(const World& w, const WorldProgress& p, const std::string& topic, bool review, double now);
+bool start_exercise_session(Game& g, uint64_t seed, double now, const std::string& topic, const std::string& exercise, bool review);
+void toggle_session_page(Run& r, int page);
+void finish_theory_session(Game& g, double now); // la lettura è finita: si passa alla distrazione (senza pagine lette, si chiude e basta)
+double session_score(const Run& r, int distraction);
+void close_session(Game& g, double now, int distraction);
 std::vector<Event> update(Game& g, double now);
 
 // Sceglie un nodo raggiungibile. Una stanza nemico o un boss si aprono subito; shop, tesoro e break room

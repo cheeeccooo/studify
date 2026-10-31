@@ -145,6 +145,7 @@ add_executable(studify
     src/ui/screens_runs.cpp
     src/ui/screens_progress.cpp
     src/ui/screens_stats.cpp
+    src/ui/screens_session.cpp
     src/ui/screens_knowledge.cpp
     src/ui/screens_history.cpp
     src/ui/screens_chat.cpp

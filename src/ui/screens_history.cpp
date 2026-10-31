@@ -155,7 +155,8 @@ void load_rooms(std::vector<HistoryItem>& out, const char* kind) {
         if (d.value("kind", std::string()) == kCardTheory) {
             std::string review = d.value("review_topic", std::string());
             it.title = when(e.t);
-            it.subtitle = std::string(review.empty() ? "Teoria" : "Ripasso") + ", pagine " + std::to_string(d.value("from_page", 0) + 1) + "-" +
+            bool session = d.value("id", std::string()).rfind("sessione_", 0) == 0;
+            it.subtitle = std::string(session ? "Sessione, teoria" : review.empty() ? "Teoria" : "Ripasso") + ", pagine " + std::to_string(d.value("from_page", 0) + 1) + "-" +
                           std::to_string(d.value("to_page", 0)) + ", " + minutes(d.value("seconds", 0.0));
             it.status = "LETTA";
             it.status_color = col::green;
@@ -170,8 +171,9 @@ void load_rooms(std::vector<HistoryItem>& out, const char* kind) {
         } else {
             it.title = when(e.t);
             std::string what = d.contains("grade") ? "l'Enigmista, piano " : d.value("boss", false) ? "boss del piano " : "piano ";
-            it.subtitle = std::to_string(n) + (d.value("boss", false) ? " quesiti d'esame, " : " esercizi, ") + minutes(d.value("seconds", 0.0)) +
-                          ", " + what + std::to_string(d.value("floor", 1)) + (d.value("lives", false) ? ", a vite" : "");
+            bool session = d.value("id", std::string()).rfind("sessione_", 0) == 0;
+            it.subtitle = std::to_string(n) + (d.value("boss", false) ? " quesiti d'esame, " : n == 1 ? " esercizio, " : " esercizi, ") + minutes(d.value("seconds", 0.0)) +
+                          ", " + (session ? std::string("sessione di studio") : what + std::to_string(d.value("floor", 1))) + (d.value("lives", false) ? ", a vite" : "");
             it.status = std::to_string(right) + "/" + std::to_string(n);
             it.status_color = right == n ? col::green : right * 2 >= n ? col::orange : col::red;
             if (d.contains("grade")) { // l'Enigmista: il voto

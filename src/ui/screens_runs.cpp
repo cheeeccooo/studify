@@ -45,7 +45,7 @@ void refresh_records(const std::string& dir, double now) {
     if (auto parked = load_run(parked_run_path(dir))) s.parked = parked->seed;
 }
 
-bool run_live(const RunRecord& r) { return (app->has_run && !app->sandbox && app->game.run.seed == r.seed && run_active()) || rs().parked == r.seed; }
+bool run_live(const RunRecord& r) { return !r.sessions && ((app->has_run && !app->sandbox && app->game.run.seed == r.seed && run_active()) || rs().parked == r.seed); }
 
 // Dopo ogni modifica: il tasso di cambio e il disco
 void changed() {
@@ -57,6 +57,11 @@ void changed() {
 }
 
 void state_of(const RunRecord& r, std::string& label, Color& c) {
+    if (r.sessions) {
+        label = "FUORI DALLE RUN";
+        c = col::blue;
+        return;
+    }
     switch (r.state) {
     case RunState::Completed:
         label = r.exam ? "VOTO " + ui::fmt_num(r.grade, 0) : "COMPLETATA";
@@ -89,7 +94,7 @@ int live_rooms(const RunRecord& r) {
 }
 
 std::string run_summary(const RunRecord& r) {
-    std::string kind = r.exam ? "Sfida" : r.quick ? "Partita rapida" : r.lap > 0 ? "Victory lap " + std::to_string(r.lap) : "Run";
+    std::string kind = r.sessions ? "Sessioni di studio" : r.exam ? "Sfida" : r.quick ? "Partita rapida" : r.lap > 0 ? "Victory lap " + std::to_string(r.lap) : "Run";
     int n = live_rooms(r);
     return kind + "  ·  " + std::to_string(n) + (n == 1 ? " stanza" : " stanze") + "  ·  " + ui::fmt_time(r.study_seconds);
 }
@@ -151,7 +156,8 @@ void draw_run_detail(Rectangle r, const RunRecord& run, double now) {
     ui::text_right(label, x + w, y + 2, 20, c, true);
     y += 34;
     std::string line = "Seed " + std::to_string(run.seed) + "  ·  studio " + ui::fmt_time(run.study_seconds);
-    if (run.state == RunState::Completed && !run.exam) line += "  ·  score incassato " + ui::fmt_num(run.score, 0);
+    if (run.sessions) line = "Studio " + ui::fmt_time(run.study_seconds);
+    else if (run.state == RunState::Completed && !run.exam) line += "  ·  score incassato " + ui::fmt_num(run.score, 0);
     if (run.state == RunState::Lost || run.state == RunState::Abandoned) line += "  ·  score perso " + ui::fmt_num(run.score, 0);
     ui::text(line, x, y, 16, col::dim);
     y += 24;
@@ -201,7 +207,7 @@ void draw_run_detail(Rectangle r, const RunRecord& run, double now) {
         show_toast("Nel cestino, con tutto ciò che ne è conseguito", 4);
         return;
     }
-    if (confirm_btn({x + w - 240, fy, 240, 44}, "runs:run", "ELIMINA LA RUN", "SICURO?", true, col::panel_hi, now, 16)) {
+    if (!run.sessions && confirm_btn({x + w - 240, fy, 240, 44}, "runs:run", "ELIMINA LA RUN", "SICURO?", true, col::panel_hi, now, 16)) {
         trash_run(app->log_path, app->world, app->progress, app->profile, run.seed, now);
         changed();
         show_toast("Run nel cestino, con tutto ciò che ne è conseguito", 4);
@@ -264,7 +270,7 @@ void draw_trash(Rectangle r, double now) {
         if (with_rooms.empty()) ui::text("Nessuna stanza eliminata.", x, y, 17, col::dim);
         bool done = false;
         for (const RunRecord* run : with_rooms) {
-            ui::text("Run del " + when(run->started), x, y, 18, col::gold, true);
+            ui::text(run->sessions ? std::string("Sessioni di studio") : "Run del " + when(run->started), x, y, 18, col::gold, true);
             y += 30;
             for (const auto& room : run->rooms) {
                 if (!room.deleted) continue;

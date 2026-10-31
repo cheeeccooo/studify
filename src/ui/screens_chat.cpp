@@ -145,6 +145,7 @@ std::string situation() {
     case Screen::Run: break;
     }
     if (!app->has_run) return "Nella run.";
+    if (r.session) return "Sta facendo una sessione di studio, fuori dalle run, su un argomento.";
     if (r.final_boss) return "Sta affrontando la prova finale.";
     if (r.phase == Phase::Correction) return "Sta correggendo gli esercizi della stanza appena finita, " + floor() + ".";
     if (r.phase == Phase::Break) return "In pausa tra una stanza e l'altra.";

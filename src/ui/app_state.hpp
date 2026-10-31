@@ -31,6 +31,11 @@ using namespace st;
 namespace col = ui::col;
 
 enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Placement, History };
+struct Segment {
+    std::string source;
+    int first = 0, last = 0; // pagine fisiche del PDF (1 = prima)
+};
+std::vector<Segment> room_segments(const Room& room); // le pagine della stanza, per tratti di file
 enum { kTopicBarAll = 0, kTopicBarTheory = 1, kTopicBarExercises = 2 }; // quale barra mostrano gli argomenti
 enum class Overlay { None, Clear, Death }; // il riepilogo di fine stanza e la morte, sopra tutto
 
@@ -322,6 +327,8 @@ bool run_active();
 void start_new_run(int lap, bool quick = false, const Run* carry = nullptr, int floors = 2);
 bool is_quick_dir(const std::string& dir);
 void close_run();
+void start_topic_session(const std::string& topic, bool exercises, bool review); // una sessione di studio su un argomento
+void end_topic_session();                    // la sessione è finita: si torna al suo argomento
 void remember_run_start();                   // com'è tutto adesso: se la run si scarta, si torna qui
 void discard_run();                          // modalità debug: la run sparisce come se non fosse partita
 std::string parked_run_path(const std::string& world_dir);
@@ -410,6 +417,8 @@ float draw_world_picker(float x, float y, float W);
 void draw_debug_runs(double now);   // screens_runs.cpp
 void draw_debug_progress(double now); // screens_progress.cpp
 void draw_stats(double now);        // screens_stats.cpp
+void draw_session_reading(double now); // screens_session.cpp
+void draw_session_end(double now);
 void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta); // screens_rates.cpp
 void draw_sandbox_banner(double now);
 void sandbox_end();                   // fine del test: tornano profilo, progresso e run veri

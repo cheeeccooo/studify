@@ -1,5 +1,7 @@
 #include "save/save.hpp"
 
+#include "world/registry.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -264,7 +266,7 @@ std::vector<std::vector<Node>> floors_from_json(const json& floors) {
 json room_to_json(const Room& room) {
     return {
         {"kind", int(room.kind)}, {"boss", room.boss}, {"exercises", room.exercises},
-        {"from_page", room.from_page}, {"to_page", room.to_page}, {"size", int(room.size)},
+        {"from_page", room.from_page}, {"to_page", room.to_page}, {"pages", room.pages}, {"pages_read", room.pages_read}, {"size", int(room.size)},
         {"est_minutes", room.est_minutes}, {"hidden_seconds", room.hidden_seconds},
         {"calibration", room.calibration}, {"clock", timer_to_json(room.clock)},
         {"halves_lost", room.halves_lost}, {"revealed", room.revealed}, {"exam", room.exam}, {"damage", room.damage},
@@ -280,6 +282,8 @@ Room room_from_json(const json& room) {
     r.boss = room.value("boss", false);
     r.exercises = room.value("exercises", std::vector<std::string>{});
     r.from_page = room.value("from_page", 0);
+    r.pages = room.value("pages", std::vector<int>{});
+    r.pages_read = room.value("pages_read", std::vector<int>{});
     r.to_page = room.value("to_page", 0);
     r.size = RoomSize(room.value("size", 0));
     r.est_minutes = room.value("est_minutes", 0.0);
@@ -350,6 +354,10 @@ void save_run(const std::string& path, const Run& r) {
         {"blood_need", r.blood_need},
         {"mini", int(r.mini)}, {"mini_bet", r.mini_bet}, {"mini_lane", r.mini_lane}, {"mini_crash", r.mini_crash},
         {"mini_start", r.mini_start},
+        {"session", r.session},
+        {"session_topic", r.session_topic},
+        {"session_review", r.session_review},
+        {"session_card", card_to_json(r.session_card)},
         {"final_boss", r.final_boss},
         {"final_dir", r.final_dir},
         {"final_target", r.final_target},
@@ -436,6 +444,10 @@ std::optional<Run> load_run(const std::string& path) {
     r.mini_lane = j.value("mini_lane", 0);
     r.mini_crash = j.value("mini_crash", 0.0);
     r.mini_start = j.value("mini_start", 0.0);
+    r.session = j.value("session", false);
+    r.session_topic = j.value("session_topic", std::string());
+    r.session_review = j.value("session_review", false);
+    if (j.contains("session_card")) card_from_json(j["session_card"], r.session_card);
     r.final_boss = j.value("final_boss", false);
     r.final_dir = j.value("final_dir", "");
     r.final_target = j.value("final_target", 18);

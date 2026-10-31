@@ -158,6 +158,18 @@ void apply_demo(const std::string& d, double now) {
         std::string error;
         if (!delete_world(app->root + "/worlds/" + d.substr(12), &error)) std::fprintf(stderr, "%s\n", error.c_str());
         app->screen = Screen::Worlds;
+    } else if (d.rfind("session:", 0) == 0) { // session:<world>:<argomento>:teoria|ripasso|esercizi|fine (solo su una copia)
+        std::string rest = d.substr(8), world = rest.substr(0, rest.find(':')), tail = rest.substr(rest.find(':') + 1);
+        std::string topic = tail.substr(0, tail.find(':')), what = tail.substr(tail.find(':') + 1);
+        open_world(app->root + "/worlds/" + world);
+        app->detail_dir = app->world.dir;
+        start_topic_session(topic, what == "esercizi", what == "ripasso");
+        if (what == "fine" && app->has_run && app->game.run.session) {
+            Run& r = app->game.run;
+            r.room.clock.accumulated += 600;
+            for (size_t i = 0; i < r.room.pages.size() && i < 2; ++i) toggle_session_page(r, r.room.pages[i]);
+            finish_theory_session(app->game, now);
+        }
     } else if (d.rfind("stats:", 0) == 0) { // stats:<world>: le statistiche del world
         open_world(app->root + "/worlds/" + d.substr(6));
         refresh_inflation();

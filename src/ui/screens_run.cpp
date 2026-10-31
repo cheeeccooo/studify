@@ -52,8 +52,15 @@ static void draw_hud(double now) {
     const Run& r = app->game.run;
     float W = app_width();
     ui::panel({16, 12, W - 32, 92});
+    if (r.session) { // fuori dalle run: solo il cronometro totale
+        double studying = std::floor(r.in_room ? room_elapsed(r, now) : 0) + std::floor(correction_study_elapsed(r, now));
+        ui::text(r.session_review ? "RIPASSO" : "SESSIONE DI STUDIO", 40, 36, 24, col::gold, true);
+        ui::text_right("TOTALE", W - 40, 22, 16, col::dim, true);
+        ui::clock_right(ui::fmt_time(std::floor(app->profile.total_study_seconds) + studying), W - 40, 40, 34, col::text);
+        return;
+    }
     // La sfida al Demiurgo non è una run: niente cuori, coins, chiavi e bombe; solo score, token e megatoken
-    bool exam = r.final_boss;
+    bool exam = r.final_boss || r.session;
     float shake = now < app->hurt_until ? std::sin(float(now) * 80) * 4 : 0;
     if (!exam) ui::hearts_row(36 + shake, 28, 34, r.hearts, r.max_hearts);
     if (r.deaths && !exam) ui::text("Morti: " + std::to_string(r.deaths), 38, 70, 18, col::dim);
@@ -106,6 +113,7 @@ static void draw_hud(double now) {
 // Uscita di emergenza e megatoken: due tasti affiancati, o uno sotto l'altro larghi w se x >= 0.
 void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, float w) {
     Run& r = app->game.run;
+    if (r.session) return; // fuori dalle run niente uscite né megatoken
     float W = app_width();
     bool stacked = x >= 0;
     Rectangle a = stacked ? Rectangle{x, y, w, 44} : Rectangle{W / 2 - 330, y, 320, 48};
@@ -208,6 +216,12 @@ void finish_correction(double now, const std::vector<bool>& ok, const std::vecto
     record_room_history(now, ok, extra);
     std::vector<Event> events;
     app->last_clear = submit_correction(app->game, now, ok, &events, credit);
+    if (app->game.run.session) { // niente riepilogo: si passa alla distrazione
+        announce_review(app->last_clear);
+        app->room_view.path.clear();
+        save_all();
+        return;
+    }
     announce_review(app->last_clear);
     handle_events(events);
     if (app->overlay != Overlay::Death) {
@@ -349,6 +363,7 @@ void draw_run(double now) {
     case Phase::Lost: draw_run_end(top); break;
     case Phase::Checkpoint: draw_checkpoint(top); break;
     case Phase::Correction: draw_correction(now); break;
+    case Phase::SessionEnd: draw_session_end(now); break;
     }
 
     // Appena avviata, prima della prima stanza: si esce senza perdere niente, come se non fosse partita
@@ -362,6 +377,18 @@ void draw_run(double now) {
         }
         if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), lb))
             ui::tooltip("Nessuna stanza ancora: uscire non conta come run persa", lb.x, lb.y - 40, col::text, 15);
+    } else if (run_active() && r.session) {
+        // Una sessione lasciata a metà non conta niente; dalla distrazione in poi è già studio
+        bool confirming = now < app->confirm_until;
+        if (r.phase != Phase::SessionEnd && btn({24, H - 64, confirming ? 300.f : 220.f, 44}, confirming ? "SICURO? NON SALVA NIENTE" : "Esci senza salvare", true,
+                                                confirming ? col::red : col::panel_hi, 18)) {
+            if (confirming) {
+                app->pending_record = nullptr;
+                end_topic_session();
+                return;
+            }
+            app->confirm_until = now + 3;
+        }
     } else if (run_active() && r.phase != Phase::Checkpoint) {
         bool confirming = now < app->confirm_until;
         // In modalità debug la run si scarta: non conta come persa e non resta niente (nei test c'è già la copia)

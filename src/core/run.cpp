@@ -681,6 +681,130 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Ru
     g.log("run_started", {{"seed", seed}, {"lap", lap}, {"world", g.world->dir}, {"quick", quick}});
 }
 
+namespace {
+
+Run session_run(Game& g, uint64_t seed, double now, const std::string& topic, bool review) {
+    Run r;
+    r.seed = seed;
+    r.world_dir = g.world->dir;
+    r.started_at = now;
+    r.session = true;
+    r.session_topic = topic;
+    r.session_review = review;
+    r.rooms_generated = 1;
+    r.floors = {{Node{NodeType::Enemy, RoomSize::Normal, 0, 0.5f, {}, 0}}};
+    r.node = 0;
+    r.node_done = false;
+    r.in_room = true;
+    r.phase = Phase::Room;
+    return r;
+}
+
+} // namespace
+
+bool start_theory_session(Game& g, uint64_t seed, double now, const std::string& topic, bool review) {
+    const World& w = *g.world;
+    Run r = session_run(g, seed, now, topic, review);
+    Room room;
+    room.kind = RoomKind::Theory;
+    room.rate_weight = review ? kRateNone : kRateFull;
+    for (int i = 0; i < int(w.pages.size()); ++i)
+        if (w.pages[size_t(i)].topic == topic && (review || !page_read(w, *g.progress, i))) room.pages.push_back(i);
+    if (room.pages.empty()) return false;
+    room.from_page = room.pages.front();
+    room.to_page = room.pages.back() + 1;
+    for (int i : room.pages) room.est_minutes += adjusted_minutes(w, *g.progress, i, i + 1);
+    room.clock.start(now);
+    r.room = room;
+    g.run = r;
+    return true;
+}
+
+std::string next_session_exercise(const World& w, const WorldProgress& p, const std::string& topic, bool review, double now) {
+    // In ordine: per il ripasso prima i non essenziali, poi i generati, poi quelli già giusti; altrimenti il set essenziale
+    const Exercise* best = nullptr;
+    double best_key = -1e18;
+    for (const auto& e : w.exercises) {
+        if (exercise_topic(w, e) != topic) continue;
+        if (review ? e.core : !e.core || e.generated) continue;
+        auto it = p.exercises.find(e.id);
+        bool right = it != p.exercises.end() && it->second;
+        if (!review && right) continue;
+        double key = (right ? -1000 : 0) + (e.generated ? -100 : 0) + exercise_priority(w, p, e, now);
+        if (!best || key > best_key) best = &e, best_key = key;
+    }
+    return best ? best->id : std::string();
+}
+
+bool start_exercise_session(Game& g, uint64_t seed, double now, const std::string& topic, const std::string& exercise, bool review) {
+    const Exercise* e = g.world->exercise(exercise);
+    if (!e) return false;
+    Run r = session_run(g, seed, now, topic, review);
+    Room room;
+    room.kind = RoomKind::Exercises;
+    room.rate_weight = kRateFull;
+    room.exercises = {exercise};
+    room.est_minutes = e->est_minutes * g.progress->ex_speed;
+    room.clock.start(now);
+    r.room = room;
+    g.run = r;
+    return true;
+}
+
+void toggle_session_page(Run& r, int page) {
+    auto& read = r.room.pages_read;
+    auto it = std::find(read.begin(), read.end(), page);
+    if (it != read.end()) read.erase(it);
+    else read.push_back(page);
+}
+
+void finish_theory_session(Game& g, double now) {
+    Run& r = g.run;
+    if (!r.session || r.phase != Phase::Room) return;
+    r.room.clock.stop(now);
+    r.in_room = false;
+    if (r.room.pages_read.empty()) { // niente di letto: come se non fosse cominciata
+        r.phase = Phase::Completed;
+        return;
+    }
+    const World& w = *g.world;
+    r.room.est_minutes = 0;
+    for (int i : r.room.pages_read) r.room.est_minutes += adjusted_minutes(w, *g.progress, i, i + 1);
+    RoomCard c = theory_card_of(w, r.room.pages_read, true);
+    c.t = now;
+    c.id = "sessione_" + std::to_string(int64_t(now));
+    c.seconds = r.room.clock.elapsed(now);
+    c.weight = r.room.rate_weight;
+    c.speed_before = theory_speed(*g.progress);
+    apply_room_card(w, *g.progress, c);
+    clear_manual(*g.progress, c);
+    c.speed_after = theory_speed(*g.progress);
+    r.session_card = c;
+    r.phase = Phase::SessionEnd;
+}
+
+double session_score(const Run& r, int distraction) {
+    double minutes = std::min(r.session_card.seconds / 60.0, r.room.est_minutes * kSessionTimeCap);
+    return minutes * (1 - 0.1 * std::clamp(distraction, 0, kDistractionHalves));
+}
+
+void close_session(Game& g, double /*now*/, int distraction) {
+    Run& r = g.run;
+    if (!r.session || r.phase != Phase::SessionEnd) return;
+    RoomCard& c = r.session_card;
+    c.distraction = std::clamp(distraction, 0, kDistractionHalves);
+    c.score = session_score(r, c.distraction);
+    g.profile->score += c.score;
+    g.profile->total_study_seconds += c.seconds + c.correction_study;
+    g.profile->rooms_cleared++;
+    g.card(c);
+    g.log("study_session", {{"world", r.world_dir}, {"room", c.id}, {"kind", int(r.room.kind)}, {"topic", r.session_topic}, {"review", r.session_review},
+                            {"from_page", c.from_page}, {"to_page", c.to_page}, {"exercises", r.room.exercises}, {"correct", int(std::count_if(c.exercises.begin(), c.exercises.end(), [](const auto& x) { return x.second; }))},
+                            {"actual_seconds", c.seconds}, {"correction_seconds", c.correction_seconds}, {"correction_study_seconds", c.correction_study},
+                            {"est_minutes", r.room.est_minutes}, {"score", c.score}, {"distraction", c.distraction}});
+    r.phase = Phase::Completed;
+}
+
 void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb) {
     Run r;
     r.seed = seed;
@@ -759,6 +883,7 @@ std::vector<Event> update(Game& g, double now) {
     case Phase::Emergency:
         if (now - r.emergency_start >= kEmergencyMax) lose(g, "Non sei tornato entro 5 minuti dall'uscita di emergenza", now, &events);
         break;
+    case Phase::SessionEnd:
     case Phase::Completed:
     case Phase::Lost:
     case Phase::Checkpoint:
@@ -1094,7 +1219,7 @@ RoomResult clear_room(Game& g, double now) {
         room.correction_study = room.correction_seconds * g.progress->correction_speed * kCorrectionStudyMargin;
         res.needs_correction = true;
         res.questions = int(room.exercises.size());
-        g.log("correction_started", {{"exercises", room.exercises}, {"actual_seconds", res.actual_seconds}});
+        if (!r.session) g.log("correction_started", {{"exercises", room.exercises}, {"actual_seconds", res.actual_seconds}});
         return res;
     }
 
@@ -1109,8 +1234,10 @@ RoomResult clear_room(Game& g, double now) {
     res.card.seconds = res.actual_seconds;
     res.card.weight = room.rate_weight;
     res.card.boss = room.boss;
+    res.card.speed_before = theory_speed(*g.progress);
     apply_room_card(*g.world, *g.progress, res.card);
     clear_manual(*g.progress, res.card);
+    res.card.speed_after = theory_speed(*g.progress);
     finish_room(g, now, res);
     return res;
 }
@@ -1165,6 +1292,14 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     res.measured = (res.card.est_raw > 0 && res.actual_seconds > 0) || room.correction_seconds > 0;
     res.review = apply_room_card(*g.world, *g.progress, res.card);
     clear_manual(*g.progress, res.card);
+    if (r.session) {
+        res.card.id = "sessione_" + std::to_string(int64_t(now));
+        res.card.run = 0;
+        r.session_card = res.card;
+        r.in_room = false;
+        r.phase = Phase::SessionEnd;
+        return res;
+    }
     if (!res.review.empty()) g.log("topics_to_review", {{"topics", res.review}});
     double minutes = res.actual_seconds / 60.0;
     int n = std::max(1, res.questions);
@@ -1837,6 +1972,12 @@ bool absence(Game& g, double since, double now, std::vector<Event>* events) {
     Run& r = g.run;
     if (r.phase != Phase::Room && r.phase != Phase::Intermezzo && r.phase != Phase::Correction) return false;
     if (now - since <= kAbsenceGrace) return false;
+    if (r.session) { // fuori dalle run non si rischia niente: i tempi erano fermi
+        r.room.clock.stop(since);
+        if (r.phase == Phase::Room) r.room.clock.start(now);
+        else r.room.correction_start += now - since;
+        return false;
+    }
     g.log("absence", {{"since", since}, {"seconds", now - since}, {"streak", r.emergency_streak}});
     if (r.emergency_streak >= kEmergencyStreakLimit) {
         lose(g, "App chiusa dopo " + std::to_string(kEmergencyStreakLimit) + " uscite di emergenza di fila", since, events);
