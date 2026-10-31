@@ -266,7 +266,7 @@ static void draw_progress_panel(Rectangle left, const World& w, const Platinum& 
     Rectangle larea{left.x + 12, left.y + 10, left.width - 24, left.height - 20};
     ui::scroll_begin(larea, app->detail_scroll[0], left_h);
     float x = left.x + 24, y = left.y + 20 - app->detail_scroll[0];
-    int total = int(w.pages.size()), done = std::min(total, app->progress.next_page);
+    int total = int(w.pages.size()), done = pl.pages_done, next_page = next_theory_page(w, app->progress);
     std::string boss = quick ? "l'Enigmista" : "il Demiurgo";
     float bw = left.width - 48;
     auto line = [&](const std::string& name, int d, int t, Color c) {
@@ -288,7 +288,7 @@ static void draw_progress_panel(Rectangle left, const World& w, const Platinum& 
     y += 32;
     ui::progress_bar({x, y, bw, 13}, pp, col::purple);
     y += 22;
-    line("Lezioni", pl.pages_done, pl.pages_total, col::purple);
+    line("Lezioni", pl.plat_pages_done, pl.plat_pages_total, col::purple);
     if (pl.core_total) line("Set essenziale", pl.core_done, pl.core_total, col::purple);
     else line("Capacità allenate", pl.caps_trained, pl.caps_total, col::purple);
     y += 10;
@@ -302,10 +302,10 @@ static void draw_progress_panel(Rectangle left, const World& w, const Platinum& 
     y += 22;
     line("Esercizi", pl.exercises_done, pl.exercises_total, col::gold);
     line("Prove d'esame", pl.exams_done, pl.exams_total, col::gold);
-    if (pl.topics_total) line("Valutazioni con diamante", pl.diamonds, pl.topics_total, col::gold);
+    if (pl.topics_total) line("Diamanti", pl.diamonds, pl.topics_total, col::gold);
     y += 10;
-    if (total) {
-        const Page& next = page_at(done);
+    if (total && next_page < total) {
+        const Page& next = page_at(next_page);
         std::string where = next.source.rfind("cartaceo:", 0) == 0 ? "«" + next.source.substr(9) + "» (sul libro)"
                                                                    : fs::path(next.source).stem().string();
         ui::text(ui::ellipsize("pagine " + std::to_string(done) + " / " + std::to_string(total) + "   ·   prossima: p. " +
@@ -449,7 +449,7 @@ static void draw_floors_picker(float by, double now) {
 // salvata al checkpoint), con il motivo se non si può
 static void draw_run_actions(const std::string& dir, const World& w, bool quick, bool pending, bool this_run, bool other_run, bool session,
                              float by, double now) {
-    bool pages_left = app->progress.next_page < int(w.pages.size());
+    bool pages_left = next_theory_page(w, app->progress) < int(w.pages.size());
     bool parked = detail_files(dir, now).parked;
     if (this_run) {
         if (btn({40, by, 300, 64}, "RIPRENDI RUN", true, col::red, 26) || enter_pressed()) go(Screen::Run);

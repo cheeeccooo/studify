@@ -139,7 +139,13 @@ void draw_samples_panel(Rectangle r) {
         ui::text_right("x " + ui::fmt_num(s.ratio, 2), x + bw, y, 17, s.ratio > 1.05 ? col::orange : s.ratio < 0.95 ? col::green : col::dim, true);
         y += 26;
         ui::text("reale " + ui::fmt_time(s.minutes * 60) + "  ·  stima " + est, x, y + 6, 15, col::dim);
-        if (rate_switch(x + bw - kRateSwitchW, y, s.weight)) rates_changed();
+        double weight = s.weight;
+        if (rate_switch(x + bw - kRateSwitchW, y, weight)) {
+            std::string room = s.room;
+            set_card_weight(app->world, p, room, weight); // rifà i campioni: s non vale più
+            rates_changed();
+            break;
+        }
         y += 42;
     }
     content_h = y - y0 + 26;

@@ -120,21 +120,30 @@ Settings load_settings(const std::string& path) {
     return s;
 }
 
+static json samples_json(const std::vector<TheorySample>& samples) {
+    json a = json::array();
+    for (const auto& s : samples)
+        a.push_back({{"ratio", s.ratio}, {"minutes", s.minutes}, {"topics", s.topics}, {"weight", s.weight}, {"room", s.room}});
+    return a;
+}
+
+static std::vector<TheorySample> samples_from(const json& a) {
+    std::vector<TheorySample> out;
+    for (const auto& s : a)
+        out.push_back({s.value("ratio", 1.0), s.value("minutes", 0.0), s.value("topics", std::map<std::string, double>{}),
+                       s.value("weight", 1.0), s.value("room", std::string())});
+    return out;
+}
+
 void save_progress(const std::string& world_dir, const WorldProgress& p) {
     json mastery = json::object(), stats = json::object();
     for (const auto& [id, m] : p.mastery) mastery[id] = {{"score", m.score}, {"attempts", m.attempts}, {"last", m.last}};
     for (const auto& [id, s] : p.ex_stats) stats[id] = {{"attempts", s.attempts}, {"streak", s.streak}, {"last", s.last}};
     write_atomic((fs::path(world_dir) / "progress.json").string(),
-                 {{"next_page", p.next_page},
+                 {{"version", 2},
+                  {"pages_read", p.pages_read},
                   {"rooms_cleared", p.rooms_cleared},
-                  {"speed", p.speed},
-                  {"speed_minutes", p.speed_minutes},
-                  {"theory_samples", [&] {
-                       json a = json::array();
-                       for (const auto& s : p.theory_samples)
-                           a.push_back({{"ratio", s.ratio}, {"minutes", s.minutes}, {"topics", s.topics}, {"weight", s.weight}, {"room", s.room}});
-                       return a;
-                   }()},
+                  {"theory_samples", samples_json(p.theory_samples)},
                   {"exercises", p.exercises},
                   {"ex_speed", p.ex_speed},
                   {"ex_rooms", p.ex_rooms},
@@ -145,33 +154,37 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                                  {"corr_ratio", p.last_rate.corr_ratio}, {"corr_alpha", p.last_rate.corr_alpha}}},
                   {"demiurge_defeated", p.demiurge_defeated},
                   {"topic_marks", p.topic_marks},
-                  {"eval_badges", p.eval_badges},
+                  {"mastered", p.mastered},
                   {"exercises_asked", p.exercises_asked},
                   {"review", p.review},
                   {"mastery", mastery},
                   {"ex_stats", stats},
                   {"auto_gaps_at", p.auto_gaps_at},
-                  {"next_key", p.next_key}});
+                  {"base", {{"theory_samples", samples_json(p.base.theory_samples)},
+                            {"ex_speed", p.base.ex_speed},
+                            {"correction_speed", p.base.correction_speed},
+                            {"ex_rooms", p.base.ex_rooms},
+                            {"rooms_cleared", p.base.rooms_cleared}}},
+                  {"manual_pages", p.manual_pages},
+                  {"manual_exercises", p.manual_exercises},
+                  {"manual_untried", p.manual_untried},
+                  {"manual_demiurge", p.manual_demiurge}});
 }
 
 WorldProgress load_progress(const std::string& world_dir) {
     WorldProgress p;
     auto j = read_json((fs::path(world_dir) / "progress.json").string());
     if (!j) return p;
-    p.next_page = j->value("next_page", 0);
+    p.pages_read = j->value("pages_read", std::set<std::string>{});
+    p.legacy_next_page = j->value("next_page", 0);
     p.rooms_cleared = j->value("rooms_cleared", 0);
-    if (j->contains("speed")) p.speed = (*j)["speed"].get<std::array<double, 5>>();
-    if (j->contains("speed_minutes")) p.speed_minutes = (*j)["speed_minutes"].get<std::array<double, 5>>();
-    else // salvataggi di prima: una velocità diversa da 1 è stata misurata
-        for (size_t d = 0; d < 5; ++d) p.speed_minutes[d] = p.speed[d] != 1.0 ? 1.0 : 0.0;
-    for (const auto& s : j->value("theory_samples", json::array()))
-        p.theory_samples.push_back({s.value("ratio", 1.0), s.value("minutes", 0.0), s.value("topics", std::map<std::string, double>{}),
-                                    s.value("weight", 1.0), s.value("room", std::string())});
-    // Salvataggi di prima dei campioni: le velocità per difficoltà diventano un campione, "le stanze di prima", che
-    // resta insieme ai nuovi (prima si usavano solo finché non c'era un campione, poi si perdevano)
-    if (p.theory_samples.empty()) {
+    p.theory_samples = samples_from(j->value("theory_samples", json::array()));
+    // Salvataggi di prima dei campioni: le velocità per difficoltà diventano un campione, "le stanze di prima"
+    if (p.theory_samples.empty() && j->contains("speed") && j->contains("speed_minutes")) {
+        auto speed = (*j)["speed"].get<std::array<double, 5>>();
+        auto spent = (*j)["speed_minutes"].get<std::array<double, 5>>();
         double minutes = 0, weighted = 0;
-        for (size_t d = 0; d < 5; ++d) minutes += p.speed_minutes[d], weighted += p.speed_minutes[d] * p.speed[d];
+        for (size_t d = 0; d < 5; ++d) minutes += spent[d], weighted += spent[d] * speed[d];
         if (minutes > 0) p.theory_samples.push_back({std::clamp(weighted / minutes, 0.25, 4.0), minutes, {}, 1.0, "precedenti"});
     }
     p.exercises = j->value("exercises", std::map<std::string, bool>{});
@@ -185,15 +198,28 @@ WorldProgress load_progress(const std::string& world_dir) {
                        l.value("corr_before", 0.5), l.value("corr_ratio", 1.0), l.value("corr_alpha", 0.0)};
     }
     p.demiurge_defeated = j->value("demiurge_defeated", false);
-    p.topic_marks = j->value("topic_marks", std::map<std::string, int>{});
-    p.eval_badges = j->value("eval_badges", std::map<std::string, int>{});
+    p.legacy_marks = j->value("topic_marks", std::map<std::string, int>{});
+    for (const auto& [t, m] : p.legacy_marks)
+        if (m == kMarkDeclared) p.topic_marks[t] = m; // verificato era l'esito di una valutazione: ora sono pagine lette
+    p.mastered = j->value("mastered", std::map<std::string, bool>{});
     p.exercises_asked = j->value("exercises_asked", std::set<std::string>{});
     p.review = j->value("review", std::map<std::string, double>{});
     // Le copie vanno tenute in una variabile: items() di un temporaneo si riferisce a un oggetto già distrutto
     const json mastery = j->value("mastery", json::object()), stats = j->value("ex_stats", json::object());
     for (const auto& [id, m] : mastery.items()) p.mastery[id] = {m.value("score", 0.5), m.value("attempts", 0), m.value("last", 0.0)};
     p.auto_gaps_at = j->value("auto_gaps_at", 0.0);
-    p.next_key = j->value("next_key", std::string());
+    if (j->contains("base")) {
+        const json& b = (*j)["base"];
+        p.base.theory_samples = samples_from(b.value("theory_samples", json::array()));
+        p.base.ex_speed = b.value("ex_speed", 1.0);
+        p.base.correction_speed = b.value("correction_speed", 0.5);
+        p.base.ex_rooms = b.value("ex_rooms", 0);
+        p.base.rooms_cleared = b.value("rooms_cleared", 0);
+    }
+    p.manual_pages = j->value("manual_pages", std::map<std::string, bool>{});
+    p.manual_exercises = j->value("manual_exercises", std::map<std::string, bool>{});
+    p.manual_untried = j->value("manual_untried", std::set<std::string>{});
+    p.manual_demiurge = j->value("manual_demiurge", -1);
     for (const auto& [id, s] : stats.items())
         p.ex_stats[id] = {s.value("attempts", 0), s.value("streak", 0), s.value("last", 0.0)};
     return p;
@@ -473,6 +499,32 @@ void remove_log_rows(const std::string& path, const std::function<bool(const jso
     {
         std::ofstream out(tmp, std::ios::binary);
         for (const auto& l : kept) out << l << '\n';
+    }
+    std::error_code ec;
+    fs::rename(tmp, path, ec);
+}
+
+void edit_log_rows(const std::string& path, const std::function<bool(json& row)>& edit) {
+    std::vector<std::string> rows;
+    bool changed = false;
+    {
+        std::ifstream in(path);
+        if (!in) return;
+        std::string line;
+        while (std::getline(in, line)) {
+            try {
+                json j = json::parse(line);
+                if (edit(j)) line = j.dump(-1, ' ', false, json::error_handler_t::replace), changed = true;
+            } catch (const json::exception&) {
+            }
+            rows.push_back(line);
+        }
+    }
+    if (!changed) return;
+    fs::path tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary);
+        for (const auto& l : rows) out << l << '\n';
     }
     std::error_code ec;
     fs::rename(tmp, path, ec);

@@ -30,7 +30,7 @@ double weighted_minutes(const std::string& log_path, const std::string& world, d
         try {
             auto j = nlohmann::json::parse(line);
             const auto& d = j["data"];
-            if (d.value("world", std::string()) != world) continue;
+            if (d.value("world", std::string()) != world || d.value("deleted", false)) continue;
             double t = j.value("t", 0.0), age = (now - t) / 86400.0, seconds = d.value("seconds", 0.0);
             *first = std::min(*first, t);
             if (age < 0 || age >= kPaceDays) continue;
@@ -51,6 +51,25 @@ double weighted_pace(double sum, double first, double now) {
 }
 
 } // namespace
+
+double world_studied_seconds(const std::string& log_path, const std::string& world_dir) {
+    double sum = 0;
+    std::ifstream in(log_path);
+    std::string line;
+    while (std::getline(in, line)) {
+        bool cleared = line.find("\"room_cleared\"") != std::string::npos;
+        if (!cleared && line.find("\"placement_test\"") == std::string::npos && line.find("\"room_interrupted\"") == std::string::npos) continue;
+        try {
+            auto j = nlohmann::json::parse(line);
+            const auto& d = j["data"];
+            if (d.value("world", std::string()) != world_dir || d.value("deleted", false)) continue;
+            sum += cleared ? d.value("actual_seconds", 0.0) + (d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0))
+                           : d.value("seconds", 0.0);
+        } catch (const nlohmann::json::exception&) {
+        }
+    }
+    return sum;
+}
 
 StudyRate world_study_rate(const std::string& log_path, const std::string& world_dir, double now) {
     double first;
@@ -89,15 +108,9 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
     PlatinumEta eta;
     eta.rate = rate;
     if (p.demiurge_defeated) return eta;
-    // Teoria: le pagine ancora da leggere, con la velocità misurata su ogni difficoltà. Gli argomenti segnati come già
-    // studiati non si rileggono: per il platino basta la loro valutazione (5-10 minuti).
-    std::set<std::string> to_test;
-    for (int i = 0; i < int(w.pages.size()); ++i) {
-        if (page_counts(w, p, i)) continue;
-        if (topic_mark(p, w.pages[size_t(i)].topic) == kMarkDeclared) to_test.insert(w.pages[size_t(i)].topic);
-        else eta.theory += adjusted_minutes(w, p, i, i + 1);
-    }
-    eta.theory += 10.0 * double(to_test.size());
+    // Teoria: le pagine ancora da leggere degli argomenti ancora nelle run, con la velocità misurata
+    for (int i = 0; i < int(w.pages.size()); ++i)
+        if (!page_read(w, p, i) && !topic_out_of_runs(p, w.pages[size_t(i)].topic)) eta.theory += adjusted_minutes(w, p, i, i + 1);
     // Esercizi: la velocità misurata, e i tentativi che servono in media a farne uno giusto, dalla padronanza delle sue
     // capacità (solo quelle già provate; senza dati, un tentativo)
     auto solved = [&](const Exercise& e) {
@@ -125,7 +138,7 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
     bool core = std::any_of(w.exercises.begin(), w.exercises.end(), [](const Exercise& e) { return e.core && !e.generated; });
     if (core) {
         for (const auto& e : w.exercises)
-            if (e.core && !e.generated && !solved(e)) eta.exercises += cost(e);
+            if (e.core && !e.generated && !solved(e) && !(!p.mastered.empty() && topic_out_of_runs(p, exercise_topic(w, e)))) eta.exercises += cost(e);
     } else {
         // World senza set essenziale: per ogni capacità ancora da allenare, l'esercizio più breve che la allena
         for (const auto& c : w.capabilities) {

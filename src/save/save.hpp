@@ -33,6 +33,8 @@ void delete_run(const std::string& path);
 void append_log(const std::string& path, double now, const std::string& type, const nlohmann::json& data);
 // Toglie dal log le righe scelte (una run scartata, un world eliminato): di ciò che si elimina non resta traccia
 void remove_log_rows(const std::string& path, const std::function<bool(const nlohmann::json& row)>& remove);
+// Cambia sul posto le righe del log: la funzione ritorna true se ne ha cambiata una
+void edit_log_rows(const std::string& path, const std::function<bool(nlohmann::json& row)>& edit);
 // Toglie la cartella se è vuota, e così quelle sopra fino a stop escluso (il .DS_Store di macOS non conta)
 void prune_empty_dirs(const std::filesystem::path& dir, const std::filesystem::path& stop);
 // Claude Code tiene le conversazioni in <config>/projects/<cartella di lavoro, con - al posto dei simboli>

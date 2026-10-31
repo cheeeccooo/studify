@@ -41,7 +41,7 @@ std::string save_history(const std::string& world_dir, const std::string& kind, 
     return name;
 }
 
-std::vector<HistoryEntry> load_history(const std::string& world_dir, const std::string& kind) {
+std::vector<HistoryEntry> load_history(const std::string& world_dir, const std::string& kind, bool with_deleted) {
     std::vector<HistoryEntry> out;
     std::error_code ec;
     fs::path dir = dir_of(world_dir, kind);
@@ -52,6 +52,7 @@ std::vector<HistoryEntry> load_history(const std::string& world_dir, const std::
             std::ifstream in(f.path());
             HistoryEntry e;
             e.data = json::parse(in);
+            if (!with_deleted && e.data.contains("deleted")) continue;
             e.path = f.path().string();
             e.stamp = f.path().stem().string();
             e.t = e.data.value("t", 0.0);
@@ -91,6 +92,7 @@ std::vector<RunRecord> load_run_records(const std::string& log_path, const std::
                 r.lap = d.value("lap", 0);
                 r.quick = d.value("quick", false);
                 r.exam = type == "final_boss_started";
+                r.deleted = d.value("deleted", false);
                 index[r.seed] = out.size();
                 out.push_back(r);
                 continue;
@@ -103,6 +105,8 @@ std::vector<RunRecord> load_run_records(const std::string& log_path, const std::
                 RunRoom room;
                 room.t = t;
                 room.interrupted = type == "room_interrupted";
+                room.id = d.value("room", std::string());
+                room.deleted = d.value("deleted", false);
                 room.kind = d.value("kind", -1);
                 room.boss = d.value("boss", false);
                 room.from_page = d.value("from_page", 0);
@@ -112,7 +116,7 @@ std::vector<RunRecord> load_run_records(const std::string& log_path, const std::
                 room.score = d.value("score", 0.0);
                 room.seconds = room.interrupted ? d.value("seconds", 0.0)
                                                 : d.value("actual_seconds", 0.0) + (d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0));
-                r.study_seconds += room.seconds;
+                if (!room.deleted) r.study_seconds += room.seconds;
                 r.rooms.push_back(room);
             } else if (type == "run_completed") {
                 r.state = RunState::Completed;

@@ -36,6 +36,8 @@ struct StudyRate {
     double per_day = 0;
 };
 StudyRate world_study_rate(const std::string& log_path, const std::string& world_dir, double now);
+// Tutto il tempo studiato su un world
+double world_studied_seconds(const std::string& log_path, const std::string& world_dir);
 // Giorni interi da adesso alla data AAAA-MM-GG (almeno 1 se nel futuro, -1 se non valida o passata).
 int days_until_date(const std::string& date, double now);
 Pressure world_pressure(const World& w, const WorldProgress& p, double actual_per_day, double now);

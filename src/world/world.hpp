@@ -46,6 +46,7 @@ struct Exercise {
     std::string statement;
     std::vector<std::string> requires_; // argomenti richiesti (il trattino: `requires` è una parola chiave in C++20)
     std::vector<std::string> capabilities;
+    std::string type; // l'id del suo ExerciseType (vuoto: world non ancora aggiornato)
     int difficulty = 3;
     double est_minutes = 10;
     std::string solution_source;
@@ -83,6 +84,13 @@ struct Topic {
     std::vector<std::string> requires_; // prerequisiti
 };
 
+// Un tipo di esercizio: dà a ogni esercizio il suo argomento principale (quello delle sue barre)
+struct ExerciseType {
+    std::string id;
+    std::string topic;
+    std::string name;
+};
+
 struct Exam {
     std::string date;
     int cfu = 0;
@@ -98,6 +106,7 @@ struct World {
     std::vector<Capability> capabilities;
     std::vector<Page> pages; // in ordine di lettura
     std::vector<Exercise> exercises;
+    std::vector<ExerciseType> types;
     std::vector<LibraryFile> library;
     std::string items_tex, solutions_tex; // trascrizioni in LaTeX, un blocco per parte (relative al world)
     bool quick = false;
@@ -147,22 +156,26 @@ struct LastRate {
     double corr_before = 0.5, corr_ratio = 1, corr_alpha = 0;
 };
 
-// Un argomento si può segnare come già studiato (dichiarato) o verificarlo con la valutazione delle conoscenze.
-enum TopicMark { kMarkNone = 0, kMarkDeclared = 1, kMarkVerified = 2 };
-// Il miglior esito della valutazione di un argomento: stella (superata, almeno il 60%) o diamante (tutto giusto)
-enum EvalBadge { kBadgeNone = 0, kBadgeStar = 1, kBadgeDiamond = 2 };
+// Un argomento si può segnare come già studiato: sblocca gli esercizi ma non vale per il platino.
+enum TopicMark { kMarkNone = 0, kMarkDeclared = 1 };
+// L'icona di un argomento, dalle sue barre: stella (teoria o esercizi al 100%) o diamante (tutto al 100%)
+enum TopicBadge { kBadgeNone = 0, kBadgeStar = 1, kBadgeDiamond = 2 };
 constexpr double kEvalPass = 0.6;
 
-// Progresso del giocatore su un world. La teoria si legge in ordine (next_page è il segno di lettura), ma gli
-// argomenti già studiati si saltano e quelli deboli tornano come ripasso.
+// Il punto di partenza del ricalcolo: ciò che viene da prima delle schede (salvataggi vecchi senza registro completo)
+struct ProgressBase {
+    std::vector<TheorySample> theory_samples;
+    double ex_speed = 1.0, correction_speed = 0.5;
+    int ex_rooms = 0, rooms_cleared = 0;
+};
+
+// Progresso del giocatore su un world. Quasi tutto viene dalle schede delle stanze (replay_progress): pagine lette,
+// esiti, padronanza, velocità. Si salva per non rifare il conto a ogni apertura.
 struct WorldProgress {
-    int next_page = 0;
+    std::set<std::string> pages_read; // "file#pagina": resta valido se il Demiurgo aggiunge teoria
     int rooms_cleared = 0;
     // Teoria: le ultime stanze (le più recenti in fondo). Da qui viene la velocità di lettura (theory_speed).
     std::vector<TheorySample> theory_samples;
-    // Modello di prima (velocità per difficoltà): serve solo finché non ci sono stanze nuove
-    std::array<double, 5> speed{1, 1, 1, 1, 1};
-    std::array<double, 5> speed_minutes{};
     // Esercizi e quesiti: esito dell'ultimo tentativo (true = giusto)
     std::map<std::string, bool> exercises;
     double ex_speed = 1.0; // come speed, per gli esercizi
@@ -174,14 +187,57 @@ struct WorldProgress {
     bool demiurge_defeated = false; // platino
     // Modello delle conoscenze
     std::map<std::string, int> topic_marks;      // argomento -> TopicMark
-    std::map<std::string, int> eval_badges;      // argomento -> EvalBadge (il migliore ottenuto: non si perde)
+    std::map<std::string, bool> mastered;        // argomenti di cui si è Padroni -> escono ancora nelle run normali?
     std::set<std::string> exercises_asked;       // argomenti per cui il Demiurgo ha già scritto esercizi (mancavano)
     std::map<std::string, double> review;        // argomenti da ripassare -> da quando
     std::map<std::string, CapMastery> mastery;   // capacità -> padronanza
     std::map<std::string, ExStat> ex_stats;      // esercizio -> storico
     double auto_gaps_at = 0;                     // ultima volta che il Demiurgo ha scritto esercizi da solo
-    // La prossima pagina come "file#pagina": se il Demiurgo aggiunge teoria, l'indice next_page si ritrova da qui
-    std::string next_key;
+    ProgressBase base;
+    // Ritocchi a mano (Debug > Progressi): valgono sopra le schede, finché una stanza non rifà quella pagina o quell'esercizio
+    std::map<std::string, bool> manual_pages;
+    std::map<std::string, bool> manual_exercises; // l'esito; mai provato: manual_untried
+    std::set<std::string> manual_untried;
+    int manual_demiurge = -1;                     // -1: come dicono le schede; 0 non vinta; 1 vinta
+    // Solo in lettura di un salvataggio vecchio, per la migrazione (registry.cpp)
+    int legacy_next_page = 0;
+    std::map<std::string, int> legacy_marks;
+};
+
+// La scheda di una stanza completata: ciò che ha fatto ai progressi e ciò che ha dato. Con tutte le schede si rifà il
+// progresso da capo: togliendone una sparisce tutto ciò che ne è conseguito (registry.hpp).
+inline constexpr const char* kCardTheory = "teoria";
+inline constexpr const char* kCardExercises = "esercizi";
+inline constexpr const char* kCardLives = "vite";
+inline constexpr const char* kCardFinal = "finale";
+inline constexpr const char* kCardEvaluation = "valutazione";
+struct RoomCard {
+    std::string id;      // "seed_stanza"
+    uint64_t run = 0;    // il seed; 0 per le valutazioni, che non sono di una run
+    double t = 0;
+    std::string kind;
+    bool boss = false;
+    double weight = 1;   // quanto conta per le velocità
+    double seconds = 0;  // nella stanza
+    double correction_seconds = 0, correction_study = 0, correction_allowed = 0;
+    // Teoria
+    std::vector<std::string> pages; // lette (vuote in un ripasso)
+    std::string review_topic;
+    int from_page = 0, to_page = 0;
+    double est_raw = 0;  // minuti stimati dal Demiurgo, senza velocità personali (teoria ed esercizi)
+    std::map<std::string, double> topics; // argomento -> quota della stanza
+    // Esercizi: id ed esito
+    std::vector<std::pair<std::string, bool>> exercises;
+    // Sfida finale
+    bool won = false;
+    // Valutazione
+    std::string topic;
+    double fraction = 0;
+    std::vector<std::pair<std::string, bool>> capabilities;
+    // Premi
+    double score = 0;
+    int tokens = 0;
+    bool megatoken = false;
 };
 
 constexpr int kCalibrationRooms = 3;
@@ -198,6 +254,16 @@ double theory_speed(const WorldProgress& p, const std::string& topic = "");
 double exercise_correction_minutes(const Exercise& e);
 // Minuti stimati per le pagine [from, to), corretti con la velocità personale.
 double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to);
+std::string page_key(const Page& page);
+// Scheda di una stanza di teoria appena finita: le pagine [from, to), o un ripasso di un argomento se review_topic c'è
+RoomCard theory_card(const World& w, int from, int to, const std::string& review_topic);
+// Applica una scheda al progresso: la stessa cosa dal vivo e rifacendo il registro. Ritorna gli argomenti diventati da
+// ripassare. Le valutazioni passano da apply_evaluation_card, che dice anche com'è andata
+std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const RoomCard& c);
+// Il progresso da capo, dalle schede (in ordine di tempo); restano solo i segni e i ritocchi a mano
+void replay_progress(const World& w, WorldProgress& p, std::vector<RoomCard> cards);
+// Una stanza ha rifatto queste pagine ed esercizi: i ritocchi a mano non valgono più
+void clear_manual(WorldProgress& p, const RoomCard& c);
 // Registra una stanza di teoria: actual_minutes reali per le pagine [from, to).
 void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes, double weight = kRateFull,
                   const std::string& room = "");
@@ -210,11 +276,24 @@ struct TopicProgress {
     std::string title;
     int done = 0;
     int total = 0;
-    int mark = kMarkNone; // dichiarato o verificato
-    int badge = kBadgeNone; // stella o diamante della valutazione
+    int mark = kMarkNone; // dichiarato
+    int badge = kBadgeNone; // stella o diamante, dalle barre
     bool review = false;  // da ripassare
     double mastery = -1;  // media delle sue capacità provate (-1: nessuna)
 };
+// Le tre barre di un argomento: teoria, esercizi del set essenziale (quelli di cui è l'argomento principale) e tutto
+struct TopicBars {
+    int pages_read = 0, pages_total = 0;
+    int core_done = 0, core_total = 0;
+    float theory() const { return pages_total ? float(pages_read) / float(pages_total) : 0; }
+    float exercises() const { return core_total ? float(core_done) / float(core_total) : 0; }
+    float all() const { return pages_total + core_total ? float(pages_read + core_done) / float(pages_total + core_total) : 0; }
+    int badge() const;
+};
+TopicBars topic_bars(const World& w, const WorldProgress& p, const std::string& topic);
+// L'argomento principale di un esercizio: quello del suo tipo; per i world senza tipi il più avanzato tra i prerequisiti
+// che alleni, o il primo delle sue capacità
+std::string exercise_topic(const World& w, const Exercise& e);
 // Platinamento delle lezioni (solo pagine, per ora): totale e per argomento.
 std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p);
 
@@ -227,14 +306,16 @@ std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p);
 std::vector<int> available_exercises(const World& w, const WorldProgress& p, const std::string& kind = "");
 // --- Modello delle conoscenze (knowledge.cpp) ---
 int topic_mark(const WorldProgress& p, const std::string& topic);
-// La pagina i si salta nella lettura: il suo argomento è già studiato (dichiarato o verificato)
+// La pagina i è stata letta
+bool page_read(const World& w, const WorldProgress& p, int i);
+// La pagina i si salta nella lettura: il suo argomento è dichiarato, o se ne è Padroni e non esce più nelle run
 bool page_skipped(const World& w, const WorldProgress& p, int i);
-// Prima pagina da leggere (pages.size() se la teoria è finita)
+// L'argomento è stato tolto dalle run normali: non esce e non conta per il platino
+bool topic_out_of_runs(const WorldProgress& p, const std::string& topic);
+// Prima pagina da leggere (pages.size() se la teoria è finita): una non letta e non saltata
 int next_theory_page(const World& w, const WorldProgress& p);
 // Resta teoria da leggere o da ripassare
 bool theory_left(const World& w, const WorldProgress& p);
-// Pagina letta per il platino: letta in una stanza, oppure argomento verificato col test
-bool page_counts(const World& w, const WorldProgress& p, int i);
 // Argomenti a cui appartiene un esercizio (dalle sue capacità, o dai prerequisiti)
 std::vector<std::string> exercise_topics(const World& w, const Exercise& e);
 double mastery_of(const WorldProgress& p, const std::string& capability);
@@ -245,20 +326,17 @@ double exam_weight(const World& w, const std::string& capability);
 std::vector<std::string> record_exercise(const World& w, WorldProgress& p, const Exercise& e, bool ok, double now);
 // Esito di una domanda della valutazione delle conoscenze (solo padronanza)
 void record_capability(WorldProgress& p, const std::string& capability, bool ok, double now);
-// Segna un argomento (kMarkNone toglie il segno). Verificato vale anche per il platino.
+// Segna un argomento (kMarkNone toglie il segno)
 void mark_topic(WorldProgress& p, const std::string& topic, int mark);
-int eval_badge(const WorldProgress& p, const std::string& topic);
-// Le pagine dell'argomento sono tutte lette nelle stanze di teoria
+// Le pagine dell'argomento sono tutte lette
 bool topic_read(const World& w, const WorldProgress& p, const std::string& topic);
 // Esito di una valutazione delle conoscenze (frazione di risposte giuste):
-// - almeno il 60%: superata, stella (diamante con tutto giusto; si tiene la migliore), l'argomento è verificato
-//   (vale per il platino) e non è più da ripassare;
-// - sotto: su un argomento studiato (letto o verificato) si propone il ripasso; su uno solo dichiarato, dal 40% un
-//   ripasso veloce, sotto il segno si toglie. L'icona già guadagnata resta.
+// - almeno il 60%: superata, le pagine dell'argomento contano come lette e non è più da ripassare;
+// - sotto: su un argomento letto si propone il ripasso; su uno solo dichiarato, dal 40% un ripasso veloce, sotto il
+//   segno si toglie.
 enum class EvalOutcome { Passed, Review, QuickReview, Unmarked, ToStudy };
 EvalOutcome record_evaluation(const World& w, WorldProgress& p, const std::string& topic, double fraction, double now);
-// Azzera valutazione: niente segno, niente icona, niente ripasso, e la padronanza delle sue capacità riparte da capo
-void reset_evaluation(const World& w, WorldProgress& p, const std::string& topic);
+EvalOutcome apply_evaluation_card(const World& w, WorldProgress& p, const RoomCard& c);
 // Pagine da rileggere per un argomento da ripassare: quelle delle sue capacità deboli, o tutte
 std::vector<int> review_pages(const World& w, const WorldProgress& p, const std::string& topic);
 // Argomenti studiati (con pagine di teoria) su cui non c'è nessun esercizio che si possa fare adesso, e per cui non si
@@ -273,16 +351,18 @@ void review_done(const World& w, WorldProgress& p, const std::string& topic);
 // Non resta niente da fare: teoria finita ed esercizi disponibili tutti giusti.
 bool world_exhausted(const World& w, const WorldProgress& p);
 
-// Progresso verso i due traguardi del world, con due barre distinte (DESIGN.md §3.7):
-// - platino: tutta la teoria e il set essenziale (scelto dal Demiurgo o dall'Enigmista), poi il boss finale;
-// - Dead God: ogni singola cosa in scope.
+// Progresso verso i due traguardi del world, con due barre distinte (DESIGN.md §3.5):
+// - platino: la teoria e il set essenziale degli argomenti ancora nelle run (scelti dal Demiurgo o dall'Enigmista), più
+//   il boss finale. Tutti i diamanti sono il platino tranne il boss;
+// - Dead God: ogni pagina, esercizio e quesito, anche degli argomenti tolti dalle run, più il boss finale.
 struct Platinum {
-    int pages_done = 0, pages_total = 0;
-    int core_done = 0, core_total = 0;           // set essenziale: giusti / totali
+    int pages_done = 0, pages_total = 0;         // tutte
+    int plat_pages_done = 0, plat_pages_total = 0;
+    int core_done = 0, core_total = 0;           // set essenziale nelle run: giusti / totali
     int exercises_done = 0, exercises_total = 0; // tutti gli esercizi originali in scope
     int exams_done = 0, exams_total = 0;         // tutti i quesiti d'esame in scope
     int caps_trained = 0, caps_total = 0;        // capacità allenate almeno una volta
-    int diamonds = 0, topics_total = 0;          // argomenti valutati con tutto giusto (servono tutti per il Dead God)
+    int diamonds = 0, topics_total = 0;          // argomenti con il diamante
     bool demiurge_unlocked = false;              // il boss finale si può affrontare
     bool platinum = false;                       // boss finale sconfitto
     bool dead_god = false;                       // platino e tutto il materiale giusto

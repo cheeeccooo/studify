@@ -119,8 +119,7 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp) {
     } else {
         ui::progress_bar(bar, t, t >= 1 ? col::green : col::orange);
     }
-    std::string right = tp.review ? "ripasso" : tp.mark == kMarkVerified ? "superato" : tp.mark == kMarkDeclared ? "segnato"
-                                                                                                                : std::to_string(int(t * 100)) + "%";
+    std::string right = tp.review ? "ripasso" : tp.mark == kMarkDeclared ? "segnato" : std::to_string(int(t * 100)) + "%";
     ui::text_right(right, bx - 10, row.y, 16, tp.review ? col::orange : tp.mark ? col::green : col::dim);
     if (tp.mastery >= 0) { // padronanza delle sue capacità
         Color mc = tp.mastery >= 0.7 ? col::green : tp.mastery >= 0.4 ? col::gold : col::red;
@@ -137,14 +136,12 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp) {
 static float draw_topic_state(const std::string& id, const TopicProgress& tp, int mark, int badge, float x, float y, float w) {
     const WorldProgress& p = app->progress;
     float y0 = y;
-    std::string state = mark == kMarkVerified ? "Valutazione superata: vale anche per il platino."
-                      : mark == kMarkDeclared ? "Segnato come già studiato: sblocca gli esercizi, ma per il platino serve la valutazione."
-                      : tp.done >= tp.total && tp.total ? "Studiato nelle stanze di teoria."
+    std::string state = mark == kMarkDeclared ? "Segnato come già studiato: sblocca gli esercizi, ma per il platino serve la valutazione."
+                      : tp.done >= tp.total && tp.total ? "Pagine lette tutte."
                                                         : "Pagine lette: " + std::to_string(tp.done) + " su " + std::to_string(tp.total) + ".";
     y += ui::text_wrapped(state, x, y, w, 17, mark ? col::green : col::dim, 3) + 6;
     if (badge != kBadgeNone)
-        y += ui::text_wrapped(badge == kBadgeDiamond ? "Diamante: valutazione con tutte le risposte giuste."
-                                                     : "Stella: valutazione superata. Con tutte le risposte giuste è un diamante (serve per il Dead God).",
+        y += ui::text_wrapped(badge == kBadgeDiamond ? "Diamante: teoria ed esercizi al 100%." : "Stella: teoria o esercizi al 100%.",
                               x, y, w, 17, badge == kBadgeDiamond ? Color{120, 210, 245, 255} : col::gold, 2) + 6;
     if (p.review.count(id)) y += ui::text_wrapped("Da ripassare: la prossima stanza di teoria ripassa le pagine dove sei più debole.", x, y, w, 17, col::orange, 2) + 6;
     if (tp.mastery >= 0)
@@ -210,27 +207,6 @@ static bool draw_evaluate_button(const std::string& id, PlacementState& s, doubl
     return false;
 }
 
-// AZZERA VALUTAZIONE: segno, icona e ripasso. Si conferma; con un'icona guadagnata, due volte
-static void draw_reset_evaluation(const std::string& id, int badge, Rectangle b, double now) {
-    WorldProgress& p = app->progress;
-    int stages = badge != kBadgeNone ? 2 : 1;
-    int stage = 0;
-    for (int k = 1; k <= stages; ++k)
-        if (app->confirm_dir == "eval" + std::to_string(k) + ":" + id && now < app->confirm_until) stage = k;
-    std::string label = stage == 0 ? "AZZERA VALUTAZIONE"
-                      : stage < stages ? "SICURO? PERDI " + std::string(badge == kBadgeDiamond ? "IL DIAMANTE" : "LA STELLA")
-                                       : "CONFERMA: AZZERA";
-    if (!btn(b, label, true, stage ? col::red : col::panel_hi, 16)) return;
-    if (stage == stages) {
-        reset_evaluation(app->world, p, id);
-        app->confirm_dir.clear();
-        save_all();
-    } else {
-        app->confirm_dir = "eval" + std::to_string(stage + 1) + ":" + id;
-        app->confirm_until = now + 4;
-    }
-}
-
 void draw_topic_panel(double now) {
     std::string id = app->topic_panel;
     if (id.empty()) return;
@@ -242,7 +218,7 @@ void draw_topic_panel(double now) {
     ui::panel(a, col::panel);
     DrawRectangleRoundedLinesEx(a, 0.06f, 8, 2, col::purple);
     float x = a.x + 28, w = a.width - 56, y = a.y + 22;
-    int badge = eval_badge(p, id);
+    int badge = topic_bars(app->world, p, id).badge();
     if (badge != kBadgeNone) draw_eval_badge({a.x + a.width - 44, a.y + 38}, 16, badge);
     if (ui::has_latex(topic_title(id))) y += ui::rich_text(topic_title(id), x, y, w - (badge ? 40 : 0), 26, col::text, 2) + 10;
     else y += ui::text_wrapped(topic_title(id), x, y, w - (badge ? 40 : 0), 26, col::text, 2) + 10;
@@ -260,7 +236,10 @@ void draw_topic_panel(double now) {
                               x, y, w, 16, col::purple, 3) + 8;
     // Valuta conoscenze: sempre, anche su un argomento già superato (per il diamante, o per controllare)
     if (draw_evaluate_button(id, s, now, x, y, w)) return;
-    if (mark != kMarkNone || badge != kBadgeNone || p.review.count(id)) draw_reset_evaluation(id, badge, {x, a.y + a.height - 64, 300, 44}, now);
+    if (mark != kMarkNone && btn({x, a.y + a.height - 64, 300, 44}, "TOGLI IL SEGNO", true, col::panel_hi, 16)) {
+        mark_topic(p, id, kMarkNone);
+        save_all();
+    }
     if (btn({a.x + a.width - 28 - 180, a.y + a.height - 64, 180, 44}, "CHIUDI", true, col::panel_hi, 17) || back_pressed()) {
         app->topic_panel.clear();
         s.offer_test.clear();
@@ -313,19 +292,10 @@ static void check_placement(PlacementState& s) {
         else if (s.know[i] != 1) s.marks[i] = 0;
 }
 
-static std::string evaluation_result_text(EvalOutcome outcome, int before, double pct) {
+static std::string evaluation_result_text(EvalOutcome outcome) {
     switch (outcome) {
-    case EvalOutcome::Passed: {
-        std::string r = pct >= 1 - 1e-9 ? "Tutto giusto: diamante! L'argomento conta come studiato, anche per il platino."
-                                        : "Superata: stella! Con tutte le risposte giuste sarebbe un diamante.";
-        if (before == kBadgeDiamond && pct < 1) r += " Il diamante che avevi resta.";
-        return r;
-    }
-    case EvalOutcome::Review: {
-        std::string r = "Non superata: la prossima stanza di teoria è un ripasso su quello che hai sbagliato.";
-        if (before != kBadgeNone) r += before == kBadgeDiamond ? " Il diamante resta." : " La stella resta.";
-        return r;
-    }
+    case EvalOutcome::Passed: return "Superata: le sue pagine contano come lette, anche per il platino.";
+    case EvalOutcome::Review: return "Non superata: la prossima stanza di teoria è un ripasso su quello che hai sbagliato.";
     case EvalOutcome::QuickReview: return "Quasi: niente lettura completa, ma un ripasso veloce su quello che hai sbagliato.";
     case EvalOutcome::Unmarked:
     case EvalOutcome::ToStudy: break;
@@ -338,9 +308,16 @@ static void conclude_placement(PlacementState& s, double now, int right, double 
     size_t n = s.test.questions.size();
     s.done = true;
     WorldProgress& p = app->progress;
-    for (size_t i = 0; i < n; ++i) record_capability(p, s.test.questions[i].capability, s.marks[i] == 1, now);
-    int before = eval_badge(p, s.topic);
-    s.result = evaluation_result_text(record_evaluation(app->world, p, s.topic, pct, now), before, pct);
+    RoomCard card;
+    card.kind = kCardEvaluation;
+    card.id = "valutazione_" + std::to_string(int64_t(now));
+    card.t = now;
+    card.seconds = el;
+    card.topic = s.topic;
+    card.fraction = pct;
+    for (size_t i = 0; i < n; ++i) card.capabilities.emplace_back(s.test.questions[i].capability, s.marks[i] == 1);
+    s.result = evaluation_result_text(apply_evaluation_card(app->world, p, card));
+    save_card(app->world.dir, kHistoryEvaluations, card);
     std::vector<std::string> notes;
     for (const auto& f : s.notes) notes.push_back(f.text);
     ai::record_placement_result(app->world.dir, s.topic,
@@ -349,7 +326,7 @@ static void conclude_placement(PlacementState& s, double now, int right, double 
     ai::archive_placement(app->world.dir, s.topic); // la prossima valutazione avrà domande nuove
     app->profile.total_study_seconds += el;
     app->profile.score += el / 60.0;
-    append_log(app->log_path, now, "placement_test", {{"world", app->world.dir}, {"topic", s.topic}, {"right", right}, {"questions", n}, {"seconds", el}});
+    append_log(app->log_path, now, "placement_test", {{"world", app->world.dir}, {"room", card.id}, {"topic", s.topic}, {"right", right}, {"questions", n}, {"seconds", el}});
     PlaySound(pct >= kEvalPass ? app->snd.fanfare : app->snd.click);
     if (pct >= kEvalPass) spawn_confetti(pct >= 1 ? 260 : 150);
     save_all();

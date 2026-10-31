@@ -111,6 +111,7 @@ add_library(studify_core STATIC
     src/world/knowledge.cpp
     src/world/history.cpp
     src/save/save.cpp
+    src/world/registry.cpp
     src/ai/common.cpp
     src/ai/process.cpp
     src/ai/agent.cpp

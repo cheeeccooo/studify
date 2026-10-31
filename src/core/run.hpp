@@ -231,6 +231,7 @@ struct RoomResult {
     bool final_won = false;  // boss finale sconfitto
     double grade = 0;        // boss finale ed Enigmista: voto in trentesimi
     bool exam = false;       // l'Enigmista: simulazione d'esame (premi solo se promossi, a salire col voto)
+    RoomCard card;           // la sua scheda per il registro
 };
 
 using Logger = std::function<void(const std::string& type, const nlohmann::json& data)>;
@@ -242,6 +243,7 @@ struct Game {
     Profile* profile = nullptr;
     Run run;
     Logger log = [](const std::string&, const nlohmann::json&) {};
+    std::function<void(const RoomCard&)> card = [](const RoomCard&) {}; // ogni stanza completata: chi tiene il registro la salva
     double coin_multiplier = 1.0; // inflazione: sotto pressione si guadagnano più coins
     bool debug = false;           // modalità debug: niente attese, tasti per far passare il tempo
 };

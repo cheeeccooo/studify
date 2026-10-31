@@ -67,15 +67,17 @@ bool place(NodeType type, double now, float roll = 0.5f, RoomSize size = RoomSiz
 }
 
 void unlock_all_exercises() {
-    app->progress.next_page = int(app->world.pages.size());
+    for (const auto& pg : app->world.pages) app->progress.pages_read.insert(page_key(pg));
     app->progress.exercises.clear();
 }
 
 // Una stanza del tipo voluto: si cerca un roll che lo dia, sbloccando gli esercizi se serve
 bool room(RoomKind kind, bool boss, RoomSize size, double now) {
     if (kind == RoomKind::Theory) {
-        if (app->progress.next_page >= int(app->world.pages.size()))
-            app->progress.next_page = std::max(0, int(app->world.pages.size()) - 12);
+        if (next_theory_page(app->world, app->progress) >= int(app->world.pages.size())) {
+            int n = int(app->world.pages.size());
+            for (int i = std::max(0, n - 12); i < n; ++i) app->progress.pages_read.erase(page_key(app->world.pages[size_t(i)]));
+        }
     } else if (boss || available_exercises(app->world, app->progress).empty()) {
         unlock_all_exercises();
     } else {

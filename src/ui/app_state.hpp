@@ -19,6 +19,7 @@
 #include "core/run.hpp"
 #include "core/settings.hpp"
 #include "world/history.hpp"
+#include "world/registry.hpp"
 #include "ui/audio.hpp"
 #include "ui/math.hpp"
 #include "ui/pdf_view.hpp"
@@ -176,6 +177,7 @@ struct App {
     Profile profile;
     std::vector<RewardDef> shop; // i premi del supermarket
     std::string shop_error;
+    nlohmann::json pending_record; // le risposte date nella stanza che si sta chiudendo: vanno nella sua scheda
     bool shop_inflation_open = false; // il riquadro dell'inflazione aperto, nel supermarket
     Inflation inflation;         // tutti i world con una data d'esame (DESIGN.md §13)
     std::string claude_version;  // vuota = Claude Code non trovato

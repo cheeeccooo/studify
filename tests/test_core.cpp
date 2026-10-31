@@ -10,6 +10,7 @@
 #include "core/inflation.hpp"
 #include "core/run.hpp"
 #include "save/save.hpp"
+#include "world/registry.hpp"
 #include "world/history.hpp"
 
 using namespace st;
@@ -23,6 +24,11 @@ static int failures = 0;
         }                                                                    \
     } while (0)
 static bool near(double a, double b, double eps = 1e-6) { return std::fabs(a - b) < eps; }
+// Le prime n pagine lette, le altre no
+static void read_until(const World& w, WorldProgress& p, int n) {
+    p.pages_read.clear();
+    for (int i = 0; i < n && i < int(w.pages.size()); ++i) p.pages_read.insert(page_key(w.pages[size_t(i)]));
+}
 // Un file o una cartella nella cartella temporanea del sistema (su Windows /tmp non c'è)
 static std::string temp_path(const std::string& name) { return (std::filesystem::temp_directory_path() / name).string(); }
 
@@ -228,7 +234,7 @@ static void test_room_page_wise_and_score() {
     RoomResult r = clear_room(f.g, f.t);
     CHECK(r.beaten);
     CHECK(near(r.score_gain, 10.5));
-    CHECK(f.progress.next_page == to);
+    CHECK(next_theory_page(f.world, f.progress) == to);
     CHECK(f.g.run.tokens_earned == 0); // un token ogni 30 minuti: 10,5 restano da parte
     CHECK(near(f.g.run.token_bank, 10.5));
     CHECK(f.g.run.phase == Phase::Intermezzo);
@@ -479,7 +485,7 @@ static void test_quick_run_goes_on_until_material_ends() {
         f.play_room(10 * 60);
     }
     CHECK(f.g.run.phase == Phase::Completed);
-    CHECK(f.progress.next_page == 40);
+    CHECK(next_theory_page(f.world, f.progress) == 40);
 }
 
 // World con teoria in due argomenti ed esercizi su entrambi
@@ -503,11 +509,11 @@ static void test_unlocking() {
     Fixture f;
     add_exercises(f.world);
     CHECK(available_exercises(f.world, f.progress).empty()); // nessuna teoria fatta
-    f.progress.next_page = int(f.world.pages.size()) / 2;    // finito t1
+    read_until(f.world, f.progress, int(f.world.pages.size()) / 2);    // finito t1
     auto av = available_exercises(f.world, f.progress);
     CHECK(av.size() == 15);
     for (int i : av) CHECK(f.world.exercises[size_t(i)].requires_[0] == "t1");
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     CHECK(available_exercises(f.world, f.progress).size() == 30);
     CHECK(available_exercises(f.world, f.progress, "quesito_esame").size() == 10);
 }
@@ -515,7 +521,7 @@ static void test_unlocking() {
 static void test_pick_prefers_new_then_wrong() {
     Fixture f;
     add_exercises(f.world);
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     auto av = available_exercises(f.world, f.progress, "esercizio");
     for (int i : av)
         if (i < 25) f.progress.exercises[f.world.exercises[size_t(i)].id] = i % 2 == 0; // pari giusti, dispari sbagliati
@@ -564,11 +570,9 @@ static void test_knowledge_marks() {
     CHECK(!available_exercises(f.world, f.progress).empty());
     for (int i : available_exercises(f.world, f.progress)) CHECK(f.world.exercises[size_t(i)].requires_[0] == "t1");
     CHECK(platinum(f.world, f.progress).pages_done == 0);
-    // Verificato col test: vale anche per il platino
-    mark_topic(f.progress, "t1", kMarkVerified);
+    // Valutazione superata: le sue pagine contano come lette, anche per il platino
+    CHECK(record_evaluation(f.world, f.progress, "t1", 0.8, f.t) == EvalOutcome::Passed);
     CHECK(platinum(f.world, f.progress).pages_done == half);
-    mark_topic(f.progress, "t1", kMarkDeclared); // verificato non torna indietro
-    CHECK(topic_mark(f.progress, "t1") == kMarkVerified);
     // Le stanze di teoria partono dal primo argomento non studiato
     start_run(f.g, 3, 0, f.t);
     bool theory = false;
@@ -590,7 +594,7 @@ static void test_knowledge_review() {
     add_exercises(f.world);
     add_capabilities(f.world);
     int half = int(f.world.pages.size()) / 2;
-    f.progress.next_page = half; // t1 studiato in stanza
+    read_until(f.world, f.progress, half); // t1 studiato in stanza
     const Exercise& e = f.world.exercises[0]; // c1, t1
     double now = 1e9;
     // La padronanza scende con gli errori; dopo tre tentativi andati male t1 torna da ripassare
@@ -603,7 +607,7 @@ static void test_knowledge_review() {
     CHECK(f.progress.ex_stats[e.id].attempts == 1);
     CHECK(theory_left(f.world, f.progress));
     // La prossima stanza di teoria è un ripasso di t1, e non sposta il segno di lettura
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     bool review = false;
     for (uint64_t seed = 5; seed < 30 && !review; ++seed) { // il tipo delle stanze dipende dal seed
         start_run(f.g, seed, 0, f.t);
@@ -622,7 +626,7 @@ static void test_knowledge_review() {
     }
     CHECK(review);
     CHECK(f.progress.review.empty());
-    CHECK(f.progress.next_page == int(f.world.pages.size()));
+    CHECK(next_theory_page(f.world, f.progress) == int(f.world.pages.size()));
     CHECK(f.progress.mastery.count("c1") == 0); // dopo il ripasso si riparte da capo
 }
 
@@ -630,7 +634,7 @@ static void test_knowledge_pick() {
     Fixture f;
     add_exercises(f.world);
     add_capabilities(f.world);
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     double now = 1e9;
     // Le prove d'esame usano soprattutto c2: gli esercizi su c2 vengono prima
     for (auto& e : f.world.exercises)
@@ -656,7 +660,7 @@ static void test_auto_gaps() {
     Fixture f;
     add_exercises(f.world);
     add_capabilities(f.world);
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     for (auto& e : f.world.exercises)
         if (e.kind == "quesito_esame") e.capabilities = {"c2"}; // all'esame esce solo c2
     CHECK(weak_exam_capabilities(f.world, f.progress).empty());
@@ -678,7 +682,7 @@ static void test_auto_gaps() {
 static void test_exercise_room_correction() {
     Fixture f;
     add_exercises(f.world);
-    f.progress.next_page = int(f.world.pages.size()); // teoria finita: solo esercizi
+    read_until(f.world, f.progress, int(f.world.pages.size())); // teoria finita: solo esercizi
     f.progress.ex_rooms = kCalibrationRooms;
     start_run(f.g, 11, 0, f.t);
     CHECK(reach_kind(f, RoomKind::Exercises, false));
@@ -707,7 +711,7 @@ static void test_exercise_room_correction() {
 static void test_lives_errors_cost_hearts() {
     Fixture f;
     add_exercises(f.world);
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     bool found = false;
     for (uint64_t seed = 1; seed < 40 && !found; ++seed) {
         f.progress.exercises.clear();
@@ -750,7 +754,7 @@ static void test_hardcore_rooms() {
     Fixture f;
     f.keep_hardcore = true;
     add_exercises(f.world);
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     bool found = false;
     for (uint64_t seed = 1; seed < 40 && !found; ++seed) {
         f.progress.exercises.clear();
@@ -787,7 +791,7 @@ static void test_room_kind_odds() {
     // Con teoria ed esercizi: metà teoria, il resto diviso alla pari tra a tempo e a vite
     Fixture f;
     add_exercises(f.world);
-    f.progress.next_page = int(f.world.pages.size()) / 2 + 1; // primo argomento finito: esercizi sbloccati
+    read_until(f.world, f.progress, int(f.world.pages.size()) / 2 + 1); // primo argomento finito: esercizi sbloccati
     start_run(f.g, 2, 0, f.t);
     int n[3] = {0, 0, 0};
     for (int i = 0; i < 1000; ++i) {
@@ -817,7 +821,7 @@ static int place_node(Fixture& f, NodeType type);
 static void test_correction_timer() {
     Fixture f;
     add_exercises(f.world);
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     f.progress.ex_rooms = kCalibrationRooms;
     start_run(f.g, 11, 0, f.t);
     CHECK(reach_kind(f, RoomKind::Exercises, false));
@@ -837,7 +841,7 @@ static void test_correction_late_halves_at_most() {
     for (double late : {0.0, 2.0}) {
         Fixture f;
         add_exercises(f.world);
-        f.progress.next_page = int(f.world.pages.size());
+        read_until(f.world, f.progress, int(f.world.pages.size()));
         f.progress.ex_rooms = kCalibrationRooms;
         start_run(f.g, 11, 0, f.t);
         CHECK(reach_kind(f, RoomKind::Exercises, false));
@@ -1012,7 +1016,7 @@ static void test_aviator() {
 static void test_boss_uses_exam_questions() {
     Fixture f;
     add_exercises(f.world);
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     start_run(f.g, 3, 0, f.t);
     bool found = false;
     for (int guard = 0; guard < 200 && !found; ++guard) { // fino al primo boss, a tempo o a vite
@@ -1172,9 +1176,9 @@ static void test_platinum_and_dead_god() {
     CHECK(!pl.demiurge_unlocked);
     CHECK(pl.total() < 0.01);
     // La sfida al Demiurgo si sblocca all'80% del platino
-    f.progress.next_page = int(f.world.pages.size() * 0.75);
+    read_until(f.world, f.progress, int(f.world.pages.size() * 0.75));
     CHECK(!platinum(f.world, f.progress).demiurge_unlocked);
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     CHECK(platinum(f.world, f.progress).demiurge_unlocked);
     f.progress.exercises["e0"] = true;
     f.progress.exercises["e20"] = true;
@@ -1193,33 +1197,20 @@ static void test_platinum_and_dead_god() {
     for (const auto& e : f.world.exercises)
         if (!e.generated) f.progress.exercises[e.id] = true;
     pl = platinum(f.world, f.progress);
-    CHECK(!pl.dead_god); // mancano i diamanti delle valutazioni
-    for (const auto& t : f.world.topics) f.progress.eval_badges[t.id] = kBadgeDiamond;
-    pl = platinum(f.world, f.progress);
-    CHECK(pl.dead_god);
+    CHECK(pl.dead_god); // i diamanti vengono dalle barre: non servono altre valutazioni
     CHECK(near(pl.total(), 1));
 }
 
-// Valuta conoscenze: stella dal 60%, diamante con tutto giusto, l'icona non si perde, il ripasso se va male
-static void test_evaluation_badges() {
+// Valuta conoscenze: dal 60% le pagine contano come lette; il ripasso se va male
+static void test_evaluation_outcomes() {
     Fixture f;
     double now = 1e9;
     WorldProgress& p = f.progress;
-    // Argomento letto nelle stanze: superato con il 70% è una stella
-    p.next_page = int(f.world.pages.size());
     CHECK(record_evaluation(f.world, p, "t1", 0.7, now) == EvalOutcome::Passed);
-    CHECK(eval_badge(p, "t1") == kBadgeStar && topic_mark(p, "t1") == kMarkVerified);
-    CHECK(record_evaluation(f.world, p, "t1", 1.0, now) == EvalOutcome::Passed);
-    CHECK(eval_badge(p, "t1") == kBadgeDiamond);
-    // Una valutazione andata male non toglie il diamante, ma propone il ripasso
+    CHECK(topic_read(f.world, p, "t1") && topic_mark(p, "t1") == kMarkNone);
+    // Una valutazione andata male su un argomento letto propone il ripasso
     CHECK(record_evaluation(f.world, p, "t1", 0.3, now) == EvalOutcome::Review);
-    CHECK(eval_badge(p, "t1") == kBadgeDiamond && p.review.count("t1"));
-    // Azzera valutazione: niente segno, icona o ripasso
-    p.mastery["c1"] = {0.65, 3, now};
-    f.world.capabilities = {{"c1", "t1", "Uno"}};
-    reset_evaluation(f.world, p, "t1");
-    CHECK(eval_badge(p, "t1") == kBadgeNone && topic_mark(p, "t1") == kMarkNone && !p.review.count("t1"));
-    CHECK(!p.mastery.count("c1")); // anche la padronanza riparte da capo
+    CHECK(p.review.count("t1"));
     // Argomento solo dichiarato: sotto il 40% il segno si toglie, dal 40% ripasso veloce
     WorldProgress q;
     mark_topic(q, "t1", kMarkDeclared);
@@ -1326,7 +1317,7 @@ static void test_gamble_and_devil() {
 static void test_angel_room_after_flawless_boss() {
     Fixture f;
     add_exercises(f.world);
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     start_run(f.g, 3, 0, f.t);
     for (int guard = 0; guard < 40 && f.g.run.floor == 0; ++guard) {
         if (!f.enter()) break;
@@ -1458,9 +1449,13 @@ static void test_platinum_eta_is_adaptive() {
     CHECK(near(e.theory, 120 * s2));  // 20 pagine da 6 minuti, alla velocità misurata
     CHECK(near(e.boss, 150));
     CHECK(near(e.days, e.minutes / 60));
-    // Un argomento già studiato non si rilegge: basta il test d'ingresso
+    // Un argomento segnato come già studiato per il platino va letto lo stesso; uno tolto dalle run no
     mark_topic(p, "t2", kMarkDeclared);
-    CHECK(near(platinum_eta(w, p, StudyRate{60}).theory, 60 * s2 + 10));
+    CHECK(near(platinum_eta(w, p, StudyRate{60}).theory, 120 * s2));
+    p.topic_marks.clear();
+    p.mastered["t2"] = false;
+    CHECK(near(platinum_eta(w, p, StudyRate{60}).theory, 60 * s2));
+    p.mastered.clear();
     // Esercizi: più tentativi se la padronanza è bassa
     Exercise ex;
     ex.id = "e1";
@@ -1481,7 +1476,7 @@ static void test_platinum_eta_is_adaptive() {
 static void test_correction_speed_is_measured() {
     Fixture f;
     add_exercises(f.world);
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     bool found = false;
     for (uint64_t seed = 1; seed < 40 && !found; ++seed) {
         start_run(f.g, seed, 0, f.t);
@@ -1595,7 +1590,7 @@ static void test_room_on_no() {
     w.exercises.push_back(e);
 
     WorldProgress p;
-    p.next_page = 2;
+    read_until(w, p, 2);
     p.exercises["e0"] = true;
     p.rooms_cleared = p.ex_rooms = 5;
     update_speed(w, p, 0, 1, 16); // il doppio della stima
@@ -1642,13 +1637,18 @@ static void test_progress_roundtrip() {
     p.mastery["c1"] = {0.8, 4, 123};
     p.mastery["c2"] = {0.3, 2, 456};
     p.ex_stats["e1"] = {3, 2, 789};
-    p.eval_badges["t1"] = kBadgeDiamond;
+    p.mastered["t1"] = false;
+    p.pages_read.insert("a.pdf#3");
+    p.manual_untried.insert("e9");
+    p.manual_demiurge = 1;
+    p.base.ex_rooms = 4;
     p.theory_samples.push_back({1.5, 30, {{"t1", 1.0}}, 0.15, "7_3"});
     save_progress(dir, p);
     WorldProgress q = load_progress(dir);
     CHECK(q.mastery.size() == 2 && near(q.mastery["c1"].score, 0.8) && q.mastery["c2"].attempts == 2);
     CHECK(q.ex_stats.size() == 1 && q.ex_stats["e1"].streak == 2);
-    CHECK(q.eval_badges["t1"] == kBadgeDiamond);
+    CHECK(q.mastered.count("t1") && !q.mastered["t1"] && q.pages_read.count("a.pdf#3"));
+    CHECK(q.manual_untried.count("e9") && q.manual_demiurge == 1 && q.base.ex_rooms == 4);
     CHECK(q.theory_samples.size() == 1 && near(q.theory_samples[0].ratio, 1.5) && near(q.theory_samples[0].topics["t1"], 1));
     CHECK(near(q.theory_samples[0].weight, 0.15) && q.theory_samples[0].room == "7_3");
     std::filesystem::remove_all(dir);
@@ -1725,7 +1725,7 @@ static void test_legacy_speed_kept() {
         out << R"({"next_page": 26, "speed": [1, 1, 1.2, 1.2, 1], "speed_minutes": [0, 0, 100, 60, 0]})";
     }
     WorldProgress p = load_progress(dir);
-    CHECK(p.theory_samples.size() == 1 && near(p.theory_samples[0].ratio, 1.2));
+    CHECK(p.theory_samples.size() == 1 && near(p.theory_samples[0].ratio, 1.2) && p.legacy_next_page == 26);
     World w;
     for (int i = 0; i < 4; ++i) w.pages.push_back({"a.pdf", i + 1, "t1", 2, 10.0, {}, ""});
     update_speed(w, p, 0, 2, 4.0); // una lettura veloce non cancella tutto quello che c'era
@@ -1777,6 +1777,248 @@ static void test_run_roundtrip() {
     CHECK(b.room.kind == a.room.kind && b.room.from_page == a.room.from_page && b.room.to_page == a.room.to_page);
     CHECK(near(b.room.hidden_seconds, a.room.hidden_seconds) && near(b.room.clock.elapsed(f.t), a.room.clock.elapsed(f.t)));
     CHECK(b.hearts == a.hearts && b.max_hearts == a.max_hearts);
+}
+
+// Una run giocata per finta che finisce adesso, per incassare
+static void complete_for_test(Game& g, double now) {
+    g.run.floor = int(g.run.floors.size());
+    g.run.phase = Phase::Completed;
+    g.profile->score += g.run.score();
+    g.profile->tokens += g.run.tokens_earned;
+    g.log("run_completed", {{"score", g.run.score()}, {"tokens", g.run.tokens_earned}});
+    (void)now;
+}
+
+static void check_same_progress(const WorldProgress& a, const WorldProgress& b) {
+    CHECK(a.pages_read == b.pages_read);
+    CHECK(a.exercises == b.exercises);
+    CHECK(a.review.size() == b.review.size());
+    CHECK(a.rooms_cleared == b.rooms_cleared && a.ex_rooms == b.ex_rooms);
+    CHECK(near(a.ex_speed, b.ex_speed) && near(a.correction_speed, b.correction_speed));
+    CHECK(a.theory_samples.size() == b.theory_samples.size() && near(theory_speed(a), theory_speed(b)));
+    CHECK(a.mastery.size() == b.mastery.size());
+    for (const auto& [id, m] : a.mastery) CHECK(b.mastery.count(id) && near(m.score, b.mastery.at(id).score));
+    CHECK(a.ex_stats.size() == b.ex_stats.size());
+    CHECK(a.demiurge_defeated == b.demiurge_defeated);
+}
+
+// Il registro: rifare il progresso dalle schede dà esattamente quello fatto giocando; eliminare e recuperare
+static void test_registry_replay_and_trash() {
+    namespace fs = std::filesystem;
+    Fixture f;
+    f.world.pages.resize(16);
+    add_exercises(f.world);
+    add_capabilities(f.world);
+    f.progress.rooms_cleared = 0;
+    fs::path root = temp_path("studify-test-registry");
+    fs::remove_all(root);
+    fs::create_directories(root);
+    f.world.dir = (root / "w").string();
+    fs::create_directories(f.world.dir);
+    std::string log = (root / "log.jsonl").string();
+    f.g.log = [&](const std::string& type, const nlohmann::json& data) {
+        nlohmann::json row = data.is_object() ? data : nlohmann::json::object();
+        row["run"] = f.g.run.seed;
+        append_log(log, f.t, type, row);
+    };
+    std::vector<std::string> theory, exercises;
+    f.g.card = [&](const RoomCard& c) {
+        save_card(f.world.dir, c.boss ? kHistoryExams : kHistoryRooms, c);
+        (c.kind == kCardTheory ? theory : exercises).push_back(c.id);
+    };
+    start_run(f.g, 21, 0, f.t);
+    int alternate = 0;
+    for (int k = 0; k < 40 && f.g.run.phase == Phase::Intermezzo && f.enter(); ++k) {
+        f.tick(120);
+        RoomResult res = clear_room(f.g, f.t);
+        if (!res.needs_correction) continue;
+        f.tick(60);
+        std::vector<bool> ok;
+        for (size_t i = 0; i < f.g.run.room.exercises.size(); ++i) ok.push_back(alternate++ % 3 != 0);
+        submit_correction(f.g, f.t, ok);
+    }
+    CHECK(theory.size() >= 2 && !exercises.empty());
+    WorldProgress played = f.progress;
+    WorldProgress again = f.progress;
+    replay_from_disk(f.world, again);
+    check_same_progress(played, again);
+    if (f.g.run.phase != Phase::Completed) complete_for_test(f.g, f.t);
+    double score = f.profile.score, seconds = f.profile.total_study_seconds;
+    CHECK(score > 0);
+
+    // Via la prima stanza di teoria: le sue pagine non sono più lette, la prossima da leggere è la prima
+    RoomCard first;
+    for (const auto& c : load_cards(f.world.dir))
+        if (c.id == theory[0]) first = c;
+    CHECK(!first.pages.empty());
+    trash_rooms(log, f.world, f.progress, f.profile, 21, {first.id}, f.t);
+    CHECK(!f.progress.pages_read.count(first.pages[0]) && next_theory_page(f.world, f.progress) == 0);
+    CHECK(f.progress.theory_samples.size() == played.theory_samples.size() - 1);
+    CHECK(f.profile.score < score && f.profile.total_study_seconds < seconds);
+    auto runs = load_run_records(log, f.world.dir);
+    CHECK(runs.size() == 1 && !runs[0].deleted);
+    int gone = 0;
+    for (const auto& r : runs[0].rooms) gone += r.deleted;
+    CHECK(gone == 1);
+    CHECK(world_studied_seconds(log, f.world.dir) < seconds - 1);
+    // Recuperata: come prima
+    restore_room(log, f.world, f.progress, f.profile, 21, first.id);
+    check_same_progress(played, f.progress);
+    CHECK(near(f.profile.score, score) && near(f.profile.total_study_seconds, seconds));
+
+    // La run intera: non resta niente, e la si può riprendere
+    trash_run(log, f.world, f.progress, f.profile, 21, f.t);
+    CHECK(f.progress.pages_read.empty() && f.progress.exercises.empty() && f.progress.mastery.empty());
+    CHECK(near(f.profile.score, 0, 1e-3));
+    CHECK(load_run_records(log, f.world.dir)[0].deleted && load_cards(f.world.dir).empty());
+    CHECK(world_studied_seconds(log, f.world.dir) < 1);
+    restore_run(log, f.world, f.progress, f.profile, 21);
+    check_same_progress(played, f.progress);
+    CHECK(near(f.profile.score, score));
+
+    // Eliminando tutte le stanze una per una la run diventa eliminata
+    std::vector<std::string> all = theory;
+    all.insert(all.end(), exercises.begin(), exercises.end());
+    trash_rooms(log, f.world, f.progress, f.profile, 21, all, f.t);
+    CHECK(load_run_records(log, f.world.dir)[0].deleted);
+    restore_run(log, f.world, f.progress, f.profile, 21);
+    CHECK(!load_run_records(log, f.world.dir)[0].deleted);
+
+    // Quanto conta una stanza si cambia anche dopo: le velocità si rifanno
+    set_card_weight(f.world, f.progress, first.id, kRateNone);
+    CHECK(f.progress.theory_samples.size() == played.theory_samples.size());
+    set_card_weight(f.world, f.progress, first.id, first.weight);
+    check_same_progress(played, f.progress);
+
+    // I ritocchi a mano valgono sopra le schede, finché una stanza non rifà quella pagina
+    f.progress.manual_pages[first.pages[0]] = false;
+    replay_from_disk(f.world, f.progress);
+    CHECK(!f.progress.pages_read.count(first.pages[0]));
+    clear_manual(f.progress, first);
+    replay_from_disk(f.world, f.progress);
+    check_same_progress(played, f.progress);
+
+    // Definitivo: nessuna traccia
+    trash_rooms(log, f.world, f.progress, f.profile, 21, {first.id}, f.t);
+    purge_trash(log, f.world.dir);
+    for (const auto& r : load_run_records(log, f.world.dir))
+        for (const auto& room : r.rooms) CHECK(room.id != first.id);
+    trash_run(log, f.world, f.progress, f.profile, 21, f.t);
+    purge_trash(log, f.world.dir);
+    CHECK(load_run_records(log, f.world.dir).empty());
+    CHECK(!fs::exists(fs::path(f.world.dir) / "history"));
+    fs::remove_all(root);
+}
+
+// Le tre barre, stella e diamante; un argomento di cui si è Padroni e tolto dalle run esce dal platino, non dal Dead God
+static void test_topic_bars() {
+    World w;
+    w.topics = {{"t1", "Uno", {}}, {"t2", "Due", {"t1"}}};
+    w.types = {{"tipo", "t1", "Calcolo"}};
+    for (int i = 0; i < 4; ++i) w.pages.push_back({"a.pdf", i + 1, i < 2 ? "t1" : "t2", 3, 5.0, {}, ""});
+    Exercise a, b, c;
+    a.id = "a", a.core = true, a.type = "tipo", a.capabilities = {"c2"}; // il tipo vince sulle capacità
+    b.id = "b", b.core = false, b.type = "tipo";
+    c.id = "c", c.core = true, c.requires_ = {"t1", "t2"}, c.capabilities = {"c1", "c2"};
+    w.exercises = {a, b, c};
+    w.capabilities = {{"c1", "t1", ""}, {"c2", "t2", ""}};
+    CHECK(exercise_topic(w, a) == "t1" && exercise_topic(w, c) == "t2");
+    WorldProgress p;
+    TopicBars t1 = topic_bars(w, p, "t1");
+    CHECK(t1.pages_total == 2 && t1.core_total == 1 && t1.badge() == kBadgeNone); // i non essenziali non contano
+    read_until(w, p, 2);
+    t1 = topic_bars(w, p, "t1");
+    CHECK(near(t1.theory(), 1) && near(t1.exercises(), 0) && near(t1.all(), 2.0 / 3) && t1.badge() == kBadgeStar);
+    p.exercises["a"] = true;
+    CHECK(topic_bars(w, p, "t1").badge() == kBadgeDiamond);
+    p.pages_read.clear();
+    CHECK(topic_bars(w, p, "t1").badge() == kBadgeStar); // solo esercizi: stella
+    read_until(w, p, 2);
+
+    // Tutti i diamanti sono il platino, tranne il boss
+    Platinum pl = platinum(w, p);
+    CHECK(pl.diamonds == 1 && pl.plat_pages_total == 4 && pl.core_total == 2);
+    read_until(w, p, 4);
+    p.exercises["c"] = true;
+    pl = platinum(w, p);
+    CHECK(pl.diamonds == 2 && near(pl.platinum_progress(), 6.0 / 7) && !pl.dead_god);
+    p.demiurge_defeated = true;
+    pl = platinum(w, p);
+    CHECK(near(pl.platinum_progress(), 1) && !pl.dead_god); // il Dead God vuole anche i non essenziali
+    p.exercises["b"] = true;
+    CHECK(platinum(w, p).dead_god);
+
+    // Padrone con lo switch spento: esce dal platino, non dal Dead God; vale come studiato per i prerequisiti
+    WorldProgress q;
+    q.mastered["t1"] = false;
+    pl = platinum(w, q);
+    CHECK(pl.plat_pages_total == 2 && pl.core_total == 1 && pl.pages_total == 4 && pl.exercises_total == 3);
+    CHECK(next_theory_page(w, q) == 2 && unlocked_topics(w, q).count("t1"));
+    for (int i : available_exercises(w, q)) CHECK(exercise_topic(w, w.exercises[size_t(i)]) != "t1");
+    q.mastered["t1"] = true; // con lo switch acceso resta nelle run
+    CHECK(platinum(w, q).plat_pages_total == 4 && next_theory_page(w, q) == 0);
+}
+
+// Dal segnalibro alle schede: le stanze si ricostruiscono dal log, nessun progresso va perso
+static void test_migrate_progress() {
+    namespace fs = std::filesystem;
+    fs::path root = temp_path("studify-test-migrate");
+    fs::remove_all(root);
+    fs::create_directories(root / "w");
+    World w;
+    w.name = "Prova";
+    w.dir = (root / "w").string();
+    w.topics = {{"t1", "Uno", {}}, {"t2", "Due", {}}, {"t3", "Tre", {}}};
+    for (int i = 0; i < 12; ++i) w.pages.push_back({"a.pdf", i + 1, i < 4 ? "t1" : i < 8 ? "t2" : "t3", 3, 5.0, {}, ""});
+    Exercise e;
+    e.id = "e1";
+    e.est_minutes = 10;
+    e.capabilities = {"c1"};
+    w.capabilities = {{"c1", "t1", ""}};
+    Exercise e2 = e;
+    e2.id = "e2";
+    w.exercises = {e, e2};
+    std::string log = (root / "log.jsonl").string();
+    append_log(log, 100, "run_started", {{"seed", 5}, {"world", "Prova"}});
+    append_log(log, 110, "room_cleared", {{"kind", 0}, {"from_page", 0}, {"to_page", 3}, {"actual_seconds", 900}, {"score", 15}, {"tokens", 1}});
+    append_log(log, 120, "room_cleared", {{"world", w.dir}, {"kind", 1}, {"exercises", {"e1"}}, {"actual_seconds", 1200}, {"correction_seconds", 300}, {"score", 10}});
+    append_log(log, 130, "run_lost", {{"reason", "Run abbandonata"}});
+    append_log(log, 140, "placement_test", {{"world", w.dir}, {"topic", "t2"}, {"right", 5}, {"questions", 6}, {"seconds", 600}});
+    {
+        // t2 verificato con la valutazione, t3 dichiarato; e1 giusto; e2 viene da prima del log
+        std::ofstream out(fs::path(w.dir) / "progress.json");
+        out << R"({"next_page": 5, "rooms_cleared": 1, "ex_rooms": 1, "exercises": {"e1": true, "e2": false},
+                   "topic_marks": {"t2": 2, "t3": 1}, "eval_badges": {"t2": 2},
+                   "theory_samples": [{"ratio": 1.0, "minutes": 15.0, "topics": {"t1": 1.0}, "weight": 0.15, "room": "log_110"}]})";
+    }
+    // Prima dello spostamento del world nel log: la riga senza world si attribuisce dopo averla etichettata
+    edit_log_rows(log, [&](nlohmann::json& row) {
+        if (row["type"] == "room_cleared" && !row["data"].contains("world")) {
+            row["data"]["world"] = w.dir;
+            return true;
+        }
+        return false;
+    });
+    CHECK(migrate_progress(w, log));
+    CHECK(!migrate_progress(w, log)); // una volta sola
+    WorldProgress p = load_progress(w.dir);
+    // Lette: le prime 3 dalla stanza, t2 dalla valutazione, la quarta dal vecchio segnalibro come ritocco
+    CHECK(p.pages_read.count("a.pdf#1") && p.pages_read.count("a.pdf#3"));
+    CHECK(p.pages_read.count("a.pdf#4") && p.manual_pages.count("a.pdf#4"));
+    for (int i = 5; i <= 8; ++i) CHECK(p.pages_read.count("a.pdf#" + std::to_string(i)));
+    CHECK(!p.pages_read.count("a.pdf#9"));
+    CHECK(topic_mark(p, "t3") == kMarkDeclared && topic_mark(p, "t2") == kMarkNone);
+    CHECK(p.exercises.at("e1") && !p.exercises.at("e2") && p.manual_exercises.count("e2") && !p.manual_exercises.count("e1"));
+    CHECK(p.theory_samples.size() == 1 && near(p.theory_samples[0].weight, 0.15)); // il peso resta
+    CHECK(p.rooms_cleared == 1 && p.ex_rooms == 1 && p.ex_speed != 1.0);
+    CHECK(load_cards(w.dir).size() == 3);
+    auto runs = load_run_records(log, w.dir);
+    CHECK(runs.size() == 1 && runs[0].rooms.size() == 2 && runs[0].rooms[0].id == "5_1" && runs[0].state == RunState::Abandoned);
+    // Rifare il registro non cambia niente
+    WorldProgress again = p;
+    replay_from_disk(w, again);
+    check_same_progress(p, again);
+    fs::remove_all(root);
 }
 
 // Ciò che si elimina sparisce: righe del log, cartelle vuote, conversazioni di Claude Code; e le run si rileggono dal log
@@ -1887,7 +2129,7 @@ static void test_topic_unlock_and_missing_exercises() {
     e.capabilities = {"c1"};
     w.exercises = {e};
     WorldProgress p;
-    p.next_page = 14; // letti t1 (tranne la pagina sparsa) e t2
+    read_until(w, p, 14); // letti t1 (tranne la pagina sparsa) e t2
     auto u = unlocked_topics(w, p);
     CHECK(u.count("t1") && u.count("t2"));
     CHECK(available_exercises(w, p).size() == 1);
@@ -1917,7 +2159,7 @@ static void test_meal_break() {
 static void test_pause_during_correction() {
     Fixture f;
     add_exercises(f.world);
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     bool found = false;
     for (uint64_t seed = 1; seed < 40 && !found; ++seed) {
         start_run(f.g, seed, 0, f.t);
@@ -2054,7 +2296,7 @@ static void test_core_set_platinum() {
     Fixture f;
     add_exercises(f.world);
     for (int i = 0; i < 6; ++i) f.world.exercises[size_t(i)].core = true; // set essenziale: 6 su 30
-    f.progress.next_page = int(f.world.pages.size());
+    read_until(f.world, f.progress, int(f.world.pages.size()));
     Platinum pl = platinum(f.world, f.progress);
     CHECK(pl.core_total == 6);
     CHECK(pl.demiurge_unlocked); // oltre l'80% del platino: la sfida al Demiurgo si sblocca
@@ -2149,12 +2391,15 @@ int main() {
     test_weighted_pace_and_cap();
     test_theory_speed_adapts();
     test_room_on_no();
-    test_evaluation_badges();
+    test_evaluation_outcomes();
     test_progress_roundtrip();
     test_transcription_blocks_paths();
     test_run_roundtrip();
     test_history_roundtrip();
     test_real_deletion();
+    test_registry_replay_and_trash();
+    test_topic_bars();
+    test_migrate_progress();
     test_leave_unstarted_run();
     test_room_rate_weight();
     test_legacy_speed_kept();

@@ -22,8 +22,8 @@ struct HistoryEntry {
 
 // Salva una scheda (record con "t") e ritorna il suo stamp; i file allegati si chiamano <stamp>_<nome>
 std::string save_history(const std::string& world_dir, const std::string& kind, nlohmann::json record);
-// Le schede di un tipo, dalla più recente
-std::vector<HistoryEntry> load_history(const std::string& world_dir, const std::string& kind);
+// Le schede di un tipo, dalla più recente; quelle nel cestino solo se richieste
+std::vector<HistoryEntry> load_history(const std::string& world_dir, const std::string& kind, bool with_deleted = false);
 // Toglie una scheda e i suoi allegati
 void delete_history(const HistoryEntry& e);
 // Dove vanno gli allegati di una scheda
@@ -32,6 +32,8 @@ std::string history_attachment(const HistoryEntry& e, const std::string& name);
 // Le run di un world come le racconta il log (Debug > Gestisci run)
 enum class RunState { Open, Completed, Lost, Abandoned, Left };
 struct RunRoom {
+    std::string id;
+    bool deleted = false; // nel cestino
     double t = 0;
     int kind = -1; // RoomKind
     bool boss = false;
@@ -42,6 +44,7 @@ struct RunRoom {
 };
 struct RunRecord {
     uint64_t seed = 0;
+    bool deleted = false;            // nel cestino: la run intera
     double started = 0, ended = 0;
     RunState state = RunState::Open; // Open: nessuna riga dice come è finita
     std::string reason;              // perché è persa

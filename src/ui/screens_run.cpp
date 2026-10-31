@@ -321,7 +321,7 @@ static void draw_checkpoint(float top) {
         ui::text_center("Piano " + std::to_string(r.floor) + " completato: lo score è al sicuro.", cx, top + 96, 26,
                         col::text, true);
         ui::text_center("Totale incassato in questa partita: " + ui::fmt_num(r.cashed, 1) + "   ·   pagine fatte: " +
-                            std::to_string(app->progress.next_page) + " / " + std::to_string(app->world.pages.size()),
+                            std::to_string(app->progress.pages_read.size()) + " / " + std::to_string(app->world.pages.size()),
                         cx, top + 138, 20, col::dim);
     }
     if (btn({cx - 330, top + 200, 320, 80}, lost ? "RIPROVA IL PIANO" : "CONTINUA", true, col::green, 28) || enter_pressed()) {
@@ -488,7 +488,8 @@ void draw_overlay(double now) {
             double w = app->last_clear.rate_weight;
             if (rate_switch(rate.x, y, w, true)) {
                 app->last_clear.rate_weight = w;
-                set_room_rate_weight(app->progress, res.room, w);
+                if (app->sandbox) set_room_rate_weight(app->progress, res.room, w);
+                else set_card_weight(app->world, app->progress, res.room, w);
                 save_all();
             }
         }

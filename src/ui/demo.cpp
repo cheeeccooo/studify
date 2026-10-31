@@ -149,7 +149,7 @@ void apply_demo(const std::string& d, double now) {
         open_world(app->root + "/worlds/" + d.substr(8));
         refresh_worlds(true);
         start_new_run(0);
-        app->progress.next_page += 3;
+        if (!app->world.pages.empty()) app->progress.pages_read.insert(page_key(app->world.pages.back()));
         app->progress.ex_speed = 3;
         app->profile.total_study_seconds += 600;
         app->game.log("room_cleared", {{"world", app->world.dir}, {"run", app->game.run.seed}, {"actual_seconds", 36000}});

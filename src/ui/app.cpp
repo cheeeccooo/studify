@@ -20,6 +20,7 @@
 #include "ui/awake.hpp"
 #include "ui/math.hpp"
 #include "world/history.hpp"
+#include "world/registry.hpp"
 
 namespace fs = std::filesystem;
 
@@ -53,7 +54,6 @@ void record_room_history(double now, const std::vector<bool>& ok, const nlohmann
     const Run& r = app->game.run;
     const Room& room = r.room;
     if (room.kind == RoomKind::Theory || room.exercises.empty()) return;
-    bool exam = room.boss || r.final_boss;
     const QuizState& q = app->quiz;
     bool quiz = q.key == room_id(r);
     nlohmann::json exs = nlohmann::json::array();
@@ -91,7 +91,22 @@ void record_room_history(double now, const std::vector<bool>& ok, const nlohmann
                           {"est_minutes", room.est_minutes},
                           {"exercises", exs}};
     for (const auto& [k, v] : extra.items()) rec[k] = v;
-    std::string stamp = save_history(app->world.dir, exam ? kHistoryExams : kHistoryRooms, rec);
+    app->pending_record = rec;
+}
+
+// La scheda della stanza appena completata, con le risposte date preparate da record_room_history
+static void save_room_card(const RoomCard& c) {
+    if (app->sandbox || !app->has_world) return;
+    const Run& r = app->game.run;
+    nlohmann::json rec = app->pending_record.is_object() ? app->pending_record : nlohmann::json::object();
+    app->pending_record = nullptr;
+    if (!rec.contains("floor")) rec["floor"] = r.floor + 1;
+    rec["hidden_seconds"] = r.room.hidden_seconds;
+    rec["est_minutes"] = r.room.est_minutes;
+    if (!rec.contains("lives")) rec["lives"] = c.kind == kCardLives;
+    if (!rec.contains("hardcore")) rec["hardcore"] = r.room.hardcore;
+    bool exam = c.boss || c.kind == kCardFinal;
+    std::string stamp = save_card(app->world.dir, exam ? kHistoryExams : kHistoryRooms, c, rec);
     // La prova finale si riscrive a ogni evocazione: nello storico ne resta una copia
     if (r.final_boss && !r.final_dir.empty())
         for (const char* f : {"prova.pdf", "soluzioni.pdf"}) {
@@ -128,9 +143,6 @@ void save_all() {
     if (app->sandbox) return; // durante i test delle stanze non si tocca niente su disco
     save_profile(app->profile_path, app->profile);
     if (app->has_world) {
-        const auto& pages = app->world.pages;
-        int i = app->progress.next_page;
-        app->progress.next_key = i >= 0 && i < int(pages.size()) ? pages[size_t(i)].source + "#" + std::to_string(pages[size_t(i)].page) : "";
         save_progress(app->world.dir, app->progress);
     }
     if (app->has_run) {
@@ -148,13 +160,6 @@ bool open_world(const std::string& dir) {
     try {
         app->world = load_world(dir);
         app->progress = load_progress(dir);
-        // Il Demiurgo ha aggiunto teoria: la prossima pagina si ritrova per file e pagina, non per posizione
-        WorldProgress& p = app->progress;
-        const auto& pages = app->world.pages;
-        auto key = [&](int i) { return pages[size_t(i)].source + "#" + std::to_string(pages[size_t(i)].page); };
-        if (!p.next_key.empty() && (p.next_page >= int(pages.size()) || key(p.next_page) != p.next_key))
-            for (int i = 0; i < int(pages.size()); ++i)
-                if (key(i) == p.next_key) p.next_page = i;
         app->has_world = true;
         app->world_error.clear();
         app->profile.selected_world = dir;
@@ -165,6 +170,20 @@ bool open_world(const std::string& dir) {
     app->game.world = &app->world;
     app->game.progress = &app->progress;
     return app->has_world;
+}
+
+// I salvataggi con il segnalibro diventano schede, una volta sola, prima di leggerli
+static void migrate_all_worlds() {
+    for (const char* sub : {"worlds", "quick"}) {
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(fs::path(app->root) / sub, ec)) {
+            if (!fs::exists(e.path() / "world.json") || !fs::exists(e.path() / "progress.json")) continue;
+            try {
+                migrate_progress(load_world(e.path().string()), app->log_path);
+            } catch (const std::exception&) {
+            }
+        }
+    }
 }
 
 void refresh_worlds(bool force) {
@@ -208,7 +227,7 @@ void refresh_worlds(bool force) {
                 app->world_cache[dir] = {mtime, w};
             }
             WorldProgress prog = load_progress(dir);
-            w.pages_done = std::min(w.pages_total, prog.next_page);
+            w.pages_done = std::min(w.pages_total, int(prog.pages_read.size()));
             try {
                 Platinum pl = platinum(load_world(dir), prog);
                 w.platinum_progress = pl.platinum_progress();
@@ -510,13 +529,14 @@ bool reset_world_progress(const std::string& dir, std::string* error) {
     fs::remove(parked_run_path(dir), ec); // partita rapida salvata a un checkpoint
     WorldProgress old = app->has_world && app->world.dir == dir ? app->progress : load_progress(dir);
     WorldProgress fresh;
-    fresh.speed = old.speed;
-    fresh.speed_minutes = old.speed_minutes;
+    // Le velocità restano, le schede no: da adesso le velocità ripartono da qui
+    fresh.base = {old.theory_samples, old.ex_speed, old.correction_speed, old.ex_rooms, old.rooms_cleared};
     fresh.theory_samples = old.theory_samples;
     fresh.ex_speed = old.ex_speed;
     fresh.correction_speed = old.correction_speed;
     fresh.rooms_cleared = old.rooms_cleared;
     fresh.ex_rooms = old.ex_rooms;
+    delete_all_cards(dir);
     save_progress(dir, fresh);
     if (app->has_world && app->world.dir == dir) app->progress = fresh;
     app->world_cache.erase(dir);
@@ -711,7 +731,9 @@ static void load_state(double now) {
         row["run"] = app->game.run.seed;
         append_log(app->log_path, now_s(), type, row);
     };
+    app->game.card = [](const RoomCard& c) { save_room_card(c); };
     ai::purge_orphan_chats(app->save_dir);
+    migrate_all_worlds();
 
     // Una run lasciata aperta continua: si torna al menu con "Riprendi run"
     auto saved = load_run(app->run_path);

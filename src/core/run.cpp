@@ -260,7 +260,11 @@ void finish_room(Game& g, double now, RoomResult& res) {
     r.study_seconds += res.actual_seconds + res.correction_study;
     g.profile->rooms_cleared++;
 
-    g.log("room_cleared", {{"world", r.world_dir}, {"kind", int(room.kind)}, {"boss", room.boss}, {"from_page", room.from_page},
+    res.card.score = res.score_gain;
+    res.card.tokens = res.tokens;
+    res.card.megatoken = res.megatoken;
+    g.card(res.card);
+    g.log("room_cleared", {{"world", r.world_dir}, {"room", res.card.id}, {"kind", int(room.kind)}, {"boss", room.boss}, {"from_page", room.from_page},
                            {"to_page", room.to_page}, {"exercises", room.exercises}, {"correct", res.correct},
                            {"actual_seconds", res.actual_seconds}, {"correction_seconds", res.correction_seconds}, {"correction_study_seconds", res.correction_study},
                            {"hidden_seconds", room.hidden_seconds},
@@ -291,7 +295,7 @@ void checkpoint(Game& g, RoomResult& res) {
     g.profile->score += r.score();
     g.profile->tokens += r.tokens_earned;
     g.profile->megatokens += r.megatokens_earned;
-    g.log("checkpoint", {{"score", r.score()}, {"tokens", r.tokens_earned}, {"floor", r.floor}});
+    g.log("checkpoint", {{"score", r.score()}, {"tokens", r.tokens_earned}, {"megatokens", r.megatokens_earned}, {"floor", r.floor}});
     r.score_unlocked = r.score_locked = 0;
     r.tokens_earned = r.megatokens_earned = 0;
     r.checkpoints++;
@@ -874,6 +878,7 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
         double target = (room.size == RoomSize::Big ? rng.range(30, 45) : rng.range(15, 25)) * lap_scale;
         const World& w = *g.world;
         int from = next_theory_page(w, *g.progress), to = from, total = int(w.pages.size());
+        auto page_done = [&](int i) { return page_read(w, *g.progress, i) || page_skipped(w, *g.progress, i); };
         room.review_topic.clear();
         if (!g.progress->review.empty()) {
             // Prima il ripasso: l'argomento segnalato da più tempo, dalle pagine delle sue capacità deboli
@@ -890,8 +895,8 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
                 target *= 0.7; // il ripasso è più corto
             }
         }
-        // Le pagine di un argomento già studiato non si leggono: la stanza si ferma lì
-        while (to < total && est < target && (!room.review_topic.empty() || !page_skipped(w, *g.progress, to))) {
+        // Le pagine già lette o di un argomento già studiato non si leggono: la stanza si ferma lì
+        while (to < total && est < target && (!room.review_topic.empty() || !page_done(to))) {
             est += adjusted_minutes(w, *g.progress, to, to + 1);
             to++;
         }
@@ -1040,8 +1045,14 @@ RoomResult submit_final_grade(Game& g, double now, double grade, std::vector<Eve
     if (res.final_won) {
         res.bonus = minutes; // vincere raddoppia i minuti della prova
         res.score_gain += res.bonus;
-        g.progress->demiurge_defeated = true;
     }
+    res.card.id = room_id(r);
+    res.card.run = r.seed;
+    res.card.t = now;
+    res.card.kind = kCardFinal;
+    res.card.seconds = res.actual_seconds;
+    res.card.won = res.final_won;
+    apply_room_card(*g.world, *g.progress, res.card);
     finish_room(g, now, res);
     return res;
 }
@@ -1091,10 +1102,15 @@ RoomResult clear_room(Game& g, double now) {
     res.room = room_id(r);
     res.rate_weight = room.rate_weight;
     res.measured = true;
-    update_speed(*g.world, *g.progress, room.from_page, room.to_page, res.actual_seconds / 60.0, room.rate_weight, res.room);
-    if (!room.review_topic.empty()) review_done(*g.world, *g.progress, room.review_topic); // il segno di lettura resta
-    else g.progress->next_page = room.to_page;
-    g.progress->rooms_cleared++;
+    res.card = theory_card(*g.world, room.from_page, room.to_page, room.review_topic);
+    res.card.id = res.room;
+    res.card.run = r.seed;
+    res.card.t = now;
+    res.card.seconds = res.actual_seconds;
+    res.card.weight = room.rate_weight;
+    res.card.boss = room.boss;
+    apply_room_card(*g.world, *g.progress, res.card);
+    clear_manual(*g.progress, res.card);
     finish_room(g, now, res);
     return res;
 }
@@ -1125,13 +1141,30 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
         part.push_back(credit && i < credit->size() ? std::clamp((*credit)[i], 0.0, 1.0) : i < correct.size() && correct[i] ? 1.0 : 0.0);
     if (r.final_boss) // autocorrezione (senza Claude): il voto in trentesimi, sui punti di ogni quesito e le sue parti
         return submit_final_grade(g, now, exam_grade(room, part), events);
+    res.card.id = res.room = room_id(r);
+    res.card.run = r.seed;
+    res.card.t = now;
+    res.card.kind = room.kind == RoomKind::Lives ? kCardLives : kCardExercises;
+    res.card.boss = room.boss;
+    res.card.weight = res.rate_weight = room.rate_weight;
+    res.card.seconds = res.actual_seconds;
     for (size_t i = 0; i < room.exercises.size(); ++i) {
         bool ok = i < correct.size() && correct[i];
         res.correct += ok;
-        if (const Exercise* e = g.world->exercise(room.exercises[i]))
-            for (const auto& t : record_exercise(*g.world, *g.progress, *e, ok, now)) res.review.push_back(t);
-        else g.progress->exercises[room.exercises[i]] = ok;
+        res.card.exercises.emplace_back(room.exercises[i], ok);
+        if (const Exercise* e = g.world->exercise(room.exercises[i])) res.card.est_raw += e->est_minutes;
     }
+    // Velocità di correzione: un'assenza lunga non conta
+    if (room.correction_seconds > 0) {
+        res.correction_seconds = std::clamp(now - room.correction_start, 0.0, 3 * room.correction_seconds);
+        res.correction_study = correction_study_elapsed(r, now);
+        res.card.correction_seconds = res.correction_seconds;
+        res.card.correction_study = res.correction_study;
+        res.card.correction_allowed = room.correction_seconds;
+    }
+    res.measured = (res.card.est_raw > 0 && res.actual_seconds > 0) || room.correction_seconds > 0;
+    res.review = apply_room_card(*g.world, *g.progress, res.card);
+    clear_manual(*g.progress, res.card);
     if (!res.review.empty()) g.log("topics_to_review", {{"topics", res.review}});
     double minutes = res.actual_seconds / 60.0;
     int n = std::max(1, res.questions);
@@ -1163,32 +1196,6 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     }
     res.score_gain += res.bonus;
 
-    // Velocità personale sugli esercizi
-    double est_raw = 0;
-    for (const auto& id : room.exercises)
-        if (const Exercise* e = g.world->exercise(id)) est_raw += e->est_minutes;
-    // Si tengono le velocità di prima e le misure: dal riepilogo si può cambiare quanto conta la stanza
-    LastRate& lr = g.progress->last_rate;
-    lr = LastRate{};
-    lr.room = res.room = room_id(r);
-    res.rate_weight = room.rate_weight;
-    if (est_raw > 0 && minutes > 0) {
-        lr.ex = res.measured = true;
-        lr.ex_before = g.progress->ex_speed;
-        lr.ex_ratio = std::clamp(minutes / (est_raw * g.progress->ex_speed), 0.25, 4.0);
-        lr.ex_alpha = g.progress->ex_rooms < kCalibrationRooms ? 0.6 : 0.3;
-    }
-    g.progress->ex_rooms++;
-    // Velocità di correzione: il tempo usato davvero rispetto a quello largo concesso (un'assenza lunga non conta)
-    if (room.correction_seconds > 0) {
-        res.correction_seconds = std::clamp(now - room.correction_start, 0.0, 3 * room.correction_seconds);
-        res.correction_study = correction_study_elapsed(r, now);
-        lr.corr = res.measured = true;
-        lr.corr_before = g.progress->correction_speed;
-        lr.corr_ratio = std::clamp(res.correction_seconds / room.correction_seconds, 0.05, 3.0);
-        lr.corr_alpha = g.progress->ex_rooms <= kCalibrationRooms ? 0.6 : 0.3;
-    }
-    set_room_rate_weight(*g.progress, lr.room, room.rate_weight);
     // Oltre il tempo ragionevole per correggere, lo score della stanza cala
     res.correction_factor = correction_factor(r, now);
     res.score_gain *= res.correction_factor;

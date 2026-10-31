@@ -68,6 +68,8 @@ World load_world(const std::string& dir) {
         page.summary = p.value("summary", "");
         w.pages.push_back(page);
     }
+    for (const auto& t : j.value("exercise_types", json::array()))
+        w.types.push_back({t.value("id", ""), t.value("topic", ""), t.value("name", "")});
     for (const auto& c : j.value("capabilities", json::array()))
         w.capabilities.push_back({c.value("id", ""), c.value("topic", ""), c.value("text", "")});
     for (const auto& x : j.value("exercises", json::array())) {
@@ -81,6 +83,7 @@ World load_world(const std::string& dir) {
         e.statement = x.value("statement", "");
         e.requires_ = x.value("requires", std::vector<std::string>{});
         e.capabilities = x.value("capabilities", std::vector<std::string>{});
+        e.type = x.value("type", "");
         e.difficulty = std::clamp(x.value("difficulty", 3), 1, 5);
         e.est_minutes = x.value("est_minutes", 10.0);
         e.generated = x.value("generated", false);
@@ -170,12 +173,6 @@ std::vector<double> sample_weights(const WorldProgress& p) {
 }
 
 double general_speed(const WorldProgress& p) {
-    if (p.theory_samples.empty()) {
-        // Salvataggi di prima: la media delle vecchie velocità per difficoltà, pesata sui minuti letti
-        double minutes = 0, weighted = 0;
-        for (size_t k = 0; k < 5; ++k) minutes += p.speed_minutes[k], weighted += p.speed_minutes[k] * p.speed[k];
-        return minutes > 0 ? weighted / minutes : 1.0;
-    }
     double sum = 0, weights = 0;
     std::vector<double> w = sample_weights(p);
     for (size_t i = 0; i < w.size(); ++i) {
@@ -214,21 +211,153 @@ double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to
     return sum;
 }
 
-void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes, double weight, const std::string& room) {
-    double raw = 0;
-    TheorySample s;
-    for (int i = std::max(0, from); i < to && i < int(w.pages.size()); ++i) {
-        raw += w.pages[size_t(i)].est_minutes;
-        s.topics[w.pages[size_t(i)].topic] += w.pages[size_t(i)].est_minutes;
-    }
+namespace {
+
+void add_theory_sample(WorldProgress& p, double raw, const std::map<std::string, double>& topics, double actual_minutes, double weight,
+                       const std::string& room) {
     if (raw <= 0 || actual_minutes <= 0) return;
-    for (auto& [t, m] : s.topics) m /= raw;
+    TheorySample s;
+    s.topics = topics;
     s.ratio = std::clamp(actual_minutes / raw, 0.25, 4.0);
     s.minutes = actual_minutes;
     s.weight = std::clamp(weight, 0.0, 1.0);
     s.room = room;
     p.theory_samples.push_back(s);
     if (p.theory_samples.size() > kTheorySamples) p.theory_samples.erase(p.theory_samples.begin());
+}
+
+} // namespace
+
+void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes, double weight, const std::string& room) {
+    RoomCard c = theory_card(w, from, to, "");
+    add_theory_sample(p, c.est_raw, c.topics, actual_minutes, weight, room);
+}
+
+std::string page_key(const Page& page) { return page.source + "#" + std::to_string(page.page); }
+
+RoomCard theory_card(const World& w, int from, int to, const std::string& review_topic) {
+    RoomCard c;
+    c.kind = kCardTheory;
+    c.review_topic = review_topic;
+    c.from_page = from;
+    c.to_page = to;
+    for (int i = std::max(0, from); i < to && i < int(w.pages.size()); ++i) {
+        const Page& pg = w.pages[size_t(i)];
+        c.est_raw += pg.est_minutes;
+        c.topics[pg.topic] += pg.est_minutes;
+        if (review_topic.empty()) c.pages.push_back(page_key(pg));
+    }
+    if (c.est_raw > 0)
+        for (auto& [t, m] : c.topics) m /= c.est_raw;
+    return c;
+}
+
+std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const RoomCard& c) {
+    std::vector<std::string> flagged;
+    if (c.kind == kCardTheory) {
+        add_theory_sample(p, c.est_raw, c.topics, c.seconds / 60.0, c.weight, c.id);
+        for (const auto& k : c.pages) p.pages_read.insert(k);
+        if (!c.review_topic.empty()) review_done(w, p, c.review_topic);
+        p.rooms_cleared++;
+    } else if (c.kind == kCardExercises || c.kind == kCardLives) {
+        for (const auto& [id, ok] : c.exercises) {
+            if (const Exercise* e = w.exercise(id))
+                for (const auto& t : record_exercise(w, p, *e, ok, c.t)) flagged.push_back(t);
+            else p.exercises[id] = ok;
+        }
+        // Si tengono le velocità di prima e le misure: dal riepilogo si può cambiare quanto conta la stanza
+        LastRate& lr = p.last_rate;
+        lr = LastRate{};
+        lr.room = c.id;
+        double minutes = c.seconds / 60.0;
+        if (c.est_raw > 0 && minutes > 0) {
+            lr.ex = true;
+            lr.ex_before = p.ex_speed;
+            lr.ex_ratio = std::clamp(minutes / (c.est_raw * p.ex_speed), 0.25, 4.0);
+            lr.ex_alpha = p.ex_rooms < kCalibrationRooms ? 0.6 : 0.3;
+        }
+        p.ex_rooms++;
+        // Velocità di correzione: il tempo usato davvero rispetto a quello largo concesso
+        if (c.correction_allowed > 0) {
+            lr.corr = true;
+            lr.corr_before = p.correction_speed;
+            lr.corr_ratio = std::clamp(c.correction_seconds / c.correction_allowed, 0.05, 3.0);
+            lr.corr_alpha = p.ex_rooms <= kCalibrationRooms ? 0.6 : 0.3;
+        }
+        set_room_rate_weight(p, lr.room, c.weight);
+    } else if (c.kind == kCardFinal) {
+        if (c.won) p.demiurge_defeated = true;
+    } else if (c.kind == kCardEvaluation) {
+        apply_evaluation_card(w, p, c);
+    }
+    return flagged;
+}
+
+EvalOutcome apply_evaluation_card(const World& w, WorldProgress& p, const RoomCard& c) {
+    for (const auto& [id, ok] : c.capabilities) record_capability(p, id, ok, c.t);
+    return record_evaluation(w, p, c.topic, c.fraction, c.t);
+}
+
+void replay_progress(const World& w, WorldProgress& p, std::vector<RoomCard> cards) {
+    WorldProgress fresh;
+    fresh.topic_marks = p.topic_marks;
+    fresh.mastered = p.mastered;
+    fresh.exercises_asked = p.exercises_asked;
+    fresh.auto_gaps_at = p.auto_gaps_at;
+    fresh.base = p.base;
+    fresh.manual_pages = p.manual_pages;
+    fresh.manual_exercises = p.manual_exercises;
+    fresh.manual_untried = p.manual_untried;
+    fresh.manual_demiurge = p.manual_demiurge;
+    fresh.theory_samples = p.base.theory_samples;
+    fresh.ex_speed = p.base.ex_speed;
+    fresh.correction_speed = p.base.correction_speed;
+    fresh.ex_rooms = p.base.ex_rooms;
+    fresh.rooms_cleared = p.base.rooms_cleared;
+    std::stable_sort(cards.begin(), cards.end(), [](const RoomCard& a, const RoomCard& b) { return a.t < b.t; });
+    for (const auto& c : cards) apply_room_card(w, fresh, c);
+    for (const auto& [k, read] : fresh.manual_pages)
+        if (read) fresh.pages_read.insert(k);
+        else fresh.pages_read.erase(k);
+    for (const auto& [id, ok] : fresh.manual_exercises) fresh.exercises[id] = ok;
+    for (const auto& id : fresh.manual_untried) fresh.exercises.erase(id), fresh.ex_stats.erase(id);
+    if (fresh.manual_demiurge >= 0) fresh.demiurge_defeated = fresh.manual_demiurge == 1;
+    p = std::move(fresh);
+}
+
+void clear_manual(WorldProgress& p, const RoomCard& c) {
+    for (const auto& k : c.pages) p.manual_pages.erase(k);
+    for (const auto& [id, ok] : c.exercises) p.manual_exercises.erase(id), p.manual_untried.erase(id);
+    if (c.kind == kCardFinal) p.manual_demiurge = -1;
+}
+
+int TopicBars::badge() const {
+    if (pages_total + core_total > 0 && pages_read + core_done == pages_total + core_total) return kBadgeDiamond;
+    if ((pages_total && pages_read == pages_total) || (core_total && core_done == core_total)) return kBadgeStar;
+    return kBadgeNone;
+}
+
+std::string exercise_topic(const World& w, const Exercise& e) {
+    if (!e.type.empty())
+        for (const auto& t : w.types)
+            if (t.id == e.type) return t.topic;
+    std::vector<std::string> topics = exercise_topics(w, e);
+    for (auto it = e.requires_.rbegin(); it != e.requires_.rend(); ++it)
+        if (std::find(topics.begin(), topics.end(), *it) != topics.end()) return *it;
+    return topics.empty() ? std::string() : topics.front();
+}
+
+TopicBars topic_bars(const World& w, const WorldProgress& p, const std::string& topic) {
+    TopicBars b;
+    for (int i = 0; i < int(w.pages.size()); ++i)
+        if (w.pages[size_t(i)].topic == topic) b.pages_total++, b.pages_read += page_read(w, p, i);
+    for (const auto& e : w.exercises) {
+        if (!e.core || e.generated || exercise_topic(w, e) != topic) continue;
+        auto it = p.exercises.find(e.id);
+        b.core_total++;
+        b.core_done += it != p.exercises.end() && it->second;
+    }
+    return b;
 }
 
 void set_room_rate_weight(WorldProgress& p, const std::string& room, double weight) {
@@ -250,14 +379,14 @@ std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p) {
     for (int i = 0; i < int(w.pages.size()); ++i) {
         auto& c = count[w.pages[size_t(i)].topic];
         c.second++;
-        if (i < p.next_page || page_skipped(w, p, i)) c.first++;
+        if (page_read(w, p, i) || page_skipped(w, p, i)) c.first++;
     }
     std::map<std::string, bool> pages_done;
     for (const auto& [t, c] : count) pages_done[t] = c.first >= int(std::ceil(kTopicStudied * c.second - 1e-9));
     std::set<std::string> out;
     // Un argomento già studiato è sbloccato anche se i prerequisiti non lo sono (chi lo sa, sa anche quelli)
     for (const auto& t : w.topics)
-        if (topic_mark(p, t.id) != kMarkNone) out.insert(t.id);
+        if (topic_mark(p, t.id) != kMarkNone || p.mastered.count(t.id)) out.insert(t.id);
     // Punto fisso: i prerequisiti possono riferirsi ad argomenti che vengono dopo nell'elenco
     for (bool changed = true; changed;) {
         changed = false;
@@ -280,6 +409,7 @@ std::vector<int> available_exercises(const World& w, const WorldProgress& p, con
     for (int i = 0; i < int(w.exercises.size()); ++i) {
         const Exercise& e = w.exercises[size_t(i)];
         if (!kind.empty() && e.kind != kind) continue;
+        if (!p.mastered.empty() && topic_out_of_runs(p, exercise_topic(w, e))) continue;
         bool ok = true;
         for (const auto& t : e.requires_)
             if (w.topic(t) && !unlocked.count(t)) ok = false; // argomenti sconosciuti non bloccano
@@ -298,29 +428,35 @@ bool world_exhausted(const World& w, const WorldProgress& p) {
 }
 
 double Platinum::platinum_progress() const {
-    int done = pages_done + core_done + (platinum ? 1 : 0);
-    int all = pages_total + core_total + 1;
+    int done = plat_pages_done + core_done + (platinum ? 1 : 0);
+    int all = plat_pages_total + core_total + 1;
     return double(done) / all;
 }
 
 double Platinum::total() const {
     // Il Demiurgo vale come un elemento: senza di lui non si arriva al 100%
-    int done = pages_done + exercises_done + exams_done + diamonds + (platinum ? 1 : 0);
-    int all = pages_total + exercises_total + exams_total + topics_total + 1;
+    int done = pages_done + exercises_done + exams_done + (platinum ? 1 : 0);
+    int all = pages_total + exercises_total + exams_total + 1;
     return double(done) / all;
 }
 
 Platinum platinum(const World& w, const WorldProgress& p) {
     Platinum pl;
     pl.pages_total = int(w.pages.size());
-    for (int i = 0; i < pl.pages_total; ++i) pl.pages_done += page_counts(w, p, i);
+    for (int i = 0; i < pl.pages_total; ++i) {
+        bool read = page_read(w, p, i);
+        pl.pages_done += read;
+        if (topic_out_of_runs(p, w.pages[size_t(i)].topic)) continue;
+        pl.plat_pages_total++;
+        pl.plat_pages_done += read;
+    }
     for (const auto& e : w.exercises) {
         if (e.generated) continue;
         auto it = p.exercises.find(e.id);
         bool ok = it != p.exercises.end() && it->second;
         if (e.kind == "quesito_esame") pl.exams_total++, pl.exams_done += ok;
         else pl.exercises_total++, pl.exercises_done += ok;
-        if (e.core) pl.core_total++, pl.core_done += ok;
+        if (e.core && !(!p.mastered.empty() && topic_out_of_runs(p, exercise_topic(w, e)))) pl.core_total++, pl.core_done += ok;
     }
     // Una capacità è allenata quando un esercizio che la allena è stato risolto; se nessun esercizio la
     // allena basta averne studiato la teoria.
@@ -340,15 +476,14 @@ Platinum platinum(const World& w, const WorldProgress& p) {
     // Nella partita rapida la sfida è all'Enigmista e si sblocca finendo il materiale: teoria e set essenziale (senza
     // set essenziale, ogni capacità allenata)
     if (w.quick)
-        pl.demiurge_unlocked = pl.pages_done == pl.pages_total &&
+        pl.demiurge_unlocked = pl.plat_pages_done == pl.plat_pages_total &&
                                (pl.core_total > 0 ? pl.core_done == pl.core_total : pl.caps_trained == pl.caps_total);
     else
         pl.demiurge_unlocked = pl.platinum_progress() >= kDemiurgeUnlock - 1e-9;
-    // Dead God: anche il diamante su ogni argomento
-    for (const auto& t : w.topics) pl.topics_total++, pl.diamonds += eval_badge(p, t.id) == kBadgeDiamond;
+    for (const auto& t : w.topics) pl.topics_total++, pl.diamonds += topic_bars(w, p, t.id).badge() == kBadgeDiamond;
     pl.platinum = p.demiurge_defeated;
     pl.dead_god = pl.platinum && pl.exercises_done == pl.exercises_total && pl.exams_done == pl.exams_total &&
-                  pl.pages_done == pl.pages_total && pl.diamonds == pl.topics_total;
+                  pl.pages_done == pl.pages_total;
     return pl;
 }
 
@@ -364,14 +499,14 @@ std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p
             tp.id = page.topic;
             tp.title = t ? t->title : (page.topic.empty() ? "Senza argomento" : page.topic);
             tp.mark = topic_mark(p, page.topic);
-            tp.badge = eval_badge(p, page.topic);
+            tp.badge = topic_bars(w, p, page.topic).badge();
             tp.review = p.review.count(page.topic) > 0;
             out.push_back(tp);
             it = index.emplace(page.topic, out.size() - 1).first;
         }
         auto& tp = out[it->second];
         tp.total++;
-        if ((i < p.next_page && !page_skipped(w, p, i)) || tp.mark != kMarkNone) tp.done++;
+        if (page_read(w, p, i) || tp.mark != kMarkNone) tp.done++;
     }
     for (auto& tp : out) {
         double sum = 0;
