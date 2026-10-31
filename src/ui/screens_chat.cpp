@@ -134,6 +134,7 @@ std::string situation() {
     case Screen::Settings: return "Nelle impostazioni dell'app.";
     case Screen::Shop: return "Nel supermarket, dove spende lo score in svago.";
     case Screen::Library: return "Nella libreria del world (il materiale ordinato).";
+    case Screen::Stats: return "Nelle statistiche del world: progressi e velocità.";
     case Screen::History: return "Nello storico del world (valutazioni, stanze, esami).";
     case Screen::Placement: return "Sta facendo una valutazione delle conoscenze su un argomento.";
     case Screen::Debug: return "Nel menu di debug.";

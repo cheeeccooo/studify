@@ -1,5 +1,5 @@
-// Il dettaglio di un world: il platino e il Dead God, il tempo che manca, il Demiurgo (costruzione, modifiche, lacune),
-// le azioni (run, sfida al Demiurgo, libreria) e la libreria del materiale.
+// Il dettaglio di un world: i progressi, gli argomenti, il Demiurgo (costruzione, modifiche, lacune), le azioni (run,
+// sfida al Demiurgo, libreria) e la libreria del materiale.
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -113,98 +113,58 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
     }
 }
 
-// "2,3"
-static std::string fmt_floors(double f) { return f < 9.95 ? ui::fmt_num(std::round(f * 10) / 10, 1) : std::to_string(int(std::lround(f))); }
-
-// Riquadro del tempo al platino: le ore che mancano, di cosa sono fatte, quando ci si arriva al ritmo di adesso e
-// quanto conviene studiare (in ore e in piani) per arrivarci prima dell'esame
-static void draw_platinum_eta(Rectangle r, const World& w, const std::string& dir, double now) {
+// Il riquadro Progressi: il platino, il tempo che manca e di cosa è fatto, quanto si è studiato, quando ci si arriva
+static void draw_progress_summary(Rectangle r, const World& w, const Platinum& pl, const std::string& dir, double now) {
     ui::panel(r);
-    float x = r.x + 24, y = r.y + 16, rw = r.width - 48;
-    ui::text("TEMPO AL PLATINO", x, y + 4, 18, col::purple, true);
+    float x = r.x + 24, y = r.y + 14, cw = (r.width - 48 - 40) / 2;
+    float pp = float(pl.platinum_progress());
+    ui::text("PLATINO", x, y + 4, 18, col::purple, true);
+    ui::text_right(pl.platinum ? "ottenuto" : ui::fmt_num(pp * 100, 1) + "%", x + cw, y - 2, 30, pl.platinum ? col::green : col::purple, true);
+    ui::progress_bar({x, y + 38, cw, 14}, pp, pl.platinum ? col::green : col::purple);
+
     // Il log si rilegge ogni tanto, non a ogni frame
-    static std::map<std::string, std::pair<double, StudyRate>> cache;
-    auto& c = cache[dir];
-    if (c.first == 0 || now - c.first > 15) c = {now, world_study_rate(app->log_path, dir, now)};
-    PlatinumEta eta = platinum_eta(w, app->progress, c.second);
-    if (eta.minutes <= 0) {
-        ui::text_right("ottenuto", x + rw, y - 2, 34, col::green, true);
-        ui::text("Hai battuto " + std::string(w.quick ? "l'Enigmista" : "il Demiurgo") + ": il platino è tuo.", x, y + 52, 18, col::text);
-        return;
+    struct Cached {
+        double at = 0;
+        StudyRate rate;
+        double studied = 0;
+    };
+    static std::map<std::string, Cached> cache;
+    Cached& c = cache[dir];
+    if (c.at == 0 || now - c.at > 15) c = {now, world_study_rate(app->log_path, dir, now), world_studied_seconds(app->log_path, dir)};
+    PlatinumEta eta = platinum_eta(w, app->progress, c.rate);
+    float tx = x + cw + 40;
+    ui::text("TEMPO AL PLATINO", tx, y + 4, 18, col::purple, true);
+    if (eta.minutes > 0) {
+        ui::text_right("~" + ui::fmt_duration(eta.minutes), tx + cw, y - 2, 30, col::purple, true);
+        // Una barra sola, un colore per parte; l'autocorrezione sta negli esercizi
+        struct Part { const char* name; double minutes; Color color; };
+        const Part parts[] = {{"teoria", eta.theory, col::purple}, {"esercizi", eta.exercises + eta.correction, col::blue}, {"prova", eta.boss, col::gold}};
+        float bx = tx;
+        DrawRectangleRounded({tx, y + 38, cw, 14}, 0.5f, 6, col::panel_hi);
+        for (const auto& p : parts) {
+            float pw = cw * float(p.minutes / eta.minutes);
+            if (pw > 0.5f) DrawRectangleRec({bx, y + 38, pw, 14}, p.color);
+            bx += pw;
+        }
+        float lx = tx;
+        for (const auto& p : parts) {
+            if (p.minutes <= 0) continue;
+            DrawRectangleRounded({lx, y + 64, 12, 12}, 0.3f, 4, p.color);
+            std::string t = p.name + std::string(" ") + ui::fmt_duration(p.minutes);
+            ui::text(t, lx + 18, y + 60, 16, col::dim);
+            lx += 18 + ui::measure(t, 16).x + 24;
+        }
     }
-    ui::text_right("~" + ui::fmt_duration(eta.minutes), x + rw, y - 4, 38, col::purple, true);
-    y += 46;
-    // Una barra sola, un colore per parte; l'autocorrezione sta negli esercizi
-    struct Part { const char* name; double minutes; Color color; std::string note; };
-    const Part parts[] = {{"teoria", eta.theory, col::purple, ""},
-                          {"esercizi", eta.exercises + eta.correction, col::blue, ""},
-                          {"prova finale", eta.boss, col::gold, ""}};
-    float bx = x;
-    DrawRectangleRounded({x, y, rw, 12}, 0.5f, 6, col::panel_hi);
-    for (const auto& p : parts) {
-        float pw = rw * float(p.minutes / eta.minutes);
-        if (pw > 0.5f) DrawRectangleRec({bx, y, pw, 12}, p.color);
-        bx += pw;
-    }
-    y += 22;
-    float lx = x;
-    for (const auto& p : parts) {
-        if (p.minutes <= 0) continue;
-        DrawRectangleRounded({lx, y + 4, 12, 12}, 0.3f, 4, p.color);
-        std::string t = p.name + std::string(" ") + ui::fmt_duration(p.minutes) + p.note;
-        ui::text(t, lx + 18, y, 17, col::text);
-        lx += 18 + ui::measure(t, 17).x + 28;
-    }
-    y += 30;
-    // Sotto la legenda le frasi vanno a capo, e se non ci stanno si scorrono
-    Rectangle area{r.x + 12, y - 4, r.width - 24, r.y + r.height - 8 - (y - 4)};
-    static float content_h = 0;
-    ui::scroll_begin(area, app->detail_scroll[2], content_h);
-    float y0 = y;
-    y -= app->detail_scroll[2];
-    rw -= 10; // posto per la barra
-    // Quando ci si arriva al ritmo di adesso
-    int left = days_until_date(w.exam.date, now);
-    std::string when;
-    Color wc = col::text;
-    if (eta.days < 0) {
-        when = "Studia qualche giorno e ti dico quando ci arrivi al tuo ritmo.";
-        wc = col::dim;
-    } else {
-        int days = int(std::ceil(eta.days));
+    // Sotto il platino: quanto si è studiato e, se manca, quando ci si arriva
+    std::string studied = "Studiato " + ui::fmt_duration(c.studied / 60);
+    ui::text(studied, x, y + 60, 16, col::text, true);
+    if (eta.minutes > 0 && eta.days >= 0) {
+        int days = int(std::ceil(eta.days)), left = days_until_date(w.exam.date, now);
         std::time_t t = std::time_t(now + days * 86400.0);
         char date[16];
         std::strftime(date, sizeof date, "%d/%m", std::localtime(&t));
-        when = "Al tuo ritmo (" + ui::fmt_duration(eta.rate.per_day) + " al giorno) " +
-               (days <= 1 ? std::string("ci arrivi entro domani") : "ci arrivi in ~" + std::to_string(days) + " giorni, il " + date);
-        if (left > 0) {
-            when += days <= left ? ", prima dell'esame" : ", " + std::to_string(days - left) + " giorni dopo l'esame";
-            wc = days <= left ? col::green : col::red;
-        }
-        when += ".";
+        ui::text_right(std::string("al tuo ritmo il ") + date, x + cw, y + 60, 16, left > 0 ? (days <= left ? col::green : col::red) : col::dim);
     }
-    y += ui::text_wrapped(when, x, y, rw, 17, wc) + 8;
-    // Il consiglio: quanto studiare al giorno, in ore e in piani, e quanti piani mancano
-    std::string floors = eta.floors >= 0.5 ? "Mancano circa " + fmt_floors(eta.floors) + (eta.floors < 1.5 ? " piano" : " piani") +
-                                                 " (un piano è ~" + ui::fmt_duration(eta.floor_minutes) + " con l'autocorrezione)"
-                                           : "Manca meno di un piano";
-    std::string advice;
-    if (left > 0) {
-        // Lo stesso conto dell'inflazione nel Supermarket: tutto quello che manca, diviso i giorni all'esame
-        double per_day = eta.minutes / left;
-        double floors_day = eta.floor_minutes > 0 ? per_day / eta.floor_minutes : 0;
-        advice = ". Per arrivarci prima dell'esame: ~" + ui::fmt_duration(per_day) + " al giorno, circa " + fmt_floors(floors_day) +
-                 (floors_day < 1.05 ? " piano" : " piani") + " al giorno.";
-    } else if (eta.days >= 0 && eta.floor_minutes > 0) {
-        double floors_day = eta.rate.per_day / eta.floor_minutes;
-        advice = ". Al tuo ritmo fai circa " + fmt_floors(floors_day) + (floors_day < 1.05 ? " piano" : " piani") + " al giorno.";
-    } else {
-        advice = ".";
-    }
-    y += ui::text_wrapped(floors + advice, x, y, rw, 17, col::text) + 8;
-    if (!eta.calibrated) y += ui::text_wrapped("Stima ancora grezza: la tua velocità si misura nelle prime stanze.", x, y, rw, 15, col::orange) + 4;
-    content_h = y + app->detail_scroll[2] - y0 + 4;
-    ui::scroll_end(area, app->detail_scroll[2], content_h);
 }
 
 // Il world non si legge (world.json rotto): l'errore e il tasto per eliminarlo
@@ -250,77 +210,47 @@ static void draw_reset_and_history(const std::string& dir, double now) {
     }
     if (confirming)
         ui::text_right("pagine, esercizi, platino e run salvata; il materiale resta", rb.x + rb.width, rb.y + 56, 14, col::red);
-    // Lo storico: valutazioni, stanze di esercizi ed esami fatti, da rivedere o togliere
+    // Lo storico: valutazioni, stanze ed esami fatti, da rivedere o togliere
     if (btn({rb.x - 190, 36, 180, 50}, "STORICO", true, col::blue, 18)) {
         app->history.dirty = true;
         app->history.selected = -1;
         go(Screen::History);
     }
+    // I progressi per esteso e le velocità
+    if (btn({rb.x - 340, 36, 140, 50}, "STATS", true, col::blue, 18)) go(Screen::Stats);
 }
 
-// Il riquadro del platino e del Dead God: le barre, a che pagina si è, gli argomenti (clic per segnarli come studiati
-// o valutare le conoscenze). Scorre con la rotella
-static void draw_progress_panel(Rectangle left, const World& w, const Platinum& pl, bool quick, bool unlocked) {
-    ui::panel(left);
-    static float left_h = 0; // altezza del contenuto, misurata nel frame precedente
-    Rectangle larea{left.x + 12, left.y + 10, left.width - 24, left.height - 20};
-    ui::scroll_begin(larea, app->detail_scroll[0], left_h);
-    float x = left.x + 24, y = left.y + 20 - app->detail_scroll[0];
-    int total = int(w.pages.size()), done = pl.pages_done, next_page = next_theory_page(w, app->progress);
-    std::string boss = quick ? "l'Enigmista" : "il Demiurgo";
-    float bw = left.width - 48;
-    auto line = [&](const std::string& name, int d, int t, Color c) {
-        if (t == 0) return;
-        float f = float(d) / float(t);
-        ui::text(name, x + 4, y, 16, col::dim);
-        ui::progress_bar({x + 170, y + 5, bw - 290, 8}, f, f >= 1 ? col::green : c);
-        ui::text_right(std::to_string(d) + " / " + std::to_string(t), x + bw, y, 16, col::dim);
-        y += 23;
-    };
-    // Barra del platino: ciò che il Demiurgo (o l'Enigmista) ritiene necessario, più il boss
-    float pp = float(pl.platinum_progress());
-    ui::text("PLATINO", x, y + 2, 20, col::purple, true);
-    std::string goal = quick ? "teoria e set essenziale, poi l'Enigmista"
-                                   : "all'" + ui::fmt_num(kDemiurgeUnlock * 100, 0) + "% si sblocca la sfida al Demiurgo";
-    ui::text(pl.platinum ? "ottenuto" : unlocked ? boss + " ti aspetta" : goal, x + 112, y + 6, 15,
-             pl.platinum ? col::green : col::dim);
-    ui::text_right(ui::fmt_num(pp * 100, 1) + "%", x + bw, y, 22, col::purple, true);
-    y += 32;
-    ui::progress_bar({x, y, bw, 13}, pp, col::purple);
-    y += 22;
-    line("Lezioni", pl.plat_pages_done, pl.plat_pages_total, col::purple);
-    if (pl.core_total) line("Set essenziale", pl.core_done, pl.core_total, col::purple);
-    else line("Capacità allenate", pl.caps_trained, pl.caps_total, col::purple);
-    y += 10;
-    // Barra del Dead God: ogni singola cosa in scope
-    float dg = float(pl.total());
-    ui::text("DEAD GOD", x, y + 2, 20, col::gold, true);
-    ui::text(pl.dead_god ? "ottenuto" : "ogni singola cosa", x + 124, y + 6, 15, pl.dead_god ? col::green : col::dim);
-    ui::text_right(ui::fmt_num(dg * 100, 1) + "%", x + bw, y, 22, col::gold, true);
-    y += 32;
-    ui::progress_bar({x, y, bw, 13}, dg, col::gold);
-    y += 22;
-    line("Esercizi", pl.exercises_done, pl.exercises_total, col::gold);
-    line("Prove d'esame", pl.exams_done, pl.exams_total, col::gold);
-    if (pl.topics_total) line("Diamanti", pl.diamonds, pl.topics_total, col::gold);
-    y += 10;
-    if (total && next_page < total) {
-        const Page& next = page_at(next_page);
-        std::string where = next.source.rfind("cartaceo:", 0) == 0 ? "«" + next.source.substr(9) + "» (sul libro)"
-                                                                   : fs::path(next.source).stem().string();
-        ui::text(ui::ellipsize("pagine " + std::to_string(done) + " / " + std::to_string(total) + "   ·   prossima: p. " +
-                                   std::to_string(next.page) + " di " + where,
-                               bw, 17),
-                 x, y, 17, col::dim);
+// Il riquadro degli argomenti: una riga per argomento, con la barra scelta dallo switch. Scorre con la rotella
+static void draw_topics_panel(Rectangle r, const World& w) {
+    ui::panel(r);
+    float x = r.x + 24, y = r.y + 14, bw = r.width - 48;
+    ui::text("ARGOMENTI", x, y + 4, 18, col::gold, true);
+    // Lo switch: tutto, teoria, esercizi
+    static const char* labels[3] = {"TUTTO", "TEORIA", "ESERCIZI"};
+    const float sw = 84, sh = 28, sx = x + bw - 3 * sw;
+    DrawRectangleRounded({sx, y, 3 * sw, sh}, 0.5f, 8, col::panel_hi);
+    for (int i = 0; i < 3; ++i) {
+        Rectangle b{sx + float(i) * sw, y, sw, sh};
+        bool on = app->topic_bar_mode == i;
+        bool hover = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), b);
+        if (on) DrawRectangleRounded(b, 0.5f, 8, col::purple);
+        ui::text_center(labels[i], b.x + sw / 2, b.y + 7, 14, on ? col::text : col::dim, true);
+        if (hover) {
+            ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !on) app->topic_bar_mode = i, PlaySound(app->snd.click);
+        }
     }
-    y += 36;
-    // Argomenti: clic per segnarli come già studiati o valutare le conoscenze
+    static float content_h = 0;
+    Rectangle area{r.x + 12, y + sh + 8, r.width - 24, r.y + r.height - 8 - (y + sh + 8)};
+    ui::scroll_begin(area, app->detail_scroll[0], content_h);
+    float ry = area.y + 4 - app->detail_scroll[0], y0 = ry;
+    auto bars = all_topic_bars(w, app->progress);
     for (const auto& tp : topic_progress(w, app->progress)) {
-        if (y + 28 > larea.y && y < larea.y + larea.height) draw_topic_row({x, y, bw, 28}, tp);
-        y += 28;
+        if (ry + 30 > area.y && ry < area.y + area.height) draw_topic_row({x, ry, bw - 8, 28}, tp, bars[tp.id], app->topic_bar_mode);
+        ry += 30;
     }
-    left_h = y + app->detail_scroll[0] - larea.y + 6;
-    ui::scroll_end(larea, app->detail_scroll[0], left_h);
+    content_h = ry - y0 + 8;
+    ui::scroll_end(area, app->detail_scroll[0], content_h);
 }
 
 // Il riquadro del Demiurgo: cosa ha costruito, le modifiche in attesa (dalle impostazioni del world), gli esercizi
@@ -485,7 +415,7 @@ static void draw_run_actions(const std::string& dir, const World& w, bool quick,
 // Al centro in basso: la sfida al Demiurgo (o, nella partita rapida, all'Enigmista), una simulazione d'esame fuori
 // dalle run con la consegna dell'elaborato. Si sblocca a una certa percentuale del platino; prima il Demiurgo scrive la
 // prova, poi si affronta. Ritorna true se la sfida è appena cominciata
-static bool draw_boss_challenge(const std::string& dir, const World& w, const Platinum& pl, bool quick, bool unlocked, bool this_run,
+static bool draw_boss_challenge(const std::string& dir, const World& w, bool quick, bool unlocked, bool this_run,
                                 bool other_run, bool session, float by, double now) {
     float W = app_width();
     auto boss_icon = [&](Rectangle b, bool dim) {
@@ -497,9 +427,8 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, const Pl
         Rectangle fb{W / 2 - 170, by, 340, 64};
         btn(fb, "     SFIDA IL DEMIURGO", false, col::purple, 22);
         boss_icon(fb, true);
-        ui::text_center("Si sblocca all'" + ui::fmt_num(kDemiurgeUnlock * 100, 0) + "% del platino (ora " +
-                            ui::fmt_num(pl.platinum_progress() * 100, 0) + "%)",
-                        fb.x + fb.width / 2, by - 26, 16, col::dim);
+        if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), fb))
+            ui::tooltip("Si sblocca all'" + ui::fmt_num(kDemiurgeUnlock * 100, 0) + "% del platino", fb.x, by - 40, col::text, 15);
     }
     if (unlocked && !this_run && app->floors_for != dir) { // nascosto mentre si scelgono i piani
         Rectangle fb{W / 2 - 170, by, 340, 64};
@@ -580,18 +509,19 @@ void draw_world_detail(double now) {
 
     Platinum pl = platinum(w, app->progress);
     bool unlocked = pl.demiurge_unlocked || (quick && world_exhausted(w, app->progress));
-    // I due riquadri a sinistra e a destra scorrono con la rotella; sotto restano le scritte e i tasti delle azioni
-    draw_progress_panel({40, 140, W * 0.5f - 52, H - 280}, w, pl, quick, unlocked);
-    constexpr float kEtaH = 196;
-    draw_platinum_eta({W * 0.5f + 12, 140, W * 0.5f - 52, kEtaH}, w, dir, now);
-    bool pending = draw_demiurge_box({W * 0.5f + 12, 140 + kEtaH + 14, W * 0.5f - 52, H - 280 - kEtaH - 14}, w, dir, now);
+    // In alto i progressi; sotto gli argomenti e il Demiurgo, che scorrono con la rotella; in fondo i tasti delle azioni
+    constexpr float kProgressH = 108, kTop = 132;
+    draw_progress_summary({40, kTop, W - 80, kProgressH}, w, pl, dir, now);
+    float below = kTop + kProgressH + 12, bh = H - below - 112;
+    draw_topics_panel({40, below, W * 0.5f - 52, bh}, w);
+    bool pending = draw_demiurge_box({W * 0.5f + 12, below, W * 0.5f - 52, bh}, w, dir, now);
 
     float by = H - 100;
     bool this_run = run_active() && app->game.run.world_dir == dir;
     bool other_run = run_active() && !this_run;
     bool session = bool(app->profile.active_session);
     draw_run_actions(dir, w, quick, pending, this_run, other_run, session, by, now);
-    if (draw_boss_challenge(dir, w, pl, quick, unlocked, this_run, other_run, session, by, now)) return;
+    if (draw_boss_challenge(dir, w, quick, unlocked, this_run, other_run, session, by, now)) return;
     if (!w.library.empty() && btn({W - 300, by, 260, 64}, "LIBRERIA", true, col::blue, 24)) {
         if (app->lib_selected >= int(w.library.size())) app->lib_selected = -1;
         go(Screen::Library);

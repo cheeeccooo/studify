@@ -33,7 +33,9 @@ void rates_changed() {
     save_all();
 }
 
-void draw_speeds_panel(Rectangle r, const World& w, double now) {
+} // namespace
+
+void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta) {
     WorldProgress& p = app->progress;
     ui::panel(r);
     static float content_h = 0;
@@ -48,23 +50,25 @@ void draw_speeds_panel(Rectangle r, const World& w, double now) {
     if (rate_dir != w.dir || now - rate_at > 15) rate_dir = w.dir, rate_at = now, rate = world_study_rate(app->log_path, w.dir, now);
     PlatinumEta eta = platinum_eta(w, p, rate);
 
-    ui::text("TEMPO AL PLATINO", x, y + 2, 18, col::purple, true);
-    ui::text_right(p.demiurge_defeated ? "ottenuto" : ui::fmt_duration(eta.minutes), x + bw, y - 2, 24, col::purple, true);
-    y += 30;
-    if (!p.demiurge_defeated) {
-        ui::text(ui::ellipsize("teoria " + ui::fmt_duration(eta.theory) + "  ·  esercizi " + ui::fmt_duration(eta.exercises) + "  ·  correzione " +
-                                   ui::fmt_duration(eta.correction) + "  ·  prova " + ui::fmt_duration(eta.boss),
-                               bw, 15),
-                 x, y, 15, col::dim);
-        y += 24;
+    if (with_eta) {
+        ui::text("TEMPO AL PLATINO", x, y + 2, 18, col::purple, true);
+        ui::text_right(p.demiurge_defeated ? "ottenuto" : ui::fmt_duration(eta.minutes), x + bw, y - 2, 24, col::purple, true);
+        y += 30;
+        if (!p.demiurge_defeated) {
+            ui::text(ui::ellipsize("teoria " + ui::fmt_duration(eta.theory) + "  ·  esercizi " + ui::fmt_duration(eta.exercises) + "  ·  correzione " +
+                                       ui::fmt_duration(eta.correction) + "  ·  prova " + ui::fmt_duration(eta.boss),
+                                   bw, 15),
+                     x, y, 15, col::dim);
+            y += 24;
+        }
+        y += 12;
     }
-    y += 12;
 
     ui::text("VELOCITÀ", x, y, 18, col::gold, true);
     ui::text("minuti reali per minuto stimato", x + 112, y + 3, 15, col::dim);
     y += 34;
     ui::text("Lettura", x, y + 2, 19, col::text, true);
-    ui::text("dai campioni qui a fianco", x, y + 26, 14, col::dim);
+    ui::text("reale / stimato nelle stanze di teoria", x, y + 26, 14, col::dim);
     ui::text_right(ui::fmt_num(theory_speed(p), 2), x + bw - 44, y + 7, 24, col::text, true);
     y += 58;
     auto speed = [&](const char* label, const char* hint, double value) {
@@ -117,6 +121,8 @@ void draw_speeds_panel(Rectangle r, const World& w, double now) {
     ui::scroll_end(area, app->detail_scroll[0], content_h);
 }
 
+namespace {
+
 // I campioni di lettura, dal più recente, e quanto conta ognuno
 void draw_samples_panel(Rectangle r) {
     WorldProgress& p = app->progress;
@@ -168,7 +174,7 @@ void draw_debug_rates(double now) {
         return;
     }
     float ph = H - top - 30;
-    draw_speeds_panel({40, top, W * 0.5f - 52, ph}, app->world, now);
+    draw_rates_panel({40, top, W * 0.5f - 52, ph}, app->world, now, true);
     draw_samples_panel({W * 0.5f + 12, top, W * 0.5f - 52, ph});
 }
 

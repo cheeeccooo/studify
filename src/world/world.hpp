@@ -291,6 +291,8 @@ struct TopicBars {
     int badge() const;
 };
 TopicBars topic_bars(const World& w, const WorldProgress& p, const std::string& topic);
+// Le barre di tutti gli argomenti in una volta, per chi le disegna a ogni frame
+std::map<std::string, TopicBars> all_topic_bars(const World& w, const WorldProgress& p);
 // L'argomento principale di un esercizio: quello del suo tipo; per i world senza tipi il più avanzato tra i prerequisiti
 // che alleni, o il primo delle sue capacità
 std::string exercise_topic(const World& w, const Exercise& e);

@@ -158,6 +158,11 @@ void apply_demo(const std::string& d, double now) {
         std::string error;
         if (!delete_world(app->root + "/worlds/" + d.substr(12), &error)) std::fprintf(stderr, "%s\n", error.c_str());
         app->screen = Screen::Worlds;
+    } else if (d.rfind("stats:", 0) == 0) { // stats:<world>: le statistiche del world
+        open_world(app->root + "/worlds/" + d.substr(6));
+        refresh_inflation();
+        app->detail_dir = app->world.dir;
+        app->screen = Screen::Stats;
     } else if (d.rfind("runs:", 0) == 0) { // runs:<world>: le run del world
         open_world(app->root + "/worlds/" + d.substr(5));
         refresh_worlds(true);

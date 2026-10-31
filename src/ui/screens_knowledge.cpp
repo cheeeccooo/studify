@@ -72,63 +72,28 @@ void placement_demo(const std::string& topic, bool checked, double now) {
     }
 }
 
-// Riga di un argomento nel dettaglio del world: titolo, barra (tratteggiata se dichiarato), stato; clic = pannello
-void draw_topic_row(Rectangle row, const TopicProgress& tp) {
-    float t = tp.total ? float(tp.done) / float(tp.total) : 0;
-    float bw = 140, bx = row.x + row.width - bw;
+// Riga di un argomento nel dettaglio del world: icona, titolo, stato e la barra scelta (tutto, teoria o esercizi); clic = pannello
+void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bars, int mode) {
+    float bw = std::min(180.f, row.width * 0.28f), bx = row.x + row.width - bw;
     bool hover = ui::input_enabled() && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), row);
     if (hover) {
         DrawRectangleRounded({row.x - 6, row.y - 3, row.width + 12, row.height}, 0.3f, 6, col::panel_hi);
         ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
         if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) app->topic_panel = tp.id, PlaySound(app->snd.click);
     }
-    Color tc = tp.review ? col::orange : t >= 1 ? col::green : col::text;
-    // L'icona della valutazione, se c'è, prima del titolo
-    float tx = row.x;
-    if (tp.badge != kBadgeNone) {
-        draw_eval_badge({row.x + 8, row.y + 10}, 8, tp.badge);
-        tx += 22;
-    }
-    // Quanto ci metti su questo argomento, alla tua velocità: minuti a pagina e a esercizio
-    std::string rate;
-    {
-        const WorldProgress& pr = app->progress;
-        double pages = 0, pmin = 0, exs = 0, emin = 0;
-        for (const auto& pg : app->world.pages)
-            if (pg.topic == tp.id) pages++, pmin += pg.est_minutes;
-        for (const auto& e : app->world.exercises) {
-            auto ts = exercise_topics(app->world, e);
-            if (std::find(ts.begin(), ts.end(), tp.id) != ts.end()) exs++, emin += e.est_minutes;
-        }
-        auto mins = [](double m) { return std::to_string(std::max(1, int(std::lround(m)))) + "'"; };
-        if (pages > 0) rate = mins(pmin / pages * theory_speed(pr, tp.id)) + "/pag";
-        if (exs > 0) rate += (rate.empty() ? "" : "  ") + mins(emin / exs * pr.ex_speed) + "/es";
-    }
-    float rate_w = rate.empty() ? 0 : ui::measure(rate, 14).x + 16;
-    if (!rate.empty()) ui::text(rate, bx - 96 - rate_w, row.y + 3, 14, col::dim);
-    float room_w = bx - tx - 104 - rate_w;
+    float t = mode == kTopicBarTheory ? bars.theory() : mode == kTopicBarExercises ? bars.exercises() : bars.all();
+    bool none = mode == kTopicBarTheory ? bars.pages_total == 0 : mode == kTopicBarExercises ? bars.core_total == 0 : bars.pages_total + bars.core_total == 0;
+    Color tc = tp.review ? col::orange : !none && t >= 1 ? col::green : col::text;
+    if (tp.badge != kBadgeNone) draw_eval_badge({row.x + 8, row.y + 10}, 8, tp.badge);
+    float tx = row.x + 22;
+    std::string right = tp.review ? "ripasso" : tp.mark == kMarkDeclared ? "segnato" : none ? "-" : std::to_string(int(t * 100)) + "%";
+    float room_w = bx - tx - 80;
     bool fits = (ui::has_latex(tp.title) ? ui::rich_width(tp.title, 18) : ui::measure(tp.title, 18).x) <= room_w;
     if (ui::has_latex(tp.title)) ui::rich_text(tp.title, tx, row.y, room_w, 18, tc, 1);
     else ui::text(ui::ellipsize(tp.title, room_w, 18), tx, row.y, 18, tc);
     if (hover && !fits) ui::tooltip(tp.title, row.x, row.y + row.height, tc);
-    Rectangle bar{bx, row.y + 5, bw, 10};
-    if (tp.mark == kMarkDeclared) { // dichiarato: tratteggiato
-        DrawRectangleRounded(bar, 0.5f, 6, col::bg);
-        for (float sx = bar.x; sx < bar.x + bar.width; sx += 10)
-            DrawRectangleRec({sx, bar.y + 2, 6, bar.height - 4}, Fade(col::green, 0.7f));
-    } else {
-        ui::progress_bar(bar, t, t >= 1 ? col::green : col::orange);
-    }
-    std::string right = tp.review ? "ripasso" : tp.mark == kMarkDeclared ? "segnato" : std::to_string(int(t * 100)) + "%";
+    ui::progress_bar({bx, row.y + 5, bw, 10}, none ? 0 : t, !none && t >= 1 ? col::green : col::purple);
     ui::text_right(right, bx - 10, row.y, 16, tp.review ? col::orange : tp.mark ? col::green : col::dim);
-    if (tp.mastery >= 0) { // padronanza delle sue capacità
-        Color mc = tp.mastery >= 0.7 ? col::green : tp.mastery >= 0.4 ? col::gold : col::red;
-        Vector2 dot{bx - 70 - 8, row.y + 10};
-        DrawCircleV(dot, 5, mc);
-        if (hover && CheckCollisionPointCircle(GetMousePosition(), dot, 9))
-            ui::tooltip("Padronanza " + std::to_string(int(std::lround(tp.mastery * 100))) + "%: come vanno esercizi e valutazioni",
-                        dot.x - 200, row.y + row.height, mc);
-    }
 }
 
 // Pannello di un argomento: già studiato, valuta conoscenze, azzera valutazione

@@ -30,7 +30,8 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Placement, History };
+enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Placement, History };
+enum { kTopicBarAll = 0, kTopicBarTheory = 1, kTopicBarExercises = 2 }; // quale barra mostrano gli argomenti
 enum class Overlay { None, Clear, Death }; // il riepilogo di fine stanza e la morte, sopra tutto
 
 // ---------------------------------------------------------------- pezzi di stato con un nome
@@ -179,6 +180,7 @@ struct App {
     std::string shop_error;
     nlohmann::json pending_record; // le risposte date nella stanza che si sta chiudendo: vanno nella sua scheda
     bool shop_inflation_open = false; // il riquadro dell'inflazione aperto, nel supermarket
+    int topic_bar_mode = kTopicBarAll; // quale barra mostrano gli argomenti: tutto, teoria o esercizi
     Inflation inflation;         // tutti i world con una data d'esame (DESIGN.md §13)
     std::string claude_version;  // vuota = Claude Code non trovato
     std::string pdf_problem;     // pdftoppm assente o senza JPEG: Claude Code non legge i PDF
@@ -397,7 +399,7 @@ void draw_library(double now);
 void draw_new_world(double now);    // screens_world_forms.cpp
 void draw_world_edit(double now);
 void draw_history(double now);      // screens_history.cpp
-void draw_topic_row(Rectangle row, const TopicProgress& tp); // screens_knowledge.cpp
+void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bars, int mode); // screens_knowledge.cpp
 void draw_topic_panel(double now);
 void draw_placement(double now);
 void placement_demo(const std::string& topic, bool checked, double now);
@@ -407,6 +409,8 @@ void draw_debug_rates(double now);  // screens_rates.cpp
 float draw_world_picker(float x, float y, float W);
 void draw_debug_runs(double now);   // screens_runs.cpp
 void draw_debug_progress(double now); // screens_progress.cpp
+void draw_stats(double now);        // screens_stats.cpp
+void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta); // screens_rates.cpp
 void draw_sandbox_banner(double now);
 void sandbox_end();                   // fine del test: tornano profilo, progresso e run veri
 void debug_test(const std::string& what, double now); // avvia un test (per gli screenshot)

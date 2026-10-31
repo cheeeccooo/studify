@@ -347,17 +347,30 @@ std::string exercise_topic(const World& w, const Exercise& e) {
     return topics.empty() ? std::string() : topics.front();
 }
 
-TopicBars topic_bars(const World& w, const WorldProgress& p, const std::string& topic) {
-    TopicBars b;
-    for (int i = 0; i < int(w.pages.size()); ++i)
-        if (w.pages[size_t(i)].topic == topic) b.pages_total++, b.pages_read += page_read(w, p, i);
+std::map<std::string, TopicBars> all_topic_bars(const World& w, const WorldProgress& p) {
+    std::map<std::string, TopicBars> out;
+    for (int i = 0; i < int(w.pages.size()); ++i) {
+        TopicBars& b = out[w.pages[size_t(i)].topic];
+        b.pages_total++;
+        b.pages_read += page_read(w, p, i);
+    }
+    std::map<std::string, std::string> topic_of_type;
+    for (const auto& t : w.types) topic_of_type[t.id] = t.topic;
     for (const auto& e : w.exercises) {
-        if (!e.core || e.generated || exercise_topic(w, e) != topic) continue;
+        if (!e.core || e.generated) continue;
+        auto type = topic_of_type.find(e.type);
+        TopicBars& b = out[type != topic_of_type.end() ? type->second : exercise_topic(w, e)];
         auto it = p.exercises.find(e.id);
         b.core_total++;
         b.core_done += it != p.exercises.end() && it->second;
     }
-    return b;
+    return out;
+}
+
+TopicBars topic_bars(const World& w, const WorldProgress& p, const std::string& topic) {
+    auto all = all_topic_bars(w, p);
+    auto it = all.find(topic);
+    return it == all.end() ? TopicBars{} : it->second;
 }
 
 void set_room_rate_weight(WorldProgress& p, const std::string& room, double weight) {
@@ -480,7 +493,8 @@ Platinum platinum(const World& w, const WorldProgress& p) {
                                (pl.core_total > 0 ? pl.core_done == pl.core_total : pl.caps_trained == pl.caps_total);
     else
         pl.demiurge_unlocked = pl.platinum_progress() >= kDemiurgeUnlock - 1e-9;
-    for (const auto& t : w.topics) pl.topics_total++, pl.diamonds += topic_bars(w, p, t.id).badge() == kBadgeDiamond;
+    auto bars = all_topic_bars(w, p);
+    for (const auto& t : w.topics) pl.topics_total++, pl.diamonds += bars[t.id].badge() == kBadgeDiamond;
     pl.platinum = p.demiurge_defeated;
     pl.dead_god = pl.platinum && pl.exercises_done == pl.exercises_total && pl.exams_done == pl.exams_total &&
                   pl.pages_done == pl.pages_total;
@@ -489,6 +503,7 @@ Platinum platinum(const World& w, const WorldProgress& p) {
 
 std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p) {
     std::vector<TopicProgress> out;
+    auto bars = all_topic_bars(w, p);
     std::map<std::string, size_t> index;
     for (int i = 0; i < int(w.pages.size()); ++i) {
         const auto& page = w.pages[i];
@@ -499,7 +514,7 @@ std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p
             tp.id = page.topic;
             tp.title = t ? t->title : (page.topic.empty() ? "Senza argomento" : page.topic);
             tp.mark = topic_mark(p, page.topic);
-            tp.badge = topic_bars(w, p, page.topic).badge();
+            tp.badge = bars[page.topic].badge();
             tp.review = p.review.count(page.topic) > 0;
             out.push_back(tp);
             it = index.emplace(page.topic, out.size() - 1).first;
@@ -507,6 +522,17 @@ std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p
         auto& tp = out[it->second];
         tp.total++;
         if (page_read(w, p, i) || tp.mark != kMarkNone) tp.done++;
+    }
+    // Gli argomenti senza teoria: possono avere esercizi
+    for (const auto& t : w.topics) {
+        if (index.count(t.id)) continue;
+        TopicProgress tp;
+        tp.id = t.id;
+        tp.title = t.title;
+        tp.mark = topic_mark(p, t.id);
+        tp.badge = bars[t.id].badge();
+        tp.review = p.review.count(t.id) > 0;
+        out.push_back(tp);
     }
     for (auto& tp : out) {
         double sum = 0;
