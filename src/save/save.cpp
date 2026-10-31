@@ -1,6 +1,8 @@
 #include "save/save.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
@@ -450,6 +452,67 @@ void append_log(const std::string& path, double now, const std::string& type, co
     fs::create_directories(fs::path(path).parent_path());
     std::ofstream out(path, std::ios::app);
     out << json{{"t", now}, {"type", type}, {"data", data}}.dump() << '\n';
+}
+
+void remove_log_rows(const std::string& path, const std::function<bool(const json& row)>& remove) {
+    std::vector<std::string> kept;
+    {
+        std::ifstream in(path);
+        if (!in) return;
+        std::string line;
+        while (std::getline(in, line)) {
+            bool drop = false;
+            try {
+                drop = remove(json::parse(line));
+            } catch (const json::exception&) {
+            }
+            if (!drop) kept.push_back(line);
+        }
+    }
+    fs::path tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary);
+        for (const auto& l : kept) out << l << '\n';
+    }
+    std::error_code ec;
+    fs::rename(tmp, path, ec);
+}
+
+void prune_empty_dirs(const fs::path& dir, const fs::path& stop) {
+    std::error_code ec;
+    for (fs::path d = dir; !d.empty() && d != stop && d != d.parent_path(); d = d.parent_path()) {
+        fs::remove(d / ".DS_Store", ec);
+        if (!fs::is_empty(d, ec) || ec || !fs::remove(d, ec)) return;
+    }
+}
+
+std::string claude_projects_dir() {
+    if (const char* c = std::getenv("CLAUDE_CONFIG_DIR"); c && *c) return (fs::path(c) / "projects").string();
+    const char* home = std::getenv("HOME");
+    if (!home || !*home) home = std::getenv("USERPROFILE");
+    return home && *home ? (fs::path(home) / ".claude" / "projects").string() : std::string();
+}
+
+std::string claude_project_name(const std::string& dir) {
+    std::string out = dir;
+    for (char& c : out)
+        if (!std::isalnum(static_cast<unsigned char>(c))) c = '-';
+    return out;
+}
+
+void forget_claude_sessions(const std::string& projects_dir, const std::string& dir, bool subdirs, const std::vector<std::string>& keep) {
+    if (projects_dir.empty() || dir.empty()) return;
+    std::string name = claude_project_name(dir);
+    auto within = [](const std::string& s, const std::string& base) { return s == base || s.rfind(base + "-", 0) == 0; };
+    std::error_code ec;
+    std::vector<fs::path> gone;
+    for (const auto& e : fs::directory_iterator(projects_dir, ec)) {
+        std::string s = e.path().filename().string();
+        if (subdirs ? !within(s, name) : s != name) continue;
+        bool other = std::any_of(keep.begin(), keep.end(), [&](const std::string& k) { return within(s, claude_project_name(k)); });
+        if (!other) gone.push_back(e.path());
+    }
+    for (const auto& g : gone) fs::remove_all(g, ec);
 }
 
 } // namespace st

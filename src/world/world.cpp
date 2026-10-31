@@ -151,14 +151,22 @@ double exercise_correction_minutes(const Exercise& e) {
 
 namespace {
 
-constexpr size_t kTheorySamples = 30;   // stanze tenute
+constexpr size_t kTheorySamples = 200;  // stanze tenute: oltre pesano già niente
 constexpr double kRecency = 0.75;       // ogni stanza più vecchia pesa il 75% della successiva
 constexpr double kTopicPrior = 1.0;     // "stanze" di fiducia nella velocità generale, per il fattore di un argomento
 
-// Peso di un campione: più recente pesa di più, e una stanza brevissima conta meno
-double sample_weight(const WorldProgress& p, size_t i) {
-    double age = double(p.theory_samples.size() - 1 - i);
-    return std::pow(kRecency, age) * std::clamp(p.theory_samples[i].minutes / 20.0, 0.25, 1.5) * p.theory_samples[i].weight;
+// Peso di ogni campione: più recente pesa di più, e una stanza brevissima conta meno. Una stanza su NO resta nell'elenco
+// ma pesa zero e non fa invecchiare le altre
+std::vector<double> sample_weights(const WorldProgress& p) {
+    std::vector<double> out(p.theory_samples.size(), 0.0);
+    double recency = 1;
+    for (size_t i = out.size(); i-- > 0;) {
+        const TheorySample& s = p.theory_samples[i];
+        if (s.weight <= 0) continue;
+        out[i] = recency * std::clamp(s.minutes / 20.0, 0.25, 1.5) * s.weight;
+        recency *= kRecency;
+    }
+    return out;
 }
 
 double general_speed(const WorldProgress& p) {
@@ -169,10 +177,10 @@ double general_speed(const WorldProgress& p) {
         return minutes > 0 ? weighted / minutes : 1.0;
     }
     double sum = 0, weights = 0;
-    for (size_t i = 0; i < p.theory_samples.size(); ++i) {
-        double w = sample_weight(p, i);
-        sum += w * std::log(p.theory_samples[i].ratio);
-        weights += w;
+    std::vector<double> w = sample_weights(p);
+    for (size_t i = 0; i < w.size(); ++i) {
+        sum += w[i] * std::log(p.theory_samples[i].ratio);
+        weights += w[i];
     }
     return weights > 0 ? std::exp(sum / weights) : 1.0; // tutte le stanze escluse: niente da misurare
 }
@@ -183,10 +191,11 @@ double theory_speed(const WorldProgress& p, const std::string& topic) {
     double g = general_speed(p);
     if (topic.empty()) return g;
     double sum = 0, weights = 0;
-    for (size_t i = 0; i < p.theory_samples.size(); ++i) {
+    std::vector<double> sw = sample_weights(p);
+    for (size_t i = 0; i < sw.size(); ++i) {
         auto it = p.theory_samples[i].topics.find(topic);
         if (it == p.theory_samples[i].topics.end()) continue;
-        double w = sample_weight(p, i) * it->second;
+        double w = sw[i] * it->second;
         sum += w * std::log(p.theory_samples[i].ratio / g);
         weights += w;
     }
@@ -218,9 +227,6 @@ void update_speed(const World& w, WorldProgress& p, int from, int to, double act
     s.minutes = actual_minutes;
     s.weight = std::clamp(weight, 0.0, 1.0);
     s.room = room;
-    // Una stanza esclusa resta solo finché è l'ultima (dal riepilogo si può ancora farla contare): poi non serve più
-    p.theory_samples.erase(std::remove_if(p.theory_samples.begin(), p.theory_samples.end(), [](const TheorySample& t) { return t.weight <= 0; }),
-                           p.theory_samples.end());
     p.theory_samples.push_back(s);
     if (p.theory_samples.size() > kTheorySamples) p.theory_samples.erase(p.theory_samples.begin());
 }
@@ -245,10 +251,6 @@ void set_ex_speed(WorldProgress& p, double speed) {
 void set_correction_speed(WorldProgress& p, double speed) {
     p.correction_speed = std::clamp(speed, kCorrectionSpeedMin, kCorrectionSpeedMax);
     p.last_rate.corr = false;
-}
-
-void delete_theory_sample(WorldProgress& p, size_t index) {
-    if (index < p.theory_samples.size()) p.theory_samples.erase(p.theory_samples.begin() + std::ptrdiff_t(index));
 }
 
 void reset_speeds(WorldProgress& p) {

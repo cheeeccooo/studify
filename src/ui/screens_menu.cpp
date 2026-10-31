@@ -359,7 +359,7 @@ static void draw_economy_settings(SettingsRows& r, Settings& s) {
 
 static void draw_debug_settings(SettingsRows& r) {
     r.section("Debug", col::orange);
-    r.label("Strumenti di debug", "modalità debug, test delle stanze, rates");
+    r.label("Strumenti di debug", "modalità debug, test delle stanze, rates, run");
     if (btn({r.cx, r.y, 200, 44}, "DEBUG", true, col::orange, 20)) go(Screen::Debug);
     r.y += r.row + 10;
 }
@@ -367,7 +367,7 @@ static void draw_debug_settings(SettingsRows& r) {
 // Resetta tutto: doppio clic, come l'eliminazione di un world
 static void draw_data_settings(SettingsRows& r, double now) {
     r.section("Dati", col::red);
-    r.label("Resetta tutto", "score, token, statistiche, progressi di ogni world, run");
+    r.label("Resetta tutto", "score, token, statistiche, progressi e storico di ogni world, run");
     bool confirming = app->confirm_dir == "reset:all" && now < app->confirm_until;
     if (btn({r.cx, r.y, confirming ? 360.f : 240.f, 44}, confirming ? "SICURO? SI RIPARTE DA ZERO" : "RESETTA TUTTO", true,
             confirming ? col::red : col::panel_hi, confirming ? 16 : 18)) {
@@ -375,14 +375,14 @@ static void draw_data_settings(SettingsRows& r, double now) {
             app->confirm_dir.clear();
             app->confirm_until = 0;
             std::string error;
-            if (reset_everything(&error)) show_toast("Tutto azzerato. Copia di sicurezza in save/backup", 5);
+            if (reset_everything(&error)) show_toast("Tutto azzerato", 5);
             else show_toast(error, 5);
         } else {
             app->confirm_dir = "reset:all";
             app->confirm_until = now + 3;
         }
     }
-    if (confirming) ui::text("restano settings e materiale dei world; prima copia tutto in save/backup", r.cx, r.y + 52, 14, col::red);
+    if (confirming) ui::text("restano settings e materiale dei world; il resto non si recupera", r.cx, r.y + 52, 14, col::red);
     r.y += 80;
 }
 

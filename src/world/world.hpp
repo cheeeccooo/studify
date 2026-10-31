@@ -130,7 +130,7 @@ struct TheorySample {
     double ratio = 1;    // minuti reali / minuti stimati dal Demiurgo (senza correzioni)
     double minutes = 0;  // minuti reali
     std::map<std::string, double> topics; // argomento -> quota della stanza (0..1)
-    double weight = 1;   // quanto conta per la velocità: 1, poco (kRateLow) o niente (stanza di ripasso, lettura veloce)
+    double weight = 1;   // quanto conta per la velocità: 1, poco (kRateLow) o niente (stanza di ripasso, lettura veloce); resta comunque
     std::string room;    // la stanza da cui viene ("seed_stanza"), per cambiarne il peso dal riepilogo
 };
 
@@ -209,7 +209,6 @@ inline constexpr double kExSpeedMin = 0.3, kExSpeedMax = 4.0, kCorrectionSpeedMi
 // I rates a mano (Debug > Rates). Una velocità scelta così resta: cambiare quanto conta l'ultima stanza non la ricalcola
 void set_ex_speed(WorldProgress& p, double speed);
 void set_correction_speed(WorldProgress& p, double speed);
-void delete_theory_sample(WorldProgress& p, size_t index);
 // Velocità ai valori iniziali e stanze di calibrazione da capo. Pagine ed esercizi fatti restano
 void reset_speeds(WorldProgress& p);
 

@@ -29,7 +29,7 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, Placement, History };
+enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, Placement, History };
 enum class Overlay { None, Clear, Death }; // il riepilogo di fine stanza e la morte, sopra tutto
 
 // ---------------------------------------------------------------- pezzi di stato con un nome
@@ -335,7 +335,7 @@ bool delete_world(const std::string& dir, std::string* error);
 // Restano la velocità personale (niente nuova calibrazione) e tutto quello che il Demiurgo ha scritto.
 bool reset_world_progress(const std::string& dir, std::string* error);
 // Riparte da zero su tutto: profilo (score, token, statistiche), progressi e velocità di ogni world e partita
-// rapida, run e partite salvate, log. Restano settings e materiale; prima copia tutto in save/backup/<data>/.
+// rapida, storico, run e partite salvate, log. Restano settings e materiale; non si recupera.
 bool reset_everything(std::string* error);
 // Avvisa degli argomenti tornati da ripassare e, se serve, fa scrivere esercizi al Demiurgo
 void announce_review(const RoomResult& res);
@@ -402,6 +402,8 @@ void placement_demo(const std::string& topic, bool checked, double now);
 void draw_debug(double now);        // screens_debug.cpp
 void draw_debug_rooms(double now);
 void draw_debug_rates(double now);  // screens_rates.cpp
+float draw_world_picker(float x, float y, float W);
+void draw_debug_runs(double now);   // screens_runs.cpp
 void draw_sandbox_banner(double now);
 void sandbox_end();                   // fine del test: tornano profilo, progresso e run veri
 void debug_test(const std::string& what, double now); // avvia un test (per gli screenshot)

@@ -154,6 +154,14 @@ void apply_demo(const std::string& d, double now) {
         app->profile.total_study_seconds += 600;
         app->game.log("room_cleared", {{"world", app->world.dir}, {"run", app->game.run.seed}, {"actual_seconds", 36000}});
         discard_run();
+    } else if (d.rfind("deleteworld:", 0) == 0) { // deleteworld:<world>: lo elimina (provare solo su una copia)
+        std::string error;
+        if (!delete_world(app->root + "/worlds/" + d.substr(12), &error)) std::fprintf(stderr, "%s\n", error.c_str());
+        app->screen = Screen::Worlds;
+    } else if (d.rfind("runs:", 0) == 0) { // runs:<world>: le run del world
+        open_world(app->root + "/worlds/" + d.substr(5));
+        refresh_worlds(true);
+        app->screen = Screen::DebugRuns;
     } else if (d.rfind("rates:", 0) == 0) { // rates:<world>: i rates del world
         open_world(app->root + "/worlds/" + d.substr(6));
         refresh_worlds(true);

@@ -6,6 +6,9 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <map>
+
+#include "save/save.hpp"
 
 namespace st {
 
@@ -66,6 +69,69 @@ void delete_history(const HistoryEntry& e) {
     for (const auto& f : fs::directory_iterator(p.parent_path(), ec))
         if (f.path().filename().string().rfind(e.stamp + "_", 0) == 0) fs::remove(f.path(), ec);
     fs::remove(p, ec);
+    prune_empty_dirs(p.parent_path(), p.parent_path().parent_path().parent_path());
+}
+
+std::vector<RunRecord> load_run_records(const std::string& log_path, const std::string& world_dir) {
+    std::vector<RunRecord> out;
+    std::map<uint64_t, size_t> index;
+    std::ifstream in(log_path);
+    std::string line;
+    while (std::getline(in, line)) {
+        try {
+            json j = json::parse(line);
+            const json& d = j.at("data");
+            std::string type = j.value("type", std::string());
+            double t = j.value("t", 0.0);
+            bool start = type == "run_started" || type == "final_boss_started";
+            if (start && d.value("world", std::string()) == world_dir) {
+                RunRecord r;
+                r.seed = d.value("run", d.value("seed", uint64_t(0)));
+                r.started = r.ended = t;
+                r.lap = d.value("lap", 0);
+                r.quick = d.value("quick", false);
+                r.exam = type == "final_boss_started";
+                index[r.seed] = out.size();
+                out.push_back(r);
+                continue;
+            }
+            auto it = index.find(d.value("run", uint64_t(0)));
+            if (it == index.end()) continue;
+            RunRecord& r = out[it->second];
+            r.ended = t;
+            if (type == "room_cleared" || type == "room_interrupted") {
+                RunRoom room;
+                room.t = t;
+                room.interrupted = type == "room_interrupted";
+                room.kind = d.value("kind", -1);
+                room.boss = d.value("boss", false);
+                room.from_page = d.value("from_page", 0);
+                room.to_page = d.value("to_page", 0);
+                room.exercises = d.contains("exercises") ? int(d["exercises"].size()) : 0;
+                room.correct = d.value("correct", 0);
+                room.score = d.value("score", 0.0);
+                room.seconds = room.interrupted ? d.value("seconds", 0.0)
+                                                : d.value("actual_seconds", 0.0) + (d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0));
+                r.study_seconds += room.seconds;
+                r.rooms.push_back(room);
+            } else if (type == "run_completed") {
+                r.state = RunState::Completed;
+                r.score = d.value("score", 0.0);
+            } else if (type == "run_lost") {
+                r.reason = d.value("reason", std::string());
+                r.state = r.reason.find("abbandonata") != std::string::npos ? RunState::Abandoned : RunState::Lost;
+                r.score = d.value("score_lost", 0.0);
+            } else if (type == "run_left_unstarted") {
+                r.state = RunState::Left;
+            } else if (type == "final_boss") {
+                r.state = RunState::Completed;
+                r.grade = d.value("grade", -1.0);
+            }
+        } catch (const json::exception&) {
+        }
+    }
+    std::reverse(out.begin(), out.end());
+    return out;
 }
 
 std::string history_attachment(const HistoryEntry& e, const std::string& name) {

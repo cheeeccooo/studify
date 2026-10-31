@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <ctime>
 
+#include "ai/chat.hpp"
 #include "core/inflation.hpp"
 #include "core/run.hpp"
 #include "save/save.hpp"
@@ -1528,17 +1529,6 @@ static void test_weighted_pace_and_cap() {
     }
     pace += 4 * 120 / 12.5;
     CHECK(near(world_study_rate(log, "a", now).per_day, pace));
-    // Le stanze di una run scartata non contano più, anche se la riga che lo dice viene dopo
-    {
-        std::ofstream out(log, std::ios::app);
-        out << nlohmann::json{{"t", now - 86400}, {"type", "room_cleared"}, {"data", {{"world", "a"}, {"run", 77}, {"actual_seconds", 36000}}}}.dump() << "\n";
-    }
-    CHECK(world_study_rate(log, "a", now).per_day > pace);
-    {
-        std::ofstream out(log, std::ios::app);
-        out << nlohmann::json{{"t", now}, {"type", "run_discarded"}, {"data", {{"seed", 77}}}}.dump() << "\n";
-    }
-    CHECK(near(world_study_rate(log, "a", now).per_day, pace));
     std::remove(log.c_str());
     // Chi abbandona conta solo le stanze completate: quella in corso non è studio
     Fixture f;
@@ -1629,18 +1619,17 @@ static void test_rates_by_hand() {
     CHECK(near(p.correction_speed, kCorrectionSpeedMin));
     set_ex_speed(p, 1.5);
 
-    // Togliere il campione più recente: resta quello del doppio, e la teoria che manca costa di più
+    // Una stanza su NO resta nell'elenco ma non conta: resta quella del doppio, e la teoria che manca costa di più
     double before = platinum_eta(w, p, StudyRate{}).theory;
-    delete_theory_sample(p, 1);
-    delete_theory_sample(p, 7); // non c'è: niente
-    CHECK(p.theory_samples.size() == 1 && near(theory_speed(p), 2));
+    p.theory_samples[1].weight = 0;
+    CHECK(p.theory_samples.size() == 2 && near(theory_speed(p), 2));
     CHECK(platinum_eta(w, p, StudyRate{}).theory > before);
 
     // Restano dopo il riavvio
     save_progress(w.dir, p);
     WorldProgress loaded = load_progress(w.dir);
     CHECK(near(loaded.ex_speed, 1.5) && near(loaded.correction_speed, kCorrectionSpeedMin));
-    CHECK(loaded.theory_samples.size() == 1 && near(theory_speed(loaded), 2));
+    CHECK(loaded.theory_samples.size() == 2 && near(theory_speed(loaded), 2));
 
     // Azzera: si riparte dai valori iniziali e dalla calibrazione; i progressi restano
     reset_speeds(p);
@@ -1707,10 +1696,12 @@ static void test_room_rate_weight() {
     CHECK(low < 1.0 && low > 0.85);
     set_room_rate_weight(p, "veloce", kRateFull);
     CHECK(theory_speed(p, "t1") < low);
-    update_speed(w, p, 4, 6, 12.0, kRateNone, "dopo"); // una esclusa più vecchia, non più l'ultima, se ne va
-    CHECK(p.theory_samples.size() == 6 && p.theory_samples.back().room == "dopo");
-    update_speed(w, p, 6, 8, 12.0, kRateFull, "altra");
-    CHECK(p.theory_samples.size() == 6 && p.theory_samples[4].room == "veloce");
+    // Una stanza su NO resta nell'elenco, anche quando non è più l'ultima, e non fa invecchiare le altre
+    double full = theory_speed(p, "t1");
+    update_speed(w, p, 4, 6, 1.0, kRateNone, "dopo");
+    CHECK(near(theory_speed(p, "t1"), full));
+    update_speed(w, p, 6, 8, 12.0, kRateNone, "altra");
+    CHECK(p.theory_samples.size() == 7 && p.theory_samples[5].room == "dopo" && near(theory_speed(p, "t1"), full));
 
     // Esercizi: la stanza misura un rapporto 2 sulla velocità 1; contata per intero si va verso 2, esclusa si resta a 1
     WorldProgress e;
@@ -1813,6 +1804,62 @@ static void test_run_roundtrip() {
     CHECK(b.room.kind == a.room.kind && b.room.from_page == a.room.from_page && b.room.to_page == a.room.to_page);
     CHECK(near(b.room.hidden_seconds, a.room.hidden_seconds) && near(b.room.clock.elapsed(f.t), a.room.clock.elapsed(f.t)));
     CHECK(b.hearts == a.hearts && b.max_hearts == a.max_hearts);
+}
+
+// Ciò che si elimina sparisce: righe del log, cartelle vuote, conversazioni di Claude Code; e le run si rileggono dal log
+static void test_real_deletion() {
+    namespace fs = std::filesystem;
+    fs::path root = temp_path("studify-test-delete");
+    fs::remove_all(root);
+    fs::create_directories(root);
+    std::string log = (root / "log.jsonl").string();
+    auto row = [&](double t, const char* type, nlohmann::json data) { append_log(log, t, type, data); };
+    row(1, "run_started", {{"seed", 7}, {"run", 7}, {"world", "/w/a"}, {"quick", false}});
+    row(2, "room_cleared", {{"run", 7}, {"world", "/w/a"}, {"kind", 0}, {"from_page", 0}, {"to_page", 3}, {"actual_seconds", 600}, {"score", 10}});
+    row(3, "room_interrupted", {{"run", 7}, {"world", "/w/a"}, {"seconds", 60}});
+    row(3.5, "run_lost", {{"run", 7}, {"reason", "Sei morto"}, {"score_lost", 12}});
+    row(4, "run_started", {{"seed", 8}, {"run", 8}, {"world", "/w/a"}});
+    row(5, "run_lost", {{"run", 8}, {"reason", "Run abbandonata"}});
+    row(6, "run_started", {{"seed", 9}, {"run", 9}, {"world", "/w/b"}});
+    row(7, "run_started", {{"seed", 10}, {"run", 10}, {"world", "/w/a"}});
+    auto runs = load_run_records(log, "/w/a");
+    CHECK(runs.size() == 3 && runs[0].seed == 10 && runs[0].state == RunState::Open);
+    CHECK(runs[1].state == RunState::Abandoned && runs[2].state == RunState::Lost && near(runs[2].score, 12));
+    CHECK(runs[2].rooms.size() == 2 && !runs[2].rooms[0].interrupted && runs[2].rooms[1].interrupted && near(runs[2].study_seconds, 660));
+    remove_log_rows(log, [](const nlohmann::json& r) { return r["data"].value("run", 0) == 7; });
+    CHECK(load_run_records(log, "/w/a").size() == 2);
+    CHECK(load_run_records(log, "/w/b").size() == 1);
+
+    // Le cartelle vuote se ne vanno fino al limite; una con dentro qualcosa resta
+    fs::create_directories(root / "w" / "history" / "esami");
+    std::ofstream(root / "w" / "history" / "esami" / ".DS_Store") << "x";
+    fs::create_directories(root / "w" / "history" / "stanze");
+    prune_empty_dirs(root / "w" / "history" / "esami", root / "w");
+    CHECK(!fs::exists(root / "w" / "history" / "esami") && fs::exists(root / "w" / "history" / "stanze"));
+    prune_empty_dirs(root / "w" / "history" / "stanze", root / "w");
+    CHECK(!fs::exists(root / "w" / "history") && fs::exists(root / "w"));
+
+    // Le conversazioni di Claude Code: solo quelle di quella cartella
+    fs::path sessions = root / "projects";
+    for (const char* d : {"-w-a", "-w-a-demiurge", "-w-a-b-demiurge", "-w-ab", "-x"}) fs::create_directories(sessions / d);
+    forget_claude_sessions(sessions.string(), "/w/a", true, {"/w/a-b"});
+    CHECK(!fs::exists(sessions / "-w-a") && !fs::exists(sessions / "-w-a-demiurge"));
+    CHECK(fs::exists(sessions / "-w-a-b-demiurge") && fs::exists(sessions / "-w-ab") && fs::exists(sessions / "-x"));
+    forget_claude_sessions(sessions.string(), "/w/ab");
+    CHECK(!fs::exists(sessions / "-w-ab") && fs::exists(sessions / "-x"));
+
+    // Chat: una mai mandata (solo la cartella) e la sua conversazione se ne vanno, quella salvata resta
+    std::string save = (root / "save").string();
+    fs::create_directories(fs::path(ai::chat_dir(save, "1_mai")));
+    fs::create_directories(fs::path(ai::chat_dir(save, "2_vera")));
+    std::ofstream(fs::path(ai::chat_root(save)) / "2_vera.json") << "{}";
+    fs::create_directories(sessions / claude_project_name(ai::chat_dir(save, "1_mai")));
+    fs::create_directories(sessions / claude_project_name(ai::chat_dir(save, "2_vera")));
+    ai::purge_orphan_chats(save, sessions.string());
+    CHECK(!fs::exists(ai::chat_dir(save, "1_mai")) && fs::exists(ai::chat_dir(save, "2_vera")));
+    CHECK(!fs::exists(sessions / claude_project_name(ai::chat_dir(save, "1_mai"))));
+    CHECK(fs::exists(sessions / claude_project_name(ai::chat_dir(save, "2_vera"))));
+    fs::remove_all(root);
 }
 
 static void test_history_roundtrip() {
@@ -2134,6 +2181,7 @@ int main() {
     test_transcription_blocks_paths();
     test_run_roundtrip();
     test_history_roundtrip();
+    test_real_deletion();
     test_leave_unstarted_run();
     test_room_rate_weight();
     test_legacy_speed_kept();

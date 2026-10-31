@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <string>
 #include <cmath>
 #include <cstdio>
@@ -18,43 +17,28 @@ namespace st {
 namespace {
 
 // Studio su un world negli ultimi kPaceDays giorni, ogni minuto pesato per quanto è recente: 5 adesso, 0 a kPaceDays
-// giorni. Le righe senza world non contano; nemmeno le stanze delle run scartate (run_discarded). *first: il primo studio
-// registrato di quel world.
+// giorni. *first: il primo studio registrato di quel world.
 double weighted_minutes(const std::string& log_path, const std::string& world, double now, double* first) {
-    struct Entry {
-        double t, seconds;
-        uint64_t run;
-    };
-    std::vector<Entry> entries;
-    std::set<uint64_t> discarded;
+    double sum = 0;
+    *first = now;
     std::ifstream in(log_path);
     std::string line;
     while (std::getline(in, line)) {
         // Lettura veloce: si analizzano solo le righe di studio
-        bool cleared = line.find("\"room_cleared\"") != std::string::npos, gone = line.find("\"run_discarded\"") != std::string::npos;
-        if (!cleared && !gone && line.find("\"placement_test\"") == std::string::npos && line.find("\"room_interrupted\"") == std::string::npos) continue;
+        bool cleared = line.find("\"room_cleared\"") != std::string::npos;
+        if (!cleared && line.find("\"placement_test\"") == std::string::npos && line.find("\"room_interrupted\"") == std::string::npos) continue;
         try {
             auto j = nlohmann::json::parse(line);
             const auto& d = j["data"];
-            if (gone) {
-                discarded.insert(d.value("seed", uint64_t(0)));
-                continue;
-            }
             if (d.value("world", std::string()) != world) continue;
-            double seconds = d.value("seconds", 0.0);
+            double t = j.value("t", 0.0), age = (now - t) / 86400.0, seconds = d.value("seconds", 0.0);
+            *first = std::min(*first, t);
+            if (age < 0 || age >= kPaceDays) continue;
             // L'autocorrezione conta quanto i cronometri (fino alla stima); le stanze di prima hanno solo il tempo vero
             if (cleared) seconds = d.value("actual_seconds", 0.0) + (d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0));
-            entries.push_back({j.value("t", 0.0), seconds, d.value("run", uint64_t(0))});
+            sum += (kPaceDays - age) * seconds / 60.0;
         } catch (const nlohmann::json::exception&) {
         }
-    }
-    double sum = 0;
-    *first = now;
-    for (const auto& e : entries) {
-        if (e.run && discarded.count(e.run)) continue;
-        *first = std::min(*first, e.t);
-        double age = (now - e.t) / 86400.0;
-        if (age >= 0 && age < kPaceDays) sum += (kPaceDays - age) * e.seconds / 60.0;
     }
     return sum;
 }

@@ -9,6 +9,7 @@
 #include <map>
 
 #include "ai/process.hpp"
+#include "save/save.hpp"
 #include "ui/app_state.hpp"
 #include "ui/math.hpp"
 
@@ -286,9 +287,11 @@ void remove_item(const HistoryItem& it) {
     std::error_code ec;
     if (hs().tab == HistoryTab::Evaluations) {
         fs::remove(it.path, ec);
+        prune_empty_dirs(fs::path(it.path).parent_path(), app->world.dir);
     } else if (it.pending) { // la prova pronta: la prossima evocazione ne scrive una nuova
         ai::discard_final_boss(app->world.dir);
         for (const char* f : {"prova.pdf", "soluzioni.pdf", "prova.tex", "soluzioni.tex"}) fs::remove(fs::path(it.path) / f, ec);
+        prune_empty_dirs(it.path, app->world.dir);
     } else {
         delete_history(it.entry);
     }

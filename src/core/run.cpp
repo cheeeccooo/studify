@@ -90,7 +90,7 @@ void lose(Game& g, const std::string& reason, double now, std::vector<Event>* ev
         if (count_open_room) {
             g.profile->total_study_seconds += r.room.clock.elapsed(now) + cs;
             r.study_seconds += r.room.clock.elapsed(now) + cs;
-            g.log("room_interrupted", {{"world", r.world_dir}, {"run", r.seed}, {"seconds", r.room.clock.elapsed(now) + cs}});
+            g.log("room_interrupted", {{"world", r.world_dir}, {"seconds", r.room.clock.elapsed(now) + cs}});
         }
         r.room.clock.stop(now);
         r.in_room = false;
@@ -260,7 +260,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
     r.study_seconds += res.actual_seconds + res.correction_study;
     g.profile->rooms_cleared++;
 
-    g.log("room_cleared", {{"world", r.world_dir}, {"run", r.seed}, {"kind", int(room.kind)}, {"boss", room.boss}, {"from_page", room.from_page},
+    g.log("room_cleared", {{"world", r.world_dir}, {"kind", int(room.kind)}, {"boss", room.boss}, {"from_page", room.from_page},
                            {"to_page", room.to_page}, {"exercises", room.exercises}, {"correct", res.correct},
                            {"actual_seconds", res.actual_seconds}, {"correction_seconds", res.correction_seconds}, {"correction_study_seconds", res.correction_study},
                            {"hidden_seconds", room.hidden_seconds},
@@ -674,7 +674,7 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Ru
     r.phase = Phase::Intermezzo;
     r.between.start(now);
     g.run = r;
-    g.log("run_started", {{"seed", seed}, {"lap", lap}, {"world", g.world->name}, {"quick", quick}});
+    g.log("run_started", {{"seed", seed}, {"lap", lap}, {"world", g.world->dir}, {"quick", quick}});
 }
 
 void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb) {
@@ -703,7 +703,7 @@ void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb) {
     r.in_room = true;
     r.phase = Phase::Room;
     g.run = r;
-    g.log("final_boss_started", {{"title", fb.title}, {"minutes", fb.minutes}, {"enigmista", fb.enigmista}});
+    g.log("final_boss_started", {{"world", r.world_dir}, {"title", fb.title}, {"minutes", fb.minutes}, {"enigmista", fb.enigmista}});
 }
 
 void resume_checkpoint(Game& g, double now) {

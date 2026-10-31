@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 #include <future>
+#include <set>
 
 #include "ai/agent.hpp"
 #include "ai/process.hpp"
@@ -253,7 +254,7 @@ void go(Screen s) {
     app->scroll = 0;
     app->detail_scroll[0] = app->detail_scroll[1] = 0;
     app->confirm_until = 0;
-    if (s == Screen::Worlds || s == Screen::DebugRates) refresh_worlds(true);
+    if (s == Screen::Worlds || s == Screen::DebugRates || s == Screen::DebugRuns) refresh_worlds(true);
     if (s == Screen::Shop || s == Screen::Start || s == Screen::DebugRates) refresh_inflation();
 }
 
@@ -364,7 +365,8 @@ void close_run() {
 
 void discard_run() {
     uint64_t seed = app->game.run.seed, saved_seed = 0;
-    fs::path d = run_start_dir(app->world.dir);
+    std::string dir = app->world.dir;
+    fs::path d = run_start_dir(dir);
     std::ifstream(d / "seed.txt") >> saved_seed;
     if (saved_seed == seed) {
         app->progress = load_progress(d.string());
@@ -375,15 +377,23 @@ void discard_run() {
         app->profile.total_study_seconds = start.total_study_seconds;
         app->profile.rooms_cleared = start.rooms_cleared;
     }
-    // Le sue stanze escono dallo studio al giorno e dallo storico
-    append_log(app->log_path, now_s(), "run_discarded", {{"seed", seed}});
+    // Di questa run non resta niente: righe del log, schede dello storico, fogli delle stanze
+    remove_log_rows(app->log_path, [&](const nlohmann::json& row) { return row.value("data", nlohmann::json::object()).value("run", uint64_t(0)) == seed; });
     for (const char* kind : {kHistoryRooms, kHistoryExams})
-        for (const auto& e : load_history(app->world.dir, kind))
+        for (const auto& e : load_history(dir, kind))
             if (e.data.value("seed", uint64_t(0)) == seed) delete_history(e);
+    std::error_code ec;
+    std::string prefix = std::to_string(seed) + "_";
+    std::vector<fs::path> sheets;
+    for (const auto& f : fs::directory_iterator(fs::path(dir) / "rooms", ec))
+        if (f.path().filename().string().rfind(prefix, 0) == 0) sheets.push_back(f.path());
+    for (const auto& f : sheets) fs::remove(f, ec);
+    prune_empty_dirs(fs::path(dir) / "rooms", dir);
+    fs::remove(fs::path(app->run_path).parent_path() / "room_ui.json", ec);
     close_run();
     refresh_inflation();
     save_all();
-    show_toast(saved_seed == seed ? "Run scartata (debug): non è salvato niente" : "Run scartata (debug): non conta come persa", 4);
+    show_toast("Run scartata (debug): non resta niente", 4);
 }
 
 std::string parked_run_path(const std::string& world_dir) { return (fs::path(world_dir) / "run.json").string(); }
@@ -511,7 +521,6 @@ bool reset_world_progress(const std::string& dir, std::string* error) {
     if (app->has_world && app->world.dir == dir) app->progress = fresh;
     app->world_cache.erase(dir);
     refresh_worlds(true);
-    append_log(app->log_path, now_s(), "world_reset", {{"dir", dir}, {"pages", old.next_page}, {"exercises", old.exercises.size()}});
     save_all();
     return true;
 }
@@ -521,36 +530,13 @@ bool reset_everything(std::string* error) {
         *error = "Chiudi prima il test della stanza";
         return false;
     }
-    // Copia di sicurezza di tutto ciò che si azzera: save/backup/<data>/
-    std::time_t tt = std::time(nullptr);
-    char stamp[32];
-    std::strftime(stamp, sizeof stamp, "%Y-%m-%d_%H%M%S", std::localtime(&tt));
-    fs::path backup = fs::path(app->save_dir) / "backup" / stamp;
     std::error_code ec;
-    fs::create_directories(backup, ec);
-    auto keep = [&](const fs::path& from, const fs::path& to) {
-        if (!fs::exists(from)) return true;
-        fs::create_directories(to.parent_path(), ec);
-        fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
-        return !ec;
-    };
-    bool ok = !ec;
-    for (const char* f : {"profile.json", "run.json", "log.jsonl"})
-        ok = ok && keep(fs::path(app->save_dir) / f, backup / f);
     std::vector<fs::path> dirs;
     for (const char* sub : {"worlds", "quick"}) {
         fs::path root = fs::path(app->root) / sub;
         if (!fs::exists(root)) continue;
         for (const auto& e : fs::directory_iterator(root))
             if (e.is_directory() && fs::exists(e.path() / "progress.json")) dirs.push_back(e.path());
-    }
-    for (const auto& d : dirs) {
-        fs::path to = backup / d.parent_path().filename() / d.filename();
-        ok = ok && keep(d / "progress.json", to / "progress.json") && keep(d / "run.json", to / "run.json");
-    }
-    if (!ok) {
-        *error = "Copia di sicurezza non riuscita, non ho toccato niente: " + ec.message();
-        return false;
     }
 
     // Run in corso (anche a metà stanza), partite rapide salvate e svago aperto: via
@@ -560,6 +546,7 @@ bool reset_everything(std::string* error) {
     app->has_run = false;
     for (const auto& d : dirs) {
         fs::remove(d / "run.json", ec);
+        for (const char* gone : {"history", "rooms", "run_start", "tests"}) fs::remove_all(d / gone, ec);
         save_progress(d.string(), WorldProgress{}); // anche la velocità: si ricalibra
     }
     if (app->has_world) app->progress = WorldProgress{};
@@ -571,7 +558,6 @@ bool reset_everything(std::string* error) {
     app->world_cache.clear();
     refresh_worlds(true);
     refresh_inflation();
-    append_log(app->log_path, now_s(), "full_reset", {{"backup", backup.string()}, {"worlds", dirs.size()}});
     save_all();
     return true;
 }
@@ -603,14 +589,26 @@ bool delete_world(const std::string& dir, std::string* error) {
 
     std::error_code ec;
     fs::remove_all(dir, ec);
+    bool failed = bool(ec);
+    std::string reason = ec.message();
+    // Di un world eliminato non resta traccia: né nel log né tra le conversazioni di Claude Code
+    std::set<uint64_t> runs;
+    for (const auto& r : load_run_records(app->log_path, dir)) runs.insert(r.seed);
+    remove_log_rows(app->log_path, [&](const nlohmann::json& row) {
+        auto d = row.value("data", nlohmann::json::object());
+        return d.value("world", std::string()) == dir || d.value("dir", std::string()) == dir || runs.count(d.value("run", uint64_t(0))) > 0;
+    });
     app->world_cache.erase(dir);
     refresh_worlds(true);
+    std::vector<std::string> others;
+    for (const auto& e : app->worlds) others.push_back(e.dir);
+    forget_claude_sessions(claude_projects_dir(), dir, true, others);
+    refresh_inflation();
     save_all();
-    if (ec) {
-        *error = "Eliminazione incompleta: " + ec.message();
+    if (failed) {
+        *error = "Eliminazione incompleta: " + reason;
         return false;
     }
-    append_log(app->log_path, now_s(), "world_deleted", {{"dir", dir}});
     return true;
 }
 
@@ -706,9 +704,14 @@ static void load_state(double now) {
     }
     app->game.profile = &app->profile;
     app->game.debug = app->settings.debug;
+    // Ogni riga di una run dice di che run è: così la si ritrova tutta (Gestisci run) e si toglie tutta (run scartata)
     app->game.log = [](const std::string& type, const nlohmann::json& data) {
-        if (!app->sandbox) append_log(app->log_path, now_s(), type, data);
+        if (app->sandbox) return;
+        nlohmann::json row = data.is_object() ? data : nlohmann::json::object();
+        row["run"] = app->game.run.seed;
+        append_log(app->log_path, now_s(), type, row);
     };
+    ai::purge_orphan_chats(app->save_dir);
 
     // Una run lasciata aperta continua: si torna al menu con "Riprendi run"
     auto saved = load_run(app->run_path);
@@ -888,6 +891,7 @@ static void draw_frame(double now, float dt) {
         case Screen::Debug: draw_debug(now); break;
         case Screen::DebugRooms: draw_debug_rooms(now); break;
         case Screen::DebugRates: draw_debug_rates(now); break;
+        case Screen::DebugRuns: draw_debug_runs(now); break;
         case Screen::Placement: draw_placement(now); break;
         case Screen::History: draw_history(now); break;
         }

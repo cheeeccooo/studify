@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -27,5 +28,32 @@ std::vector<HistoryEntry> load_history(const std::string& world_dir, const std::
 void delete_history(const HistoryEntry& e);
 // Dove vanno gli allegati di una scheda
 std::string history_attachment(const HistoryEntry& e, const std::string& name);
+
+// Le run di un world come le racconta il log (Debug > Gestisci run)
+enum class RunState { Open, Completed, Lost, Abandoned, Left };
+struct RunRoom {
+    double t = 0;
+    int kind = -1; // RoomKind
+    bool boss = false;
+    bool interrupted = false; // non completata: la run è finita con la stanza aperta
+    int from_page = 0, to_page = 0;
+    int exercises = 0, correct = 0;
+    double seconds = 0, score = 0;
+};
+struct RunRecord {
+    uint64_t seed = 0;
+    double started = 0, ended = 0;
+    RunState state = RunState::Open; // Open: nessuna riga dice come è finita
+    std::string reason;              // perché è persa
+    int lap = 0;
+    bool quick = false;
+    bool exam = false;               // la sfida al Demiurgo o all'Enigmista
+    double grade = -1;               // il voto della sfida
+    double score = 0;                // incassato o perso
+    double study_seconds = 0;
+    std::vector<RunRoom> rooms;
+};
+// Dalla più recente
+std::vector<RunRecord> load_run_records(const std::string& log_path, const std::string& world_dir);
 
 } // namespace st

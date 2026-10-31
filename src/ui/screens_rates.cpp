@@ -1,21 +1,11 @@
-// I rates di un world (Debug > Rates): le velocità personali si vedono e si correggono a mano, i campioni di lettura si
-// cambiano o si tolgono. Ritmo, pressione e tasso di cambio si vedono soltanto: sono calcolati. Si scrive sui progressi veri.
+// I rates di un world (Debug > Rates): le velocità personali si vedono e si correggono a mano, i campioni di lettura
+// contano per intero, poco o niente. Ritmo, pressione e tasso di cambio si vedono soltanto: sono calcolati. Si scrive sui progressi veri.
 #include <algorithm>
 
 #include "ui/app_state.hpp"
 #include "ui/math.hpp"
 
 namespace sapp {
-
-namespace {
-
-constexpr double kSpeedStep = 0.05;
-
-// Il tasso di cambio dipende dal tempo al platino: dopo ogni modifica si ricalcola, e si salva subito
-void rates_changed() {
-    refresh_inflation();
-    save_all();
-}
 
 // I world costruiti, un tasto per ciascuno. Con una run in corso resta aperto il suo. Ritorna la y sotto i tasti
 float draw_world_picker(float x, float y, float W) {
@@ -27,11 +17,22 @@ float draw_world_picker(float x, float y, float W) {
         if (btn({bx, y, bw, bh}, ui::ellipsize(e.name, bw - 20, 16, true), !run_active() || open, open ? col::blue : col::panel_hi, 16) && !open) {
             open_world(e.dir);
             app->detail_scroll[0] = app->detail_scroll[1] = 0;
-            rates_changed();
+            refresh_inflation();
+            save_all();
         }
         bx += bw + gap;
     }
     return y + bh + 14;
+}
+
+namespace {
+
+constexpr double kSpeedStep = 0.05;
+
+// Il tasso di cambio dipende dal tempo al platino: dopo ogni modifica si ricalcola, e si salva subito
+void rates_changed() {
+    refresh_inflation();
+    save_all();
 }
 
 void draw_speeds_panel(Rectangle r, const World& w, double now) {
@@ -120,8 +121,8 @@ void draw_speeds_panel(Rectangle r, const World& w, double now) {
     ui::scroll_end(area, app->detail_scroll[0], content_h);
 }
 
-// I campioni di lettura, dal più recente: quanto ha contato ognuno e il tasto per toglierlo
-void draw_samples_panel(Rectangle r, double now) {
+// I campioni di lettura, dal più recente, e quanto conta ognuno
+void draw_samples_panel(Rectangle r) {
     WorldProgress& p = app->progress;
     ui::panel(r);
     static float content_h = 0;
@@ -131,7 +132,7 @@ void draw_samples_panel(Rectangle r, double now) {
     ui::text("CAMPIONI DI LETTURA", x, y, 18, col::gold, true);
     ui::text_right(std::to_string(p.theory_samples.size()), x + bw, y, 18, col::gold, true);
     y += 26;
-    y += ui::text_wrapped("Le ultime stanze di teoria, dalla più recente. Un campione su NO esce da solo alla prossima stanza.", x, y, bw, 15, col::dim) + 12;
+    y += ui::text_wrapped("Le stanze di teoria, dalla più recente. Su NO una stanza resta qui ma non conta per la velocità.", x, y, bw, 15, col::dim) + 12;
     if (p.theory_samples.empty()) ui::text("Nessun campione: la velocità di lettura è quella iniziale.", x, y, 17, col::dim);
     for (size_t i = p.theory_samples.size(); i-- > 0;) {
         TheorySample& s = p.theory_samples[i];
@@ -143,19 +144,7 @@ void draw_samples_panel(Rectangle r, double now) {
         ui::text_right("x " + ui::fmt_num(s.ratio, 2), x + bw, y, 17, s.ratio > 1.05 ? col::orange : s.ratio < 0.95 ? col::green : col::dim, true);
         y += 26;
         ui::text("reale " + ui::fmt_time(s.minutes * 60) + "  ·  stima " + est, x, y + 6, 15, col::dim);
-        if (rate_switch(x + bw - kRateSwitchW - 100, y, s.weight)) rates_changed();
-        std::string key = "sample:" + std::to_string(i);
-        bool confirming = app->confirm_dir == key && now < app->confirm_until;
-        if (btn({x + bw - 90, y, 90, 28}, confirming ? "SICURO?" : "TOGLI", true, confirming ? col::red : col::panel_hi, 14)) {
-            if (confirming) {
-                app->confirm_dir.clear();
-                delete_theory_sample(p, i);
-                rates_changed();
-                break;
-            }
-            app->confirm_dir = key;
-            app->confirm_until = now + 3;
-        }
+        if (rate_switch(x + bw - kRateSwitchW, y, s.weight)) rates_changed();
         y += 42;
     }
     content_h = y - y0 + 26;
@@ -191,7 +180,7 @@ void draw_debug_rates(double now) {
     }
     float ph = H - top - 30;
     draw_speeds_panel({40, top, W * 0.5f - 52, ph}, app->world, now);
-    draw_samples_panel({W * 0.5f + 12, top, W * 0.5f - 52, ph}, now);
+    draw_samples_panel({W * 0.5f + 12, top, W * 0.5f - 52, ph});
 }
 
 } // namespace sapp

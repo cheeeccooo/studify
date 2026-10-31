@@ -41,7 +41,10 @@ Chat new_chat(double now);
 // Le chat salvate, dalla più recente
 std::vector<Chat> list_chats(const std::string& save_dir);
 void save_chat(const std::string& save_dir, const Chat& chat);
-bool delete_chat(const std::string& save_dir, const std::string& chat_id); // il file e gli allegati
+bool delete_chat(const std::string& save_dir, const std::string& chat_id); // il file, gli allegati e la conversazione di Claude Code
+// Toglie le cartelle e le conversazioni di Claude Code di chat che non ci sono più (mai mandate o eliminate)
+void purge_orphan_chats(const std::string& save_dir);
+void purge_orphan_chats(const std::string& save_dir, const std::string& projects_dir);
 // Il titolo di una chat: la prima riga della prima domanda, al massimo max_chars caratteri
 std::string chat_title(const Chat& chat, size_t max_chars = 60);
 

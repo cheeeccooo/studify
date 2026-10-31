@@ -11,6 +11,7 @@
 
 #include "ai/agent.hpp"
 #include "ai/common.hpp"
+#include "save/save.hpp"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -103,8 +104,33 @@ bool delete_chat(const std::string& save_dir, const std::string& chat_id) {
     std::error_code ec;
     fs::remove_all(chat_dir(save_dir, chat_id), ec);
     bool removed = fs::remove(fs::path(chat_root(save_dir)) / (chat_id + ".json"), ec);
+    forget_claude_sessions(claude_projects_dir(), chat_dir(save_dir, chat_id));
     return removed && !ec;
 }
+
+void purge_orphan_chats(const std::string& save_dir, const std::string& projects_dir) {
+    std::error_code ec;
+    fs::path root = chat_root(save_dir);
+    std::vector<fs::path> gone;
+    for (const auto& e : fs::directory_iterator(root, ec))
+        if (e.is_directory(ec) && !fs::exists(root / (e.path().filename().string() + ".json"), ec)) gone.push_back(e.path());
+    for (const auto& d : gone) fs::remove_all(d, ec);
+    prune_empty_dirs(root, fs::path(save_dir));
+    // Le conversazioni di Claude Code di chat che non ci sono più
+    std::string prefix = claude_project_name(root.string()) + "-";
+    std::vector<std::string> live;
+    for (const auto& f : fs::directory_iterator(root, ec))
+        if (f.path().extension() == ".json") live.push_back(claude_project_name(chat_dir(save_dir, f.path().stem().string())));
+    std::vector<fs::path> sessions;
+    if (!projects_dir.empty())
+        for (const auto& e : fs::directory_iterator(projects_dir, ec)) {
+            std::string s = e.path().filename().string();
+            if (s.rfind(prefix, 0) == 0 && std::find(live.begin(), live.end(), s) == live.end()) sessions.push_back(e.path());
+        }
+    for (const auto& s : sessions) fs::remove_all(s, ec);
+}
+
+void purge_orphan_chats(const std::string& save_dir) { purge_orphan_chats(save_dir, claude_projects_dir()); }
 
 std::string chat_title(const Chat& chat, size_t max_chars) {
     if (!chat.title.empty()) return chat.title;

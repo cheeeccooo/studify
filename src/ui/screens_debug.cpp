@@ -326,6 +326,9 @@ void draw_debug(double now) {
     y += 64;
     label("Rates", "velocità, ritmo e tasso di cambio di ogni world");
     if (btn({cx, y, 280, 44}, "RATES", true, col::blue, 18)) go(Screen::DebugRates);
+    y += 64;
+    label("Gestisci run", "tutte le run di ogni world, con le loro stanze");
+    if (btn({cx, y, 280, 44}, "GESTISCI RUN", true, col::blue, 18)) go(Screen::DebugRuns);
 }
 
 void draw_debug_rooms(double now) {
