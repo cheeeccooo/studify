@@ -2037,6 +2037,9 @@ static void test_exercise_types() {
     CHECK(world["exercise_types"].size() == 2);
     CHECK(world["exercises"][0]["type"] == "t1_1" && world["exercises"][1]["type"] == "t1_1" && world["exercises"][2]["type"] == "t2_1");
     CHECK(!world["exercises"][3].contains("type"));
+    // Chi riunisce i tipi può ricopiare il conteggio: il nome si riconosce lo stesso; i nomi inventati no
+    auto map = ai::merge_map({{"groups", {{{"name", "Tipo"}, {"members", {"Calcolo (3)", "Prova", "Inventato (2)"}}}}}}, {"Calcolo", "Prova"});
+    CHECK(map.size() == 2 && map["Calcolo"] == "Tipo" && map["Prova"] == "Tipo");
     namespace fs = std::filesystem;
     fs::path dir = temp_path("studify-test-types");
     fs::remove_all(dir);

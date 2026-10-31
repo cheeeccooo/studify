@@ -21,6 +21,7 @@ namespace {
 
 constexpr size_t kLotSize = 40;
 constexpr int kMaxTypes = 8;
+constexpr int kMergeAbove = 3; // sopra questi nomi su un argomento si cercano i doppioni
 
 // Lavora in parallelo; il primo che fallisce ferma gli altri
 void in_parallel(int workers, size_t jobs, const std::function<bool(size_t)>& job) {
@@ -42,6 +43,20 @@ void in_parallel(int workers, size_t jobs, const std::function<bool(size_t)>& jo
 
 int exercises_without_type(const World& w) {
     return int(std::count_if(w.exercises.begin(), w.exercises.end(), [](const Exercise& e) { return e.type.empty(); }));
+}
+
+json merge_map(const json& output, const std::set<std::string>& names) {
+    json map = json::object();
+    for (const auto& g : output.value("groups", json::array()))
+        for (std::string m : g.value("members", std::vector<std::string>{})) {
+            // Il conteggio accanto al nome a volte viene ricopiato: "Lavoro lungo una curva (3)"
+            if (!names.count(m)) {
+                size_t par = m.rfind(" (");
+                if (par != std::string::npos && !m.empty() && m.back() == ')') m.resize(par);
+            }
+            if (names.count(m)) map[m] = g.value("name", m);
+        }
+    return map;
 }
 
 void write_exercise_types(json& world, const json& work) {
@@ -169,15 +184,25 @@ TypesResult assign_exercise_types(const std::string& root, const std::string& wo
         for (const auto& [id, a] : work["assign"].items()) names[a.value("topic", std::string())][a.value("type", std::string())]++;
         std::vector<std::string> crowded;
         json merged = json::object();
-        for (const auto& [topic, count] : names)
-            if (int(count.size()) > kMaxTypes) crowded.push_back(topic);
+        const json done_before = work.value("merged", json::object());
+        for (const auto& [topic, count] : names) {
+            if (int(count.size()) <= kMergeAbove) continue;
+            // Già riuniti, se li conosce tutti: non si rifà
+            bool known = done_before.contains(topic);
+            for (const auto& [name, n] : count) known = known && done_before[topic].contains(name);
+            if (!known) crowded.push_back(topic);
+        }
         in_parallel(settings.parallel_jobs, crowded.size(), [&](size_t k) {
             if (stop()) return false;
             const std::string& topic = crowded[k];
             std::string rows, title = topic;
             for (const auto& t : world->value("topics", json::array()))
                 if (t.value("id", std::string()) == topic) title = t.value("title", topic);
-            for (const auto& [name, n] : names[topic]) rows += "- " + name + " (" + std::to_string(n) + ")\n";
+            std::set<std::string> originals;
+            for (const auto& [name, n] : names[topic]) {
+                rows += "- " + name + ": " + std::to_string(n) + (n == 1 ? " esercizio\n" : " esercizi\n");
+                originals.insert(name);
+            }
             AgentCall call;
             call.tag = "types_merge_" + topic;
             call.prompt = prompt_text(root, "types_merge", {{"AGENT", agent}, {"IDENTITY", identity}, {"TOPIC", title}, {"TYPES", rows}, {"MAX", std::to_string(kMaxTypes)}});
@@ -192,9 +217,7 @@ TypesResult assign_exercise_types(const std::string& root, const std::string& wo
                 if (error.empty()) error = r.error.empty() ? "La riunione dei tipi non è andata a buon fine" : r.error;
                 return false;
             }
-            json map = json::object();
-            for (const auto& g : r.output.value("groups", json::array()))
-                for (const auto& m : g.value("members", std::vector<std::string>{})) map[m] = g.value("name", m);
+            json map = merge_map(r.output, originals);
             merged[topic] = map;
             return true;
         });

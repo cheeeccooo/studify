@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <functional>
+#include <set>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -25,5 +26,7 @@ TypesResult assign_exercise_types(const std::string& root, const std::string& wo
                                   const std::function<void(const std::string&)>& log = {}, std::atomic<bool>* cancel = nullptr);
 // Scrive tipi e assegnazioni in world.json, dal lavoro fatto. Senza chiamate: serve anche dopo un assemblaggio
 void write_exercise_types(nlohmann::json& world, const nlohmann::json& work);
+// Dalla risposta di chi riunisce i tipi: nome originale -> tipo. Solo i nomi che esistono
+nlohmann::json merge_map(const nlohmann::json& output, const std::set<std::string>& names);
 
 } // namespace st::ai
