@@ -1,12 +1,30 @@
-// Le run di un world (Debug > Gestisci run): tutte quelle che il log ricorda, con il loro esito e le loro stanze.
+// Le run di un world (Debug > Gestisci run): tutte quelle che il log ricorda, con il loro esito e le loro stanze. Si
+// eliminano stanze o run intere, con tutto ciò che ne è conseguito; nel cestino si recuperano o si tolgono per sempre.
 #include <algorithm>
 #include <ctime>
+#include <set>
 
+#include "save/save.hpp"
 #include "ui/app_state.hpp"
 
 namespace sapp {
 
 namespace {
+
+struct RunsState {
+    std::string for_dir;
+    double loaded_at = 0;
+    std::vector<RunRecord> records;
+    uint64_t selected = 0;
+    std::set<std::string> rooms; // le stanze spuntate
+    bool trash = false;
+    bool trash_rooms_tab = false;
+    uint64_t parked = 0;         // la partita rapida salvata a un checkpoint: è ancora in corso
+};
+RunsState& rs() {
+    static RunsState s;
+    return s;
+}
 
 std::string when(double t) {
     std::time_t s = std::time_t(t);
@@ -15,17 +33,30 @@ std::string when(double t) {
     return buf;
 }
 
-// Il log si rilegge quando si cambia world, o ogni tanto: una run può essere in corso
-const std::vector<RunRecord>& run_records(const std::string& dir, double now) {
-    static std::string for_dir;
-    static double at = 0;
-    static std::vector<RunRecord> records;
-    if (for_dir != dir || now - at > 5) for_dir = dir, at = now, records = load_run_records(app->log_path, dir);
-    return records;
+// Il log si rilegge quando si cambia world, dopo una modifica, o ogni tanto: una run può essere in corso
+void refresh_records(const std::string& dir, double now) {
+    RunsState& s = rs();
+    if (s.for_dir == dir && now - s.loaded_at < 5) return;
+    if (s.for_dir != dir) s.rooms.clear();
+    s.for_dir = dir;
+    s.loaded_at = now;
+    s.records = load_run_records(app->log_path, dir);
+    s.parked = 0;
+    if (auto parked = load_run(parked_run_path(dir))) s.parked = parked->seed;
+}
+
+bool run_live(const RunRecord& r) { return (app->has_run && !app->sandbox && app->game.run.seed == r.seed && run_active()) || rs().parked == r.seed; }
+
+// Dopo ogni modifica: il tasso di cambio e il disco
+void changed() {
+    rs().loaded_at = 0;
+    rs().rooms.clear();
+    app->history.dirty = true;
+    refresh_inflation();
+    save_all();
 }
 
 void state_of(const RunRecord& r, std::string& label, Color& c) {
-    bool live = app->has_run && !app->sandbox && app->game.run.seed == r.seed && run_active();
     switch (r.state) {
     case RunState::Completed:
         label = r.exam ? "VOTO " + ui::fmt_num(r.grade, 0) : "COMPLETATA";
@@ -36,8 +67,8 @@ void state_of(const RunRecord& r, std::string& label, Color& c) {
     case RunState::Left: label = "USCITA SUBITO"; c = col::dim; return;
     case RunState::Open: break;
     }
-    label = live ? "IN CORSO" : "SENZA FINE";
-    c = live ? col::blue : col::dim;
+    label = run_live(r) ? "IN CORSO" : "SENZA FINE";
+    c = run_live(r) ? col::blue : col::dim;
 }
 
 const char* room_name(const RunRoom& room) {
@@ -45,39 +76,72 @@ const char* room_name(const RunRoom& room) {
     return room.kind == 0 ? "Teoria" : room.kind == 1 ? "Esercizi a tempo" : room.kind == 2 ? "Esercizi a vite" : "Stanza";
 }
 
-void draw_run_list(Rectangle r, const std::vector<RunRecord>& runs, uint64_t& selected) {
+std::string room_what(const RunRoom& room) {
+    if (room.interrupted) return "non completata";
+    if (room.kind == 0) return "pagine " + std::to_string(room.from_page + 1) + "-" + std::to_string(room.to_page);
+    return std::to_string(room.correct) + " / " + std::to_string(room.exercises) + " giusti";
+}
+
+int live_rooms(const RunRecord& r) {
+    int n = 0;
+    for (const auto& room : r.rooms) n += !room.deleted && !room.interrupted;
+    return n;
+}
+
+std::string run_summary(const RunRecord& r) {
+    std::string kind = r.exam ? "Sfida" : r.quick ? "Partita rapida" : r.lap > 0 ? "Victory lap " + std::to_string(r.lap) : "Run";
+    int n = live_rooms(r);
+    return kind + "  ·  " + std::to_string(n) + (n == 1 ? " stanza" : " stanze") + "  ·  " + ui::fmt_time(r.study_seconds);
+}
+
+// Un tasto a doppio clic: il primo chiede conferma, il secondo ritorna true
+bool confirm_btn(Rectangle b, const std::string& key, const std::string& label, const std::string& sure, bool enabled, Color base, double now, float size = 15) {
+    bool confirming = app->confirm_dir == key && now < app->confirm_until;
+    if (!btn(b, confirming ? sure : label, enabled, confirming ? col::red : base, size)) return false;
+    if (confirming) {
+        app->confirm_dir.clear();
+        return true;
+    }
+    app->confirm_dir = key;
+    app->confirm_until = now + 3;
+    return false;
+}
+
+void draw_run_list(Rectangle r, const std::vector<const RunRecord*>& runs) {
+    RunsState& s = rs();
     ui::panel(r);
     static float content_h = 0;
     Rectangle area{r.x + 12, r.y + 10, r.width - 24, r.height - 20};
     ui::scroll_begin(area, app->detail_scroll[0], content_h);
     float x = r.x + 16, y = r.y + 16 - app->detail_scroll[0], y0 = y, w = r.width - 32;
     if (runs.empty()) ui::text("Nessuna run su questo world.", x, y, 17, col::dim);
-    for (const auto& run : runs) {
+    for (const RunRecord* run : runs) {
         Rectangle row{x - 4, y - 6, w + 8, 56};
         bool hover = ui::input_enabled() && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), row);
-        if (selected == run.seed || hover) DrawRectangleRounded(row, 0.2f, 6, col::panel_hi);
+        if (s.selected == run->seed || hover) DrawRectangleRounded(row, 0.2f, 6, col::panel_hi);
         if (hover) {
             ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
-            if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) selected = run.seed, app->detail_scroll[1] = 0, PlaySound(app->snd.click);
+            if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) s.selected = run->seed, s.rooms.clear(), app->detail_scroll[1] = 0, PlaySound(app->snd.click);
         }
         std::string label;
         Color c = col::dim;
-        state_of(run, label, c);
-        ui::text(when(run.started), x + 6, y, 18, col::text, true);
+        state_of(*run, label, c);
+        ui::text(when(run->started), x + 6, y, 18, col::text, true);
         ui::text_right(label, x + w - 6, y, 16, c, true);
-        std::string kind = run.exam ? "Sfida" : run.quick ? "Partita rapida" : run.lap > 0 ? "Victory lap " + std::to_string(run.lap) : "Run";
-        ui::text(kind + "  ·  " + std::to_string(run.rooms.size()) + (run.rooms.size() == 1 ? " stanza" : " stanze") + "  ·  " + ui::fmt_time(run.study_seconds),
-                 x + 6, y + 25, 15, col::dim);
+        ui::text(run_summary(*run), x + 6, y + 25, 15, col::dim);
         y += 62;
     }
     content_h = y - y0 + 20;
     ui::scroll_end(area, app->detail_scroll[0], content_h);
 }
 
-void draw_run_detail(Rectangle r, const RunRecord& run) {
+void draw_run_detail(Rectangle r, const RunRecord& run, double now) {
+    RunsState& s = rs();
     ui::panel(r);
     static float content_h = 0;
-    Rectangle area{r.x + 12, r.y + 10, r.width - 24, r.height - 20};
+    bool live = run_live(run);
+    constexpr float kFootH = 66;
+    Rectangle area{r.x + 12, r.y + 10, r.width - 24, r.height - 20 - kFootH};
     ui::scroll_begin(area, app->detail_scroll[1], content_h);
     float x = r.x + 24, y = r.y + 20 - app->detail_scroll[1], y0 = y, w = r.width - 48;
     std::string label;
@@ -95,42 +159,176 @@ void draw_run_detail(Rectangle r, const RunRecord& run) {
     y += 12;
     ui::text("STANZE", x, y, 18, col::gold, true);
     y += 30;
-    if (run.rooms.empty()) ui::text("Nessuna stanza completata.", x, y, 17, col::dim);
+    if (live_rooms(run) == 0) ui::text("Nessuna stanza completata.", x, y, 17, col::dim);
     for (const auto& room : run.rooms) {
-        std::string what = room.interrupted ? "Non completata"
-                         : room.kind == 0   ? "pagine " + std::to_string(room.from_page) + "-" + std::to_string(room.to_page)
-                                            : std::to_string(room.correct) + " / " + std::to_string(room.exercises) + " giusti";
-        ui::text(room_name(room), x, y, 18, room.interrupted ? col::orange : col::text, true);
-        ui::text(what, x + w * 0.34f, y + 1, 16, col::dim);
-        ui::text_right(when(room.t), x + w * 0.76f, y + 1, 16, col::dim);
+        if (room.deleted) continue;
+        float tx = x;
+        if (!room.interrupted && !live && !room.id.empty()) {
+            bool on = s.rooms.count(room.id) > 0;
+            Rectangle box{x, y, 22, 22};
+            bool hover = ui::input_enabled() && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), box);
+            DrawRectangleRounded(box, 0.25f, 6, on ? col::orange : col::panel_hi);
+            DrawRectangleRoundedLinesEx(box, 0.25f, 6, 1.5f, hover ? col::text : col::line);
+            if (on) ui::text_center("x", box.x + 11, box.y + 1, 17, col::bg, true);
+            if (hover) {
+                ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+                if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+                    if (on) s.rooms.erase(room.id);
+                    else s.rooms.insert(room.id);
+                    PlaySound(app->snd.click);
+                }
+            }
+            tx += 34;
+        }
+        ui::text(room_name(room), tx, y, 18, room.interrupted ? col::orange : col::text, true);
+        ui::text(room_what(room), x + w * 0.38f, y + 1, 16, col::dim);
+        ui::text_right(when(room.t), x + w * 0.78f, y + 1, 16, col::dim);
         ui::text_right(ui::fmt_time(room.seconds), x + w, y, 18, col::text);
         y += 32;
     }
-    content_h = y - y0 + 26;
+    content_h = y - y0 + 16;
     ui::scroll_end(area, app->detail_scroll[1], content_h);
+
+    float fy = r.y + r.height - kFootH + 8;
+    if (live) {
+        ui::text("Della run in corso non si elimina niente.", x, fy + 12, 16, col::dim);
+        return;
+    }
+    std::string rooms = "ELIMINA " + std::to_string(s.rooms.size()) + (s.rooms.size() == 1 ? " STANZA" : " STANZE");
+    if (confirm_btn({x, fy, 240, 44}, "runs:rooms", rooms, "SICURO?", !s.rooms.empty(), col::orange, now, 16)) {
+        trash_rooms(app->log_path, app->world, app->progress, app->profile, run.seed, {s.rooms.begin(), s.rooms.end()}, now);
+        changed();
+        show_toast("Nel cestino, con tutto ciò che ne è conseguito", 4);
+        return;
+    }
+    if (confirm_btn({x + w - 240, fy, 240, 44}, "runs:run", "ELIMINA LA RUN", "SICURO?", true, col::panel_hi, now, 16)) {
+        trash_run(app->log_path, app->world, app->progress, app->profile, run.seed, now);
+        changed();
+        show_toast("Run nel cestino, con tutto ciò che ne è conseguito", 4);
+    }
+}
+
+// Il cestino: due tab, le run eliminate e le stanze eliminate raggruppate per run
+void draw_trash(Rectangle r, double now) {
+    RunsState& s = rs();
+    std::vector<const RunRecord*> runs, with_rooms;
+    for (const auto& run : s.records) {
+        if (run.deleted) runs.push_back(&run);
+        else if (std::any_of(run.rooms.begin(), run.rooms.end(), [](const RunRoom& room) { return room.deleted; })) with_rooms.push_back(&run);
+    }
+    float tx = r.x, ty = r.y;
+    if (btn({tx, ty, 220, 40}, "RUN ELIMINATE  " + std::to_string(runs.size()), true, s.trash_rooms_tab ? col::panel_hi : col::purple, 16)) s.trash_rooms_tab = false, app->detail_scroll[0] = 0;
+    if (btn({tx + 230, ty, 240, 40}, "STANZE ELIMINATE  " + std::to_string(with_rooms.size()), true, s.trash_rooms_tab ? col::purple : col::panel_hi, 16)) s.trash_rooms_tab = true, app->detail_scroll[0] = 0;
+    if (confirm_btn({r.x + r.width - 300, ty, 300, 40}, "runs:purgeall", "SVUOTA IL CESTINO", "SICURO? NON SI RECUPERA", !runs.empty() || !with_rooms.empty(), col::panel_hi, now, 15)) {
+        purge_trash(app->log_path, app->world.dir);
+        changed();
+        show_toast("Cestino svuotato", 3);
+        return;
+    }
+    Rectangle body{r.x, r.y + 52, r.width, r.height - 52};
+    ui::panel(body);
+    static float content_h = 0;
+    Rectangle area{body.x + 12, body.y + 10, body.width - 24, body.height - 20};
+    ui::scroll_begin(area, app->detail_scroll[0], content_h);
+    float x = body.x + 24, y = body.y + 20 - app->detail_scroll[0], y0 = y, w = body.width - 48;
+    constexpr float kBtnW = 130, kPurgeW = 190;
+    auto actions = [&](float by, const std::string& key, bool& restored, bool& purged) {
+        purged = confirm_btn({x + w - kPurgeW, by, kPurgeW, 34}, "purge:" + key, "ELIMINA PER SEMPRE", "SICURO?", true, col::panel_hi, now, 14);
+        restored = btn({x + w - kPurgeW - kBtnW - 10, by, kBtnW, 34}, "RECUPERA", true, col::green, 15);
+    };
+    if (!s.trash_rooms_tab) {
+        if (runs.empty()) ui::text("Nessuna run eliminata.", x, y, 17, col::dim);
+        for (const RunRecord* run : runs) {
+            std::string label;
+            Color c = col::dim;
+            state_of(*run, label, c);
+            int rooms = int(run->rooms.size());
+            ui::text(when(run->started), x, y, 18, col::text, true);
+            ui::text(label + "  ·  " + std::to_string(rooms) + (rooms == 1 ? " stanza" : " stanze"), x, y + 25, 15, c);
+            bool restored = false, purged = false;
+            actions(y + 4, std::to_string(run->seed), restored, purged);
+            if (restored) {
+                restore_run(app->log_path, app->world, app->progress, app->profile, run->seed);
+                changed();
+                show_toast("Run recuperata: tornano i suoi progressi", 4);
+                break;
+            }
+            if (purged) {
+                purge_run(app->log_path, app->world.dir, run->seed);
+                changed();
+                break;
+            }
+            y += 62;
+        }
+    } else {
+        if (with_rooms.empty()) ui::text("Nessuna stanza eliminata.", x, y, 17, col::dim);
+        bool done = false;
+        for (const RunRecord* run : with_rooms) {
+            ui::text("Run del " + when(run->started), x, y, 18, col::gold, true);
+            y += 30;
+            for (const auto& room : run->rooms) {
+                if (!room.deleted) continue;
+                ui::text(room_name(room), x + 12, y + 6, 17, col::text, true);
+                ui::text(room_what(room) + "  ·  " + when(room.t) + "  ·  " + ui::fmt_time(room.seconds), x + 12 + w * 0.2f, y + 7, 15, col::dim);
+                bool restored = false, purged = false;
+                actions(y, room.id, restored, purged);
+                if (restored) {
+                    restore_room(app->log_path, app->world, app->progress, app->profile, run->seed, room.id);
+                    changed();
+                    show_toast("Stanza recuperata: tornano i suoi progressi", 4);
+                    done = true;
+                    break;
+                }
+                if (purged) {
+                    purge_room(app->log_path, app->world.dir, room.id);
+                    changed();
+                    done = true;
+                    break;
+                }
+                y += 44;
+            }
+            if (done) break;
+            y += 14;
+        }
+    }
+    content_h = y - y0 + 26;
+    ui::scroll_end(area, app->detail_scroll[0], content_h);
 }
 
 } // namespace
 
 void draw_debug_runs(double now) {
     float W = app_width(), H = float(GetScreenHeight());
-    draw_title("GESTISCI RUN", app->has_world ? app->world.name : "");
-    if (btn({W - 220, 30, 190, 50}, "< DEBUG", true, col::panel_hi, 20) || back_pressed()) {
-        go(Screen::Debug);
+    RunsState& s = rs();
+    draw_title(s.trash ? "CESTINO" : "GESTISCI RUN", app->has_world ? app->world.name : "");
+    if (btn({W - 220, 30, 190, 50}, s.trash ? "< RUN" : "< DEBUG", true, col::panel_hi, 20) || back_pressed()) {
+        if (s.trash) s.trash = false, app->detail_scroll[0] = 0;
+        else go(Screen::Debug);
         return;
+    }
+    if (!s.trash && btn({W - 390, 30, 160, 50}, "CESTINO", app->has_world, col::panel_hi, 20)) {
+        s.trash = true;
+        app->detail_scroll[0] = 0;
+        s.loaded_at = 0;
     }
     float top = draw_world_picker(40, 124, W);
     if (!app->has_world) {
         ui::text_center("Scegli un world.", W / 2, top + 40, 22, col::orange);
         return;
     }
-    const auto& runs = run_records(app->world.dir, now);
-    static uint64_t selected = 0;
-    auto it = std::find_if(runs.begin(), runs.end(), [](const RunRecord& r) { return r.seed == selected; });
-    if (it == runs.end() && !runs.empty()) it = runs.begin(), selected = it->seed;
+    refresh_records(app->world.dir, now);
     float ph = H - top - 30;
-    draw_run_list({40, top, W * 0.4f - 52, ph}, runs, selected);
-    if (it != runs.end()) draw_run_detail({W * 0.4f + 12, top, W * 0.6f - 52, ph}, *it);
+    if (s.trash) {
+        draw_trash({40, top, W - 80, ph}, now);
+        return;
+    }
+    std::vector<const RunRecord*> runs;
+    for (const auto& r : s.records)
+        if (!r.deleted) runs.push_back(&r);
+    auto it = std::find_if(runs.begin(), runs.end(), [&](const RunRecord* r) { return r->seed == s.selected; });
+    if (it == runs.end() && !runs.empty()) it = runs.begin(), s.selected = (*it)->seed, s.rooms.clear();
+    draw_run_list({40, top, W * 0.4f - 52, ph}, runs);
+    if (it != runs.end()) draw_run_detail({W * 0.4f + 12, top, W * 0.6f - 52, ph}, **it, now);
 }
 
 } // namespace sapp

@@ -59,7 +59,7 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
     auto& cached = results[dir];
     if (GetTime() - cached.first > 3 || cached.first == 0) cached = {GetTime(), ai::phase_results(dir)};
     const ai::Phase phases[] = {ai::Phase::Survey,     ai::Phase::Plan,  ai::Phase::Program, ai::Phase::Index,
-                                ai::Phase::Transcribe, ai::Phase::Shape, ai::Phase::Verify,  ai::Phase::Assemble};
+                                ai::Phase::Transcribe, ai::Phase::Shape, ai::Phase::Verify,  ai::Phase::Assemble, ai::Phase::Types};
     float bx = x + 380, bw = std::min(320.f, r.x + r.width - bx - 120);
     for (ai::Phase p : phases) {
         if (p == ai::Phase::Shape && !q) continue; // la plasmatura c'è solo nelle partite rapide

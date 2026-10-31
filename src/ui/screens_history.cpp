@@ -151,8 +151,15 @@ void load_rooms(std::vector<HistoryItem>& out, const char* kind) {
         it.path = e.path;
         const json& d = e.data;
         int n = int(d.value("exercises", json::array()).size()), right = 0;
-        for (const auto& x : d["exercises"]) right += x.value("ok", false);
-        if (d.value("final", false)) {
+        for (const auto& x : d.value("exercises", json::array())) right += x.value("ok", false);
+        if (d.value("kind", std::string()) == kCardTheory) {
+            std::string review = d.value("review_topic", std::string());
+            it.title = when(e.t);
+            it.subtitle = std::string(review.empty() ? "Teoria" : "Ripasso") + ", pagine " + std::to_string(d.value("from_page", 0) + 1) + "-" +
+                          std::to_string(d.value("to_page", 0)) + ", " + minutes(d.value("seconds", 0.0));
+            it.status = "LETTA";
+            it.status_color = col::green;
+        } else if (d.value("final", false)) {
             double grade = d.value("grade", 0.0);
             it.title = std::string(d.value("enigmista", false) ? "Prova dell'Enigmista" : "Prova del Demiurgo") + ", " + when(e.t);
             it.subtitle = std::to_string(n) + " esercizi, " + minutes(d.value("seconds", 0.0));
@@ -286,19 +293,30 @@ void load_items() {
 void remove_item(const HistoryItem& it) {
     std::error_code ec;
     if (hs().tab == HistoryTab::Evaluations) {
+        // La valutazione non è di una run: se ne va con i progressi che aveva dato
+        double t = it.data.value("result", json::object()).value("t", 0.0);
         fs::remove(it.path, ec);
         prune_empty_dirs(fs::path(it.path).parent_path(), app->world.dir);
+        for (const auto& e : load_history(app->world.dir, kHistoryEvaluations))
+            if (t > 0 && std::fabs(e.t - t) < 5) delete_history(e);
+        replay_from_disk(app->world, app->progress);
+        refresh_inflation();
+        save_all();
     } else if (it.pending) { // la prova pronta: la prossima evocazione ne scrive una nuova
         ai::discard_final_boss(app->world.dir);
         for (const char* f : {"prova.pdf", "soluzioni.pdf", "prova.tex", "soluzioni.tex"}) fs::remove(fs::path(it.path) / f, ec);
         prune_empty_dirs(it.path, app->world.dir);
+    } else if (it.entry.data.contains("id")) {
+        trash_rooms(app->log_path, app->world, app->progress, app->profile, it.entry.data.value("seed", uint64_t(0)), {it.entry.data.value("id", std::string())}, now_s());
+        refresh_inflation();
+        save_all();
     } else {
-        delete_history(it.entry);
+        delete_history(it.entry); // una scheda di prima del registro: non ha progressi suoi
     }
     hs().dirty = true;
     hs().selected = -1;
     hs().detail_scroll = 0;
-    show_toast("Tolto dallo storico: i progressi restano", 4);
+    show_toast(it.pending ? "Prova tolta" : hs().tab == HistoryTab::Evaluations ? "Valutazione eliminata, con i suoi progressi" : "Nel cestino di Gestisci run, con i suoi progressi", 4);
 }
 
 // --- Dettaglio
@@ -496,7 +514,7 @@ float draw_room(const HistoryItem& it, float x, float y, float w) {
 
 // Le schede in alto: VALUTAZIONI, ESERCIZI (con STANZE / LIBRERIA) ed ESAMI (con BOSS / ENIGMISTA / DEMIURGO)
 static void draw_history_tabs(HistoryState& h) {
-    const char* names[3] = {"VALUTAZIONI", "ESERCIZI", "ESAMI"};
+    const char* names[3] = {"VALUTAZIONI", "STANZE", "ESAMI"};
     float tx = 40;
     for (int i = 0; i < 3; ++i) {
         std::string label = std::string(names[i]) + "  " + std::to_string(h.items[i].size());
@@ -508,7 +526,7 @@ static void draw_history_tabs(HistoryState& h) {
     }
     // Esercizi: le stanze fatte, o la libreria (tutti gli esercizi del world per fonte, con l'ultima risposta)
     if (h.tab == HistoryTab::Rooms) {
-        if (btn({tx + 20, 130, 170, 44}, "STANZE", true, !h.by_exercise ? col::blue : col::panel_hi, 15) && h.by_exercise)
+        if (btn({tx + 20, 130, 170, 44}, "FATTE", true, !h.by_exercise ? col::blue : col::panel_hi, 15) && h.by_exercise)
             h.by_exercise = false, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
         if (btn({tx + 200, 130, 190, 44}, "LIBRERIA", true, h.by_exercise ? col::blue : col::panel_hi, 15) && !h.by_exercise)
             h.by_exercise = true, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
@@ -623,8 +641,10 @@ static void draw_history_detail(HistoryState& h, const HistoryItem& it, bool per
         fold_all_button({det.x + det.width - 190, det.y + 16, 170, 42});
     } else {
         bool confirming = h.confirm == it.path && now < h.confirm_until;
+        // Della run in corso non si elimina niente
+        bool live = app->has_run && run_active() && it.entry.data.value("seed", uint64_t(0)) == app->game.run.seed;
         Rectangle del{det.x + det.width - (confirming ? 250.f : 170.f) - 20, det.y + 16, confirming ? 250.f : 170.f, 42};
-        if (btn(del, confirming ? "SICURO? ELIMINA" : "ELIMINA", true, confirming ? col::red : col::panel_hi, 16)) {
+        if (btn(del, confirming ? "SICURO? ELIMINA" : "ELIMINA", !live, confirming ? col::red : col::panel_hi, 16)) {
             if (confirming) {
                 HistoryItem copy = it;
                 remove_item(copy);
@@ -633,7 +653,7 @@ static void draw_history_detail(HistoryState& h, const HistoryItem& it, bool per
             h.confirm = it.path;
             h.confirm_until = now + 4;
         }
-        if (confirming) ui::text_right("toglie la scheda; progressi e tempo studiato restano", del.x + del.width, del.y + 48, 13, col::red);
+        if (confirming) ui::text_right(h.tab == HistoryTab::Evaluations ? "toglie anche i suoi progressi, per sempre" : "va nel cestino di Gestisci run, con i suoi progressi", del.x + del.width, del.y + 48, 13, col::red);
         if (!it.pending) fold_all_button({del.x - 180, del.y, 170, 42}); // le soluzioni: tutte aperte o tutte chiuse
     }
     DrawLineEx({det.x + 12, det.y + 78}, {det.x + det.width - 12, det.y + 78}, 1, col::line);

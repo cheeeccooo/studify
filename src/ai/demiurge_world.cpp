@@ -331,6 +331,7 @@ const char* phase_name(Phase p) {
     case Phase::Shape: return "Plasmatura degli esercizi";
     case Phase::Verify: return "Verifica e set essenziale";
     case Phase::Assemble: return "Assemblaggio";
+    case Phase::Types: return "Tipi degli esercizi";
     case Phase::Done: return "Completato";
     }
     return "";
@@ -341,7 +342,7 @@ double build_progress(const Status& s) {
     // Indicizzazione e trascrizione sono il grosso del lavoro
     const std::pair<Phase, double> weights[] = {{Phase::Survey, 5},     {Phase::Plan, 3},   {Phase::Program, 4}, {Phase::Index, 35},
                                                 {Phase::Transcribe, 43}, {Phase::Shape, 30}, {Phase::Verify, 3},
-                                                {Phase::Assemble, 7}};
+                                                {Phase::Assemble, 7}, {Phase::Types, 4}};
     double total = 0, done = 0;
     for (const auto& [p, w] : weights) {
         total += w;

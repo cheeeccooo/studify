@@ -16,6 +16,7 @@
 
 #include "ai/demiurge.hpp"
 #include "ai/forge.hpp"
+#include "ai/types.hpp"
 
 namespace fs = std::filesystem;
 using namespace st;
@@ -83,6 +84,14 @@ int main(int argc, char** argv) {
                 return s.ready ? 0 : 1;
             }
         }
+    }
+    if (argc >= 3 && std::string(argv[1]) == "types") {
+        auto r = ai::assign_exercise_types(STUDIFY_ROOT, fs::absolute(argv[2]).string(), Settings{}, [](const std::string& s) { std::printf("%s\n", s.c_str()); });
+        if (!r.ok) {
+            std::fprintf(stderr, "ERRORE: %s\n", r.error.c_str());
+            return 1;
+        }
+        return 0;
     }
     if (argc >= 4 && std::string(argv[1]) == "test") {
         World w = load_world(fs::absolute(argv[2]).string());

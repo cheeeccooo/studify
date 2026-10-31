@@ -7,6 +7,7 @@
 #include <ctime>
 
 #include "ai/chat.hpp"
+#include "ai/types.hpp"
 #include "core/inflation.hpp"
 #include "core/run.hpp"
 #include "save/save.hpp"
@@ -1987,7 +1988,10 @@ static void test_migrate_progress() {
     {
         // t2 verificato con la valutazione, t3 dichiarato; e1 giusto; e2 viene da prima del log
         std::ofstream out(fs::path(w.dir) / "progress.json");
-        out << R"({"next_page": 5, "rooms_cleared": 1, "ex_rooms": 1, "exercises": {"e1": true, "e2": false},
+        // velocità: la stanza di esercizi era su POCO
+        double ex_speed = 1 + 0.6 * kRateLow, corr = 0.5 + 0.6 * kRateLow * (300.0 / (5 * 60 + 12 * 60) - 0.5);
+        out << R"({"next_page": 5, "rooms_cleared": 1, "ex_rooms": 1, "exercises": {"e1": true, "e2": false}, "ex_speed": )" << ex_speed
+            << R"(, "correction_speed": )" << corr << R"(,
                    "topic_marks": {"t2": 2, "t3": 1}, "eval_badges": {"t2": 2},
                    "theory_samples": [{"ratio": 1.0, "minutes": 15.0, "topics": {"t1": 1.0}, "weight": 0.15, "room": "log_110"}]})";
     }
@@ -2010,7 +2014,8 @@ static void test_migrate_progress() {
     CHECK(topic_mark(p, "t3") == kMarkDeclared && topic_mark(p, "t2") == kMarkNone);
     CHECK(p.exercises.at("e1") && !p.exercises.at("e2") && p.manual_exercises.count("e2") && !p.manual_exercises.count("e1"));
     CHECK(p.theory_samples.size() == 1 && near(p.theory_samples[0].weight, 0.15)); // il peso resta
-    CHECK(p.rooms_cleared == 1 && p.ex_rooms == 1 && p.ex_speed != 1.0);
+    CHECK(p.rooms_cleared == 1 && p.ex_rooms == 1);
+    CHECK(near(p.ex_speed, 1 + 0.6 * kRateLow, 1e-4)); // le velocità restano: i pesi si ritrovano
     CHECK(load_cards(w.dir).size() == 3);
     auto runs = load_run_records(log, w.dir);
     CHECK(runs.size() == 1 && runs[0].rooms.size() == 2 && runs[0].rooms[0].id == "5_1" && runs[0].state == RunState::Abandoned);
@@ -2019,6 +2024,31 @@ static void test_migrate_progress() {
     replay_from_disk(w, again);
     check_same_progress(p, again);
     fs::remove_all(root);
+}
+
+// I tipi: il lavoro dei sub-agenti finisce in world.json, e un nome riunito vale per tutti i suoi esercizi
+static void test_exercise_types() {
+    nlohmann::json world = {{"exercises", {{{"id", "a"}}, {{"id", "b"}}, {{"id", "c"}}, {{"id", "d"}}}}};
+    nlohmann::json work = {{"assign", {{"a", {{"topic", "t1"}, {"type", "Calcolo diretto"}}},
+                                       {"b", {{"topic", "t1"}, {"type", "Calcoli diretti"}}},
+                                       {"c", {{"topic", "t2"}, {"type", "Dimostrazione"}}}}},
+                           {"merged", {{"t1", {{"Calcoli diretti", "Calcolo diretto"}}}}}};
+    ai::write_exercise_types(world, work);
+    CHECK(world["exercise_types"].size() == 2);
+    CHECK(world["exercises"][0]["type"] == "t1_1" && world["exercises"][1]["type"] == "t1_1" && world["exercises"][2]["type"] == "t2_1");
+    CHECK(!world["exercises"][3].contains("type"));
+    namespace fs = std::filesystem;
+    fs::path dir = temp_path("studify-test-types");
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    world["name"] = "x";
+    world["topics"] = {{{"id", "t1"}, {"title", "Uno"}}, {{"id", "t2"}, {"title", "Due"}}};
+    world["pages"] = {{{"source", "a.pdf"}, {"page", 1}, {"topic", "t1"}}};
+    std::ofstream(dir / "world.json") << world.dump();
+    World w = load_world(dir.string());
+    CHECK(w.types.size() == 2 && w.exercises[1].type == "t1_1" && exercise_topic(w, w.exercises[2]) == "t2");
+    CHECK(ai::exercises_without_type(w) == 1);
+    fs::remove_all(dir);
 }
 
 // Ciò che si elimina sparisce: righe del log, cartelle vuote, conversazioni di Claude Code; e le run si rileggono dal log
@@ -2397,6 +2427,7 @@ int main() {
     test_run_roundtrip();
     test_history_roundtrip();
     test_real_deletion();
+    test_exercise_types();
     test_registry_replay_and_trash();
     test_topic_bars();
     test_migrate_progress();

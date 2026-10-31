@@ -58,7 +58,7 @@
       "id",
       "kind",
       "title",
-        "label",
+      "label",
       "date",
       "exam_type",
       "pages",
@@ -1130,6 +1130,69 @@
       },
       "brief": {
        "type": "string"
+      }
+     }
+    }
+   }
+  }
+ },
+ "types": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "items"
+  ],
+  "properties": {
+   "items": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "id",
+      "topic",
+      "type"
+     ],
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "topic": {
+       "type": "string"
+      },
+      "type": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
+ },
+ "types_merge": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "groups"
+  ],
+  "properties": {
+   "groups": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "name",
+      "members"
+     ],
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "members": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
       }
      }
     }

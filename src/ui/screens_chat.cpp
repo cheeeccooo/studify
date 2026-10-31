@@ -140,6 +140,7 @@ std::string situation() {
     case Screen::DebugRooms: return "Nel menu di debug, tra i test delle stanze.";
     case Screen::DebugRates: return "Nel menu di debug, tra i rates del world.";
     case Screen::DebugRuns: return "Nel menu di debug, tra le run del world.";
+    case Screen::DebugProgress: return "Nel menu di debug, tra i progressi del world.";
     case Screen::Run: break;
     }
     if (!app->has_run) return "Nella run.";

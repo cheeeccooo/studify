@@ -62,7 +62,7 @@ bool world_built(const std::string& world_dir); // world.json presente
 bool busy_elsewhere(const std::string& world_dir);
 
 // Shape: nelle partite rapide di sola teoria l'Enigmista plasma esercizi e domande di comprensione sulle pagine
-enum class Phase { Survey, Plan, Program, Index, Transcribe, Shape, Verify, Assemble, Done };
+enum class Phase { Survey, Plan, Program, Index, Transcribe, Shape, Verify, Assemble, Types, Done };
 const char* phase_name(Phase p);
 // File che il Demiurgo sa usare come materiale: PDF, testo, LaTeX, Markdown e foto (jpg, png, heic)
 bool is_material_path(const std::string& path);
@@ -139,6 +139,7 @@ private:
     bool shape(const std::string& prefix = "");
     bool verify();
     bool assemble();
+    bool exercise_types();
     // Giro di aggiornamento: integra il materiale nuovo (ricognizione, piano, indici, trascrizioni dei soli file
     // nuovi), poi rifà la verifica generale, che tiene conto anche dell'esame, e riassembla il world.
     bool update(const WorldUpdate& u);

@@ -22,6 +22,7 @@
 #include "ai/agent.hpp"
 #include "ai/common.hpp"
 #include "ai/demiurge_internal.hpp"
+#include "ai/types.hpp"
 #include "ai/forge.hpp"
 #include "ai/process.hpp"
 
@@ -270,10 +271,10 @@ void Demiurge::run() {
         schemas_ = *schemas;
         auto up = world_built(world_dir_) ? pending_update(world_dir_) : std::nullopt;
         if (up) {
-            ok = update(*up);
+            ok = update(*up) && exercise_types();
         } else {
             log(meta_.quick ? "L'Enigmista prepara la partita rapida " + meta_.name : "Il Demiurgo di " + meta_.name + " si è risvegliato");
-            ok = survey() && plan() && program() && index() && collect() && transcribe() && shape() && verify() && assemble();
+            ok = survey() && plan() && program() && index() && collect() && transcribe() && shape() && verify() && assemble() && exercise_types();
         }
     } catch (const std::exception& e) {
         fail(e.what());
@@ -293,6 +294,14 @@ void Demiurge::run() {
 }
 
 // ------------------------------------------------------------------ fasi
+
+// L'ultima: tipo e argomento principale di ogni esercizio. Se non riesce il world resta buono: si riprova da Debug > Progressi
+bool Demiurge::exercise_types() {
+    set_phase(Phase::Types, 1);
+    TypesResult r = assign_exercise_types(root_, world_dir_, settings_, [this](const std::string& s) { log(s); }, &cancel_);
+    if (!r.ok) log("Tipi degli esercizi non assegnati: " + r.error);
+    return !cancelled();
+}
 
 std::vector<std::pair<std::string, fs::path>> Demiurge::copy_photos(const std::vector<std::string>& images, const fs::path& pdir) {
     fs::create_directories(pdir / "img");

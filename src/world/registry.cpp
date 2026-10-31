@@ -432,6 +432,33 @@ bool migrate_progress(const World& w, const std::string& log_path) {
             });
             if (!known) p.base.theory_samples.push_back(s);
         }
+    // Il log non dice quanto contava ogni stanza di esercizi (CONTA, POCO, NO): si cerca la scelta che ridà le velocità salvate
+    std::vector<size_t> ex_cards;
+    for (size_t i = 0; i < cards.size(); ++i)
+        if (cards[i].kind == kCardExercises || cards[i].kind == kCardLives) ex_cards.push_back(i);
+    if (p.base.ex_rooms == 0 && !ex_cards.empty()) {
+        static const double weights[3] = {kRateFull, kRateLow, kRateNone};
+        bool every = ex_cards.size() <= 7; // oltre sarebbero troppe: una scelta sola per tutte
+        size_t combos = 3;
+        if (every)
+            for (size_t i = 1; i < ex_cards.size(); ++i) combos *= 3;
+        double best = 1e18;
+        size_t best_combo = 0;
+        auto set_weights = [&](size_t combo) {
+            for (size_t c = combo, i = 0; i < ex_cards.size(); ++i) {
+                cards[ex_cards[i]].weight = weights[every ? c % 3 : combo];
+                c /= 3;
+            }
+        };
+        for (size_t combo = 0; combo < combos; ++combo) {
+            set_weights(combo);
+            WorldProgress t;
+            replay_progress(w, t, cards);
+            double d = std::fabs(t.ex_speed - old.ex_speed) + std::fabs(t.correction_speed - old.correction_speed);
+            if (d < best - 1e-12) best = d, best_combo = combo;
+        }
+        set_weights(best_combo);
+    }
     replay_progress(w, p, cards);
     for (int i = 0; i < int(w.pages.size()); ++i) {
         const Page& pg = w.pages[size_t(i)];

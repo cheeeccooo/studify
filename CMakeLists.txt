@@ -119,6 +119,7 @@ add_library(studify_core STATIC
     src/ai/demiurge_world.cpp
     src/ai/demiurge_update.cpp
     src/ai/forge.cpp
+    src/ai/types.cpp
     src/ai/chat.cpp
 )
 target_include_directories(studify_core PUBLIC src)
@@ -142,6 +143,7 @@ add_executable(studify
     src/ui/screens_debug.cpp
     src/ui/screens_rates.cpp
     src/ui/screens_runs.cpp
+    src/ui/screens_progress.cpp
     src/ui/screens_knowledge.cpp
     src/ui/screens_history.cpp
     src/ui/screens_chat.cpp

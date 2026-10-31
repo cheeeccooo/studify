@@ -1,0 +1,20 @@
+Sei {{AGENT}}. Ecco i tipi di esercizio usciti su un argomento del corso, con quanti esercizi ha ciascuno. Sono stati scritti a lotti, quindi alcuni dicono la stessa cosa con parole diverse o sono troppo specifici. Riuniscili in **al massimo {{MAX}} tipi**.
+
+{{IDENTITY}}
+
+## L'argomento
+
+{{TOPIC}}
+
+## I tipi
+
+{{TYPES}}
+
+## Regole
+
+- Un tipo è un metodo o una domanda ricorrente: uno studente che sa fare un esercizio di quel tipo sa fare gli altri.
+- Tieni separati i tipi con un metodo davvero diverso; riunisci quelli che differiscono solo per i dettagli.
+- `name`: da 2 a 6 parole in italiano, senza formule né simboli.
+- `members`: i nomi originali che il tipo riunisce, scritti esattamente come sopra. Ogni nome originale sta in un tipo solo, e ci stanno tutti.
+
+Rispondi solo con il JSON richiesto: `groups`.

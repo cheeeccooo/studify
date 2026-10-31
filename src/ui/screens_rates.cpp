@@ -85,6 +85,7 @@ void draw_speeds_panel(Rectangle r, const World& w, double now) {
         ui::text_right(value, x + bw, y + 8, 20, col::text, true);
         y += 54;
     };
+    computed("Tempo studiato", "su questo world, in tutto", ui::fmt_time(world_studied_seconds(app->log_path, w.dir)));
     computed("Studio al giorno", "su questo world: stanze, autocorrezione, valutazioni; ultimi 5 giorni",
              (rate.per_day < 60 ? ui::fmt_num(rate.per_day, 0) + " min" : ui::fmt_duration(rate.per_day)) + " al giorno");
     int days = days_until_date(w.exam.date, now);

@@ -162,6 +162,10 @@ void apply_demo(const std::string& d, double now) {
         open_world(app->root + "/worlds/" + d.substr(5));
         refresh_worlds(true);
         app->screen = Screen::DebugRuns;
+    } else if (d.rfind("progress:", 0) == 0) { // progress:<world>: i progressi a mano
+        open_world(app->root + "/worlds/" + d.substr(9));
+        refresh_worlds(true);
+        app->screen = Screen::DebugProgress;
     } else if (d.rfind("rates:", 0) == 0) { // rates:<world>: i rates del world
         open_world(app->root + "/worlds/" + d.substr(6));
         refresh_worlds(true);

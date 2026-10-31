@@ -273,7 +273,7 @@ void go(Screen s) {
     app->scroll = 0;
     app->detail_scroll[0] = app->detail_scroll[1] = 0;
     app->confirm_until = 0;
-    if (s == Screen::Worlds || s == Screen::DebugRates || s == Screen::DebugRuns) refresh_worlds(true);
+    if (s == Screen::Worlds || s == Screen::DebugRates || s == Screen::DebugRuns || s == Screen::DebugProgress) refresh_worlds(true);
     if (s == Screen::Shop || s == Screen::Start || s == Screen::DebugRates) refresh_inflation();
 }
 
@@ -914,6 +914,7 @@ static void draw_frame(double now, float dt) {
         case Screen::DebugRooms: draw_debug_rooms(now); break;
         case Screen::DebugRates: draw_debug_rates(now); break;
         case Screen::DebugRuns: draw_debug_runs(now); break;
+        case Screen::DebugProgress: draw_debug_progress(now); break;
         case Screen::Placement: draw_placement(now); break;
         case Screen::History: draw_history(now); break;
         }
