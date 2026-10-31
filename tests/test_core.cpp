@@ -2062,6 +2062,128 @@ static void test_exercise_types() {
     fs::remove_all(dir);
 }
 
+// La run rapida: solo ciò che serve per platinare l'argomento, gli ultimi esercizi al boss finale, senza Demiurgo
+static void test_topic_run() {
+    Fixture f;
+    f.world.pages.resize(12); // 4 di t1, poi t2 e t3: una stanza legge 3-5 pagine
+    f.world.topics = {{"t1", "Uno", {}}, {"t2", "Due", {"t1"}}, {"t3", "Tre", {}}};
+    for (size_t i = 0; i < 12; ++i) f.world.pages[i].topic = i < 4 ? "t1" : i < 8 ? "t2" : "t3";
+    f.world.types = {{"a", "t1", "A"}, {"z", "t2", "Z"}};
+    auto ex = [&](const std::string& id, const char* type, bool core, bool generated, const char* kind, double minutes) {
+        Exercise e;
+        e.id = id, e.type = type, e.core = core, e.generated = generated, e.kind = kind, e.est_minutes = minutes;
+        e.requires_ = {"t3"}; // i prerequisiti non contano
+        f.world.exercises.push_back(e);
+    };
+    for (int i = 0; i < 8; ++i) ex("c" + std::to_string(i), "a", true, false, "esercizio", 8);
+    ex("q0", "a", true, false, "quesito_esame", 15);
+    ex("q1", "a", true, false, "quesito_esame", 20);
+    ex("n0", "a", false, false, "esercizio", 8); // non essenziale
+    ex("g0", "a", true, true, "esercizio", 8);   // generato
+    ex("z0", "z", true, false, "esercizio", 8);  // d'altro argomento
+    std::vector<std::string> rows;
+    f.g.log = [&](const std::string& type, const nlohmann::json&) { rows.push_back(type); };
+    std::vector<RoomCard> cards;
+    f.g.card = [&](const RoomCard& c) { cards.push_back(c); };
+
+    CHECK(start_topic_run(f.g, 5, f.t, "t1"));
+    Run& r = f.g.run;
+    CHECK(r.quick && r.run_topic == "t1");
+    // Da parte i quesiti d'esame, mezz'ora: q1 e q0
+    CHECK(r.topic_reserve.size() == 2 && r.topic_reserve[0] == "q1" && r.topic_reserve[1] == "q0");
+    bool boss_seen = false;
+    int guard = 0, right = 0;
+    std::set<std::string> seen;
+    while (f.g.run.phase != Phase::Completed && guard++ < 80) {
+        if (f.g.run.phase == Phase::Checkpoint) {
+            resume_checkpoint(f.g, f.t);
+            continue;
+        }
+        if (f.g.run.phase != Phase::Intermezzo) {
+            f.tick(30);
+            continue;
+        }
+        CHECK(f.enter());
+        Room& room = f.g.run.room;
+        bool last = true;
+        for (const auto& id : room.exercises) {
+            CHECK(seen.insert(id).second); // ogni esercizio una volta
+            CHECK(id[0] == 'c' || id[0] == 'q'); // niente non essenziali, generati o d'altro argomento
+            last = last && id[0] == 'q';
+        }
+        if (room.kind == RoomKind::Theory) {
+            for (int i = room.from_page; i < room.to_page; ++i) CHECK(f.world.pages[size_t(i)].topic == "t1");
+            CHECK(room.review_topic.empty());
+        } else if (!room.exercises.empty() && last) {
+            CHECK(room.boss && room.exercises.size() == 2 && !room.exam); // il boss finale: un boss normale
+            boss_seen = true;
+        }
+        f.tick(200);
+        RoomResult res = clear_room(f.g, f.t);
+        if (res.needs_correction) {
+            f.tick(30);
+            std::vector<bool> ok;
+            for (size_t i = 0; i < f.g.run.room.exercises.size(); ++i) ok.push_back(f.g.run.room.exercises[i] != "c0");
+            right += int(std::count(ok.begin(), ok.end(), true));
+            submit_correction(f.g, f.t, ok);
+        }
+    }
+    CHECK(f.g.run.phase == Phase::Completed && boss_seen);
+    CHECK(!f.progress.mastered.count("t1")); // il boss non dà il titolo di Padrone
+    CHECK(seen.size() == 10);
+    CHECK(f.profile.score > 0);
+    TopicBars bars = topic_bars(f.world, f.progress, "t1");
+    CHECK(bars.pages_read == 4 && bars.core_done == right && right == 9);
+    CHECK(!page_read(f.world, f.progress, 4) && !f.progress.exercises.count("z0")); // gli altri argomenti non si toccano
+    CHECK(!f.progress.exercises.count("n0") && !f.progress.exercises.count("g0"));
+    CHECK(topic_has_material(f.world, f.progress, "t1")); // c0 è sbagliato: torna nella prossima
+
+    // La prossima: solo c0, che va al boss finale subito
+    CHECK(start_topic_run(f.g, 6, f.t, "t1"));
+    CHECK(f.g.run.topic_reserve.size() == 1 && f.g.run.topic_reserve[0] == "c0");
+    CHECK(f.enter());
+    CHECK(f.g.run.room.boss && f.g.run.room.exercises.size() == 1 && f.g.run.room.exercises[0] == "c0");
+    f.tick(200);
+    clear_room(f.g, f.t);
+    f.tick(30);
+    submit_correction(f.g, f.t, {true});
+    CHECK(f.g.run.phase == Phase::Completed);
+    CHECK(topic_bars(f.world, f.progress, "t1").badge() == kBadgeDiamond && !topic_has_material(f.world, f.progress, "t1"));
+    CHECK(!start_topic_run(f.g, 7, f.t, "t1")); // a barra piena non parte
+
+    // Solo pagine: finisce con l'ultima, senza boss
+    CHECK(start_topic_run(f.g, 8, f.t, "t3"));
+    CHECK(f.g.run.topic_reserve.empty());
+    guard = 0;
+    while (f.g.run.phase != Phase::Completed && guard++ < 40) {
+        if (f.g.run.phase == Phase::Checkpoint) {
+            resume_checkpoint(f.g, f.t);
+            continue;
+        }
+        CHECK(f.enter());
+        CHECK(f.g.run.room.kind == RoomKind::Theory && !f.g.run.room.boss);
+        f.tick(200);
+        clear_room(f.g, f.t);
+    }
+    CHECK(f.g.run.phase == Phase::Completed && topic_read(f.world, f.progress, "t3"));
+
+    // Salvata e ripresa; persa a metà resta il progresso fatto
+    CHECK(start_topic_run(f.g, 9, f.t, "t2"));
+    std::string file = temp_path("studify-test-topicrun.json");
+    save_run(file, f.g.run);
+    auto loaded = load_run(file);
+    CHECK(loaded && loaded->run_topic == "t2" && loaded->topic_reserve == f.g.run.topic_reserve);
+    std::remove(file.c_str());
+    CHECK(f.enter());
+    f.tick(200);
+    clear_room(f.g, f.t);
+    int read = topic_bars(f.world, f.progress, "t2").pages_read;
+    CHECK(read > 0);
+    f.enter();
+    abandon(f.g, f.t);
+    CHECK(f.g.run.phase == Phase::Checkpoint && topic_bars(f.world, f.progress, "t2").pages_read == read);
+}
+
 // Il Test del Padrone: scelta degli esempi e del test, voto, Padrone con lo switch spento; eliminando la scheda non lo si è più
 static void test_master() {
     namespace fs = std::filesystem;
@@ -2651,6 +2773,7 @@ int main() {
     test_real_deletion();
     test_study_sessions();
     test_master();
+    test_topic_run();
     test_exercise_types();
     test_registry_replay_and_trash();
     test_topic_bars();

@@ -396,7 +396,9 @@ static void draw_run_actions(const std::string& dir, const World& w, bool quick,
         if (!why.empty()) ui::text(why, 44, by - 26, 16, col::dim);
     } else {
         bool ok = !other_run && !session && !pending && !world_exhausted(w, app->progress);
-        if (app->floors_for == dir && ok) {
+        if (parked) { // una run rapida salvata a un checkpoint
+            if (btn({40, by, 300, 64}, "RIPRENDI RUN RAPIDA", !other_run && !session, col::red, 22)) resume_parked(dir);
+        } else if (app->floors_for == dir && ok) {
             draw_floors_picker(by, now);
         } else {
             if (btn({40, by, 300, 64}, "INIZIA RUN", ok, col::red, 28) || (ok && enter_pressed()))

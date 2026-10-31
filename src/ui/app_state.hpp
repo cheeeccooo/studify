@@ -317,6 +317,7 @@ void start_new_run(int lap, bool quick = false, const Run* carry = nullptr, int 
 bool is_quick_dir(const std::string& dir);
 void close_run();
 void start_topic_session(const std::string& topic, bool exercises, bool review); // una sessione di studio su un argomento
+void start_quick_topic_run(const std::string& topic); // la run rapida su un argomento
 void end_topic_session();                    // la sessione è finita: si torna al suo argomento
 void remember_run_start();                   // com'è tutto adesso: se la run si scarta, si torna qui
 void discard_run();                          // modalità debug: la run sparisce come se non fosse partita

@@ -105,7 +105,7 @@ static void draw_hud(double now) {
     ui::text_right("RUN", W - 40 - tw - 36, 22, 16, col::dim, true);
     ui::clock_right(ui::fmt_time(std::floor(r.study_seconds) + open), W - 40 - tw - 36, 40, 34, col::gold);
     std::string meta = "seed " + std::to_string(r.seed);
-    if (r.quick) meta = "partita rapida  ·  incassati " + ui::fmt_num(r.cashed, 0) + "  ·  " + meta;
+    if (r.quick) meta = std::string(r.run_topic.empty() ? "partita rapida" : "run rapida") + "  ·  incassati " + ui::fmt_num(r.cashed, 0) + "  ·  " + meta;
     if (r.lap) meta += "  ·  victory lap " + std::to_string(r.lap);
     ui::text_right(meta, W - 40, 78, 15, col::dim);
 }
@@ -297,12 +297,19 @@ static void draw_run_end(float top) {
         return;
     }
     if (r.phase == Phase::Completed) {
-        ui::text_center("RUN COMPLETATA!", cx, top + 10, 64, col::gold, true);
+        ui::text_center(r.run_topic.empty() ? "RUN COMPLETATA!" : "RUN RAPIDA COMPLETATA!", cx, top + 10, 64, col::gold, true);
         ui::text_center("Score incassato: " + ui::fmt_num(r.score(), 1), cx, top + 100, 30, col::text, true);
         ui::text_center("Token: +" + std::to_string(r.tokens_earned) + "   ·   Megatoken: +" +
                             std::to_string(r.megatokens_earned) + "   ·   Stanze: " + std::to_string(r.rooms_cleared) +
                             "   ·   Morti: " + std::to_string(r.deaths),
                         cx, top + 146, 22, col::dim);
+        if (!r.run_topic.empty()) {
+            TopicBars bars = topic_bars(app->world, app->progress, r.run_topic);
+            bool full = bars.pages_read + bars.core_done == bars.pages_total + bars.core_total;
+            ui::text_center(full ? "Argomento al 100%: ora puoi sfidare il Padrone." : "Quello che hai sbagliato torna nella prossima run rapida.", cx, top + 190, 22, full ? col::gold : col::dim);
+            if (btn({cx - 160, top + 250, 320, 80}, "TORNA ALL'ARGOMENTO", true, col::panel_hi, 22) || enter_pressed()) close_run();
+            return;
+        }
         bool more = !world_exhausted(app->world, app->progress);
         if (btn({cx - 330, top + 210, 320, 80}, "VICTORY LAP", more, col::gold, 30) || (more && enter_pressed())) {
             Run old = r;
@@ -334,8 +341,10 @@ static void draw_checkpoint(float top) {
         ui::text_center("CHECKPOINT", cx, top + 10, 64, col::green, true);
         ui::text_center("Piano " + std::to_string(r.floor) + " completato: lo score è al sicuro.", cx, top + 96, 26,
                         col::text, true);
-        ui::text_center("Totale incassato in questa partita: " + ui::fmt_num(r.cashed, 1) + "   ·   pagine fatte: " +
-                            std::to_string(app->progress.pages_read.size()) + " / " + std::to_string(app->world.pages.size()),
+        TopicBars bars = topic_bars(app->world, app->progress, r.run_topic);
+        ui::text_center("Totale incassato in questa partita: " + ui::fmt_num(r.cashed, 1) + "   ·   " +
+                            (r.run_topic.empty() ? "pagine fatte: " + std::to_string(app->progress.pages_read.size()) + " / " + std::to_string(app->world.pages.size())
+                                                 : "argomento al " + std::to_string(int(bars.all() * 100)) + "%"),
                         cx, top + 138, 20, col::dim);
     }
     if (btn({cx - 330, top + 200, 320, 80}, lost ? "RIPROVA IL PIANO" : "CONTINUA", true, col::green, 28) || enter_pressed()) {

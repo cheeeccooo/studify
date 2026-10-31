@@ -170,6 +170,11 @@ void apply_demo(const std::string& d, double now) {
             for (size_t i = 0; i < r.room.pages.size() && i < 2; ++i) toggle_session_page(r, r.room.pages[i]);
             finish_theory_session(app->game, now);
         }
+    } else if (d.rfind("topicrun:", 0) == 0) { // topicrun:<world>:<argomento> (solo su una copia): la run rapida
+        std::string rest = d.substr(9);
+        open_world(app->root + "/worlds/" + rest.substr(0, rest.find(':')));
+        app->detail_dir = app->world.dir;
+        start_quick_topic_run(rest.substr(rest.find(':') + 1));
     } else if (d.rfind("master:", 0) == 0) { // master:<world>:<argomento>:0|1|2 (solo su una copia): Completa ora; test: il test, fine: il voto
         std::string rest = d.substr(7), world = rest.substr(0, rest.find(':')), tail = rest.substr(rest.find(':') + 1);
         std::string topic = tail.substr(0, tail.find(':')), what = tail.substr(tail.find(':') + 1);

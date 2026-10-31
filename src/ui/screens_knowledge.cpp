@@ -2,6 +2,7 @@
 // un argomento, con le sessioni di studio, Completa ora e il Test del Padrone.
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 
 #include "ui/app_state.hpp"
 #include "ui/math.hpp"
@@ -163,13 +164,21 @@ static float draw_master_buttons(const std::string& id, const TopicBars& b, floa
         return 68;
     }
     bool full = b.pages_total + b.core_total > 0 && b.pages_read + b.core_done == b.pages_total + b.core_total;
-    Rectangle sfida{x + bw + 12, y, bw, 56};
+    Rectangle right{x + bw + 12, y, bw, 56};
     if (full) {
-        if (btn(sfida, "     SFIDA IL PADRONE", free && !app->claude_version.empty(), col::gold, 18)) {
+        if (btn(right, "     SFIDA IL PADRONE", free && !app->claude_version.empty(), col::gold, 18)) {
             open_master(id, 2);
             return 68;
         }
-        draw_crown({sfida.x + 24, sfida.y + 28}, 12, col::bg);
+        draw_crown({right.x + 24, right.y + 28}, 12, col::bg);
+    } else {
+        // Una sola partita salvata per world: si riprende quella
+        bool parked = std::filesystem::exists(parked_run_path(app->world.dir));
+        if (btn(right, parked ? "RIPRENDI RUN RAPIDA" : "RUN RAPIDA", free && (parked || topic_has_material(app->world, p, id)), col::red, 18)) {
+            if (parked) app->topic_panel.clear(), resume_parked(app->world.dir);
+            else start_quick_topic_run(id);
+            return 68;
+        }
     }
     y += 68;
     if (auto it = p.mastered.find(id); it != p.mastered.end()) {

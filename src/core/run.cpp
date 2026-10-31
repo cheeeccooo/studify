@@ -17,6 +17,12 @@ namespace st {
 
 namespace {
 
+// La run rapida su un argomento: più sotto
+bool material_over(const Game& g);
+int next_topic_page(const World& w, const WorldProgress& p, const std::string& topic);
+std::vector<int> topic_pool(const Game& g, bool with_reserve);
+
+
 // Salt dei vari stream casuali, così aggiungere un uso del seed non sposta gli altri.
 constexpr uint64_t kSaltFloors = 1;
 constexpr uint64_t kSaltRoom = 1000;
@@ -273,7 +279,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
                            {"coins", res.coins}, {"loot", res.loot.size()}});
 
     int floor_before = r.floor;
-    if (!advance(r) || world_exhausted(*g.world, *g.progress)) {
+    if (!advance(r) || material_over(g)) {
         complete(g, now);
         res.run_completed = true;
     } else if (r.quick && r.floor != floor_before) {
@@ -681,6 +687,38 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Ru
     g.log("run_started", {{"seed", seed}, {"lap", lap}, {"world", g.world->dir}, {"quick", quick}});
 }
 
+bool topic_has_material(const World& w, const WorldProgress& p, const std::string& topic) {
+    if (next_topic_page(w, p, topic) < int(w.pages.size())) return true;
+    for (const auto& e : w.exercises) {
+        if (!e.core || e.generated || exercise_topic(w, e) != topic) continue;
+        auto it = p.exercises.find(e.id);
+        if (it == p.exercises.end() || !it->second) return true;
+    }
+    return false;
+}
+
+bool start_topic_run(Game& g, uint64_t seed, double now, const std::string& topic) {
+    if (!topic_has_material(*g.world, *g.progress, topic)) return false;
+    start_run(g, seed, 0, now, true);
+    Run& r = g.run;
+    r.run_topic = topic;
+    // Da parte per il boss finale: quesiti d'esame prima, i più lunghi, fino a mezz'ora di esercizi
+    std::vector<int> pool = topic_pool(g, true);
+    std::stable_sort(pool.begin(), pool.end(), [&](int a, int b) {
+        const Exercise& x = g.world->exercises[size_t(a)];
+        const Exercise& y = g.world->exercises[size_t(b)];
+        return std::make_tuple(x.kind == "quesito_esame", x.est_minutes) > std::make_tuple(y.kind == "quesito_esame", y.est_minutes);
+    });
+    double minutes = 0;
+    for (int i : pool) {
+        if (minutes >= kTopicReserveMinutes) break;
+        r.topic_reserve.push_back(g.world->exercises[size_t(i)].id);
+        minutes += g.world->exercises[size_t(i)].est_minutes;
+    }
+    g.log("run_topic", {{"topic", topic}, {"world", r.world_dir}});
+    return true;
+}
+
 namespace {
 
 Run session_run(Game& g, uint64_t seed, double now, const std::string& topic, bool review) {
@@ -871,6 +909,10 @@ void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb) {
 void resume_checkpoint(Game& g, double now) {
     Run& r = g.run;
     if (r.phase != Phase::Checkpoint) return;
+    if (!r.run_topic.empty() && material_over(g)) { // un piano perso alla fine: non resta niente da riprovare
+        complete(g, now);
+        return;
+    }
     r.phase = Phase::Intermezzo;
     r.between.reset();
     r.between_applied = 1.0;
@@ -929,11 +971,60 @@ std::vector<Event> update(Game& g, double now) {
 
 namespace {
 
-bool theory_left(const Game& g) { return st::theory_left(*g.world, *g.progress); }
+// La prima pagina non letta dell'argomento della run rapida (pages.size() se non ce ne sono)
+int next_topic_page(const World& w, const WorldProgress& p, const std::string& topic) {
+    for (int i = 0; i < int(w.pages.size()); ++i)
+        if (w.pages[size_t(i)].topic == topic && !page_read(w, p, i)) return i;
+    return int(w.pages.size());
+}
+
+bool theory_left(const Game& g) {
+    if (!g.run.run_topic.empty()) return next_topic_page(*g.world, *g.progress, g.run.run_topic) < int(g.world->pages.size());
+    return st::theory_left(*g.world, *g.progress);
+}
+
+// Gli esercizi della run rapida ancora da fare: essenziali, dell'argomento, non giusti, non già usciti in questa run
+std::vector<int> topic_pool(const Game& g, bool with_reserve) {
+    const Run& r = g.run;
+    std::vector<int> out;
+    auto has = [](const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); };
+    for (int i = 0; i < int(g.world->exercises.size()); ++i) {
+        const Exercise& e = g.world->exercises[size_t(i)];
+        if (!e.core || e.generated || exercise_topic(*g.world, e) != r.run_topic) continue;
+        auto it = g.progress->exercises.find(e.id);
+        if ((it != g.progress->exercises.end() && it->second) || has(r.topic_used, e.id)) continue;
+        if (!with_reserve && has(r.topic_reserve, e.id)) continue;
+        out.push_back(i);
+    }
+    return out;
+}
+
+// Gli esercizi che si possono mettere in una stanza adesso
+std::vector<int> room_exercises(const Game& g, const std::string& kind = "") {
+    if (g.run.run_topic.empty()) return available_exercises(*g.world, *g.progress, kind);
+    return topic_pool(g, false);
+}
+
+// Finite pagine ed esercizi: resta solo quello che è da parte. La prossima stanza è il boss finale
+bool topic_final_boss(const Game& g) {
+    return !g.run.run_topic.empty() && !theory_left(g) && topic_pool(g, false).empty() && !topic_pool(g, true).empty();
+}
+
+// C'è ancora qualcosa per una stanza
+bool room_material(const Game& g) {
+    if (!g.run.run_topic.empty()) return theory_left(g) || !topic_pool(g, true).empty();
+    return theory_left(g) || !available_exercises(*g.world, *g.progress).empty();
+}
+
+// Non resta niente da fare in questa run
+bool material_over(const Game& g) {
+    if (!g.run.run_topic.empty()) return !room_material(g);
+    return world_exhausted(*g.world, *g.progress);
+}
 
 // Esercizi di un tipo non ancora risolti (mai provati o sbagliati)
 bool has_open_exercises(const Game& g, const std::string& kind) {
-    for (int i : available_exercises(*g.world, *g.progress, kind)) {
+    for (int i : room_exercises(g, kind)) {
         auto it = g.progress->exercises.find(g.world->exercises[size_t(i)].id);
         if (it == g.progress->exercises.end() || !it->second) return true;
     }
@@ -1003,10 +1094,14 @@ namespace {
 // Tipo della stanza di un nodo, dato il materiale disponibile adesso. boss = false se il boss non ha niente
 // da proporre (allora diventa una stanza grande di teoria).
 RoomKind decide_kind(const Game& g, const Node& n, bool& boss) {
-    bool any = !available_exercises(*g.world, *g.progress).empty();
+    bool any = !room_exercises(g).empty();
     bool theory = theory_left(g);
     double roll = n.roll;
     boss = n.type == NodeType::Boss;
+    if (topic_final_boss(g)) {
+        boss = true;
+        return roll >= 0.5 ? RoomKind::Exercises : RoomKind::Lives;
+    }
     if (boss) {
         // L'Enigmista di fine run è una simulazione d'esame: sempre a tempo
         if (any) return last_floor(g.run) || roll >= 0.5 ? RoomKind::Exercises : RoomKind::Lives;
@@ -1025,9 +1120,10 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
     double lap_scale = 1.0 + kLapObjectiveGrowth * r.lap;
     // Il margine sulla stima: in media il 17% in più, così il tempo si batte in circa 3 stanze su 4
     double random_factor = rng.range(kRandomFactorLo, kRandomFactorHi) * std::max(kLapTimeFloor, 1.0 - kLapTimeSqueeze * r.lap);
-    std::vector<int> exams = available_exercises(*g.world, *g.progress, "quesito_esame");
-    std::vector<int> exercises = available_exercises(*g.world, *g.progress, "esercizio");
-    std::vector<int> any = available_exercises(*g.world, *g.progress);
+    std::vector<int> exams = room_exercises(g, "quesito_esame");
+    std::vector<int> exercises = room_exercises(g, "esercizio");
+    std::vector<int> any = room_exercises(g);
+    bool topic_run = !r.run_topic.empty();
     room.exercises.clear();
 
     double est = 0;
@@ -1036,10 +1132,13 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
         // Obiettivo page-wise: si avanza dalla prima pagina non fatta finché non si copre il target.
         double target = (room.size == RoomSize::Big ? rng.range(30, 45) : rng.range(15, 25)) * lap_scale;
         const World& w = *g.world;
-        int from = next_theory_page(w, *g.progress), to = from, total = int(w.pages.size());
-        auto page_done = [&](int i) { return page_read(w, *g.progress, i) || page_skipped(w, *g.progress, i); };
+        int from = topic_run ? next_topic_page(w, *g.progress, r.run_topic) : next_theory_page(w, *g.progress), to = from, total = int(w.pages.size());
+        auto page_done = [&](int i) {
+            if (topic_run) return page_read(w, *g.progress, i) || w.pages[size_t(i)].topic != r.run_topic;
+            return page_read(w, *g.progress, i) || page_skipped(w, *g.progress, i);
+        };
         room.review_topic.clear();
-        if (!g.progress->review.empty()) {
+        if (!topic_run && !g.progress->review.empty()) {
             // Prima il ripasso: l'argomento segnalato da più tempo, dalle pagine delle sue capacità deboli
             auto oldest = std::min_element(g.progress->review.begin(), g.progress->review.end(),
                                            [](const auto& a, const auto& b) { return a.second < b.second; });
@@ -1073,6 +1172,17 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
             room.exercises.push_back(g.world->exercises[size_t(i)].id);
             est += g.world->exercises[size_t(i)].est_minutes;
         }
+        if (topic_run) {
+            if (topic_final_boss(g)) { // il boss finale: tutto quello che era da parte
+                room.exercises.clear();
+                est = 0;
+                for (int i : topic_pool(g, true)) {
+                    room.exercises.push_back(g.world->exercises[size_t(i)].id);
+                    est += g.world->exercises[size_t(i)].est_minutes;
+                }
+            }
+            r.topic_used.insert(r.topic_used.end(), room.exercises.begin(), room.exercises.end());
+        }
         est *= g.progress->ex_speed;
         calibration = g.progress->ex_rooms < kCalibrationRooms;
     }
@@ -1096,8 +1206,7 @@ RoomKind predict_kind(const Game& g, const Node& n) {
 bool can_enter_room(const Game& g) {
     const Run& r = g.run;
     const Node* n = r.current_node();
-    return r.phase == Phase::Intermezzo && n && (n->type == NodeType::Enemy || n->type == NodeType::Boss) &&
-           (theory_left(g) || !available_exercises(*g.world, *g.progress).empty());
+    return r.phase == Phase::Intermezzo && n && (n->type == NodeType::Enemy || n->type == NodeType::Boss) && room_material(g);
 }
 
 bool enter_room(Game& g, double now) {
@@ -1395,7 +1504,7 @@ bool choose_node(Game& g, int index, double now) {
     if (std::find(ch.begin(), ch.end(), index) == ch.end()) return false;
     const Node& n = r.floors[size_t(r.floor)][size_t(index)];
     bool room = n.type == NodeType::Enemy || n.type == NodeType::Boss;
-    if (room && !(theory_left(g) || !available_exercises(*g.world, *g.progress).empty())) return false;
+    if (room && !room_material(g)) return false;
     r.node = index;
     r.node_done = false;
     r.shop.clear();

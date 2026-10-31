@@ -109,7 +109,9 @@ std::vector<RunRecord> load_run_records(const std::string& log_path, const std::
             if (it == index.end()) continue;
             RunRecord& r = out[it->second];
             r.ended = t;
-            if (type == "room_cleared" || type == "room_interrupted" || type == "study_session") {
+            if (type == "run_topic") {
+                r.topic_run = true;
+            } else if (type == "room_cleared" || type == "room_interrupted" || type == "study_session") {
                 RunRoom room;
                 room.t = t;
                 room.interrupted = type == "room_interrupted";

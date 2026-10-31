@@ -388,6 +388,20 @@ void start_topic_session(const std::string& topic, bool exercises, bool review) 
     save_all();
 }
 
+void start_quick_topic_run(const std::string& topic) {
+    uint64_t seed = app->rng() % 1000000000ull;
+    if (!start_topic_run(app->game, seed, now_s(), topic)) {
+        show_toast("Non resta niente da fare su questo argomento");
+        return;
+    }
+    remember_run_start();
+    app->has_run = true;
+    app->floors_for.clear();
+    app->topic_panel.clear();
+    go(Screen::Run);
+    save_all();
+}
+
 void end_topic_session() {
     app->topic_panel = app->game.run.session_topic; // si torna all'argomento, per continuare
     app->history.dirty = true;
@@ -401,6 +415,7 @@ void close_run() {
         go(Screen::DebugRooms);
         return;
     }
+    if (!app->game.run.run_topic.empty()) app->topic_panel = app->game.run.run_topic; // si torna all'argomento
     delete_run(app->run_path);
     app->has_run = false;
     std::error_code ec;
@@ -451,7 +466,8 @@ void park_run() {
     delete_run(app->run_path);
     app->has_run = false;
     refresh_worlds(true);
-    go(Screen::QuickPlay);
+    if (!app->game.run.run_topic.empty()) app->detail_dir = app->world.dir, app->topic_panel = app->game.run.run_topic;
+    go(app->game.run.run_topic.empty() ? Screen::QuickPlay : Screen::WorldDetail);
 }
 
 bool resume_parked(const std::string& dir) {

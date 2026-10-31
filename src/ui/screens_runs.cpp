@@ -96,7 +96,7 @@ int live_rooms(const RunRecord& r) {
 }
 
 std::string run_summary(const RunRecord& r) {
-    std::string kind = r.sessions ? "Sessioni di studio" : r.exam ? "Sfida" : r.quick ? "Partita rapida" : r.lap > 0 ? "Victory lap " + std::to_string(r.lap) : "Run";
+    std::string kind = r.sessions ? "Sessioni di studio" : r.exam ? "Sfida" : r.topic_run ? "Run rapida" : r.quick ? "Partita rapida" : r.lap > 0 ? "Victory lap " + std::to_string(r.lap) : "Run";
     int n = live_rooms(r);
     return kind + "  ·  " + std::to_string(n) + (n == 1 ? " stanza" : " stanze") + "  ·  " + ui::fmt_time(r.study_seconds);
 }
@@ -332,7 +332,7 @@ void draw_debug_runs(double now) {
     }
     std::vector<const RunRecord*> runs;
     for (const auto& r : s.records)
-        if (!r.deleted) runs.push_back(&r);
+        if (!r.deleted && (!r.sessions || live_rooms(r) > 0)) runs.push_back(&r); // le sessioni eliminate stanno solo nel cestino
     auto it = std::find_if(runs.begin(), runs.end(), [&](const RunRecord* r) { return r->seed == s.selected; });
     if (it == runs.end() && !runs.empty()) it = runs.begin(), s.selected = (*it)->seed, s.rooms.clear();
     draw_run_list({40, top, W * 0.4f - 52, ph}, runs);

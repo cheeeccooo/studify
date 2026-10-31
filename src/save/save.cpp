@@ -353,6 +353,9 @@ void save_run(const std::string& path, const Run& r) {
         {"blood_need", r.blood_need},
         {"mini", int(r.mini)}, {"mini_bet", r.mini_bet}, {"mini_lane", r.mini_lane}, {"mini_crash", r.mini_crash},
         {"mini_start", r.mini_start},
+        {"run_topic", r.run_topic},
+        {"topic_used", r.topic_used},
+        {"topic_reserve", r.topic_reserve},
         {"session", r.session},
         {"session_topic", r.session_topic},
         {"session_review", r.session_review},
@@ -444,6 +447,9 @@ std::optional<Run> load_run(const std::string& path) {
     r.mini_lane = j.value("mini_lane", 0);
     r.mini_crash = j.value("mini_crash", 0.0);
     r.mini_start = j.value("mini_start", 0.0);
+    r.run_topic = j.value("run_topic", std::string());
+    r.topic_used = j.value("topic_used", std::vector<std::string>{});
+    r.topic_reserve = j.value("topic_reserve", std::vector<std::string>{});
     r.session = j.value("session", false);
     r.session_topic = j.value("session_topic", std::string());
     r.session_review = j.value("session_review", false);
