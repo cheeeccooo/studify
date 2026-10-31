@@ -153,6 +153,7 @@ struct Run {
     bool session = false;              // non è una run: una sessione di studio su un argomento, una stanza sola
     std::string session_topic;
     bool session_review = false;       // ripasso: non conta per la velocità di lettura e non cambia le barre
+    bool master = false;               // la sessione è il Test del Padrone: niente distrazione, un voto in trentesimi
     RoomCard session_card;             // finita la stanza, in attesa della distrazione
     std::string final_dir;
     int final_target = 18;
@@ -278,6 +279,10 @@ bool start_theory_session(Game& g, uint64_t seed, double now, const std::string&
 // Il prossimo esercizio: il set essenziale; per il ripasso i non essenziali, poi i generati. Vuoto: non ce ne sono
 std::string next_session_exercise(const World& w, const WorldProgress& p, const std::string& topic, bool review, double now);
 bool start_exercise_session(Game& g, uint64_t seed, double now, const std::string& topic, const std::string& exercise, bool review);
+// Il Test del Padrone: una simulazione d'esame fuori dalle run, come l'Enigmista. Con 18 si diventa Padroni; lo score è il
+// tempo, con il bonus dell'Enigmista se promossi
+void start_master_test(Game& g, uint64_t seed, double now, const std::string& topic, const std::vector<std::string>& exercises,
+                       const std::vector<int>& points, double minutes);
 // Le pagine si leggono in ordine: una si segna solo se la precedente è segnata, e si toglie solo se la successiva non lo è
 bool session_page_can_toggle(const Room& room, int page);
 bool toggle_session_page(Run& r, int page); // false: non si può ancora

@@ -135,8 +135,8 @@ std::string situation() {
     case Screen::Shop: return "Nel supermarket, dove spende lo score in svago.";
     case Screen::Library: return "Nella libreria del world (il materiale ordinato).";
     case Screen::Stats: return "Nelle statistiche del world: progressi e velocità.";
-    case Screen::History: return "Nello storico del world (valutazioni, stanze, esami).";
-    case Screen::Placement: return "Sta facendo una valutazione delle conoscenze su un argomento.";
+    case Screen::History: return "Nello storico del world (stanze, esami).";
+    case Screen::Master: return "In Completa ora: legge il sunto e gli esercizi di un argomento, poi affronta il Test del Padrone.";
     case Screen::Debug: return "Nel menu di debug.";
     case Screen::DebugRooms: return "Nel menu di debug, tra i test delle stanze.";
     case Screen::DebugRates: return "Nel menu di debug, tra i rates del world.";
@@ -145,6 +145,7 @@ std::string situation() {
     case Screen::Run: break;
     }
     if (!app->has_run) return "Nella run.";
+    if (r.master) return "Sta affrontando il Test del Padrone su un argomento: una prova d'esame.";
     if (r.session) return "Sta facendo una sessione di studio, fuori dalle run, su un argomento.";
     if (r.final_boss) return "Sta affrontando la prova finale.";
     if (r.phase == Phase::Correction) return "Sta correggendo gli esercizi della stanza appena finita, " + floor() + ".";

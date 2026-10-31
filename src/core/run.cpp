@@ -751,6 +751,26 @@ bool start_exercise_session(Game& g, uint64_t seed, double now, const std::strin
     return true;
 }
 
+void start_master_test(Game& g, uint64_t seed, double now, const std::string& topic, const std::vector<std::string>& exercises,
+                       const std::vector<int>& points, double minutes) {
+    Run r = session_run(g, seed, now, topic, false);
+    r.master = true;
+    Room room;
+    room.kind = RoomKind::Exercises;
+    room.boss = true;
+    room.size = RoomSize::Big;
+    room.exam = true;
+    room.revealed = true;
+    room.exercises = exercises;
+    room.points = points;
+    room.est_minutes = minutes;
+    room.hidden_seconds = minutes * 60;
+    room.rate_weight = kRateFull;
+    room.clock.start(now);
+    r.room = room;
+    g.run = r;
+}
+
 bool session_page_can_toggle(const Room& room, int page) {
     auto marked = [&](int i) { return std::find(room.pages_read.begin(), room.pages_read.end(), i) != room.pages_read.end(); };
     auto it = std::find(room.pages.begin(), room.pages.end(), page);
@@ -794,6 +814,10 @@ void finish_theory_session(Game& g, double now) {
 }
 
 double session_score(const Run& r, int distraction) {
+    if (r.master) {
+        double m = r.session_card.seconds / 60.0, g = r.session_card.grade;
+        return g < kPassGrade ? m : m * (1 + 0.25 + 0.75 * (g - kPassGrade) / (30 - kPassGrade));
+    }
     double minutes = std::min(r.session_card.seconds / 60.0, r.room.est_minutes * kSessionTimeCap);
     return minutes * (1 - 0.1 * std::clamp(distraction, 0, kDistractionHalves));
 }
@@ -809,7 +833,7 @@ void close_session(Game& g, double /*now*/, int distraction) {
     g.profile->rooms_cleared++;
     g.card(c);
     g.log("study_session", {{"world", r.world_dir}, {"room", c.id}, {"kind", int(r.room.kind)}, {"topic", r.session_topic}, {"review", r.session_review},
-                            {"from_page", c.from_page}, {"to_page", c.to_page}, {"exercises", r.room.exercises}, {"correct", int(std::count_if(c.exercises.begin(), c.exercises.end(), [](const auto& x) { return x.second; }))},
+                            {"master", r.master}, {"grade", c.grade}, {"from_page", c.from_page}, {"to_page", c.to_page}, {"exercises", r.room.exercises}, {"correct", int(std::count_if(c.exercises.begin(), c.exercises.end(), [](const auto& x) { return x.second; }))},
                             {"actual_seconds", c.seconds}, {"correction_seconds", c.correction_seconds}, {"correction_study_seconds", c.correction_study},
                             {"est_minutes", r.room.est_minutes}, {"score", c.score}, {"distraction", c.distraction}});
     r.phase = Phase::Completed;
@@ -1300,6 +1324,14 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
         res.card.correction_allowed = room.correction_seconds;
     }
     res.measured = (res.card.est_raw > 0 && res.actual_seconds > 0) || room.correction_seconds > 0;
+    if (r.master) { // il voto, sulle parti azzeccate
+        res.exam = true;
+        res.grade = exam_grade(room, part);
+        res.card.master = true;
+        res.card.grade = res.grade;
+        res.card.won = res.final_won = res.grade >= kPassGrade - 1e-9;
+        res.card.topic = r.session_topic;
+    }
     res.review = apply_room_card(*g.world, *g.progress, res.card);
     clear_manual(*g.progress, res.card);
     if (r.session) {

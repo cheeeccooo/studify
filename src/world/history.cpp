@@ -121,6 +121,8 @@ std::vector<RunRecord> load_run_records(const std::string& log_path, const std::
                 room.to_page = d.value("to_page", 0);
                 room.exercises = d.contains("exercises") ? int(d["exercises"].size()) : 0;
                 room.correct = d.value("correct", 0);
+                room.master = d.value("master", false);
+                room.grade = d.value("grade", 0.0);
                 room.score = d.value("score", 0.0);
                 room.seconds = room.interrupted ? d.value("seconds", 0.0)
                                                 : d.value("actual_seconds", 0.0) + (d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0));

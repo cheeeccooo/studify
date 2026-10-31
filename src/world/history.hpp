@@ -40,6 +40,8 @@ struct RunRoom {
     bool interrupted = false; // non completata: la run è finita con la stanza aperta
     int from_page = 0, to_page = 0;
     int exercises = 0, correct = 0;
+    bool master = false;  // il Test del Padrone
+    double grade = 0;
     double seconds = 0, score = 0;
 };
 struct RunRecord {

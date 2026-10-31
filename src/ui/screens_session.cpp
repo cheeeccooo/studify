@@ -123,8 +123,12 @@ void draw_session_reading(double now) {
 }
 
 // Cinque pallini: la metà sinistra di ognuno vale mezzo
-void draw_session_end(double /*now*/) {
+void draw_session_end(double now) {
     Run& r = app->game.run;
+    if (r.master) {
+        draw_master_end(now);
+        return;
+    }
     static uint64_t for_seed = 0;
     static int chosen = 0;
     if (for_seed != r.seed) for_seed = r.seed, chosen = 0;

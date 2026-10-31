@@ -54,7 +54,7 @@ static void draw_hud(double now) {
     ui::panel({16, 12, W - 32, 92});
     if (r.session) { // fuori dalle run: solo il cronometro totale
         double studying = std::floor(r.in_room ? room_elapsed(r, now) : 0) + std::floor(correction_study_elapsed(r, now));
-        ui::text(r.session_review ? "RIPASSO" : "SESSIONE DI STUDIO", 40, 36, 24, col::gold, true);
+        ui::text(r.master ? "TEST DEL PADRONE" : r.session_review ? "RIPASSO" : "SESSIONE DI STUDIO", 40, 36, 24, col::gold, true);
         ui::text_right("TOTALE", W - 40, 22, 16, col::dim, true);
         ui::clock_right(ui::fmt_time(std::floor(app->profile.total_study_seconds) + studying), W - 40, 40, 34, col::text);
         return;

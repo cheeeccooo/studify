@@ -12,7 +12,7 @@
 
 // I lavori singoli che Claude fa su un world già costruito, ciascuno in un thread suo: la prova del boss finale
 // (BossForge, in <world>/boss/), i lotti di esercizi AGGIUNTI per le lacune (<world>/generated/), le figure
-// ridisegnate, le trascrizioni 1:1 delle soluzioni, le valutazioni delle conoscenze e la correzione dell'elaborato.
+// ridisegnate, le trascrizioni 1:1 delle soluzioni e la correzione dell'elaborato.
 namespace st::ai {
 
 struct ForgeStatus {
@@ -74,28 +74,6 @@ struct GradeResult {
 GradeResult grade_exam(const std::string& root, const std::string& world_dir, const Settings& settings, bool quick,
                        const std::string& prova_pdf, const std::string& soluzioni_pdf, const std::vector<std::string>& labels,
                        const std::vector<int>& points, const std::vector<std::string>& files);
-
-// Valutazione delle conoscenze su un argomento (DESIGN.md §3.8): poche domande del Demiurgo per verificare che lo
-// studente lo sappia. Resta in <world>/tests/<argomento>.json finché non la si fa; poi va in tests/fatte/ e la volta
-// dopo se ne scrive una nuova, con domande diverse. Testi e soluzioni sono in LaTeX, disegnati dall'app con le formule.
-struct PlacementQuestion {
-    std::string text, capability, solution;
-    bool vf = false, answer = false;
-};
-struct PlacementTest {
-    bool ok = false;
-    std::vector<PlacementQuestion> questions;
-    std::string error;
-    bool limited = false;
-};
-std::optional<PlacementTest> load_placement(const std::string& world_dir, const std::string& topic);
-// Bloccante: va chiamata in un thread.
-PlacementTest generate_placement(const std::string& root, const World& world, const Settings& settings, const std::string& topic);
-// Valutazione fatta: si archivia, così la prossima è nuova
-void archive_placement(const std::string& world_dir, const std::string& topic);
-// L'esito di una valutazione (risposte, valutazioni delle aperte, punteggio, tempo), salvato nel suo file prima
-// dell'archivio: lo storico la fa rivedere
-void record_placement_result(const std::string& world_dir, const std::string& topic, const nlohmann::json& result);
 
 // Cosa forgiare: la prova del Demiurgo, quella dell'Enigmista, o un lotto di esercizi AGGIUNTI
 // per le lacune del world (in <world>/generated/, aggiunti a world.json).

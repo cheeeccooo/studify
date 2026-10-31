@@ -1,4 +1,5 @@
 // Test delle regole della run: il tempo è iniettato, quindi si simulano ore in microsecondi.
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -7,6 +8,7 @@
 #include <ctime>
 
 #include "ai/chat.hpp"
+#include "ai/master.hpp"
 #include "ai/types.hpp"
 #include "core/inflation.hpp"
 #include "core/run.hpp"
@@ -565,14 +567,14 @@ static void test_knowledge_marks() {
     add_capabilities(f.world);
     int half = int(f.world.pages.size()) / 2;
     CHECK(available_exercises(f.world, f.progress).empty());
-    // Dichiaro t1 già studiato: le sue pagine si saltano, i suoi esercizi si sbloccano, il platino no
-    mark_topic(f.progress, "t1", kMarkDeclared);
+    // Padrone di t1, fuori dalle run: le sue pagine si saltano, vale come studiato, il platino non lo conta
+    f.progress.mastered["t1"] = false;
     CHECK(next_theory_page(f.world, f.progress) == half);
-    CHECK(!available_exercises(f.world, f.progress).empty());
-    for (int i : available_exercises(f.world, f.progress)) CHECK(f.world.exercises[size_t(i)].requires_[0] == "t1");
+    CHECK(available_exercises(f.world, f.progress).empty()); // i suoi esercizi non escono più
+    CHECK(unlocked_topics(f.world, f.progress).count("t1"));
     CHECK(platinum(f.world, f.progress).pages_done == 0);
     // Valutazione superata: le sue pagine contano come lette, anche per il platino
-    CHECK(record_evaluation(f.world, f.progress, "t1", 0.8, f.t) == EvalOutcome::Passed);
+    record_evaluation(f.world, f.progress, "t1", 0.8, f.t);
     CHECK(platinum(f.world, f.progress).pages_done == half);
     // Le stanze di teoria partono dal primo argomento non studiato
     start_run(f.g, 3, 0, f.t);
@@ -1202,21 +1204,18 @@ static void test_platinum_and_dead_god() {
     CHECK(near(pl.total(), 1));
 }
 
-// Valuta conoscenze: dal 60% le pagine contano come lette; il ripasso se va male
+// Le valutazioni già fatte restano nelle schede: dal 60% le pagine contano come lette; il ripasso se va male
 static void test_evaluation_outcomes() {
     Fixture f;
     double now = 1e9;
     WorldProgress& p = f.progress;
-    CHECK(record_evaluation(f.world, p, "t1", 0.7, now) == EvalOutcome::Passed);
-    CHECK(topic_read(f.world, p, "t1") && topic_mark(p, "t1") == kMarkNone);
-    // Una valutazione andata male su un argomento letto propone il ripasso
-    CHECK(record_evaluation(f.world, p, "t1", 0.3, now) == EvalOutcome::Review);
+    record_evaluation(f.world, p, "t1", 0.7, now);
+    CHECK(topic_read(f.world, p, "t1"));
+    record_evaluation(f.world, p, "t1", 0.3, now);
     CHECK(p.review.count("t1"));
-    // Argomento solo dichiarato: sotto il 40% il segno si toglie, dal 40% ripasso veloce
     WorldProgress q;
-    mark_topic(q, "t1", kMarkDeclared);
-    CHECK(record_evaluation(f.world, q, "t1", 0.5, now) == EvalOutcome::QuickReview);
-    CHECK(record_evaluation(f.world, q, "t1", 0.2, now) == EvalOutcome::Unmarked && topic_mark(q, "t1") == kMarkNone);
+    record_evaluation(f.world, q, "t1", 0.3, now); // non letto: niente
+    CHECK(q.review.empty() && q.pages_read.empty());
 }
 
 // Mette il giocatore su un nodo costruito a mano, scelto subito dall'ingresso del piano
@@ -1450,10 +1449,7 @@ static void test_platinum_eta_is_adaptive() {
     CHECK(near(e.theory, 120 * s2));  // 20 pagine da 6 minuti, alla velocità misurata
     CHECK(near(e.boss, 150));
     CHECK(near(e.days, e.minutes / 60));
-    // Un argomento segnato come già studiato per il platino va letto lo stesso; uno tolto dalle run no
-    mark_topic(p, "t2", kMarkDeclared);
-    CHECK(near(platinum_eta(w, p, StudyRate{60}).theory, 120 * s2));
-    p.topic_marks.clear();
+    // Un argomento tolto dalle run non conta
     p.mastered["t2"] = false;
     CHECK(near(platinum_eta(w, p, StudyRate{60}).theory, 60 * s2));
     p.mastered.clear();
@@ -2011,7 +2007,6 @@ static void test_migrate_progress() {
     CHECK(p.pages_read.count("a.pdf#4") && p.manual_pages.count("a.pdf#4"));
     for (int i = 5; i <= 8; ++i) CHECK(p.pages_read.count("a.pdf#" + std::to_string(i)));
     CHECK(!p.pages_read.count("a.pdf#9"));
-    CHECK(topic_mark(p, "t3") == kMarkDeclared && topic_mark(p, "t2") == kMarkNone);
     CHECK(p.exercises.at("e1") && !p.exercises.at("e2") && p.manual_exercises.count("e2") && !p.manual_exercises.count("e1"));
     CHECK(p.theory_samples.size() == 1 && near(p.theory_samples[0].weight, 0.15)); // il peso resta
     CHECK(p.rooms_cleared == 1 && p.ex_rooms == 1);
@@ -2065,6 +2060,102 @@ static void test_exercise_types() {
     CHECK(w.types.size() == 2 && w.exercises[1].type == "t1_1" && exercise_topic(w, w.exercises[2]) == "t2");
     CHECK(ai::exercises_without_type(w) == 1);
     fs::remove_all(dir);
+}
+
+// Il Test del Padrone: scelta degli esempi e del test, voto, Padrone con lo switch spento; eliminando la scheda non lo si è più
+static void test_master() {
+    namespace fs = std::filesystem;
+    Fixture f;
+    f.world.pages.resize(4);
+    f.world.topics = {{"t1", "Uno", {}}, {"t2", "Due", {"t1"}}};
+    f.world.types = {{"a", "t1", "Calcolo"}, {"b", "t1", "Teoria"}, {"z", "t2", "Altro"}};
+    f.world.capabilities = {{"c1", "t1", ""}, {"c2", "t1", ""}};
+    auto ex = [&](const char* id, const char* type, bool core, double minutes) {
+        Exercise e;
+        e.id = id, e.type = type, e.core = core, e.est_minutes = minutes, e.capabilities = {"c1"};
+        f.world.exercises.push_back(e);
+    };
+    ex("a1", "a", true, 20);
+    ex("a2", "a", false, 10);
+    ex("a3", "a", true, 15);
+    ex("b1", "b", true, 25);
+    ex("z1", "z", true, 10);
+    fs::path root = temp_path("studify-test-master");
+    fs::remove_all(root);
+    fs::create_directories(root);
+    f.world.dir = (root / "w").string();
+    fs::create_directories(f.world.dir);
+    std::string log = (root / "log.jsonl").string();
+    f.g.log = [&](const std::string& type, const nlohmann::json& data) { append_log(log, f.t, type, data); };
+    f.g.card = [&](const RoomCard& c) { save_card(f.world.dir, kHistoryExams, c); };
+
+    // Un esempio per tipo, di preferenza non essenziale; non conta come fatto
+    auto examples = ai::master_examples(f.world, f.progress, "t1");
+    CHECK(examples.size() == 2 && std::count(examples.begin(), examples.end(), "a2") == 1 && std::count(examples.begin(), examples.end(), "b1") == 1);
+    CHECK(f.progress.exercises.empty());
+    CHECK(ai::master_level(f.progress, *f.world.exercise("a1"), examples) == 1);
+    CHECK(ai::master_level(f.progress, *f.world.exercise("a2"), examples) == 4);
+
+    // Il test: non oltre i 45 minuti, e se quelli scelti non bastano si aggiungono secondo la preferenza
+    ai::MasterTest test = ai::fit_master_test(f.world, f.progress, "t1", {"a1"}, examples);
+    CHECK(test.exercises.size() >= 2 && test.exercises[0] == "a1" && test.exercises[1] == "a3");
+    int points = 0;
+    for (int n : test.points) points += n;
+    CHECK(points == 30 && near(test.minutes, 35));
+    test = ai::fit_master_test(f.world, f.progress, "t1", {"a1", "b1", "a3", "inventato"}, examples);
+    CHECK(test.exercises.size() == 2 && near(test.minutes, 45)); // a3 sforerebbe; inventato non c'è
+    CHECK(ai::fit_master_test(f.world, f.progress, "t2", {"a1"}, {}).exercises.size() == 2); // l'esercizio d'altro argomento è ammesso se scelto
+
+    // Bocciato: restano i minuti e gli esiti, non si è Padroni
+    start_master_test(f.g, 9, f.t, "t1", test.exercises, test.points, test.minutes);
+    CHECK(f.g.run.master && f.g.run.room.exam);
+    f.tick(600);
+    clear_room(f.g, f.t);
+    f.tick(60);
+    submit_correction(f.g, f.t, {false, false}, nullptr);
+    CHECK(f.g.run.phase == Phase::SessionEnd && f.g.run.session_card.grade < 18 && !f.progress.mastered.count("t1"));
+    CHECK(near(session_score(f.g.run, 0), 10));
+    close_session(f.g, f.t, 0);
+    CHECK(near(f.profile.score, 10) && f.profile.tokens == 0);
+
+    // Promosso: Padrone, con lo switch spento: fuori dalle run e dal platino
+    f.t += 100;
+    start_master_test(f.g, 10, f.t, "t1", test.exercises, test.points, test.minutes);
+    f.tick(600);
+    clear_room(f.g, f.t);
+    f.tick(60);
+    submit_correction(f.g, f.t, {true, true}, nullptr);
+    CHECK(near(f.g.run.session_card.grade, 30) && f.g.run.session_card.won);
+    CHECK(near(session_score(f.g.run, 0), 20)); // voto pieno: il doppio dei minuti
+    close_session(f.g, f.t, 0);
+    CHECK(f.progress.mastered.count("t1") && !f.progress.mastered["t1"]);
+    CHECK(f.progress.exercises["a1"] && f.progress.exercises["b1"]); // i giusti contano per le barre
+    CHECK(topic_out_of_runs(f.progress, "t1") && next_theory_page(f.world, f.progress) == 4);
+
+    // Lo switch resta quello scelto se si rifà il registro; eliminando la scheda non si è più Padroni
+    f.progress.mastered["t1"] = true;
+    replay_from_disk(f.world, f.progress);
+    CHECK(f.progress.mastered.count("t1") && f.progress.mastered["t1"]);
+    auto runs = load_run_records(log, f.world.dir);
+    CHECK(runs.size() == 1 && runs[0].sessions && runs[0].rooms.size() == 2 && runs[0].rooms[1].master);
+    trash_rooms(log, f.world, f.progress, f.profile, 0, {runs[0].rooms[1].id}, f.t);
+    CHECK(!f.progress.mastered.count("t1") && near(f.profile.score, 10));
+    restore_room(log, f.world, f.progress, f.profile, 0, runs[0].rooms[1].id);
+    CHECK(f.progress.mastered.count("t1") && near(f.profile.score, 30));
+    // A mano, da Debug > Progressi
+    f.progress.manual_mastered["t2"] = true;
+    f.progress.manual_mastered["t1"] = false;
+    replay_from_disk(f.world, f.progress);
+    CHECK(f.progress.mastered.count("t2") && !f.progress.mastered.count("t1"));
+
+    // Il sunto e il test restano su disco; il test usato se ne va
+    ai::set_master_step(f.world.dir, "t1", 1);
+    CHECK(ai::master_step(f.world.dir, "t1") == 1);
+    std::ofstream(fs::path(f.world.dir) / "master" / "t1" / "test.json") << R"({"exercises":["a1"],"points":[30],"minutes":20})";
+    CHECK(ai::load_master_test(f.world.dir, "t1")->minutes == 20);
+    ai::discard_master_test(f.world.dir, "t1");
+    CHECK(!ai::load_master_test(f.world.dir, "t1"));
+    fs::remove_all(root);
 }
 
 // Le sessioni di studio: fuori dalle run, score con la distrazione, si salvano e si eliminano come le stanze
@@ -2559,6 +2650,7 @@ int main() {
     test_history_roundtrip();
     test_real_deletion();
     test_study_sessions();
+    test_master();
     test_exercise_types();
     test_registry_replay_and_trash();
     test_topic_bars();

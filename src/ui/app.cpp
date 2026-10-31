@@ -105,7 +105,7 @@ static void save_room_card(const RoomCard& c) {
     rec["est_minutes"] = r.room.est_minutes;
     if (!rec.contains("lives")) rec["lives"] = c.kind == kCardLives;
     if (!rec.contains("hardcore")) rec["hardcore"] = r.room.hardcore;
-    bool exam = c.boss || c.kind == kCardFinal;
+    bool exam = c.boss || c.kind == kCardFinal || c.master;
     std::string stamp = save_card(app->world.dir, exam ? kHistoryExams : kHistoryRooms, c, rec);
     // La prova finale si riscrive a ogni evocazione: nello storico ne resta una copia
     if (r.final_boss && !r.final_dir.empty())
@@ -944,7 +944,7 @@ static void draw_frame(double now, float dt) {
         case Screen::DebugRuns: draw_debug_runs(now); break;
         case Screen::DebugProgress: draw_debug_progress(now); break;
         case Screen::Stats: draw_stats(now); break;
-        case Screen::Placement: draw_placement(now); break;
+        case Screen::Master: draw_master(now); break;
         case Screen::History: draw_history(now); break;
         }
     if (topic_modal) {
@@ -971,6 +971,7 @@ static void shutdown() {
     save_all();
     if (app->demiurge) app->demiurge->stop(); // riprenderà al prossimo avvio
     if (app->forge) app->forge->stop();
+    if (app->master_cancel) app->master_cancel->store(true);
     chat_shutdown();
     ui::pdf_shutdown();
     audio::unload(app->snd);

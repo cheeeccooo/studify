@@ -715,46 +715,6 @@
    }
   }
  },
- "placement": {
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-   "questions"
-  ],
-  "properties": {
-   "questions": {
-    "type": "array",
-    "items": {
-     "type": "object",
-     "additionalProperties": false,
-     "required": [
-      "text",
-      "capability",
-      "vf",
-      "answer",
-      "solution"
-     ],
-     "properties": {
-      "text": {
-       "type": "string"
-      },
-      "capability": {
-       "type": "string"
-      },
-      "vf": {
-       "type": "boolean"
-      },
-      "answer": {
-       "type": "boolean"
-      },
-      "solution": {
-       "type": "string"
-      }
-     }
-    }
-   }
-  }
- },
  "photos": {
   "type": "object",
   "additionalProperties": false,
@@ -1195,6 +1155,40 @@
        }
       }
      }
+    }
+   }
+  }
+ },
+ "master_summary": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "tex"
+  ],
+  "properties": {
+   "tex": {
+    "type": "string"
+   }
+  }
+ },
+ "master_test": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "picks",
+   "new_capabilities"
+  ],
+  "properties": {
+   "picks": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   },
+   "new_capabilities": {
+    "type": "array",
+    "items": {
+     "type": "string"
     }
    }
   }

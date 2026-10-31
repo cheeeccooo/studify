@@ -118,7 +118,9 @@ json card_to_json(const RoomCard& c) {
             {"megatoken", c.megatoken},
             {"speed_before", c.speed_before},
             {"speed_after", c.speed_after},
-            {"distraction", c.distraction}};
+            {"distraction", c.distraction},
+            {"master", c.master},
+            {"grade", c.grade}};
 }
 
 bool card_from_json(const json& j, RoomCard& c) {
@@ -150,6 +152,8 @@ bool card_from_json(const json& j, RoomCard& c) {
     c.speed_before = j.value("speed_before", 0.0);
     c.speed_after = j.value("speed_after", 0.0);
     c.distraction = j.value("distraction", -1);
+    c.master = j.value("master", false);
+    c.grade = j.value("grade", 0.0);
     return true;
 }
 
@@ -426,7 +430,6 @@ bool migrate_progress(const World& w, const std::string& log_path) {
 
     // Quello che il log non sa fa da punto di partenza
     WorldProgress p;
-    p.topic_marks = old.topic_marks;
     p.exercises_asked = old.exercises_asked;
     p.auto_gaps_at = old.auto_gaps_at;
     p.base.rooms_cleared = std::max(0, old.rooms_cleared - theory_rooms);

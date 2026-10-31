@@ -86,8 +86,7 @@ void draw_topic_detail(Rectangle r, const World& w, WorldProgress& p, bool locke
     ui::text("Padrone", x, y + 4, 18, col::text, true);
     bool m = mastered;
     if (!locked && ui::toggle({x + 110, y, 56, 30}, m)) {
-        if (m) p.mastered[id] = false;
-        else p.mastered.erase(id);
+        p.manual_mastered[id] = m;
         touched();
         mastered = m;
     }

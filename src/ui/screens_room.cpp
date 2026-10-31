@@ -42,6 +42,7 @@ bool room_has_reader(const Room& room) {
 
 std::string room_title(const Room& room) {
     if (app->game.run.final_boss) return app->game.run.final_enigmista ? "L'ENIGMISTA" : "IL DEMIURGO";
+    if (app->game.run.master) return "IL PADRONE";
     if (app->game.run.session) return app->game.run.session_review ? "RIPASSO" : "ESERCIZIO";
     if (room.exam) return "L'ENIGMISTA"; // simulazione d'esame: per forza a tempo
     if (room.boss) return room.kind == RoomKind::Lives ? "BOSS · A VITE" : "BOSS · A TEMPO";
@@ -74,9 +75,10 @@ float draw_room_banner(float x, float w, const std::string& title_in) {
     std::string title = title_in.empty() ? room_title(room) : title_in;
     Color c = r.final_boss || room.boss ? col::purple : room.hardcore ? Color{235, 70, 60, 255} : col::gold;
     // Il Demiurgo (oro che scintilla) e l'Enigmista (verde): accanto al titolo il loro simbolo, non gli orologi
-    bool demiurgo = r.final_boss && !r.final_enigmista, enigmista = room.exam || (r.final_boss && r.final_enigmista);
+    bool master = r.master, demiurgo = r.final_boss && !r.final_enigmista, enigmista = (room.exam && !master) || (r.final_boss && r.final_enigmista);
     float t = float(GetTime());
     if (enigmista) c = col::green;
+    if (master) c = col::gold;
     if (demiurgo) c = ColorLerp(col::gold, Color{255, 246, 200, 255}, 0.5f + 0.5f * std::sin(t * 2.6f));
     float y = 112, h = 46;
     Vector2 m = ui::measure(title, 30, true);
@@ -86,7 +88,8 @@ float draw_room_banner(float x, float w, const std::string& title_in) {
     DrawRectangleRounded({bx, y, bw, h}, 0.4f, 8, col::panel);
     DrawRectangleRoundedLinesEx({bx, y, bw, h}, 0.4f, 8, 2, Fade(c, 0.7f));
     auto symbol = [&](Vector2 p) {
-        if (demiurgo) draw_demiurgo(p, 15, false);
+        if (master) draw_crown(p, 13, col::gold);
+        else if (demiurgo) draw_demiurgo(p, 15, false);
         else if (enigmista) draw_enigmista({p.x, p.y + 3}, 13, false);
         else draw_room_symbol(room.kind, p, 10);
     };
@@ -131,7 +134,9 @@ float draw_room_clock(float x, float y, float w, double now, float size) {
     bool revealed = time_revealed(r);
     ui::clock(ui::fmt_time(el), x, y, size, revealed ? col::red : col::text);
     y += size + 10;
-    if (revealed) {
+    if (r.master) {
+        ui::text("Durata della prova: " + ui::fmt_time(room.hidden_seconds), x, y, 17, col::gold, true);
+    } else if (revealed) {
         ui::text("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), x, y, 17, col::red, true);
         ui::text("prossimo mezzo cuore tra " + ui::fmt_left(room.hidden_seconds * (room.halves_lost + 1) - el), x, y + 22, 16, col::red);
     } else {

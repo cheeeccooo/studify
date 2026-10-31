@@ -15,6 +15,7 @@
 #include "ai/chat.hpp"
 #include "ai/demiurge.hpp"
 #include "ai/forge.hpp"
+#include "ai/master.hpp"
 #include "core/inflation.hpp"
 #include "core/run.hpp"
 #include "core/settings.hpp"
@@ -30,7 +31,7 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Placement, History };
+enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Master, History };
 struct Segment {
     std::string source;
     int first = 0, last = 0; // pagine fisiche del PDF (1 = prima)
@@ -76,23 +77,23 @@ struct QuizState {
 };
 
 // Lo storico del world (screens_history.cpp)
-enum class HistoryTab { Evaluations, Rooms, Exams };
+enum class HistoryTab { Rooms, Exams };
 // Gli elenchi dello storico: uno per scheda, più la libreria e gli esami divisi per chi li fa
-enum HistoryList { kListEvaluations, kListRooms, kListExams, kListLibrary, kListExamsBoss, kListExamsEnigmista, kListExamsDemiurge, kListCount };
+enum HistoryList { kListRooms, kListExams, kListLibrary, kListExamsBoss, kListExamsEnigmista, kListExamsDemiurge, kListExamsPadrone, kListCount };
 struct HistoryItem {
-    std::string group;     // valutazioni: l'argomento; libreria: la fonte
+    std::string group;     // libreria: la fonte
     std::string title, subtitle;
     std::string status;    // il riquadro a destra della riga ("DA FARE", "4/7", "24/30")
     Color status_color{};
     double t = 0;
-    bool pending = false;  // non ancora fatta (valutazione in sospeso, prova finale pronta)
-    std::string path;      // il file (valutazioni) o la cartella (prova pronta)
+    bool pending = false;  // non ancora fatta (prova finale pronta)
+    std::string path;      // il file, o la cartella della prova pronta
     nlohmann::json data;
     st::HistoryEntry entry; // stanze ed esami
 };
 struct HistoryState {
-    HistoryTab tab = HistoryTab::Evaluations;
-    int exam_kind = 0;   // esami: 0 boss di fine piano, 1 Enigmista, 2 Demiurgo
+    HistoryTab tab = HistoryTab::Rooms;
+    int exam_kind = 0;   // esami: 0 boss di fine piano, 1 Enigmista, 2 Demiurgo, 3 Padrone
     bool by_exercise = false; // esercizi: la libreria (una riga per esercizio del world) invece delle stanze
     int selected = -1;
     float list_scroll = 0, list_h = 0, detail_scroll = 0, detail_h = 0;
@@ -106,21 +107,6 @@ struct HistoryState {
 };
 
 // La valutazione delle conoscenze in corso (screens_knowledge.cpp)
-struct PlacementState {
-    std::string topic;
-    ai::PlacementTest test;
-    std::vector<int> answers;           // vero/falso: -1, 0, 1
-    std::vector<int> marks;             // esito: -1 da valutare, 0 sbagliata, 1 giusta
-    std::vector<ui::TextField> notes;   // appunti per le domande aperte
-    std::vector<int> know, note_on;     // aperte: la so (1) / non la so (0) / niente (-1); riquadro della nota aperto
-    bool checked = false, done = false;
-    float scroll = 0;
-    double t0 = 0;
-    std::string result, error;
-    std::string job_topic;              // argomento di cui il Demiurgo sta preparando la valutazione
-    std::string offer_test;             // appena segnato: si propone la valutazione
-};
-
 // Il form di un world o una partita rapida nuovi (screens_world_forms.cpp)
 struct NewWorldForm {
     ui::TextField name, material, exam_date, target_grade, cfu;
@@ -205,7 +191,11 @@ struct App {
     bool demiurge_reload = false;          // sta aggiornando un world già costruito: a fine lavoro si ricarica
     std::unique_ptr<ai::BossForge> forge;  // prova del boss finale, o esercizi per le lacune
     std::vector<std::string> forge_topics; // argomenti per cui la forgia sta scrivendo esercizi (mancavano)
-    std::future<ai::PlacementTest> placement_job;
+    std::future<ai::MasterResult> master_job;       // sunto e Test del Padrone in sottofondo
+    std::string master_job_topic;
+    std::shared_ptr<std::atomic<bool>> master_cancel;
+    std::string master_topic;                       // l'argomento della schermata di Completa ora
+    int master_view = 0;                            // a che schermata: il sunto, gli esercizi, il test
     std::future<ai::FigureResult> figure_job;
     std::string figure_job_ex;
     std::map<std::string, ai::FigureResult> figures;
@@ -274,7 +264,6 @@ struct App {
     WorldEditForm edit;
     ui::TextField claude_field;         // Settings: il comando di Claude Code
     std::string topic_panel;            // argomento aperto nel dettaglio del world
-    PlacementState placement;
     HistoryState history;
     ui::PdfView lib_view; // libreria del world
     int lib_selected = -1;
@@ -408,8 +397,7 @@ void draw_world_edit(double now);
 void draw_history(double now);      // screens_history.cpp
 void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bars, int mode); // screens_knowledge.cpp
 void draw_topic_panel(double now);
-void draw_placement(double now);
-void placement_demo(const std::string& topic, bool checked, double now);
+void draw_crown(Vector2 c, float r, Color color);       // l'icona del Padrone
 void draw_debug(double now);        // screens_debug.cpp
 void draw_debug_rooms(double now);
 void draw_debug_rates(double now);  // screens_rates.cpp
@@ -419,6 +407,10 @@ void draw_debug_progress(double now); // screens_progress.cpp
 void draw_stats(double now);        // screens_stats.cpp
 void draw_session_reading(double now); // screens_session.cpp
 void draw_session_end(double now);
+void draw_master(double now);          // screens_master.cpp
+void draw_master_end(double now);
+void open_master(const std::string& topic, int view);  // Completa ora (view 0) o Sfida il Padrone (view 2)
+void pump_master();                    // il lavoro in sottofondo: quando finisce, ricarica il world se è cambiato
 void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta); // screens_rates.cpp
 void draw_sandbox_banner(double now);
 void sandbox_end();                   // fine del test: tornano profilo, progresso e run veri
@@ -509,6 +501,7 @@ void fold_all_button(Rectangle r); // APRI TUTTE / CHIUDI TUTTE
 void quiz_on_submitted();
 // Sotto una domanda aperta (stanze e valutazioni), durante la prova: LA SO / NON LA SO (know -1, 0, 1) e l'appunto
 // (note_on 0/1, il testo in note). Tasti larghi 150/170/200, o in proporzione se lo spazio è stretto. Ritorna l'altezza
+float draw_example_exercise(const std::string& id, float x, float y, float w); // screens_history.cpp
 float draw_know_row(float x, float y, float w, int& know, int& note_on, ui::TextField& note);
 // Sotto la soluzione di un'aperta detta "la so" (nella sfida al Demiurgo di ogni parte): azzeccata o no (self -1, 0, 1)
 float draw_self_check_row(float x, float y, int& self, bool final);

@@ -77,12 +77,14 @@ void state_of(const RunRecord& r, std::string& label, Color& c) {
 }
 
 const char* room_name(const RunRoom& room) {
+    if (room.master) return "Test del Padrone";
     if (room.boss) return "Boss";
     return room.kind == 0 ? "Teoria" : room.kind == 1 ? "Esercizi a tempo" : room.kind == 2 ? "Esercizi a vite" : "Stanza";
 }
 
 std::string room_what(const RunRoom& room) {
     if (room.interrupted) return "non completata";
+    if (room.master) return "voto " + ui::fmt_num(room.grade, 0) + "/30";
     if (room.kind == 0) return "pagine " + std::to_string(room.from_page + 1) + "-" + std::to_string(room.to_page);
     return std::to_string(room.correct) + " / " + std::to_string(room.exercises) + " giusti";
 }

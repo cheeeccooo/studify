@@ -170,6 +170,26 @@ void apply_demo(const std::string& d, double now) {
             for (size_t i = 0; i < r.room.pages.size() && i < 2; ++i) toggle_session_page(r, r.room.pages[i]);
             finish_theory_session(app->game, now);
         }
+    } else if (d.rfind("master:", 0) == 0) { // master:<world>:<argomento>:0|1|2 (solo su una copia): Completa ora; test: il test, fine: il voto
+        std::string rest = d.substr(7), world = rest.substr(0, rest.find(':')), tail = rest.substr(rest.find(':') + 1);
+        std::string topic = tail.substr(0, tail.find(':')), what = tail.substr(tail.find(':') + 1);
+        open_world(app->root + "/worlds/" + world);
+        app->detail_dir = app->world.dir;
+        if (what == "test" || what == "fine") {
+            if (auto t = ai::load_master_test(app->world.dir, topic)) {
+                start_master_test(app->game, 77, now, topic, t->exercises, t->points, t->minutes);
+                app->has_run = true;
+                app->screen = Screen::Run;
+                if (what == "fine") {
+                    app->game.run.room.clock.accumulated += 900;
+                    clear_room(app->game, now);
+                    std::vector<bool> ok(t->exercises.size(), true);
+                    submit_correction(app->game, now, ok);
+                }
+            }
+        } else {
+            open_master(topic, std::atoi(what.c_str()));
+        }
     } else if (d.rfind("stats:", 0) == 0) { // stats:<world>: le statistiche del world
         open_world(app->root + "/worlds/" + d.substr(6));
         refresh_inflation();
@@ -210,11 +230,10 @@ void apply_demo(const std::string& d, double now) {
     } else if (d.rfind("history:", 0) == 0) { // history:<world>[:scheda]: lo storico
         std::string rest = d.substr(8);
         open_world(app->root + "/worlds/" + rest.substr(0, rest.find(':')));
-        if (rest.find(':') != std::string::npos) { // 0 valutazioni, 1 stanze, 2 esami, 3 la libreria
+        if (rest.find(':') != std::string::npos) { // 0 stanze, 1 esami, 2 la libreria
             int tab = std::atoi(rest.c_str() + rest.find(':') + 1);
-            app->history.tab = HistoryTab(std::clamp(tab, 0, 2));
-            app->history.by_exercise = tab == 3;
-            if (tab == 3) app->history.tab = HistoryTab::Rooms;
+            app->history.tab = tab == 1 ? HistoryTab::Exams : HistoryTab::Rooms;
+            app->history.by_exercise = tab == 2;
         }
         if (const char* r = std::getenv("STUDIFY_REVEAL")) app->history.reveal = r; // come un clic su un esercizio in una stanza
         app->detail_dir = app->world.dir;
@@ -222,17 +241,11 @@ void apply_demo(const std::string& d, double now) {
     } else if (d.rfind("detail:", 0) == 0) {
         app->detail_dir = app->root + "/worlds/" + d.substr(7);
         app->screen = Screen::WorldDetail;
-        // STUDIFY_TOPIC=<id>: il pannello dell'argomento; STUDIFY_PLACEMENT=<id>[:corretto]: la valutazione delle conoscenze
+        // STUDIFY_TOPIC=<id>: il pannello dell'argomento
         // STUDIFY_FLOORS=<1-4>: la scelta dei piani aperta, con quella scelta
         if (const char* f = std::getenv("STUDIFY_FLOORS"))
             app->floors_for = app->detail_dir, app->floors_pick = std::clamp(std::atoi(f), 1, 4);
         if (const char* t = std::getenv("STUDIFY_TOPIC")) open_world(app->detail_dir), app->topic_panel = t;
-        if (const char* t = std::getenv("STUDIFY_PLACEMENT")) {
-            std::string id = t;
-            bool checked = id.find(':') != std::string::npos;
-            open_world(app->detail_dir);
-            placement_demo(id.substr(0, id.find(':')), checked, now);
-        }
     } else if (d.rfind("chat", 0) == 0) {
         // chat, chathistory, chatcapture, con [:<world>] per aprirli sulla scheda del world
         size_t colon = d.find(':');

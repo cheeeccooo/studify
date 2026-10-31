@@ -16,7 +16,9 @@
 
 #include "ai/demiurge.hpp"
 #include "ai/forge.hpp"
+#include "ai/master.hpp"
 #include "ai/types.hpp"
+#include "save/save.hpp"
 
 namespace fs = std::filesystem;
 using namespace st;
@@ -93,16 +95,13 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    if (argc >= 4 && std::string(argv[1]) == "test") {
-        World w = load_world(fs::absolute(argv[2]).string());
-        auto t = ai::generate_placement(STUDIFY_ROOT, w, Settings{}, argv[3]);
-        if (!t.ok) {
-            std::fprintf(stderr, "ERRORE: %s\n", t.error.c_str());
+    if (argc >= 4 && std::string(argv[1]) == "master") {
+        std::string dir = fs::absolute(argv[2]).string();
+        auto r = ai::prepare_master(STUDIFY_ROOT, dir, load_progress(dir), Settings{}, argv[3], true);
+        if (!r.ok) {
+            std::fprintf(stderr, "ERRORE: %s\n", r.error.c_str());
             return 1;
         }
-        for (const auto& q : t.questions)
-            std::printf("[%s] %s%s\n    -> %s\n", q.capability.c_str(), q.vf ? (q.answer ? "(V) " : "(F) ") : "", q.text.c_str(),
-                        q.solution.c_str());
         return 0;
     }
     if (argc >= 4 && std::string(argv[1]) == "grade") {

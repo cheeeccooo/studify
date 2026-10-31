@@ -156,8 +156,6 @@ struct LastRate {
     double corr_before = 0.5, corr_ratio = 1, corr_alpha = 0;
 };
 
-// Un argomento si può segnare come già studiato: sblocca gli esercizi ma non vale per il platino.
-enum TopicMark { kMarkNone = 0, kMarkDeclared = 1 };
 // L'icona di un argomento, dalle sue barre: stella (teoria o esercizi al 100%) o diamante (tutto al 100%)
 enum TopicBadge { kBadgeNone = 0, kBadgeStar = 1, kBadgeDiamond = 2 };
 constexpr double kEvalPass = 0.6;
@@ -186,7 +184,6 @@ struct WorldProgress {
     LastRate last_rate;
     bool demiurge_defeated = false; // platino
     // Modello delle conoscenze
-    std::map<std::string, int> topic_marks;      // argomento -> TopicMark
     std::map<std::string, bool> mastered;        // argomenti di cui si è Padroni -> escono ancora nelle run normali?
     std::set<std::string> exercises_asked;       // argomenti per cui il Demiurgo ha già scritto esercizi (mancavano)
     std::map<std::string, double> review;        // argomenti da ripassare -> da quando
@@ -199,6 +196,7 @@ struct WorldProgress {
     std::map<std::string, bool> manual_exercises; // l'esito; mai provato: manual_untried
     std::set<std::string> manual_untried;
     int manual_demiurge = -1;                     // -1: come dicono le schede; 0 non vinta; 1 vinta
+    std::map<std::string, bool> manual_mastered;  // argomento -> Padrone o no, a mano
     // Solo in lettura di un salvataggio vecchio, per la migrazione (registry.cpp)
     int legacy_next_page = 0;
     std::map<std::string, int> legacy_marks;
@@ -230,7 +228,10 @@ struct RoomCard {
     std::vector<std::pair<std::string, bool>> exercises;
     // Sfida finale
     bool won = false;
-    // Valutazione
+    // Test del Padrone: won è averlo superato
+    bool master = false;
+    double grade = 0;
+    // Valutazione (non si fanno più: restano quelle fatte, per le pagine che hanno dato) e Test del Padrone
     std::string topic;
     double fraction = 0;
     std::vector<std::pair<std::string, bool>> capabilities;
@@ -263,7 +264,7 @@ RoomCard theory_card(const World& w, int from, int to, const std::string& review
 // La stessa, per pagine scelte una per una (una sessione di studio)
 RoomCard theory_card_of(const World& w, const std::vector<int>& pages, bool mark_read);
 // Applica una scheda al progresso: la stessa cosa dal vivo e rifacendo il registro. Ritorna gli argomenti diventati da
-// ripassare. Le valutazioni passano da apply_evaluation_card, che dice anche com'è andata
+// ripassare
 std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const RoomCard& c);
 // Il progresso da capo, dalle schede (in ordine di tempo); restano solo i segni e i ritocchi a mano
 void replay_progress(const World& w, WorldProgress& p, std::vector<RoomCard> cards);
@@ -281,7 +282,6 @@ struct TopicProgress {
     std::string title;
     int done = 0;
     int total = 0;
-    int mark = kMarkNone; // dichiarato
     int badge = kBadgeNone; // stella o diamante, dalle barre
     bool review = false;  // da ripassare
     double mastery = -1;  // media delle sue capacità provate (-1: nessuna)
@@ -312,10 +312,9 @@ std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p);
 // kind: "esercizio", "quesito_esame" o vuoto per entrambi.
 std::vector<int> available_exercises(const World& w, const WorldProgress& p, const std::string& kind = "");
 // --- Modello delle conoscenze (knowledge.cpp) ---
-int topic_mark(const WorldProgress& p, const std::string& topic);
 // La pagina i è stata letta
 bool page_read(const World& w, const WorldProgress& p, int i);
-// La pagina i si salta nella lettura: il suo argomento è dichiarato, o se ne è Padroni e non esce più nelle run
+// La pagina i si salta nella lettura: dell'argomento si è Padroni e non esce più nelle run
 bool page_skipped(const World& w, const WorldProgress& p, int i);
 // L'argomento è stato tolto dalle run normali: non esce e non conta per il platino
 bool topic_out_of_runs(const WorldProgress& p, const std::string& topic);
@@ -333,17 +332,11 @@ double exam_weight(const World& w, const std::string& capability);
 std::vector<std::string> record_exercise(const World& w, WorldProgress& p, const Exercise& e, bool ok, double now);
 // Esito di una domanda della valutazione delle conoscenze (solo padronanza)
 void record_capability(WorldProgress& p, const std::string& capability, bool ok, double now);
-// Segna un argomento (kMarkNone toglie il segno)
-void mark_topic(WorldProgress& p, const std::string& topic, int mark);
 // Le pagine dell'argomento sono tutte lette
 bool topic_read(const World& w, const WorldProgress& p, const std::string& topic);
-// Esito di una valutazione delle conoscenze (frazione di risposte giuste):
-// - almeno il 60%: superata, le pagine dell'argomento contano come lette e non è più da ripassare;
-// - sotto: su un argomento letto si propone il ripasso; su uno solo dichiarato, dal 40% un ripasso veloce, sotto il
-//   segno si toglie.
-enum class EvalOutcome { Passed, Review, QuickReview, Unmarked, ToStudy };
-EvalOutcome record_evaluation(const World& w, WorldProgress& p, const std::string& topic, double fraction, double now);
-EvalOutcome apply_evaluation_card(const World& w, WorldProgress& p, const RoomCard& c);
+// Esito di una valutazione delle conoscenze già fatta: dal 60% le pagine dell'argomento contano come lette; sotto, su un
+// argomento letto, si propone il ripasso
+void record_evaluation(const World& w, WorldProgress& p, const std::string& topic, double fraction, double now);
 // Pagine da rileggere per un argomento da ripassare: quelle delle sue capacità deboli, o tutte
 std::vector<int> review_pages(const World& w, const WorldProgress& p, const std::string& topic);
 // Argomenti studiati (con pagine di teoria) su cui non c'è nessun esercizio che si possa fare adesso, e per cui non si

@@ -155,7 +155,6 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                                  {"ex_alpha", p.last_rate.ex_alpha}, {"corr_before", p.last_rate.corr_before},
                                  {"corr_ratio", p.last_rate.corr_ratio}, {"corr_alpha", p.last_rate.corr_alpha}}},
                   {"demiurge_defeated", p.demiurge_defeated},
-                  {"topic_marks", p.topic_marks},
                   {"mastered", p.mastered},
                   {"exercises_asked", p.exercises_asked},
                   {"review", p.review},
@@ -170,7 +169,8 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"manual_pages", p.manual_pages},
                   {"manual_exercises", p.manual_exercises},
                   {"manual_untried", p.manual_untried},
-                  {"manual_demiurge", p.manual_demiurge}});
+                  {"manual_demiurge", p.manual_demiurge},
+                  {"manual_mastered", p.manual_mastered}});
 }
 
 WorldProgress load_progress(const std::string& world_dir) {
@@ -201,8 +201,6 @@ WorldProgress load_progress(const std::string& world_dir) {
     }
     p.demiurge_defeated = j->value("demiurge_defeated", false);
     p.legacy_marks = j->value("topic_marks", std::map<std::string, int>{});
-    for (const auto& [t, m] : p.legacy_marks)
-        if (m == kMarkDeclared) p.topic_marks[t] = m; // verificato era l'esito di una valutazione: ora sono pagine lette
     p.mastered = j->value("mastered", std::map<std::string, bool>{});
     p.exercises_asked = j->value("exercises_asked", std::set<std::string>{});
     p.review = j->value("review", std::map<std::string, double>{});
@@ -222,6 +220,7 @@ WorldProgress load_progress(const std::string& world_dir) {
     p.manual_exercises = j->value("manual_exercises", std::map<std::string, bool>{});
     p.manual_untried = j->value("manual_untried", std::set<std::string>{});
     p.manual_demiurge = j->value("manual_demiurge", -1);
+    p.manual_mastered = j->value("manual_mastered", std::map<std::string, bool>{});
     for (const auto& [id, s] : stats.items())
         p.ex_stats[id] = {s.value("attempts", 0), s.value("streak", 0), s.value("last", 0.0)};
     return p;
@@ -357,6 +356,7 @@ void save_run(const std::string& path, const Run& r) {
         {"session", r.session},
         {"session_topic", r.session_topic},
         {"session_review", r.session_review},
+        {"master", r.master},
         {"session_card", card_to_json(r.session_card)},
         {"final_boss", r.final_boss},
         {"final_dir", r.final_dir},
@@ -447,6 +447,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.session = j.value("session", false);
     r.session_topic = j.value("session_topic", std::string());
     r.session_review = j.value("session_review", false);
+    r.master = j.value("master", false);
     if (j.contains("session_card")) card_from_json(j["session_card"], r.session_card);
     r.final_boss = j.value("final_boss", false);
     r.final_dir = j.value("final_dir", "");

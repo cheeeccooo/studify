@@ -277,6 +277,7 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
                 for (const auto& t : record_exercise(w, p, *e, ok, c.t)) flagged.push_back(t);
             else p.exercises[id] = ok;
         }
+        if (c.master && c.won && !p.mastered.count(c.topic)) p.mastered[c.topic] = false; // Padrone: lo switch parte spento
         // Si tengono le velocità di prima e le misure: dal riepilogo si può cambiare quanto conta la stanza
         LastRate& lr = p.last_rate;
         lr = LastRate{};
@@ -300,20 +301,15 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
     } else if (c.kind == kCardFinal) {
         if (c.won) p.demiurge_defeated = true;
     } else if (c.kind == kCardEvaluation) {
-        apply_evaluation_card(w, p, c);
+        for (const auto& [id, ok] : c.capabilities) record_capability(p, id, ok, c.t);
+        record_evaluation(w, p, c.topic, c.fraction, c.t);
     }
     return flagged;
 }
 
-EvalOutcome apply_evaluation_card(const World& w, WorldProgress& p, const RoomCard& c) {
-    for (const auto& [id, ok] : c.capabilities) record_capability(p, id, ok, c.t);
-    return record_evaluation(w, p, c.topic, c.fraction, c.t);
-}
-
 void replay_progress(const World& w, WorldProgress& p, std::vector<RoomCard> cards) {
     WorldProgress fresh;
-    fresh.topic_marks = p.topic_marks;
-    fresh.mastered = p.mastered;
+    fresh.manual_mastered = p.manual_mastered;
     fresh.exercises_asked = p.exercises_asked;
     fresh.auto_gaps_at = p.auto_gaps_at;
     fresh.base = p.base;
@@ -334,6 +330,12 @@ void replay_progress(const World& w, WorldProgress& p, std::vector<RoomCard> car
     for (const auto& [id, ok] : fresh.manual_exercises) fresh.exercises[id] = ok;
     for (const auto& id : fresh.manual_untried) fresh.exercises.erase(id), fresh.ex_stats.erase(id);
     if (fresh.manual_demiurge >= 0) fresh.demiurge_defeated = fresh.manual_demiurge == 1;
+    // Padrone dalle schede o a mano; lo switch delle run è quello scelto
+    for (const auto& [t, on] : fresh.manual_mastered)
+        if (!on) fresh.mastered.erase(t);
+        else if (!fresh.mastered.count(t)) fresh.mastered[t] = false;
+    for (auto& [t, in_runs] : fresh.mastered)
+        if (auto old = p.mastered.find(t); old != p.mastered.end()) in_runs = old->second;
     p = std::move(fresh);
 }
 
@@ -341,6 +343,7 @@ void clear_manual(WorldProgress& p, const RoomCard& c) {
     for (const auto& k : c.pages) p.manual_pages.erase(k);
     for (const auto& [id, ok] : c.exercises) p.manual_exercises.erase(id), p.manual_untried.erase(id);
     if (c.kind == kCardFinal) p.manual_demiurge = -1;
+    if (c.master && c.won) p.manual_mastered.erase(c.topic);
 }
 
 int TopicBars::badge() const {
@@ -411,7 +414,7 @@ std::set<std::string> unlocked_topics(const World& w, const WorldProgress& p) {
     std::set<std::string> out;
     // Un argomento già studiato è sbloccato anche se i prerequisiti non lo sono (chi lo sa, sa anche quelli)
     for (const auto& t : w.topics)
-        if (topic_mark(p, t.id) != kMarkNone || p.mastered.count(t.id)) out.insert(t.id);
+        if (p.mastered.count(t.id)) out.insert(t.id);
     // Punto fisso: i prerequisiti possono riferirsi ad argomenti che vengono dopo nell'elenco
     for (bool changed = true; changed;) {
         changed = false;
@@ -525,7 +528,6 @@ std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p
             TopicProgress tp;
             tp.id = page.topic;
             tp.title = t ? t->title : (page.topic.empty() ? "Senza argomento" : page.topic);
-            tp.mark = topic_mark(p, page.topic);
             tp.badge = bars[page.topic].badge();
             tp.review = p.review.count(page.topic) > 0;
             out.push_back(tp);
@@ -533,7 +535,7 @@ std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p
         }
         auto& tp = out[it->second];
         tp.total++;
-        if (page_read(w, p, i) || tp.mark != kMarkNone) tp.done++;
+        if (page_read(w, p, i)) tp.done++;
     }
     // Gli argomenti senza teoria: possono avere esercizi
     for (const auto& t : w.topics) {
@@ -541,7 +543,6 @@ std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p
         TopicProgress tp;
         tp.id = t.id;
         tp.title = t.title;
-        tp.mark = topic_mark(p, t.id);
         tp.badge = bars[t.id].badge();
         tp.review = p.review.count(t.id) > 0;
         out.push_back(tp);

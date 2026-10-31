@@ -15,11 +15,6 @@ constexpr int kReviewAfterAttempts = 3; // ...ma solo dopo qualche tentativo
 
 } // namespace
 
-int topic_mark(const WorldProgress& p, const std::string& topic) {
-    auto it = p.topic_marks.find(topic);
-    return it == p.topic_marks.end() ? kMarkNone : it->second;
-}
-
 bool page_read(const World& w, const WorldProgress& p, int i) {
     return i >= 0 && i < int(w.pages.size()) && p.pages_read.count(page_key(w.pages[size_t(i)])) > 0;
 }
@@ -31,8 +26,7 @@ bool topic_out_of_runs(const WorldProgress& p, const std::string& topic) {
 
 bool page_skipped(const World& w, const WorldProgress& p, int i) {
     if (i < 0 || i >= int(w.pages.size())) return false;
-    const std::string& t = w.pages[size_t(i)].topic;
-    return topic_mark(p, t) != kMarkNone || topic_out_of_runs(p, t);
+    return topic_out_of_runs(p, w.pages[size_t(i)].topic);
 }
 
 int next_theory_page(const World& w, const WorldProgress& p) {
@@ -64,26 +58,14 @@ bool topic_read(const World& w, const WorldProgress& p, const std::string& topic
     return any;
 }
 
-EvalOutcome record_evaluation(const World& w, WorldProgress& p, const std::string& topic, double fraction, double now) {
+void record_evaluation(const World& w, WorldProgress& p, const std::string& topic, double fraction, double now) {
     if (fraction >= kEvalPass - 1e-9) {
         for (const auto& pg : w.pages)
             if (pg.topic == topic) p.pages_read.insert(page_key(pg));
         p.review.erase(topic);
-        return EvalOutcome::Passed;
-    }
-    if (topic_read(w, p, topic)) {
+    } else if (topic_read(w, p, topic)) {
         p.review[topic] = now;
-        return EvalOutcome::Review;
     }
-    if (topic_mark(p, topic) == kMarkDeclared) {
-        if (fraction >= 0.4 - 1e-9) {
-            p.review[topic] = now; // niente lettura completa: solo le pagine di ciò che si è sbagliato
-            return EvalOutcome::QuickReview;
-        }
-        mark_topic(p, topic, kMarkNone);
-        return EvalOutcome::Unmarked;
-    }
-    return EvalOutcome::ToStudy;
 }
 
 std::vector<std::string> topics_without_exercises(const World& w, const WorldProgress& p) {
@@ -151,11 +133,6 @@ std::vector<std::string> record_exercise(const World& w, WorldProgress& p, const
         }
     }
     return flagged;
-}
-
-void mark_topic(WorldProgress& p, const std::string& topic, int mark) {
-    if (mark == kMarkNone) p.topic_marks.erase(topic);
-    else p.topic_marks[topic] = mark;
 }
 
 std::vector<int> review_pages(const World& w, const WorldProgress& p, const std::string& topic) {
