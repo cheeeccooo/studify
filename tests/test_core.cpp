@@ -689,7 +689,7 @@ static void test_reading_rooms() {
     f.g.run.read_exercises = true;
     Node normal{NodeType::Enemy, RoomSize::Normal, 0, 0, {}, 0.9f}, boss{NodeType::Boss, RoomSize::Big, 0, 0, {}, 0.9f};
     CHECK(predict_kind(f.g, normal) == RoomKind::Reading);
-    CHECK(predict_kind(f.g, boss) != RoomKind::Reading); // il boss resta la prova del piano
+    CHECK(predict_kind(f.g, boss) == RoomKind::Reading); // la teoria è finita: boss di lettura, non d'esame
     CHECK(f.enter());
     Room room = f.g.run.room;
     CHECK(room.kind == RoomKind::Reading && !room.exercises.empty() && !room.boss);
@@ -728,6 +728,36 @@ static void test_reading_rooms() {
     Run old = f.g.run;
     start_run(f.g, 22, 1, f.t, false, &old);
     CHECK(f.g.run.read_exercises);
+
+    // Con la teoria da leggere i boss sono di teoria, anche l'Enigmista dell'ultimo piano; il tipo si ricalcola allo switch
+    {
+        Fixture t;
+        add_exercises(t.world);
+        read_until(t.world, t.progress, int(t.world.pages.size()) / 2); // t1 studiato: i suoi esercizi escono, resta teoria
+        start_run(t.g, 31, 0, t.t, false, nullptr, 2);
+        t.g.run.floor = 1; // l'ultimo piano
+        Node b{NodeType::Boss, RoomSize::Big, 0, 0, {}, 0.9f}, n{NodeType::Enemy, RoomSize::Normal, 0, 0, {}, 0.9f};
+        CHECK(enigmista_floor(t.g.run) && predict_kind(t.g, b) != RoomKind::Theory);
+        t.g.run.read_exercises = true;
+        CHECK(!enigmista_floor(t.g.run) && predict_kind(t.g, b) == RoomKind::Theory);
+        CHECK(predict_kind(t.g, n) == RoomKind::Reading);
+        t.g.run.read_exercises = false;
+        CHECK(predict_kind(t.g, n) != RoomKind::Reading); // spento: si torna agli esercizi
+        // Solo teoria: niente esercizi, e finita la teoria finisce la run
+        t.g.run.theory_only = true;
+        CHECK(predict_kind(t.g, n) == RoomKind::Theory && predict_kind(t.g, b) == RoomKind::Theory && run_has_theory(t.g));
+        t.g.run.floor = 0;
+        t.progress.exercises.clear();
+        read_until(t.world, t.progress, int(t.world.pages.size()) - 1);
+        CHECK(t.enter());
+        CHECK(t.g.run.room.kind == RoomKind::Theory && t.g.run.room.exercises.empty());
+        t.tick(600);
+        clear_room(t.g, t.t);
+        CHECK(!run_has_theory(t.g) && t.g.run.phase == Phase::Completed);
+    }
+    // La run su argomento: con gli switch i boss non chiedono esercizi, e la fila si rifà allo switch
+    CHECK(topic_plan(100, 0, false, true) == (std::vector<NodeType>{NodeType::Enemy, NodeType::Boss, NodeType::Enemy, NodeType::Enemy}));
+    CHECK(topic_plan(100, 0, false) == (std::vector<NodeType>{NodeType::Enemy, NodeType::Enemy}));
 }
 
 static void test_knowledge_pick() {

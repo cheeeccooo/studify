@@ -106,7 +106,8 @@ static void save_room_card(const RoomCard& c) {
     if (!rec.contains("lives")) rec["lives"] = c.kind == kCardLives;
     if (!rec.contains("hardcore")) rec["hardcore"] = r.room.hardcore;
     if (r.debug) rec["debug_run"] = r.seed; // modalità debug: si toglie se non la si salva
-    bool exam = c.boss || c.kind == kCardFinal || c.master;
+    // Gli esami: i boss con gli esercizi (quelli di teoria o di lettura, con gli switch della run, sono stanze come le altre)
+    bool exam = (c.boss && (c.kind == kCardExercises || c.kind == kCardLives)) || c.kind == kCardFinal || c.master;
     std::string stamp = save_card(app->world.dir, exam ? kHistoryExams : kHistoryRooms, c, rec);
     // La prova finale si riscrive a ogni evocazione: nello storico ne resta una copia
     if (r.final_boss && !r.final_dir.empty())

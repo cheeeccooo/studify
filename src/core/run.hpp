@@ -161,7 +161,10 @@ struct Run {
     bool challenge = false;            // il Test del Padrone da Sfida il Padrone: superato vale il diamante
     bool final_floor = false;          // partita rapida: finito il materiale, il piano con il solo Enigmista
     bool debug = false;                // giocata in modalità debug: alla fine si sceglie se salvarla
-    bool read_exercises = false;       // lo switch: le stanze di esercizi (non i boss) sono da leggere
+    // Gli switch della run, l'uno esclude l'altro. Il tipo di una stanza si decide entrandoci, quindi valgono da subito per
+    // tutte le stanze dopo. Con uno dei due non escono esami: i boss sono di teoria (di lettura, se la teoria è finita)
+    bool read_exercises = false;       // le stanze di esercizi sono da leggere
+    bool theory_only = false;          // niente esercizi: finita la teoria, finita la run
     RoomCard session_card;             // finita la stanza, in attesa della distrazione
     std::string final_dir;
     int final_target = 18;
@@ -277,7 +280,8 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick = false, 
 // almeno kTopicBossMinutes con degli esercizi (dopo il boss un'altra normale, e si ripete), se no un'ultima normale. Si
 // rifà dopo ogni stanza, con il materiale vero
 inline constexpr double kTopicRoomMinutes = 20, kTopicBossMinutes = 45;
-std::vector<NodeType> topic_plan(double theory_minutes, double exercise_minutes, bool after_normal);
+// theory_boss: con gli switch i boss sono di teoria, quindi non servono esercizi
+std::vector<NodeType> topic_plan(double theory_minutes, double exercise_minutes, bool after_normal, bool theory_boss = false);
 // La run su argomento (DESIGN.md §4.6). Se non c'è niente da fare non parte
 bool start_topic_run(Game& g, uint64_t seed, double now, const std::string& topic);
 // Le pagine non lette e gli esercizi essenziali non ancora giusti dell'argomento
@@ -320,6 +324,12 @@ bool can_clear(const Game& g, double now);
 // L'ultimo piano di una run (non rapida) di almeno due piani: il suo boss è l'Enigmista, il boss di fine run (in una
 // run da un piano il boss resta quello di fine piano)
 bool last_floor(const Run& r);
+// Il boss di questo piano è l'Enigmista: ultimo piano, o piano finale della partita rapida, senza gli switch della run
+bool enigmista_floor(const Run& r);
+// Rimane teoria da leggere in questa run (per la run su argomento, del suo argomento)
+bool run_has_theory(const Game& g);
+// Uno switch della run è cambiato: la fila di stanze della run su argomento si rifà
+void run_switches_changed(Game& g);
 // Debug: fa passare `seconds` nella fase corrente (stanza, tra le stanze, break, emergenza)
 void debug_skip(Game& g, double seconds);
 // Autocorrezione: tempo ragionevole (dipende da quanti quesiti e parti ci sono) e fattore sullo score della stanza

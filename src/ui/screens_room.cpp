@@ -45,7 +45,7 @@ std::string room_title(const Room& room) {
     if (app->game.run.master) return "IL PADRONE";
     if (app->game.run.session) return app->game.run.session_review ? "RIPASSO" : "ESERCIZIO";
     if (room.exam) return "L'ENIGMISTA"; // simulazione d'esame: per forza a tempo
-    if (room.boss) return room.kind == RoomKind::Lives ? "BOSS · A VITE" : "BOSS · A TEMPO";
+    if (room.boss) return room.kind == RoomKind::Theory ? "BOSS · TEORIA" : room.kind == RoomKind::Reading ? "BOSS · LETTURA ESERCIZI" : room.kind == RoomKind::Lives ? "BOSS · A VITE" : "BOSS · A TEMPO";
     std::string big = room.size == RoomSize::Big ? " · GRANDE" : "";
     if (room.kind == RoomKind::Lives) return "ESERCIZI A VITE" + big;
     if (room.kind == RoomKind::Exercises) return "ESERCIZI A TEMPO" + big;

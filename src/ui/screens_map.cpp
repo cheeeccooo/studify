@@ -30,7 +30,8 @@ NodeLook look(const Node& n) {
     switch (n.type) {
     case NodeType::Boss:
         l = {col::purple, "", "Boss del piano", "Prova d'esame  ·  token e ricompense grandi"};
-        if (last_floor(app->game.run)) {
+        if (app->game.run.read_exercises || app->game.run.theory_only) l.info = "Token e ricompense grandi";
+        if (enigmista_floor(app->game.run)) {
             l.color = col::green; // l'Enigmista è verde
             l.title = "L'Enigmista";
             l.info = "Il boss di fine run: prova d'esame  ·  token e ricompense grandi";
@@ -692,12 +693,27 @@ void draw_map_screen(double now) {
     else info = "Reward a un quarto, run persa tra " + ui::fmt_left(kLostAt - t);
     ui::text_wrapped(info, x, top + 112, w, 18, c, 2);
     draw_secondary_actions(now, top + 170, true, x, w);
-    // Lo switch: le prossime stanze di esercizi si leggono soltanto, con le soluzioni; lo stato degli esercizi non cambia
+    // Gli switch: valgono da subito per tutte le stanze dopo, perché il tipo di una stanza si decide entrandoci
     if (!r.final_boss) {
         float sy = top + 170 + 152 + 14;
         ui::text("Esercizi in sola lettura", x, sy + 5, 17, col::text, true);
-        if (ui::toggle({x + w - 56, sy, 56, 30}, r.read_exercises)) save_all();
-        ui::text_wrapped("Soluzioni subito, senza autocorrezione: non cambia lo stato degli esercizi. I boss restano veri.", x, sy + 38, w, 14, col::dim, 3);
+        if (ui::toggle({x + w - 56, sy, 56, 30}, r.read_exercises)) {
+            if (r.read_exercises) r.theory_only = false;
+            run_switches_changed(app->game);
+            save_all();
+        }
+        sy += 40;
+        // Solo teoria: senza teoria da leggere non si accende, la run non avrebbe stanze
+        bool can = r.theory_only || run_has_theory(app->game);
+        ui::text("Solo teoria", x, sy + 5, 17, can ? col::text : col::dim, true);
+        if (can && ui::toggle({x + w - 56, sy, 56, 30}, r.theory_only)) {
+            if (r.theory_only) r.read_exercises = false;
+            run_switches_changed(app->game);
+            save_all();
+        }
+        sy += 38;
+        if (r.read_exercises || r.theory_only)
+            ui::text_wrapped(r.theory_only ? "Niente esercizi: finita la teoria, finita la run. I boss sono di teoria." : "Soluzioni subito, senza autocorrezione: lo stato degli esercizi non cambia. I boss sono di teoria.", x, sy, w, 14, col::dim, 3);
     }
 
     Rectangle a = map_area();
