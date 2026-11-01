@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <ctime>
 #include <fstream>
+#include <map>
+#include <set>
 
 #include "ui/app_state.hpp"
 #include "ui/math.hpp"
@@ -238,9 +240,35 @@ void draw_contributions(Rectangle r, double now) {
     Contributions& c = contributions(now, false);
     auto note = [&](const std::string& s) { y += ui::text_wrapped(s, x, y, bw, 15, col::dim) + 12; };
     auto ratio_color = [](double q) { return q > 1.05 ? col::orange : q < 0.95 ? col::green : col::dim; };
+    // Per giornata, dalla più recente: cambiando world o scheda è aperta solo la prima
+    static std::set<std::string> open_days[3];
+    static std::string days_for[3];
+    std::vector<double> times;
+    if (tab == 0) for (const auto& e : c.theory) times.push_back(e.t);
+    if (tab == 1) for (const auto& e : c.exercises) times.push_back(e.t);
+    if (tab == 2) for (const auto& st : c.study) times.push_back(st.t);
+    std::map<std::string, int> per_day;
+    for (double t : times) per_day[day_label(t)]++;
+    if (days_for[tab] != app->world.dir) {
+        days_for[tab] = app->world.dir;
+        open_days[tab].clear();
+        if (!times.empty()) open_days[tab].insert(day_label(times.front()));
+    }
+    bool over = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), area);
+    std::string day;
+    bool day_open = true;
+    auto in_day = [&](double t) { // la testata quando cambia giornata; false se è chiusa
+        if (day_label(t) != day) {
+            day = day_label(t);
+            day_open = fold_header(open_days[tab], day, std::to_string(per_day[day]), col::dim, {x - 8, y - 4, bw + 16, 36}, over);
+            y += 46;
+        }
+        return day_open;
+    };
     if (tab == 0) {
         note("Velocità di lettura: le stanze di teoria e le sessioni, dalla più recente, con il tempo reale rispetto alla stima del Demiurgo. Su NO una stanza non conta.");
         for (const auto& e : c.theory) {
+            if (!in_day(e.t)) continue;
             const auto& d = e.data;
             double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0), q = raw > 0 ? real / raw : 0;
             ui::text(room_label(d), x, y, 17, col::text, true);
@@ -261,6 +289,7 @@ void draw_contributions(Rectangle r, double now) {
     } else if (tab == 1) {
         note("Velocità sugli esercizi e di autocorrezione: le stanze di esercizi, dalla più recente. Ognuna sposta le velocità verso il suo rapporto, del 60% nelle prime 3 e poi del 30%, per quanto conta.");
         for (const auto& e : c.exercises) {
+            if (!in_day(e.t)) continue;
             const auto& d = e.data;
             double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0), q = raw > 0 ? real / raw : 0;
             double used = d.value("correction_seconds", 0.0) / 60, allowed = d.value("correction_allowed", 0.0) / 60;
@@ -281,6 +310,7 @@ void draw_contributions(Rectangle r, double now) {
     } else {
         note("Studio al giorno: lo studio degli ultimi 5 giorni. Ognuno pesa da 5 (adesso) a 0 (5 giorni fa); la somma pesata si divide 12,5, o meno se si è iniziato da poco.");
         for (const auto& s : c.study) {
+            if (!in_day(s.t)) continue;
             double weight = std::max(0.0, kPaceDays - (now - s.t) / 86400.0);
             ui::text(s.what, x, y, 17, col::text, true);
             ui::text_right(ui::fmt_duration(s.minutes) + "  ·  peso " + ui::fmt_num(weight, 1), x + bw, y, 16, col::text, true);

@@ -513,6 +513,11 @@ void quiz_on_submitted();
 // Sotto una domanda aperta (stanze e valutazioni), durante la prova: LA SO / NON LA SO (know -1, 0, 1) e l'appunto
 // (note_on 0/1, il testo in note). Tasti larghi 150/170/200, o in proporzione se lo spazio è stretto. Ritorna l'altezza
 float draw_example_exercise(const std::string& id, float x, float y, float w); // screens_history.cpp
+// Elenchi per giornata (Storico, Gestisci run, Rates): la giornata ("sabato 1 novembre 2026"), una chiave per ordinarle
+// dalla più recente, e la testata di un gruppo che si apre e si chiude (ritorna se è aperto)
+std::string day_label(double t);
+std::string day_key(double t);
+bool fold_header(std::set<std::string>& open_set, const std::string& group, const std::string& count, Color count_color, Rectangle hr, bool over);
 float draw_know_row(float x, float y, float w, int& know, int& note_on, ui::TextField& note);
 // Sotto la soluzione di un'aperta detta "la so" (nella sfida al Demiurgo di ogni parte): azzeccata o no (self -1, 0, 1)
 float draw_self_check_row(float x, float y, int& self, bool final);

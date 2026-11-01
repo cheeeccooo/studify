@@ -18,20 +18,8 @@
 namespace sapp {
 
 namespace fs = std::filesystem;
-using nlohmann::json;
 
-namespace {
-
-HistoryState& hs() { return app->history; }
-
-std::string when(double t) {
-    std::time_t s = std::time_t(t);
-    char buf[32];
-    std::strftime(buf, sizeof buf, "%d/%m/%Y %H:%M", std::localtime(&s));
-    return buf;
-}
-
-// La giornata, per l'ordine per data: "sabato 1 novembre 2026", e la chiave per metterle dalla più recente
+// La giornata, per gli elenchi per data: "sabato 1 novembre 2026", e la chiave per metterle dalla più recente
 std::string day_label(double t) {
     static const char* days[7] = {"domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"};
     static const char* months[12] = {"gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"};
@@ -43,6 +31,38 @@ std::string day_key(double t) {
     std::time_t s = std::time_t(t);
     std::tm tm = *std::localtime(&s);
     return "0" + std::to_string(99999999 - ((tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday));
+}
+
+// La testata di un gruppo che si apre e si chiude con un clic: chevron, nome (anche con la matematica) e quanti
+bool fold_header(std::set<std::string>& open_set, const std::string& group, const std::string& count, Color count_color, Rectangle hr, bool over) {
+    bool open = open_set.count(group) > 0;
+    bool hov = over && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), hr);
+    DrawRectangleRounded(hr, 0.25f, 6, Fade(col::panel_hi, hov ? 0.9f : 0.5f));
+    float cx = hr.x + 18, cy = hr.y + hr.height / 2;
+    if (open) DrawLineEx({cx - 5, cy - 3}, {cx, cy + 3}, 2, col::dim), DrawLineEx({cx, cy + 3}, {cx + 5, cy - 3}, 2, col::dim);
+    else DrawLineEx({cx - 2, cy - 6}, {cx + 4, cy}, 2, col::dim), DrawLineEx({cx + 4, cy}, {cx - 2, cy + 6}, 2, col::dim);
+    float cw = ui::measure(count, 14, true).x;
+    if (ui::has_latex(group)) ui::rich_text(group, hr.x + 34, cy - 10, hr.width - cw - 60, 15, col::text, 1); // i titoli con la matematica
+    else ui::text(ui::ellipsize(group, hr.width - cw - 60, 15, true), hr.x + 34, cy - 9, 15, col::text, true);
+    ui::text(count, hr.x + hr.width - cw - 12, cy - 8, 14, count_color, true);
+    if (hov) {
+        ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) open ? (void)open_set.erase(group) : (void)open_set.insert(group);
+    }
+    return open_set.count(group) > 0;
+}
+
+using nlohmann::json;
+
+namespace {
+
+HistoryState& hs() { return app->history; }
+
+std::string when(double t) {
+    std::time_t s = std::time_t(t);
+    char buf[32];
+    std::strftime(buf, sizeof buf, "%d/%m/%Y %H:%M", std::localtime(&s));
+    return buf;
 }
 
 std::string minutes(double seconds) { return std::to_string(std::max(1, int(std::lround(seconds / 60)))) + " min"; }
@@ -644,23 +664,10 @@ static void draw_history_tabs(HistoryState& h) {
     }
 }
 
-// La testata di un gruppo di esercizi: si apre e si chiude con un clic, con quanti esercizi ha e quanti sono giusti
+// La testata di un gruppo: con quanti e, per gli esercizi, quanti giusti
 static void draw_group_header(HistoryState& h, const std::string& group, int n, int ok, Rectangle hr, bool over_list) {
-    bool open = h.open_groups.count(group) > 0;
-    bool hov = over_list && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), hr);
-    DrawRectangleRounded(hr, 0.25f, 6, Fade(col::panel_hi, hov ? 0.9f : 0.5f));
-    float cx = hr.x + 18, cy = hr.y + 20;
-    if (open) DrawLineEx({cx - 5, cy - 3}, {cx, cy + 3}, 2, col::dim), DrawLineEx({cx, cy + 3}, {cx + 5, cy - 3}, 2, col::dim);
-    else DrawLineEx({cx - 2, cy - 6}, {cx + 4, cy}, 2, col::dim), DrawLineEx({cx + 4, cy}, {cx - 2, cy + 6}, 2, col::dim);
     std::string count = ok < 0 ? std::to_string(n) : std::to_string(ok) + "/" + std::to_string(n);
-    float cw = ui::measure(count, 14, true).x;
-    if (ui::has_latex(group)) ui::rich_text(group, hr.x + 34, hr.y + 10, hr.width - cw - 60, 15, col::text, 1); // i titoli con la matematica
-    else ui::text(ui::ellipsize(group, hr.width - cw - 60, 15, true), hr.x + 34, hr.y + 11, 15, col::text, true);
-    ui::text(count, hr.x + hr.width - cw - 12, hr.y + 12, 14, ok == n ? col::green : col::dim, true);
-    if (hov) {
-        ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) open ? (void)h.open_groups.erase(group) : (void)h.open_groups.insert(group);
-    }
+    fold_header(h.open_groups, group, count, ok == n ? col::green : col::dim, hr, over_list);
 }
 
 // L'elenco a sinistra: le voci della scheda; gli esercizi raggruppati, con i non essenziali sbiaditi in fondo e sotto

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>
+#include <map>
 #include <set>
 
 #include "save/save.hpp"
@@ -24,6 +25,8 @@ struct RunsState {
     std::vector<RunRecord> records;
     uint64_t selected = 0;
     std::set<std::string> rooms; // le stanze spuntate
+    std::set<std::string> open_days; // le giornate aperte nell'elenco
+    std::string days_for;            // per quale world e scheda: cambiando si apre solo la più recente
     bool trash = false;
     bool trash_rooms_tab = false;
     uint64_t parked = 0;         // la partita rapida salvata a un checkpoint: è ancora in corso
@@ -93,11 +96,11 @@ const char* room_name(const RunRoom& room) {
 
 std::string room_what(const RunRoom& room) {
     if (room.interrupted) return "non completata";
+    if (room.master) return "voto " + ui::fmt_num(room.grade, 0) + "/30";
     if (!room.topic.empty()) { // le sessioni: l'argomento
         const Topic* tp = app->world.topic(room.topic);
         return tp ? ui::plain_math(tp->title) : room.topic;
     }
-    if (room.master) return "voto " + ui::fmt_num(room.grade, 0) + "/30";
     if (room.kind == 0) return "pagine " + std::to_string(room.from_page + 1) + "-" + std::to_string(room.to_page);
     return std::to_string(room.correct) + " / " + std::to_string(room.exercises) + " giusti";
 }
@@ -137,7 +140,25 @@ void draw_run_list(Rectangle r, const std::vector<const RunRecord*>& runs) {
     ui::scroll_begin(area, app->detail_scroll[0], content_h);
     float x = r.x + 16, y = r.y + 16 - app->detail_scroll[0], y0 = y, w = r.width - 32;
     if (runs.empty()) ui::text("Niente di questo tipo su questo world.", x, y, 17, col::dim);
+    // Per giornata, dalla più recente: all'inizio è aperta solo quella
+    std::string key = app->world.dir + ":" + std::to_string(s.kind);
+    if (s.days_for != key) {
+        s.days_for = key;
+        s.open_days.clear();
+        if (!runs.empty()) s.open_days.insert(day_label(runs.front()->started));
+    }
+    std::map<std::string, int> per_day;
+    for (const RunRecord* run : runs) per_day[day_label(run->started)]++;
+    bool over = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), r);
+    std::string day;
+    bool open = true;
     for (const RunRecord* run : runs) {
+        if (day_label(run->started) != day) {
+            day = day_label(run->started);
+            open = fold_header(s.open_days, day, std::to_string(per_day[day]), col::dim, {x - 4, y - 4, w + 8, 36}, over);
+            y += 44;
+        }
+        if (!open) continue;
         Rectangle row{x - 4, y - 6, w + 8, 56};
         bool hover = ui::input_enabled() && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), row);
         if (s.selected == run->seed || hover) DrawRectangleRounded(row, 0.2f, 6, col::panel_hi);
@@ -183,8 +204,14 @@ void draw_run_detail(Rectangle r, const RunRecord& run, double now) {
     ui::text("STANZE", x, y, 18, col::gold, true);
     y += 30;
     if (live_rooms(run) == 0) ui::text("Nessuna stanza completata.", x, y, 17, col::dim);
+    std::string room_day;
     for (const auto& room : run.rooms) {
         if (room.deleted) continue;
+        if (day_label(room.t) != room_day) { // le stanze per giornata (le sessioni ne coprono tante)
+            room_day = day_label(room.t);
+            ui::text(room_day, x, y + 4, 15, col::dim, true);
+            y += 28;
+        }
         float tx = x;
         if (!room.interrupted && !live && !room.id.empty()) {
             bool on = s.rooms.count(room.id) > 0;
@@ -204,7 +231,7 @@ void draw_run_detail(Rectangle r, const RunRecord& run, double now) {
             tx += 34;
         }
         ui::text(room_name(room), tx, y, 18, room.interrupted ? col::orange : col::text, true);
-        ui::text(room_what(room), x + w * 0.38f, y + 1, 16, col::dim);
+        ui::text(ui::ellipsize(room_what(room), w * 0.27f, 16), x + w * 0.38f, y + 1, 16, col::dim);
         ui::text_right(when(room.t), x + w * 0.78f, y + 1, 16, col::dim);
         ui::text_right(ui::fmt_time(room.seconds), x + w, y, 18, col::text);
         y += 32;
@@ -261,7 +288,13 @@ void draw_trash(Rectangle r, double now) {
     };
     if (!s.trash_rooms_tab) {
         if (runs.empty()) ui::text("Nessuna run eliminata.", x, y, 17, col::dim);
+        std::string day;
         for (const RunRecord* run : runs) {
+            if (day_label(run->started) != day) { // per giornata
+                day = day_label(run->started);
+                ui::text(day, x, y + 2, 15, col::dim, true);
+                y += 30;
+            }
             std::string label;
             Color c = col::dim;
             state_of(*run, label, c);
@@ -292,7 +325,8 @@ void draw_trash(Rectangle r, double now) {
             for (const auto& room : run->rooms) {
                 if (!room.deleted) continue;
                 ui::text(room_name(room), x + 12, y + 6, 17, col::text, true);
-                ui::text(room_what(room) + "  ·  " + when(room.t) + "  ·  " + ui::fmt_time(room.seconds), x + 12 + w * 0.2f, y + 7, 15, col::dim);
+                float tw = w - kPurgeW - kBtnW - 40 - 12 - w * 0.2f;
+                ui::text(ui::ellipsize(room_what(room) + "  ·  " + when(room.t) + "  ·  " + ui::fmt_time(room.seconds), tw, 15), x + 12 + w * 0.2f, y + 7, 15, col::dim);
                 bool restored = false, purged = false;
                 actions(y, room.id, restored, purged);
                 if (restored) {
