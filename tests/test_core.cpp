@@ -2277,6 +2277,12 @@ static void test_master() {
     for (int n : test.points) points += n;
     CHECK(points == 30 && near(test.minutes, 45));
     CHECK(near(ai::fit_master_test(f.world, f.progress, "t1", {"a1", "b1", "a3", "inventato"}, examples).minutes, 60)); // inventato non c'è
+    f.world.exercises.push_back(f.world.exercises[0]);
+    f.world.exercises.back().id = "breve", f.world.exercises.back().est_minutes = 0.5;
+    test = ai::fit_master_test(f.world, f.progress, "t1", {"a1", "b1", "breve"}, examples);
+    CHECK(test.points.size() == 3 && test.points[2] >= 1 && test.points[0] + test.points[1] + test.points[2] == 30); // nessuno a 0 punti
+    f.world.exercises.pop_back();
+    test = ai::fit_master_test(f.world, f.progress, "t1", {"a1"}, examples);
     CHECK(ai::fit_master_test(f.world, f.progress, "t2", {"a1"}, {}).exercises.size() == 2); // l'esercizio d'altro argomento è ammesso se scelto
 
     // Bocciato: restano i minuti e gli esiti, non si è Padroni

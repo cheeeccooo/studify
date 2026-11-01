@@ -56,6 +56,12 @@ std::optional<MasterTest> load_master_test(const std::string& world_dir, const s
     t.minutes = j->value("minutes", 0.0);
     t.examples = j->value("examples", std::vector<std::string>{});
     if (t.exercises.empty() || t.points.size() != t.exercises.size()) return std::nullopt;
+    // Un test di prima con un esercizio a 0 punti: un punto dal più ricco
+    for (int& p : t.points)
+        if (p <= 0 && t.exercises.size() <= 30) {
+            auto rich = std::max_element(t.points.begin(), t.points.end());
+            if (*rich > 1) --*rich, p = 1;
+        }
     return t;
 }
 
@@ -158,18 +164,21 @@ MasterTest fit_master_test(const World& w, const WorldProgress& p, const std::st
         if (best) add(*best);
     }
     t.minutes = std::max(5.0, std::ceil(sum / 5) * 5);
-    // 30 punti in proporzione ai minuti, interi ai resti più grandi
+    // 30 punti: almeno uno a esercizio, il resto in proporzione ai minuti, interi ai resti più grandi
+    size_t n = t.exercises.size();
+    int base = n <= 30 ? 1 : 0, left = 30 - base * int(n);
     std::vector<std::pair<double, size_t>> rest;
-    t.points.assign(t.exercises.size(), 0);
+    t.points.assign(n, base);
     int given = 0;
-    for (size_t i = 0; i < t.exercises.size(); ++i) {
-        double exact = sum > 0 ? 30 * w.exercise(t.exercises[i])->est_minutes / sum : 0;
-        t.points[i] = int(std::floor(exact));
-        given += t.points[i];
-        rest.emplace_back(t.points[i] - exact, i);
+    for (size_t i = 0; i < n; ++i) {
+        double exact = sum > 0 ? left * w.exercise(t.exercises[i])->est_minutes / sum : 0;
+        int whole = int(std::floor(exact));
+        t.points[i] += whole;
+        given += whole;
+        rest.emplace_back(whole - exact, i);
     }
     std::sort(rest.begin(), rest.end());
-    for (size_t k = 0; given < 30 && !rest.empty(); ++k, ++given) t.points[rest[k % rest.size()].second]++;
+    for (size_t k = 0; given < left && !rest.empty(); ++k, ++given) t.points[rest[k % rest.size()].second]++;
     return t;
 }
 
