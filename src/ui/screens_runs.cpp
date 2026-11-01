@@ -23,7 +23,7 @@ struct RunsState {
     std::string for_dir;
     double loaded_at = 0;
     std::vector<RunRecord> records;
-    uint64_t selected = 0;
+    uint64_t selected = std::getenv("STUDIFY_SEED") ? std::strtoull(std::getenv("STUDIFY_SEED"), nullptr, 10) : 0; // la run scelta (le demo la scelgono)
     std::set<std::string> rooms; // le stanze spuntate
     std::set<std::string> open_days; // le giornate aperte nell'elenco
     std::string days_for;            // per quale world e scheda: cambiando si apre solo la più recente
@@ -51,6 +51,13 @@ void refresh_records(const std::string& dir, double now) {
     s.for_dir = dir;
     s.loaded_at = now;
     s.records = load_run_records(app->log_path, dir);
+    // Le stanze di ripasso delle run: lo dicono le schede (le righe vecchie del log non lo scrivevano)
+    std::map<std::string, std::string> reviews;
+    for (const auto& c : load_cards(dir))
+        if (!c.review_topic.empty()) reviews[c.id] = c.review_topic;
+    for (auto& r : s.records)
+        for (auto& room : r.rooms)
+            if (auto it = reviews.find(room.id); it != reviews.end()) room.review = true, room.topic = it->second;
     s.parked = 0;
     if (auto parked = load_run(parked_run_path(dir))) s.parked = parked->seed;
 }
@@ -86,10 +93,16 @@ void state_of(const RunRecord& r, std::string& label, Color& c) {
     c = run_live(r) ? col::blue : col::dim;
 }
 
+bool session_room(const RunRoom& room) { return room.id.rfind("sessione_", 0) == 0; }
+
 const char* room_name(const RunRoom& room) {
     if (room.master) return "Test del Padrone";
-    if (room.review) return room.kind == 0 ? "Ripassa teoria" : "Ripassa esercizi";
-    if (!room.topic.empty()) return room.kind == 0 ? "Studia argomento" : "Esercitati";
+    if (!session_room(room)) {
+        if (room.review) return "Ripasso"; // una stanza di ripasso nella run
+    } else {
+        if (room.review) return room.kind == 0 ? "Ripassa teoria" : "Ripassa esercizi";
+        return room.kind == 0 ? "Studia argomento" : "Esercitati";
+    }
     if (room.boss) return "Boss";
     return room.kind == 0 ? "Teoria" : room.kind == 1 ? "Esercizi a tempo" : room.kind == 2 ? "Esercizi a vite" : "Stanza";
 }
@@ -97,7 +110,7 @@ const char* room_name(const RunRoom& room) {
 std::string room_what(const RunRoom& room) {
     if (room.interrupted) return "non completata";
     if (room.master) return "voto " + ui::fmt_num(room.grade, 0) + "/30";
-    if (!room.topic.empty()) { // le sessioni: l'argomento
+    if (session_room(room) && !room.topic.empty()) { // le sessioni: l'argomento
         const Topic* tp = app->world.topic(room.topic);
         return tp ? ui::plain_math(tp->title) : room.topic;
     }

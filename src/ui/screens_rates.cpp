@@ -139,7 +139,7 @@ std::string room_label(const nlohmann::json& d) {
     std::string id = d.value("id", std::string());
     bool session = id.rfind("sessione_", 0) == 0;
     if (d.value("kind", std::string()) == kCardTheory) {
-        std::string what = !d.value("review_topic", std::string()).empty() ? "Ripasso" : session ? (d.value("review", false) ? "Ripassa teoria" : "Studia argomento") : "Teoria";
+        std::string what = !d.value("review_topic", std::string()).empty() ? "Ripasso nella run" : session ? (d.value("review", false) ? "Ripassa teoria" : "Studia argomento") : "Teoria";
         return what + ", pagine " + std::to_string(d.value("from_page", 0) + 1) + "-" + std::to_string(d.value("to_page", 0));
     }
     int n = int(d.value("exercises", nlohmann::json::array()).size());

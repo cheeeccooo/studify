@@ -126,6 +126,7 @@ std::vector<RunRecord> load_run_records(const std::string& log_path, const std::
                 room.master = d.value("master", false);
                 room.review = d.value("review", false);
                 room.topic = d.value("topic", std::string());
+                if (!d.value("review_topic", std::string()).empty()) room.review = true, room.topic = d.value("review_topic", std::string());
                 room.grade = d.value("grade", 0.0);
                 room.score = d.value("score", 0.0);
                 room.seconds = room.interrupted ? d.value("seconds", 0.0)

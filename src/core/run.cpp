@@ -272,7 +272,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
     res.card.tokens = res.tokens;
     res.card.megatoken = res.megatoken;
     g.card(res.card);
-    g.log("room_cleared", {{"world", r.world_dir}, {"room", res.card.id}, {"kind", int(room.kind)}, {"boss", room.boss}, {"from_page", room.from_page},
+    g.log("room_cleared", {{"world", r.world_dir}, {"room", res.card.id}, {"kind", int(room.kind)}, {"boss", room.boss}, {"review_topic", room.review_topic}, {"from_page", room.from_page},
                            {"to_page", room.to_page}, {"exercises", room.exercises}, {"correct", res.correct},
                            {"actual_seconds", res.actual_seconds}, {"correction_seconds", res.correction_seconds}, {"correction_study_seconds", res.correction_study},
                            {"hidden_seconds", room.hidden_seconds},
