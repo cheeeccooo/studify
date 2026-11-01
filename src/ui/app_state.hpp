@@ -82,7 +82,8 @@ enum class HistoryTab { Theory, Exercises, Exams };
 // Gli elenchi dello storico: uno per scheda, più gli esami divisi per chi li fa
 enum HistoryList { kListTheory, kListExercises, kListExams, kListExamsBoss, kListExamsPadrone, kListExamsEnigmista, kListExamsDemiurge, kListCount };
 struct HistoryItem {
-    std::string group;     // esercizi: l'argomento o la fonte
+    std::string group;     // per argomento o per fonte: il gruppo
+    std::string group_key; // l'ordine dei gruppi
     std::string title, subtitle;
     std::string status;    // il riquadro a destra della riga ("DA FARE", "4/7", "24/30")
     Color status_color{};
@@ -96,7 +97,7 @@ struct HistoryItem {
 struct HistoryState {
     HistoryTab tab = HistoryTab::Theory;
     int exam_kind = 0;   // esami: 0 boss di fine piano, 1 Padrone, 2 Enigmista, 3 Demiurgo
-    bool by_source = false; // esercizi: per fonte invece che per argomento
+    int order = 0;          // ogni scheda: 0 per data (dal più recente), 1 per argomento, 2 per fonte
     bool only_core = false; // esercizi: solo il set essenziale
     int selected = -1;
     int attempt = 0;     // esercizi: il tentativo che si vede

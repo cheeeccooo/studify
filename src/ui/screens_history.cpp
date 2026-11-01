@@ -1,6 +1,7 @@
-// Lo storico del world, in tre schede: la teoria (stanze e sessioni, con tempi, stime e velocità), gli esercizi (per
-// argomento o per fonte, con i loro tentativi) e gli esami. Ogni stanza si rivede sui fogli e si elimina: va nel cestino
-// di Gestisci run con tutto ciò che ne è conseguito.
+// Lo storico del world, in tre schede: la teoria (stanze e sessioni, con tempi, stime e velocità), gli esercizi (con i
+// loro tentativi) e gli esami (boss, Padrone, Enigmista, Demiurgo). Ognuna si ordina per data o si raggruppa per
+// argomento o per fonte. Ogni stanza si rivede sui fogli e si elimina: va nel cestino di Gestisci run con tutto ciò che
+// ne è conseguito.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -28,6 +29,20 @@ std::string when(double t) {
     char buf[32];
     std::strftime(buf, sizeof buf, "%d/%m/%Y %H:%M", std::localtime(&s));
     return buf;
+}
+
+// La giornata, per l'ordine per data: "sabato 1 novembre 2026", e la chiave per metterle dalla più recente
+std::string day_label(double t) {
+    static const char* days[7] = {"domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"};
+    static const char* months[12] = {"gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"};
+    std::time_t s = std::time_t(t);
+    std::tm tm = *std::localtime(&s);
+    return std::string(days[tm.tm_wday]) + " " + std::to_string(tm.tm_mday) + " " + months[tm.tm_mon] + " " + std::to_string(tm.tm_year + 1900);
+}
+std::string day_key(double t) {
+    std::time_t s = std::time_t(t);
+    std::tm tm = *std::localtime(&s);
+    return "0" + std::to_string(99999999 - ((tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday));
 }
 
 std::string minutes(double seconds) { return std::to_string(std::max(1, int(std::lround(seconds / 60)))) + " min"; }
@@ -121,9 +136,11 @@ std::string source_order(const std::string& label) {
     return "2" + natural(label);
 }
 
-// Gli esercizi del world, raggruppati per argomento o per fonte, con i loro tentativi (dalle stanze e dagli esami dello
-// storico, dal più recente). In ogni gruppo prima il set essenziale, poi gli altri sbiaditi, poi quelli scritti dall'AI
-void load_exercises(std::vector<HistoryItem>& out, bool by_source, bool only_core) {
+// Gli esercizi del world, con i loro tentativi (dalle stanze e dagli esami dello storico, dal più recente): per data
+// dell'ultimo tentativo (i mai fatti in fondo), o raggruppati per argomento o per fonte, e in ogni gruppo prima il set
+// essenziale, poi gli altri sbiaditi, poi quelli scritti dall'AI
+void load_exercises(std::vector<HistoryItem>& out, int order, bool only_core) {
+    bool by_source = order == 2;
     std::map<std::string, std::vector<json>> tries;
     for (const char* kind : {kHistoryRooms, kHistoryExams})
         for (const auto& e : load_history(app->world.dir, kind)) {
@@ -166,6 +183,12 @@ void load_exercises(std::vector<HistoryItem>& out, bool by_source, bool only_cor
         char group[16];
         std::snprintf(group, sizeof group, "%04d", tp ? topic_index[topic] : 9999);
         std::string key = (by_source ? source_order(source) : std::string(group)) + "|" + std::to_string(it.section) + "|" + source_order(source) + "|" + source_order(it.title);
+        if (order == 0) { // per data: per giornata dell'ultimo tentativo, dal più recente; i mai fatti in fondo per argomento
+            char t[32];
+            std::snprintf(t, sizeof t, "%020.3f", 1e12 - it.t);
+            it.group = list.empty() ? "Mai fatti" : day_label(it.t);
+            key = (list.empty() ? "1" : day_key(it.t)) + "|" + std::string(t) + "|" + key;
+        }
         keyed.emplace_back(key, std::move(it));
     }
     std::stable_sort(keyed.begin(), keyed.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -194,11 +217,82 @@ void load_theory(std::vector<HistoryItem>& out) {
     }
 }
 
+// La fonte di una pagina: il nome del file nella libreria
+std::string page_source(const std::string& source) {
+    for (const auto& l : app->world.library)
+        if (l.path == source) return library_label(l);
+    return fs::path(source).stem().string();
+}
+
+// Argomento e fonte di una stanza o di un esame: quelli del suo argomento (Padrone, sessioni, ripassi), delle sue pagine
+// o della maggior parte dei suoi esercizi; le prove finali sono su tutto
+void group_room(HistoryItem& it, int order) {
+    const json& d = it.data;
+    std::map<std::string, int> topic_score;
+    std::map<std::string, std::string> topic_name;
+    std::map<std::string, int> sources;
+    std::string topic = !d.value("topic", std::string()).empty() ? d.value("topic", std::string()) : d.value("review_topic", std::string());
+    if (it.pending || d.value("final", false)) {
+        it.group = order == 1 ? "Tutti gli argomenti" : "Prova scritta per l'esame";
+        it.group_key = "~";
+        return;
+    }
+    if (d.value("kind", std::string()) == kCardTheory) {
+        double best = -1;
+        if (topic.empty())
+            for (const auto& [t, share] : d.value("topics", std::map<std::string, double>{}))
+                if (share > best) best = share, topic = t;
+        int from = d.value("from_page", 0);
+        if (from >= 0 && from < int(app->world.pages.size())) {
+            sources[page_source(app->world.pages[size_t(from)].source)]++;
+            if (topic.empty()) topic = app->world.pages[size_t(from)].topic;
+        }
+    } else {
+        for (const auto& x : d.value("exercises", json::array()))
+            if (const Exercise* e = app->world.exercise(x.value("id", std::string()))) {
+                topic_score[exercise_topic(app->world, *e)]++;
+                sources[exercise_source(*e)]++;
+            }
+        if (topic.empty() && !topic_score.empty())
+            topic = std::max_element(topic_score.begin(), topic_score.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
+    }
+    if (order == 1) {
+        const Topic* tp = app->world.topic(topic);
+        it.group = tp ? ui::plain_math(tp->title) : "Senza argomento";
+        int index = 9999;
+        for (size_t i = 0; i < app->world.topics.size(); ++i)
+            if (app->world.topics[i].id == topic) index = int(i);
+        char k[16];
+        std::snprintf(k, sizeof k, "%04d", index);
+        it.group_key = k;
+    } else {
+        std::string source = sources.empty() ? std::string("Senza fonte")
+                                             : std::max_element(sources.begin(), sources.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
+        it.group = source;
+        it.group_key = source_order(source);
+    }
+}
+
+// Per data: per giornata; per argomento o per fonte: i gruppi nel loro ordine. In ogni gruppo dal più recente
+void order_rooms(std::vector<HistoryItem>& items, int order) {
+    for (auto& it : items) {
+        if (order != 0) group_room(it, order);
+        else if (it.pending) it.group = "Da fare", it.group_key = "";
+        else it.group = day_label(it.t), it.group_key = day_key(it.t);
+    }
+    std::stable_sort(items.begin(), items.end(), [](const HistoryItem& a, const HistoryItem& b) {
+        if (a.group_key != b.group_key) return a.group_key < b.group_key;
+        if (a.group != b.group) return a.group < b.group;
+        return a.pending != b.pending ? a.pending : a.t > b.t;
+    });
+}
+
 void load_items() {
     HistoryState& h = hs();
     for (auto& v : h.items) v.clear();
     load_theory(h.items[kListTheory]);
-    load_exercises(h.items[kListExercises], h.by_source, h.only_core);
+    order_rooms(h.items[kListTheory], h.order);
+    load_exercises(h.items[kListExercises], h.order, h.only_core);
     // La prova finale già scritta e non ancora fatta, prima degli esami fatti
     if (auto fb = ai::load_final_boss(app->world.dir)) {
         HistoryItem it;
@@ -221,6 +315,11 @@ void load_items() {
         bool padrone = d.value("master", false);
         h.items[padrone ? kListExamsPadrone : demi ? kListExamsDemiurge : enig ? kListExamsEnigmista : kListExamsBoss].push_back(it);
     }
+    for (int k = kListExamsBoss; k <= kListExamsDemiurge; ++k) order_rooms(h.items[k], h.order);
+    // Per data, la prima giornata di ogni scheda è aperta
+    if (h.order == 0)
+        for (const auto& list : h.items)
+            if (!list.empty() && !list.front().group.empty()) h.open_groups.insert(list.front().group);
     h.dirty = false;
 }
 
@@ -504,8 +603,8 @@ static int list_of(const HistoryState& h) {
     return h.tab == HistoryTab::Theory ? kListTheory : h.tab == HistoryTab::Exercises ? kListExercises : kListExamsBoss + h.exam_kind;
 }
 
-// Le schede in alto: TEORIA, ESERCIZI (per argomento o per fonte, solo il set essenziale) ed ESAMI (BOSS, PADRONE,
-// ENIGMISTA, DEMIURGO)
+// Le schede in alto: TEORIA, ESERCIZI (solo il set essenziale) ed ESAMI (BOSS, PADRONE, ENIGMISTA, DEMIURGO); a destra
+// l'ordine, uguale per tutte: per data, per argomento, per fonte
 static void draw_history_tabs(HistoryState& h) {
     const char* names[3] = {"TEORIA", "ESERCIZI", "ESAMI"};
     const int lists[3] = {kListTheory, kListExercises, kListExams};
@@ -518,20 +617,19 @@ static void draw_history_tabs(HistoryState& h) {
         tx += tw + 10;
     }
     float kx = tx + 20;
+    // In ogni scheda: per data, per argomento o per fonte, a destra
+    const char* orders[3] = {"PER DATA", "PER ARGOMENTO", "PER FONTE"};
+    float ox = app_width() - 40;
+    for (int o = 2; o >= 0; --o) {
+        float ow = ui::measure(orders[o], 15, true).x + 32;
+        ox -= ow;
+        if (btn({ox, 130, ow, 44}, orders[o], true, h.order == o ? col::blue : col::panel_hi, 15) && h.order != o)
+            h.order = o, h.dirty = true, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
+        ox -= 10;
+    }
     if (h.tab == HistoryTab::Exercises) {
-        auto pick = [&](const char* label, bool on, float w) {
-            bool pressed = btn({kx, 130, w, 44}, label, true, on ? col::blue : col::panel_hi, 15);
-            kx += w + 10;
-            return pressed;
-        };
-        bool to_topic = pick("PER ARGOMENTO", !h.by_source, 170), to_source = pick("PER FONTE", h.by_source, 140);
-        kx += 10;
-        bool core = pick("SOLO SET ESSENZIALE", h.only_core, 210);
-        if ((to_topic && h.by_source) || (to_source && !h.by_source) || core) {
-            if (to_topic || to_source) h.by_source = to_source;
-            if (core) h.only_core = !h.only_core;
-            h.dirty = true, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
-        }
+        if (btn({kx, 130, 210, 44}, "SOLO SET ESSENZIALE", true, h.only_core ? col::blue : col::panel_hi, 15))
+            h.only_core = !h.only_core, h.dirty = true, h.selected = -1, h.list_scroll = h.detail_scroll = 0;
     }
     if (h.tab == HistoryTab::Exams) {
         const char* kinds[4] = {"BOSS", "PADRONE", "ENIGMISTA", "DEMIURGO"};
@@ -554,9 +652,10 @@ static void draw_group_header(HistoryState& h, const std::string& group, int n, 
     float cx = hr.x + 18, cy = hr.y + 20;
     if (open) DrawLineEx({cx - 5, cy - 3}, {cx, cy + 3}, 2, col::dim), DrawLineEx({cx, cy + 3}, {cx + 5, cy - 3}, 2, col::dim);
     else DrawLineEx({cx - 2, cy - 6}, {cx + 4, cy}, 2, col::dim), DrawLineEx({cx + 4, cy}, {cx - 2, cy + 6}, 2, col::dim);
-    std::string count = std::to_string(ok) + "/" + std::to_string(n);
+    std::string count = ok < 0 ? std::to_string(n) : std::to_string(ok) + "/" + std::to_string(n);
     float cw = ui::measure(count, 14, true).x;
-    ui::text(ui::ellipsize(group, hr.width - cw - 60, 15, true), hr.x + 34, hr.y + 11, 15, col::text, true);
+    if (ui::has_latex(group)) ui::rich_text(group, hr.x + 34, hr.y + 10, hr.width - cw - 60, 15, col::text, 1); // i titoli con la matematica
+    else ui::text(ui::ellipsize(group, hr.width - cw - 60, 15, true), hr.x + 34, hr.y + 11, 15, col::text, true);
     ui::text(count, hr.x + hr.width - cw - 12, hr.y + 12, 14, ok == n ? col::green : col::dim, true);
     if (hov) {
         ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
@@ -567,9 +666,12 @@ static void draw_group_header(HistoryState& h, const std::string& group, int n, 
 // L'elenco a sinistra: le voci della scheda; gli esercizi raggruppati, con i non essenziali sbiaditi in fondo e sotto
 // quelli scritti dall'AI
 static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& items, bool grouped, Rectangle list) {
-    std::map<std::string, std::pair<int, int>> tally; // per gruppo: quanti e quanti giusti
+    std::map<std::string, std::pair<int, int>> tally; // per gruppo: quanti e quanti giusti (solo per gli esercizi)
+    bool exercises = h.tab == HistoryTab::Exercises;
     if (grouped)
         for (const auto& it : items) tally[it.group].first++, tally[it.group].second += it.status == "GIUSTO";
+    if (!exercises)
+        for (auto& [g, t] : tally) t.second = -1;
 
     ui::panel(list);
     bool over_list = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), list);
@@ -596,7 +698,7 @@ static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& i
             y += 46;
         }
         if (grouped && !h.open_groups.count(it.group)) continue; // gruppo chiuso
-        if (grouped && it.section != section) {
+        if (grouped && exercises && h.order != 0 && it.section != section) {
             section = it.section;
             if (section > 0) {
                 ui::text(section == 1 ? "Fuori dal set essenziale" : "Scritti dall'AI", lx + 6, y + 2, 14, col::dim, true);
@@ -699,7 +801,7 @@ void draw_history(double now) {
     }
     draw_history_tabs(h);
     if (h.dirty) load_items();
-    bool grouped = h.tab == HistoryTab::Exercises;
+    bool grouped = true; // per giornata, per argomento o per fonte
     std::vector<HistoryItem>& items = h.items[list_of(h)];
     if (h.selected >= int(items.size())) h.selected = -1;
     if (h.selected < 0 && !items.empty() && !grouped) h.selected = 0;
@@ -709,7 +811,7 @@ void draw_history(double now) {
     Rectangle det{list.x + list.width + 20, 190, W - list.width - 100, H - 230};
     ui::panel(det, Color{30, 23, 25, 255});
     if (h.selected < 0) {
-        if (grouped) ui::text_wrapped("Apri un gruppo e scegli un esercizio: si vede con i suoi tentativi.", det.x + 24, det.y + 24, det.width - 48, 16, col::dim, 3);
+        if (grouped) ui::text_wrapped(h.tab == HistoryTab::Exercises ? "Apri un gruppo e scegli un esercizio: si vede con i suoi tentativi." : "Apri un gruppo e scegli una voce.", det.x + 24, det.y + 24, det.width - 48, 16, col::dim, 3);
         return;
     }
     draw_history_detail(h, items[size_t(h.selected)], det, now);

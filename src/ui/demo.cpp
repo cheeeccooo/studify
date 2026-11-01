@@ -240,6 +240,8 @@ void apply_demo(const std::string& d, double now) {
             app->history.tab = HistoryTab(std::clamp(tab, 0, 2)); // 0 teoria, 1 esercizi, 2 esami
         }
         if (const char* r = std::getenv("STUDIFY_REVEAL")) app->history.reveal = r; // come un clic su un esercizio in una stanza
+        if (const char* o = std::getenv("STUDIFY_ORDER")) app->history.order = std::clamp(std::atoi(o), 0, 2); // per data, argomento, fonte
+        if (const char* g = std::getenv("STUDIFY_OPEN")) app->history.open_groups.insert(g);                  // un gruppo aperto
         app->detail_dir = app->world.dir;
         app->screen = Screen::History;
     } else if (d.rfind("detail:", 0) == 0) {

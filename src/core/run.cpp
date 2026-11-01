@@ -737,7 +737,7 @@ void topic_material(const Game& g, double& theory, double& exercises) {
 }
 
 // Rifà la mappa da dove si è: tiene i nodi fino a quello appena fatto (o niente, a inizio piano) e mette in fila le
-// stanze del piano. Un boss chiude il piano: dopo, il piano successivo
+// stanze del piano, con una break room ogni 3 stanze (se ne vengono altre). Un boss chiude il piano: dopo, il successivo
 void plan_topic_map(Game& g) {
     Run& r = g.run;
     double theory = 0, exercises = 0;
@@ -751,8 +751,12 @@ void plan_topic_map(Game& g) {
     else here.clear();
     size_t f = size_t(r.floor);
     if (at_boss) r.floors.emplace_back(), f++;
+    // Le stanze già in mappa (fatte o in corso): la break room cade dopo la terza, la sesta...
+    int rooms = 0;
+    for (const auto& fl : r.floors)
+        for (const auto& n : fl) rooms += n.type == NodeType::Enemy || n.type == NodeType::Boss;
     Rng rng(r.seed, kSaltTopicMap + uint64_t(r.rooms_generated));
-    for (NodeType type : plan) {
+    auto add = [&](NodeType type) {
         std::vector<Node>& fl = r.floors[f];
         Node n;
         n.type = type;
@@ -763,6 +767,15 @@ void plan_topic_map(Game& g) {
         if (!fl.empty()) fl.back().next = {int(fl.size())};
         fl.push_back(n);
         if (type == NodeType::Boss) r.floors.emplace_back(), f++;
+    };
+    for (NodeType type : plan) {
+        if (rooms > 0 && rooms % 3 == 0) {
+            const std::vector<Node>& fl = r.floors[f];
+            bool rested = !fl.empty() && fl.back().type == NodeType::Break;
+            if (!rested) add(NodeType::Break);
+        }
+        add(type);
+        rooms++;
     }
     while (r.floors.size() > size_t(r.floor) + 1 && r.floors.back().empty()) r.floors.pop_back();
 }

@@ -2113,9 +2113,10 @@ static void test_topic_run() {
     CHECK(start_topic_run(f.g, 5, f.t, "t1"));
     Run& r = f.g.run;
     CHECK(r.quick && r.run_topic == "t1" && r.topic_reserve.empty());
-    // 20 minuti di teoria e 99 di esercizi: una normale e il boss, poi due normali
-    CHECK(r.floors.size() == 2 && r.floors[0].size() == 2 && r.floors[0][1].type == N::Boss && r.floors[1].size() == 2);
-    CHECK(r.floors[0][0].next == std::vector<int>{1} && r.floors[1][1].type == N::Enemy);
+    // 20 minuti di teoria e 99 di esercizi: una normale e il boss, poi due normali; dopo la terza stanza una break room
+    CHECK(r.floors.size() == 2 && r.floors[0].size() == 2 && r.floors[0][1].type == N::Boss && r.floors[1].size() == 3);
+    CHECK(r.floors[0][0].next == std::vector<int>{1} && r.floors[1][0].type == N::Enemy && r.floors[1][1].type == N::Break);
+    CHECK(r.floors[1][1].next == std::vector<int>{2} && r.floors[1][2].type == N::Enemy);
     bool boss_seen = false;
     int guard = 0, right = 0;
     std::set<std::string> seen;
