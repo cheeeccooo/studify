@@ -151,6 +151,7 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"rooms_cleared", p.rooms_cleared},
                   {"theory_samples", samples_json(p.theory_samples)},
                   {"exercises", p.exercises},
+                  {"solved", p.solved},
                   {"ex_speed", p.ex_speed},
                   {"ex_rooms", p.ex_rooms},
                   {"correction_speed", p.correction_speed},
@@ -199,6 +200,10 @@ WorldProgress load_progress(const std::string& world_dir) {
         if (minutes > 0) p.theory_samples.push_back({std::clamp(weighted / minutes, 0.25, 4.0), minutes, {}, 1.0, "precedenti"});
     }
     p.exercises = j->value("exercises", std::map<std::string, bool>{});
+    if (j->contains("solved")) p.solved = j->value("solved", std::set<std::string>{});
+    else // salvataggio di prima: i giusti di adesso
+        for (const auto& [id, ok] : p.exercises)
+            if (ok) p.solved.insert(id);
     p.ex_speed = j->value("ex_speed", 1.0);
     p.ex_rooms = j->value("ex_rooms", 0);
     p.correction_speed = j->value("correction_speed", 0.5);

@@ -110,8 +110,7 @@ static float draw_topic_bars(const std::string& id, const TopicBars& b, float x,
     for (const auto& e : world.exercises) {
         if (!e.core || e.generated || exercise_topic(world, e) != id) continue;
         exercises++, ex_min += e.est_minutes;
-        auto it = p.exercises.find(e.id);
-        if (it == p.exercises.end() || !it->second) core_left += e.est_minutes;
+        if (!exercise_solved(p, e.id)) core_left += e.est_minutes;
     }
     auto mins = [](double m) { return std::to_string(std::max(1, int(std::lround(m)))) + " min"; };
     std::string rates;
@@ -199,7 +198,7 @@ static float draw_master_buttons(const std::string& id, const TopicBars& b, floa
                         : b.stars() < 2 ? "Si sblocca con la terza stellina: prima il 100% su teoria ed esercizi"
                         : double(std::time(nullptr)) < from ? std::string("Terza stellina: i ripassi contano dal ") + at + ", 24 ore dopo la seconda"
                         : b.pages_reviewed < b.pages_total ? "Terza stellina: ripassa tutta la teoria (" + std::to_string(b.pages_reviewed) + "/" + std::to_string(b.pages_total) + " pagine)"
-                                                           : "Terza stellina: completa un ripasso di esercizi";
+                                                           : "Terza stellina: supera un ripasso di esercizi";
         ui::text(why, x, y, 15, b.diamond ? col::green : col::dim);
         y += 28;
     }

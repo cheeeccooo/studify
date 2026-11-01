@@ -275,16 +275,17 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
         if (!c.review_topic.empty()) review_done(w, p, c.review_topic);
         p.rooms_cleared++;
     } else if (c.kind == kCardExercises || c.kind == kCardLives) {
+        bool all_right = !c.exercises.empty();
         for (const auto& [id, ok] : c.exercises) {
-            auto was = p.exercises.find(id);
-            if (ok && (was == p.exercises.end() || !was->second)) p.done_at[id] = c.t;
+            if (ok && p.solved.insert(id).second) p.done_at[id] = c.t; // la prima volta giusto: la barra sale e non scende più
+            all_right = all_right && ok;
             if (const Exercise* e = w.exercise(id))
                 for (const auto& t : record_exercise(w, p, *e, ok, c.t)) flagged.push_back(t);
             else p.exercises[id] = ok;
         }
         if (c.master && c.won && !p.mastered.count(c.topic)) p.mastered[c.topic] = false; // Padrone: lo switch parte spento
         if (c.master && c.won && c.challenge) p.diamonds.insert(c.topic);
-        if (c.review && !c.master && !c.exercises.empty() && !c.topic.empty()) p.exercise_reviews[c.topic].push_back(c.t); // completato, giusto o no
+        if (c.review && !c.master && all_right && !c.topic.empty()) p.exercise_reviews[c.topic].push_back(c.t); // superato
         // Si tengono le velocità di prima e le misure: dal riepilogo si può cambiare quanto conta la stanza
         LastRate& lr = p.last_rate;
         lr = LastRate{};
@@ -334,8 +335,12 @@ void replay_progress(const World& w, WorldProgress& p, std::vector<RoomCard> car
     for (const auto& [k, read] : fresh.manual_pages)
         if (read) fresh.pages_read.insert(k);
         else fresh.pages_read.erase(k);
-    for (const auto& [id, ok] : fresh.manual_exercises) fresh.exercises[id] = ok;
-    for (const auto& id : fresh.manual_untried) fresh.exercises.erase(id), fresh.ex_stats.erase(id);
+    for (const auto& [id, ok] : fresh.manual_exercises) {
+        fresh.exercises[id] = ok;
+        if (ok) fresh.solved.insert(id);
+        else fresh.solved.erase(id); // a mano sì: si toglie anche dalle barre
+    }
+    for (const auto& id : fresh.manual_untried) fresh.exercises.erase(id), fresh.ex_stats.erase(id), fresh.solved.erase(id);
     if (fresh.manual_demiurge >= 0) fresh.demiurge_defeated = fresh.manual_demiurge == 1;
     // Padrone dalle schede o a mano; lo switch delle run è quello scelto
     for (const auto& [t, on] : fresh.manual_mastered)
@@ -390,9 +395,8 @@ std::map<std::string, TopicBars> all_topic_bars(const World& w, const WorldProgr
         if (!e.core || e.generated) continue;
         auto type = topic_of_type.find(e.type);
         TopicBars& b = out[type != topic_of_type.end() ? type->second : exercise_topic(w, e)];
-        auto it = p.exercises.find(e.id);
         b.core_total++;
-        b.core_done += it != p.exercises.end() && it->second;
+        b.core_done += exercise_solved(p, e.id);
         std::string topic = type != topic_of_type.end() ? type->second : exercise_topic(w, e);
         full_at[topic] = std::max(full_at[topic], done_at(e.id));
     }
@@ -511,8 +515,7 @@ Platinum platinum(const World& w, const WorldProgress& p) {
     }
     for (const auto& e : w.exercises) {
         if (e.generated) continue;
-        auto it = p.exercises.find(e.id);
-        bool ok = it != p.exercises.end() && it->second;
+        bool ok = exercise_solved(p, e.id);
         if (e.kind == "quesito_esame") pl.exams_total++, pl.exams_done += ok;
         else pl.exercises_total++, pl.exercises_done += ok;
         if (e.core && !(!p.mastered.empty() && topic_out_of_runs(p, exercise_topic(w, e)))) pl.core_total++, pl.core_done += ok;
@@ -524,8 +527,7 @@ Platinum platinum(const World& w, const WorldProgress& p) {
         for (const auto& e : w.exercises) {
             if (std::find(e.capabilities.begin(), e.capabilities.end(), c.id) == e.capabilities.end()) continue;
             has_exercises = true;
-            auto it = p.exercises.find(e.id);
-            if (it != p.exercises.end() && it->second) trained = true;
+            if (exercise_solved(p, e.id)) trained = true;
         }
         if (!has_exercises) trained = pl.pages_done == pl.pages_total;
         pl.caps_total++;

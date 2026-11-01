@@ -113,10 +113,7 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
         if (!page_read(w, p, i) && !topic_out_of_runs(p, w.pages[size_t(i)].topic)) eta.theory += adjusted_minutes(w, p, i, i + 1);
     // Esercizi: la velocità misurata, e i tentativi che servono in media a farne uno giusto, dalla padronanza delle sue
     // capacità (solo quelle già provate; senza dati, un tentativo)
-    auto solved = [&](const Exercise& e) {
-        auto it = p.exercises.find(e.id);
-        return it != p.exercises.end() && it->second;
-    };
+    auto solved = [&](const Exercise& e) { return exercise_solved(p, e.id); };
     double tried = 0, sum = 0;
     for (const auto& [id, m] : p.mastery)
         if (m.attempts > 0) tried++, sum += m.score;

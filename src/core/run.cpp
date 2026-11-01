@@ -691,8 +691,7 @@ bool topic_has_material(const World& w, const WorldProgress& p, const std::strin
     if (next_topic_page(w, p, topic) < int(w.pages.size())) return true;
     for (const auto& e : w.exercises) {
         if (!e.core || e.generated || exercise_topic(w, e) != topic) continue;
-        auto it = p.exercises.find(e.id);
-        if (it == p.exercises.end() || !it->second) return true;
+        if (!exercise_solved(p, e.id)) return true;
     }
     return false;
 }
@@ -767,7 +766,7 @@ std::string next_session_exercise(const World& w, const WorldProgress& p, const 
         if (review ? e.core : !e.core || e.generated) continue;
         auto it = p.exercises.find(e.id);
         bool right = it != p.exercises.end() && it->second;
-        if (!review && right) continue;
+        if (!review && exercise_solved(p, e.id)) continue; // il set essenziale: solo quelli mai fatti giusti
         double key = (right ? -1000 : 0) + (e.generated ? -100 : 0) + exercise_priority(w, p, e, now);
         if (!best || key > best_key) best = &e, best_key = key;
     }
@@ -994,8 +993,7 @@ std::vector<int> topic_pool(const Game& g, bool with_reserve) {
     for (int i = 0; i < int(g.world->exercises.size()); ++i) {
         const Exercise& e = g.world->exercises[size_t(i)];
         if (!e.core || e.generated || exercise_topic(*g.world, e) != r.run_topic) continue;
-        auto it = g.progress->exercises.find(e.id);
-        if ((it != g.progress->exercises.end() && it->second) || has(r.topic_used, e.id)) continue;
+        if (exercise_solved(*g.progress, e.id) || has(r.topic_used, e.id)) continue;
         if (!with_reserve && has(r.topic_reserve, e.id)) continue;
         out.push_back(i);
     }

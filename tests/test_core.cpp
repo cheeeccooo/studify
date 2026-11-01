@@ -1198,7 +1198,7 @@ static void test_platinum_and_dead_god() {
     extra.generated = true;
     f.world.exercises.push_back(extra);
     for (const auto& e : f.world.exercises)
-        if (!e.generated) f.progress.exercises[e.id] = true;
+        if (!e.generated) f.progress.exercises[e.id] = true, f.progress.solved.insert(e.id);
     pl = platinum(f.world, f.progress);
     CHECK(pl.dead_god); // i diamanti vengono dalle barre: non servono altre valutazioni
     CHECK(near(pl.total(), 1));
@@ -1641,6 +1641,7 @@ static void test_progress_roundtrip() {
     p.base.ex_rooms = 4;
     p.theory_samples.push_back({1.5, 30, {{"t1", 1.0}}, 0.15, "7_3"});
     p.page_reviews["a.pdf#3"] = 2;
+    p.solved.insert("e1");
     p.page_reviewed_at["a.pdf#3"] = 77;
     p.done_at["e1"] = 55;
     p.exercise_reviews["t1"] = {100, 200};
@@ -1653,7 +1654,7 @@ static void test_progress_roundtrip() {
     CHECK(q.manual_untried.count("e9") && q.manual_demiurge == 1 && q.base.ex_rooms == 4);
     CHECK(q.theory_samples.size() == 1 && near(q.theory_samples[0].ratio, 1.5) && near(q.theory_samples[0].topics["t1"], 1));
     CHECK(near(q.theory_samples[0].weight, 0.15) && q.theory_samples[0].room == "7_3");
-    CHECK(q.page_reviews["a.pdf#3"] == 2 && near(q.page_reviewed_at["a.pdf#3"], 77) && near(q.done_at["e1"], 55) && q.exercise_reviews["t1"].size() == 2 && q.diamonds.count("t1"));
+    CHECK(q.solved.count("e1") && q.page_reviews["a.pdf#3"] == 2 && near(q.page_reviewed_at["a.pdf#3"], 77) && near(q.done_at["e1"], 55) && q.exercise_reviews["t1"].size() == 2 && q.diamonds.count("t1"));
     Profile pr;
     pr.stars_sold = 6, pr.diamonds_sold = 3;
     save_profile(dir + "/profile.json", pr);
@@ -1937,7 +1938,7 @@ static void test_topic_bars() {
     read_until(w, p, 2);
     t1 = topic_bars(w, p, "t1");
     CHECK(near(t1.theory(), 1) && near(t1.exercises(), 0) && near(t1.all(), 2.0 / 3) && t1.badge() == 1);
-    p.exercises["a"] = true;
+    p.exercises["a"] = true, p.solved.insert("a");
     CHECK(topic_bars(w, p, "t1").badge() == 2); // tutto al 100%: due stelline; il diamante solo dal Padrone
     p.pages_read.clear();
     CHECK(topic_bars(w, p, "t1").badge() == 1); // solo esercizi: una stellina
@@ -1947,14 +1948,16 @@ static void test_topic_bars() {
     Platinum pl = platinum(w, p);
     CHECK(pl.diamonds == 0 && pl.plat_pages_total == 4 && pl.core_total == 2);
     read_until(w, p, 4);
-    p.exercises["c"] = true;
+    p.exercises["c"] = true, p.solved.insert("c");
     pl = platinum(w, p);
     CHECK(pl.diamonds == 0 && near(pl.platinum_progress(), 6.0 / 7) && !pl.dead_god);
     p.demiurge_defeated = true;
     pl = platinum(w, p);
     CHECK(near(pl.platinum_progress(), 1) && !pl.dead_god); // il Dead God vuole anche i non essenziali
-    p.exercises["b"] = true;
+    p.exercises["b"] = true, p.solved.insert("b");
     CHECK(platinum(w, p).dead_god);
+    p.exercises["b"] = false; // sbagliato dopo: le barre non scendono
+    CHECK(platinum(w, p).dead_god && near(topic_bars(w, p, "t1").all(), 1));
 
     // Padrone con lo switch spento: esce dal platino, non dal Dead God; vale come studiato per i prerequisiti
     WorldProgress q;
@@ -2358,11 +2361,11 @@ static void test_study_sessions() {
 
     // Il set finito: si ripassa con i non essenziali, e le barre non cambiano
     std::string other = next == "e0" ? "e1" : "e0";
-    f.progress.exercises[other] = true;
+    f.progress.exercises[other] = true, f.progress.solved.insert(other);
     CHECK(next_session_exercise(f.world, f.progress, "t1", false, f.t).empty());
     std::string review = next_session_exercise(f.world, f.progress, "t1", true, f.t);
     CHECK(!review.empty() && !f.world.exercise(review)->core);
-    f.progress.exercises.erase(other);
+    f.progress.exercises.erase(other), f.progress.solved.erase(other);
 
     // Ripassa teoria: tutte le pagine, non conta per la velocità di lettura
     for (int i = 0; i < 5; ++i) f.progress.pages_read.insert(page_key(f.world.pages[size_t(i)]));
@@ -2411,8 +2414,8 @@ static void test_study_sessions() {
 }
 
 // Ciò che si elimina sparisce: righe del log, cartelle vuote, conversazioni di Claude Code; e le run si rileggono dal log
-// Le stelline: una per barra piena, la terza, passate 24 ore dalla seconda, con un ripasso di teoria e uno di esercizi
-// completati; il
+// Le stelline: una per barra piena (le barre non scendono), la terza, passate 24 ore dalla seconda, con un ripasso di
+// teoria completato e uno di esercizi superato; il
 // Padrone da Sfida il Padrone vale il diamante, da Completa ora la corona
 static void test_stars() {
     World w;
@@ -2445,13 +2448,11 @@ static void test_stars() {
     apply(exrev);
     CHECK(topic_bars(w, p, "t1").badge() == 2);
     exrev.t = 200 + kStarReviewDelay + 1;
-    exrev.exercises = {{"x", false}}; // sbagliato: la barra scende, e le 24 ore ripartono da quando torna piena
+    exrev.exercises = {{"x", false}}; // sbagliato: non è superato, ma la barra non scende
     apply(exrev);
-    CHECK(topic_bars(w, p, "t1").badge() == 1);
-    exrev.t += 10, exrev.exercises = {{"x", true}};
-    apply(exrev);
-    CHECK(topic_bars(w, p, "t1").badge() == 2);
-    exrev.t += kStarReviewDelay, exrev.exercises = {{"y", false}}; // completato: vale anche sbagliato (y non è essenziale)
+    b = topic_bars(w, p, "t1");
+    CHECK(b.badge() == 2 && b.full() && !b.exercise_review);
+    exrev.t += 10, exrev.exercises = {{"y", true}}; // superato
     apply(exrev);
     b = topic_bars(w, p, "t1");
     CHECK(b.exercise_review && b.pages_reviewed == 0 && b.stars() == 2); // manca la teoria ripassata dopo le 24 ore
@@ -2756,7 +2757,7 @@ static void test_core_set_platinum() {
     CHECK(pl.demiurge_unlocked); // oltre l'80% del platino: la sfida al Demiurgo si sblocca
     f.world.quick = true;        // nella partita rapida l'Enigmista vuole anche il set essenziale
     CHECK(!platinum(f.world, f.progress).demiurge_unlocked);
-    for (int i = 0; i < 6; ++i) f.progress.exercises[f.world.exercises[size_t(i)].id] = true;
+    for (int i = 0; i < 6; ++i) f.progress.exercises[f.world.exercises[size_t(i)].id] = true, f.progress.solved.insert(f.world.exercises[size_t(i)].id);
     pl = platinum(f.world, f.progress);
     CHECK(pl.demiurge_unlocked); // teoria e set essenziale: l'Enigmista si sblocca
     f.world.quick = false;

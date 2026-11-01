@@ -172,14 +172,22 @@ bool open_world(const std::string& dir) {
     return app->has_world;
 }
 
-// I salvataggi con il segnalibro diventano schede, una volta sola, prima di leggerli
+// I salvataggi con il segnalibro diventano schede, una volta sola, prima di leggerli; quelli senza "solved" si rifanno
 static void migrate_all_worlds() {
     for (const char* sub : {"worlds", "quick"}) {
         std::error_code ec;
         for (const auto& e : fs::directory_iterator(fs::path(app->root) / sub, ec)) {
             if (!fs::exists(e.path() / "world.json") || !fs::exists(e.path() / "progress.json")) continue;
             try {
-                migrate_progress(load_world(e.path().string()), app->log_path);
+                World w = load_world(e.path().string());
+                migrate_progress(w, app->log_path);
+                // Prima che le barre non scendessero più: gli esercizi fatti giusti almeno una volta si rifanno dalle schede
+                std::ifstream in(e.path() / "progress.json");
+                if (!nlohmann::json::parse(in, nullptr, false).contains("solved")) {
+                    WorldProgress p = load_progress(w.dir);
+                    replay_from_disk(w, p);
+                    save_progress(w.dir, p);
+                }
             } catch (const std::exception&) {
             }
         }
