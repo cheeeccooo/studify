@@ -275,18 +275,16 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
         if (!c.review_topic.empty()) review_done(w, p, c.review_topic);
         p.rooms_cleared++;
     } else if (c.kind == kCardExercises || c.kind == kCardLives) {
-        bool all_right = !c.exercises.empty();
         for (const auto& [id, ok] : c.exercises) {
             auto was = p.exercises.find(id);
             if (ok && (was == p.exercises.end() || !was->second)) p.done_at[id] = c.t;
-            all_right = all_right && ok;
             if (const Exercise* e = w.exercise(id))
                 for (const auto& t : record_exercise(w, p, *e, ok, c.t)) flagged.push_back(t);
             else p.exercises[id] = ok;
         }
         if (c.master && c.won && !p.mastered.count(c.topic)) p.mastered[c.topic] = false; // Padrone: lo switch parte spento
         if (c.master && c.won && c.challenge) p.diamonds.insert(c.topic);
-        if (c.review && !c.master && all_right && !c.topic.empty()) p.exercise_reviews[c.topic].push_back(c.t);
+        if (c.review && !c.master && !c.exercises.empty() && !c.topic.empty()) p.exercise_reviews[c.topic].push_back(c.t); // completato, giusto o no
         // Si tengono le velocità di prima e le misure: dal riepilogo si può cambiare quanto conta la stanza
         LastRate& lr = p.last_rate;
         lr = LastRate{};

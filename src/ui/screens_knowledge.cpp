@@ -199,7 +199,7 @@ static float draw_master_buttons(const std::string& id, const TopicBars& b, floa
                         : b.stars() < 2 ? "Si sblocca con la terza stellina: prima il 100% su teoria ed esercizi"
                         : double(std::time(nullptr)) < from ? std::string("Terza stellina: i ripassi contano dal ") + at + ", 24 ore dopo la seconda"
                         : b.pages_reviewed < b.pages_total ? "Terza stellina: ripassa tutta la teoria (" + std::to_string(b.pages_reviewed) + "/" + std::to_string(b.pages_total) + " pagine)"
-                                                           : "Terza stellina: supera un ripasso di esercizi";
+                                                           : "Terza stellina: completa un ripasso di esercizi";
         ui::text(why, x, y, 15, b.diamond ? col::green : col::dim);
         y += 28;
     }

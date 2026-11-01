@@ -192,12 +192,12 @@ struct WorldProgress {
     double auto_gaps_at = 0;                     // ultima volta che il Demiurgo ha scritto esercizi da solo
     ProgressBase base;
     // Stelline e diamanti (dalle schede): quante volte ogni pagina è stata ripassata in Ripassa teoria, quando pagine ed
-    // esercizi sono diventati fatti (letti o giusti), quando si è superato un ripasso di esercizi, i Test del Padrone
+    // esercizi sono diventati fatti (letti o giusti), quando si è completato un ripasso di esercizi, i Test del Padrone
     // superati da Sfida il Padrone
     std::map<std::string, int> page_reviews;                    // "file#pagina" -> volte
     std::map<std::string, double> page_reviewed_at;             // "file#pagina" -> ultimo ripasso
     std::map<std::string, double> done_at;                      // "file#pagina" o esercizio -> da quando
-    std::map<std::string, std::vector<double>> exercise_reviews; // argomento -> ripassi di esercizi superati
+    std::map<std::string, std::vector<double>> exercise_reviews; // argomento -> ripassi di esercizi completati
     std::set<std::string> diamonds;
     // Ritocchi a mano (Debug > Progressi): valgono sopra le schede, finché una stanza non rifà quella pagina o quell'esercizio
     std::map<std::string, bool> manual_pages;
@@ -307,11 +307,11 @@ struct TopicBars {
     bool full() const { return pages_total + core_total > 0 && pages_read + core_done == pages_total + core_total; }
     double second_star_at = 0;  // da quando Tutto è al 100% (0: non lo è, o non si sa da quando)
     int pages_reviewed = 0;     // pagine ripassate in Ripassa teoria almeno 24 ore dopo la seconda stellina
-    bool exercise_review = false; // un ripasso di esercizi superato almeno 24 ore dopo la seconda stellina
+    bool exercise_review = false; // un ripasso di esercizi completato almeno 24 ore dopo la seconda stellina
     bool diamond = false;       // il Test del Padrone superato da Sfida il Padrone
     bool crown = false;         // Padrone senza diamante: da Completa ora, o a mano
     // Una stellina per barra al 100% (un argomento senza esercizi o senza pagine ne ha due quando l'altra è piena), la
-    // terza con tutta la teoria ripassata e un ripasso di esercizi superato, entrambi almeno 24 ore dopo la seconda
+    // terza, passate 24 ore dalla seconda, con un ripasso di teoria (tutte le pagine RIPASSATA) e uno di esercizi completati
     int stars() const;
     int badge() const { return diamond ? int(kBadgeDiamond) : stars(); }
 };

@@ -2411,8 +2411,8 @@ static void test_study_sessions() {
 }
 
 // Ciò che si elimina sparisce: righe del log, cartelle vuote, conversazioni di Claude Code; e le run si rileggono dal log
-// Le stelline: una per barra piena, la terza con la teoria ripassata e un ripasso di esercizi, entrambi almeno 24 ore
-// dopo la seconda; il
+// Le stelline: una per barra piena, la terza, passate 24 ore dalla seconda, con un ripasso di teoria e uno di esercizi
+// completati; il
 // Padrone da Sfida il Padrone vale il diamante, da Completa ora la corona
 static void test_stars() {
     World w;
@@ -2421,7 +2421,9 @@ static void test_stars() {
     for (int i = 1; i <= 2; ++i) w.pages.push_back({"libro.pdf", i, "t1", 3, 5.0, {}, ""});
     Exercise x;
     x.id = "x", x.type = "a", x.core = true, x.est_minutes = 10;
-    w.exercises = {x};
+    Exercise y = x;
+    y.id = "y", y.core = false;
+    w.exercises = {x, y};
     WorldProgress p;
     std::vector<RoomCard> cards;
     auto apply = [&](RoomCard c) { cards.push_back(c), apply_room_card(w, p, c); };
@@ -2449,7 +2451,7 @@ static void test_stars() {
     exrev.t += 10, exrev.exercises = {{"x", true}};
     apply(exrev);
     CHECK(topic_bars(w, p, "t1").badge() == 2);
-    exrev.t += kStarReviewDelay;
+    exrev.t += kStarReviewDelay, exrev.exercises = {{"y", false}}; // completato: vale anche sbagliato (y non è essenziale)
     apply(exrev);
     b = topic_bars(w, p, "t1");
     CHECK(b.exercise_review && b.pages_reviewed == 0 && b.stars() == 2); // manca la teoria ripassata dopo le 24 ore
