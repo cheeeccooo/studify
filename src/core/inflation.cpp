@@ -95,7 +95,7 @@ Pressure world_pressure(const World& w, const WorldProgress& p, double actual_pe
     Pressure pr;
     pr.world = w.name;
     pr.days_left = days_until_date(w.exam.date, now);
-    // Quello che manca è lo stesso conto del tempo al platino: velocità misurate, tentativi attesi, autocorrezione
+    // Quello che manca è lo stesso conto di quanto manca al platino: velocità misurate, tentativi attesi, autocorrezione
     pr.remaining_minutes = platinum_eta(w, p, StudyRate{}).minutes;
     pr.actual_per_day = actual_per_day;
     if (pr.days_left < 0) return pr; // senza data d'esame la pressione è neutra

@@ -156,8 +156,8 @@ struct LastRate {
     double corr_before = 0.5, corr_ratio = 1, corr_alpha = 0;
 };
 
-// L'icona di un argomento, dalle sue barre: stella (teoria o esercizi al 100%) o diamante (tutto al 100%)
-enum TopicBadge { kBadgeNone = 0, kBadgeStar = 1, kBadgeDiamond = 2 };
+// L'icona di un argomento: da 1 a 3 stelline (TopicBars::stars), o il diamante
+enum TopicBadge { kBadgeNone = 0, kBadgeDiamond = 4 };
 constexpr double kEvalPass = 0.6;
 
 // Il punto di partenza del ricalcolo: ciò che viene da prima delle schede (salvataggi vecchi senza registro completo)
@@ -191,6 +191,13 @@ struct WorldProgress {
     std::map<std::string, ExStat> ex_stats;      // esercizio -> storico
     double auto_gaps_at = 0;                     // ultima volta che il Demiurgo ha scritto esercizi da solo
     ProgressBase base;
+    // Stelline e diamanti (dalle schede): quante volte ogni pagina è stata ripassata in Ripassa teoria, quando pagine ed
+    // esercizi sono diventati fatti (letti o giusti), quando si è superato un ripasso di esercizi, i Test del Padrone
+    // superati da Sfida il Padrone
+    std::map<std::string, int> page_reviews;                    // "file#pagina" -> volte
+    std::map<std::string, double> done_at;                      // "file#pagina" o esercizio -> da quando
+    std::map<std::string, std::vector<double>> exercise_reviews; // argomento -> ripassi di esercizi superati
+    std::set<std::string> diamonds;
     // Ritocchi a mano (Debug > Progressi): valgono sopra le schede, finché una stanza non rifà quella pagina o quell'esercizio
     std::map<std::string, bool> manual_pages;
     std::map<std::string, bool> manual_exercises; // l'esito; mai provato: manual_untried
@@ -230,7 +237,10 @@ struct RoomCard {
     bool won = false;
     // Test del Padrone: won è averlo superato
     bool master = false;
+    bool challenge = false; // da Sfida il Padrone, con tre stelline: superato vale il diamante (da Completa ora la corona)
     double grade = 0;
+    // Sessioni: un ripasso (Ripassa teoria o Ripassa esercizi), sull'argomento topic
+    bool review = false;
     // Valutazione (non si fanno più: restano quelle fatte, per le pagine che hanno dato) e Test del Padrone
     std::string topic;
     double fraction = 0;
@@ -282,7 +292,7 @@ struct TopicProgress {
     std::string title;
     int done = 0;
     int total = 0;
-    int badge = kBadgeNone; // stella o diamante, dalle barre
+    int badge = kBadgeNone; // stelline o diamante
     bool review = false;  // da ripassare
     double mastery = -1;  // media delle sue capacità provate (-1: nessuna)
 };
@@ -293,8 +303,18 @@ struct TopicBars {
     float theory() const { return pages_total ? float(pages_read) / float(pages_total) : 0; }
     float exercises() const { return core_total ? float(core_done) / float(core_total) : 0; }
     float all() const { return pages_total + core_total ? float(pages_read + core_done) / float(pages_total + core_total) : 0; }
-    int badge() const;
+    bool full() const { return pages_total + core_total > 0 && pages_read + core_done == pages_total + core_total; }
+    int pages_reviewed = 0;     // pagine ripassate almeno una volta in Ripassa teoria
+    bool exercise_review = false; // un ripasso di esercizi superato almeno 24 ore dopo il 100%
+    bool diamond = false;       // il Test del Padrone superato da Sfida il Padrone
+    bool crown = false;         // Padrone senza diamante: da Completa ora, o a mano
+    // Una stellina per barra al 100% (un argomento senza esercizi o senza pagine ne ha due quando l'altra è piena), la
+    // terza con tutta la teoria ripassata e un ripasso di esercizi superato almeno 24 ore dopo il 100%
+    int stars() const;
+    int badge() const { return diamond ? int(kBadgeDiamond) : stars(); }
 };
+// Dopo quanto dal 100% un ripasso di esercizi vale la terza stellina
+constexpr double kStarReviewDelay = 24 * 3600;
 TopicBars topic_bars(const World& w, const WorldProgress& p, const std::string& topic);
 // Le barre di tutti gli argomenti in una volta, per chi le disegna a ogni frame
 std::map<std::string, TopicBars> all_topic_bars(const World& w, const WorldProgress& p);

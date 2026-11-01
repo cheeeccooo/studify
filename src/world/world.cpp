@@ -268,16 +268,25 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
     std::vector<std::string> flagged;
     if (c.kind == kCardTheory) {
         add_theory_sample(p, c.est_raw, c.topics, c.seconds / 60.0, c.weight, c.id);
-        for (const auto& k : c.pages) p.pages_read.insert(k);
+        for (const auto& k : c.pages) {
+            if (p.pages_read.insert(k).second) p.done_at[k] = c.t;
+            if (c.review) p.page_reviews[k]++;
+        }
         if (!c.review_topic.empty()) review_done(w, p, c.review_topic);
         p.rooms_cleared++;
     } else if (c.kind == kCardExercises || c.kind == kCardLives) {
+        bool all_right = !c.exercises.empty();
         for (const auto& [id, ok] : c.exercises) {
+            auto was = p.exercises.find(id);
+            if (ok && (was == p.exercises.end() || !was->second)) p.done_at[id] = c.t;
+            all_right = all_right && ok;
             if (const Exercise* e = w.exercise(id))
                 for (const auto& t : record_exercise(w, p, *e, ok, c.t)) flagged.push_back(t);
             else p.exercises[id] = ok;
         }
         if (c.master && c.won && !p.mastered.count(c.topic)) p.mastered[c.topic] = false; // Padrone: lo switch parte spento
+        if (c.master && c.won && c.challenge) p.diamonds.insert(c.topic);
+        if (c.review && !c.master && all_right && !c.topic.empty()) p.exercise_reviews[c.topic].push_back(c.t);
         // Si tengono le velocità di prima e le misure: dal riepilogo si può cambiare quanto conta la stanza
         LastRate& lr = p.last_rate;
         lr = LastRate{};
@@ -332,7 +341,7 @@ void replay_progress(const World& w, WorldProgress& p, std::vector<RoomCard> car
     if (fresh.manual_demiurge >= 0) fresh.demiurge_defeated = fresh.manual_demiurge == 1;
     // Padrone dalle schede o a mano; lo switch delle run è quello scelto
     for (const auto& [t, on] : fresh.manual_mastered)
-        if (!on) fresh.mastered.erase(t);
+        if (!on) fresh.mastered.erase(t), fresh.diamonds.erase(t);
         else if (!fresh.mastered.count(t)) fresh.mastered[t] = false;
     for (auto& [t, in_runs] : fresh.mastered)
         if (auto old = p.mastered.find(t); old != p.mastered.end()) in_runs = old->second;
@@ -346,10 +355,11 @@ void clear_manual(WorldProgress& p, const RoomCard& c) {
     if (c.master && c.won) p.manual_mastered.erase(c.topic);
 }
 
-int TopicBars::badge() const {
-    if (pages_total + core_total > 0 && pages_read + core_done == pages_total + core_total) return kBadgeDiamond;
-    if ((pages_total && pages_read == pages_total) || (core_total && core_done == core_total)) return kBadgeStar;
-    return kBadgeNone;
+int TopicBars::stars() const {
+    bool theory_full = pages_total && pages_read == pages_total, exercises_full = core_total && core_done == core_total;
+    if (!theory_full && !exercises_full) return 0;
+    if (!full()) return 1;
+    return pages_reviewed == pages_total && (exercise_review || core_total == 0) ? 3 : 2;
 }
 
 std::string exercise_topic(const World& w, const Exercise& e) {
@@ -364,10 +374,19 @@ std::string exercise_topic(const World& w, const Exercise& e) {
 
 std::map<std::string, TopicBars> all_topic_bars(const World& w, const WorldProgress& p) {
     std::map<std::string, TopicBars> out;
+    std::map<std::string, double> full_at; // quando l'ultima pagina o l'ultimo esercizio essenziale è diventato fatto
+    auto done_at = [&](const std::string& key) {
+        auto it = p.done_at.find(key);
+        return it == p.done_at.end() ? 0.0 : it->second;
+    };
     for (int i = 0; i < int(w.pages.size()); ++i) {
-        TopicBars& b = out[w.pages[size_t(i)].topic];
+        const Page& pg = w.pages[size_t(i)];
+        TopicBars& b = out[pg.topic];
         b.pages_total++;
         b.pages_read += page_read(w, p, i);
+        auto r = p.page_reviews.find(page_key(pg));
+        b.pages_reviewed += r != p.page_reviews.end() && r->second > 0;
+        full_at[pg.topic] = std::max(full_at[pg.topic], done_at(page_key(pg)));
     }
     std::map<std::string, std::string> topic_of_type;
     for (const auto& t : w.types) topic_of_type[t.id] = t.topic;
@@ -378,6 +397,14 @@ std::map<std::string, TopicBars> all_topic_bars(const World& w, const WorldProgr
         auto it = p.exercises.find(e.id);
         b.core_total++;
         b.core_done += it != p.exercises.end() && it->second;
+        std::string topic = type != topic_of_type.end() ? type->second : exercise_topic(w, e);
+        full_at[topic] = std::max(full_at[topic], done_at(e.id));
+    }
+    for (auto& [topic, b] : out) {
+        if (auto r = p.exercise_reviews.find(topic); b.full() && r != p.exercise_reviews.end())
+            for (double t : r->second) b.exercise_review = b.exercise_review || t >= full_at[topic] + kStarReviewDelay;
+        b.diamond = p.diamonds.count(topic) > 0;
+        b.crown = p.mastered.count(topic) && !b.diamond;
     }
     return out;
 }
@@ -509,7 +536,7 @@ Platinum platinum(const World& w, const WorldProgress& p) {
     else
         pl.demiurge_unlocked = pl.platinum_progress() >= kDemiurgeUnlock - 1e-9;
     auto bars = all_topic_bars(w, p);
-    for (const auto& t : w.topics) pl.topics_total++, pl.diamonds += bars[t.id].badge() == kBadgeDiamond;
+    for (const auto& t : w.topics) pl.topics_total++, pl.diamonds += bars[t.id].diamond;
     pl.platinum = p.demiurge_defeated;
     pl.dead_god = pl.platinum && pl.exercises_done == pl.exercises_total && pl.exams_done == pl.exams_total &&
                   pl.pages_done == pl.pages_total;

@@ -16,9 +16,8 @@ struct MasterTest {
     std::vector<std::string> exercises;
     std::vector<int> points; // 30 in tutto, in proporzione ai minuti
     double minutes = 0;
+    std::vector<std::string> examples; // da mostrare con la soluzione prima del test, uno per tipo
 };
-
-inline constexpr double kMasterMinMinutes = 30, kMasterMaxMinutes = 45;
 
 std::optional<std::string> load_master_summary(const std::string& world_dir, const std::string& topic);
 std::optional<MasterTest> load_master_test(const std::string& world_dir, const std::string& topic);
@@ -26,11 +25,15 @@ void discard_master_test(const std::string& world_dir, const std::string& topic)
 int master_step(const std::string& world_dir, const std::string& topic);
 void set_master_step(const std::string& world_dir, const std::string& topic, int step);
 
-// Gli esercizi da mostrare con la soluzione: uno per tipo. Di preferenza non essenziali, così quelli essenziali restano per
-// il test; senza tipi, uno per capacità
-std::vector<std::string> master_examples(const World& w, const WorldProgress& p, const std::string& topic);
-// Il test dagli esercizi scelti: solo quelli che esistono, non oltre il tempo massimo, e se non basta si aggiungono i
-// candidati nell'ordine di preferenza. I minuti a 5 a 5, i punti ai resti più grandi
+// I tipi di un argomento, nell'ordine del world; senza tipi, le sue capacità
+std::vector<std::string> master_kinds(const World& w, const std::string& topic);
+// Il tipo (o la capacità, senza tipi) per cui un esercizio vale nell'argomento; vuoto se non ne copre nessuno
+std::string master_kind(const World& w, const Exercise& e, const std::string& topic);
+// Gli esercizi da mostrare con la soluzione: uno per tipo, quelli scelti dal Padrone e per i tipi che mancano il migliore
+// (di preferenza non essenziale, così quelli essenziali restano per il test)
+std::vector<std::string> master_examples(const World& w, const WorldProgress& p, const std::string& topic, const std::vector<std::string>& picks = {});
+// Il test dagli esercizi scelti: solo quelli che esistono, e per ogni tipo che manca il candidato preferito. Nessun limite
+// di durata. I minuti a 5 a 5, i punti ai resti più grandi
 MasterTest fit_master_test(const World& w, const WorldProgress& p, const std::string& topic, const std::vector<std::string>& picks,
                            const std::vector<std::string>& examples);
 // 1 essenziale mai fatto, 2 non essenziale mai fatto, 3 sbagliato, 4 già giusto o già mostrato

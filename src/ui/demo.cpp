@@ -193,7 +193,7 @@ void apply_demo(const std::string& d, double now) {
                 }
             }
         } else {
-            open_master(topic, std::atoi(what.c_str()));
+            open_master(topic, std::atoi(what.c_str()), what == "sfida");
         }
     } else if (d.rfind("stats:", 0) == 0) { // stats:<world>: le statistiche del world
         open_world(app->root + "/worlds/" + d.substr(6));

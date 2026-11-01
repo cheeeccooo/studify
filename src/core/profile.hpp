@@ -32,6 +32,8 @@ struct Profile {
     double score = 0; // minuti di studio incassati, da spendere nel meta shop
     int tokens = 0;
     int megatokens = 0;
+    // Stelline e diamanti degli argomenti già venduti al supermarket: 3 stelline un token, 3 diamanti un megatoken
+    int stars_sold = 0, diamonds_sold = 0;
     std::string meals_day; // AAAA-MM-GG dell'ultima uscita pasto
     int meals_used = 0;    // uscite pasto usate quel giorno
     double total_study_seconds = 0; // cronometro totale: solo tempo dentro le stanze

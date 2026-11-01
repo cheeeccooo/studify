@@ -44,6 +44,7 @@ std::optional<MasterTest> load_master_test(const std::string& world_dir, const s
     t.exercises = j->value("exercises", std::vector<std::string>{});
     t.points = j->value("points", std::vector<int>{});
     t.minutes = j->value("minutes", 0.0);
+    t.examples = j->value("examples", std::vector<std::string>{});
     if (t.exercises.empty() || t.points.size() != t.exercises.size()) return std::nullopt;
     return t;
 }
@@ -72,7 +73,29 @@ int master_level(const WorldProgress& p, const Exercise& e, const std::vector<st
     return e.core ? 1 : 2;
 }
 
-std::vector<std::string> master_examples(const World& w, const WorldProgress& p, const std::string& topic) {
+std::vector<std::string> master_kinds(const World& w, const std::string& topic) {
+    std::vector<std::string> out;
+    for (const auto& t : w.types)
+        if (t.topic == topic) out.push_back(t.id);
+    if (w.types.empty())
+        for (const auto& c : w.capabilities)
+            if (c.topic == topic) out.push_back(c.id);
+    return out;
+}
+
+std::string master_kind(const World& w, const Exercise& e, const std::string& topic) {
+    if (!w.types.empty()) {
+        for (const auto& t : w.types)
+            if (t.id == e.type && t.topic == topic) return t.id;
+        return std::string();
+    }
+    for (const auto& c : e.capabilities)
+        for (const auto& cap : w.capabilities)
+            if (cap.id == c && cap.topic == topic) return c;
+    return std::string();
+}
+
+std::vector<std::string> master_examples(const World& w, const WorldProgress& p, const std::string& topic, const std::vector<std::string>& picks) {
     // Il migliore da mostrare: con il testo trascritto, non essenziale, non ancora fatto giusto, il più breve
     auto better = [&](const Exercise& a, const Exercise& b) {
         auto solved = [&](const Exercise& e) {
@@ -83,50 +106,46 @@ std::vector<std::string> master_examples(const World& w, const WorldProgress& p,
         return rank(a) > rank(b);
     };
     std::map<std::string, const Exercise*> best;
-    std::vector<std::string> order;
-    for (const auto& e : w.exercises) {
-        if (exercise_topic(w, e) != topic) continue;
-        std::string key = e.type;
-        if (key.empty()) { // senza tipi: la prima capacità
-            for (const auto& c : e.capabilities) {
-                bool mine = false;
-                for (const auto& cap : w.capabilities) mine = mine || (cap.id == c && cap.topic == topic);
-                if (mine) {
-                    key = c;
-                    break;
-                }
-            }
+    for (const auto& id : picks) // quelli scelti dal Padrone, il primo per tipo
+        if (const Exercise* e = w.exercise(id)) {
+            std::string k = master_kind(w, *e, topic);
+            if (!k.empty() && !best.count(k)) best[k] = e;
         }
-        if (!best.count(key)) order.push_back(key), best[key] = &e;
-        else if (better(e, *best[key])) best[key] = &e;
+    std::map<std::string, const Exercise*> fallback;
+    for (const auto& e : w.exercises) {
+        std::string k = master_kind(w, e, topic);
+        if (k.empty() || best.count(k)) continue;
+        if (!fallback.count(k) || better(e, *fallback[k])) fallback[k] = &e;
     }
     std::vector<std::string> out;
-    for (const auto& k : order) out.push_back(best[k]->id);
+    for (const auto& k : master_kinds(w, topic))
+        if (best.count(k)) out.push_back(best[k]->id);
+        else if (fallback.count(k)) out.push_back(fallback[k]->id);
     return out;
 }
 
 MasterTest fit_master_test(const World& w, const WorldProgress& p, const std::string& topic, const std::vector<std::string>& picks,
                            const std::vector<std::string>& examples) {
     MasterTest t;
+    t.examples = examples;
     double sum = 0;
-    std::set<std::string> taken;
+    std::set<std::string> taken, covered;
     auto add = [&](const Exercise& e) {
-        if (taken.count(e.id) || sum + e.est_minutes > kMasterMaxMinutes) return;
+        if (taken.count(e.id)) return;
         taken.insert(e.id);
+        covered.insert(master_kind(w, e, topic));
         t.exercises.push_back(e.id);
         sum += e.est_minutes;
     };
     for (const auto& id : picks)
         if (const Exercise* e = w.exercise(id)) add(*e);
-    if (sum < kMasterMinMinutes) {
-        std::vector<const Exercise*> rest;
+    // Almeno un esercizio per tipo: per quelli che mancano il candidato preferito (un esempio solo se non c'è altro)
+    for (const auto& k : master_kinds(w, topic)) {
+        if (covered.count(k)) continue;
+        const Exercise* best = nullptr;
         for (const auto& e : w.exercises)
-            if (exercise_topic(w, e) == topic && !taken.count(e.id)) rest.push_back(&e);
-        std::stable_sort(rest.begin(), rest.end(), [&](const Exercise* a, const Exercise* b) { return master_level(p, *a, examples) < master_level(p, *b, examples); });
-        for (const Exercise* e : rest) {
-            if (sum >= kMasterMinMinutes) break;
-            add(*e);
-        }
+            if (master_kind(w, e, topic) == k && (!best || master_level(p, e, examples) < master_level(p, *best, examples))) best = &e;
+        if (best) add(*best);
     }
     t.minutes = std::max(5.0, std::ceil(sum / 5) * 5);
     // 30 punti in proporzione ai minuti, interi ai resti più grandi
@@ -194,20 +213,20 @@ MasterResult prepare_master(const std::string& root, const std::string& world_di
         }
 
         if (!load_master_test(world_dir, topic)) {
-            std::vector<std::string> examples = master_examples(w, progress, topic);
+            std::vector<std::string> examples; // nessuno ancora: i livelli senza gli esempi
             std::string types, rows;
             std::map<std::string, std::string> type_name;
             for (const auto& ty : w.types) {
                 type_name[ty.id] = ty.name;
-                if (ty.topic == topic) types += "- " + ty.name + "\n";
+                if (ty.topic == topic) types += "- " + ty.name + " (" + ty.id + ")\n";
             }
             for (const auto& e : w.exercises) {
-                if (exercise_topic(w, e) != topic) continue;
+                if (master_kind(w, e, topic).empty() && exercise_topic(w, e) != topic) continue;
                 std::string text = e.statement;
                 if (text.size() > 280) text.resize(280);
                 std::string list;
                 for (const auto& c : e.capabilities) list += (list.empty() ? "" : ",") + c;
-                rows += "- " + e.id + " | " + std::to_string(master_level(progress, e, examples)) + " | " + type_name[e.type] + " | " + list + " | " +
+                rows += "- " + e.id + " | " + std::to_string(master_level(progress, e, examples)) + " | " + (type_name.count(e.type) ? type_name[e.type] + " (" + e.type + ")" : std::string("-")) + " | " + list + " | " +
                         std::to_string(int(std::lround(e.est_minutes))) + " | " + std::to_string(e.difficulty) + " | " +
                         (e.kind == "quesito_esame" ? "esame" : "no") + " | " + text + "\n";
             }
@@ -215,8 +234,7 @@ MasterResult prepare_master(const std::string& root, const std::string& world_di
             call.tag = "test";
             call.prompt = prompt_text(root, "master_test", {{"IDENTITY", prompt_text(root, "identity_padrone", {{"SUBJECT", w.name}})},
                                                             {"TOPIC", title}, {"TYPES", types.empty() ? "(nessuno)" : types}, {"CAPABILITIES", caps.empty() ? "(nessuna)" : caps},
-                                                            {"CANDIDATES", rows.empty() ? "(nessuno)" : rows},
-                                                            {"MIN", std::to_string(int(kMasterMinMinutes))}, {"MAX", std::to_string(int(kMasterMaxMinutes))}});
+                                                            {"CANDIDATES", rows.empty() ? "(nessuno)" : rows}});
             call.schema = schemas.at("master_test");
             call.model = settings.model_think;
             call.work_dir = dir.string();
@@ -251,12 +269,13 @@ MasterResult prepare_master(const std::string& root, const std::string& world_di
                         if (!before.count(e.id)) picks.push_back(e.id);
                 }
             }
+            examples = master_examples(w, progress, topic, out->value("examples", std::vector<std::string>{}));
             MasterTest test = fit_master_test(w, progress, topic, picks, examples);
             if (test.exercises.empty()) {
                 res.error = "Su questo argomento non ci sono esercizi per un test";
                 return res;
             }
-            write_json(dir / "test.json", {{"exercises", test.exercises}, {"points", test.points}, {"minutes", test.minutes}});
+            write_json(dir / "test.json", {{"exercises", test.exercises}, {"points", test.points}, {"minutes", test.minutes}, {"examples", test.examples}});
         }
         res.ok = true;
     } catch (const std::exception& e) {

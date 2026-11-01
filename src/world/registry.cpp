@@ -120,6 +120,8 @@ json card_to_json(const RoomCard& c) {
             {"speed_after", c.speed_after},
             {"distraction", c.distraction},
             {"master", c.master},
+            {"challenge", c.challenge},
+            {"review", c.review},
             {"grade", c.grade}};
 }
 
@@ -153,6 +155,8 @@ bool card_from_json(const json& j, RoomCard& c) {
     c.speed_after = j.value("speed_after", 0.0);
     c.distraction = j.value("distraction", -1);
     c.master = j.value("master", false);
+    c.challenge = j.value("challenge", false);
+    c.review = j.value("review", false);
     c.grade = j.value("grade", 0.0);
     return true;
 }

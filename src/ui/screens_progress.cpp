@@ -78,7 +78,7 @@ void draw_topic_detail(Rectangle r, const World& w, WorldProgress& p, bool locke
     draw_title_line(topic ? topic->title : id, x, y, cw, 20, col::gold);
     y += 34;
     TopicBars b = topic_bars(w, p, id);
-    ui::text(b.badge() == kBadgeDiamond ? "Diamante" : b.badge() == kBadgeStar ? "Stella" : "Nessuna icona", x, y, 16, col::dim);
+    ui::text(b.badge() == kBadgeDiamond ? "Diamante" : b.stars() ? std::to_string(b.stars()) + (b.stars() == 1 ? " stellina" : " stelline") : std::string("Nessuna icona"), x, y, 16, col::dim);
     y += 30;
 
     // Padrone e switch delle run

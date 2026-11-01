@@ -12,7 +12,7 @@ Studify trasforma lo studio in un roguelike alla *The Binding of Isaac*. Si dà 
 4. **Gioca**: dal world, *Inizia run* e scegli quanti piani. Sulla mappa scegli il percorso; le stanze sono teoria (leggi fino alla pagina indicata, nel PDF dell'app o sul libro), esercizi a tempo o a vite (con autocorrezione); a fine piano c'è il boss, una prova con i quesiti d'esame. Lo score si incassa solo finendo la run; nel *Supermarket* lo spendi in svago.
 5. **Il traguardo**: all'80% del platino nel world compare *Sfida il Demiurgo*: scrive la sua prova d'esame, tu la svolgi sul quaderno, la fotografi e lui la corregge con un voto in trentesimi. Batterlo vale il **platino**. Il **Dead God** è fare ogni singola cosa.
 
-Ogni argomento si studia anche da solo, dal suo pannello nel dettaglio del world: *Studia argomento* ed *Esercitati* sono sessioni fuori dalle run, la *Run rapida* è una partita con solo ciò che serve per platinarlo, e *Completa ora* (sunto, un esercizio per tipo, poi il **Test del Padrone**) è per chi lo sa già. Chi batte il Padrone ne diventa padrone e può toglierlo dalle run. *Stats* mostra progressi e velocità, con il glossario; lo *Storico* tiene teoria, esercizi ed esami.
+Ogni argomento si studia anche da solo, dal suo pannello nel dettaglio del world: *Studia argomento* ed *Esercitati* sono sessioni fuori dalle run, la *Run rapida* è una partita con solo ciò che serve per platinarlo, e *Completa ora* (sunto, un esercizio per tipo, poi il **Test del Padrone**) è per chi lo sa già. Chi batte il Padrone ne diventa padrone (una corona) e può toglierlo dalle run. Ogni argomento guadagna stelline: una per barra piena, la terza ripassando tutta la teoria e superando un ripasso di esercizi un giorno dopo; con tre stelline si sblocca *Sfida il Padrone*, che le trasforma in un diamante. Stelline e diamanti si vendono nel supermarket per token e megatoken. *Stats* mostra progressi e velocità, con il glossario; lo *Storico* tiene teoria, esercizi ed esami.
 
 Per poco materiale o un capitolo solo c'è la *Partita rapida*: una run unica con checkpoint, chiusa dall'Enigmista. Se carichi solo teoria, gli esercizi li scrive lui, su misura per quelle pagine.
 
@@ -52,7 +52,7 @@ ctest --test-dir build -C Release
 | `worlds/<nome>/progress.json` | Progresso e velocità personali |
 | `quick/<nome>/` | Le partite rapide, come i world |
 | `save/profile.json`, `run.json`, `room_ui.json`, `settings.json` | Profilo, run in corso, cosa si stava facendo nella stanza, impostazioni |
-| `save/log.jsonl` | Ogni evento con timestamp e, se è di una run, il suo seed: alimenta l'inflazione, il tempo al platino e Gestisci run |
+| `save/log.jsonl` | Ogni evento con timestamp e, se è di una run, il suo seed: alimenta l'inflazione, quanto manca al platino e Gestisci run |
 | `save/chat/<data>.json`, `save/chat/<data>/` | Le chat con il Demiurgo e i loro screenshot |
 
 Tutti i tempi sono timestamp: chiudere l'app non ferma nulla. Al riavvio l'assenza conta come un'uscita di emergenza e si riprende da dove si era.
@@ -79,7 +79,7 @@ C++20, CMake, dipendenze scaricate da CMake a versione fissa: raylib (finestra, 
 
 | Cartella | Namespace | Cosa c'è |
 |---|---|---|
-| `src/core/` | `st` | Le regole di gioco, senza grafica: `run` (run, mappa, stanze, cuori, score, break, boss, sala giochi), `items` (item, contenitori, shop, diavolo), `events`, `profile` (score, token, svago), `inflation` (ritmo, tasso di cambio, tempo al platino), `settings`, `rng` |
+| `src/core/` | `st` | Le regole di gioco, senza grafica: `run` (run, mappa, stanze, cuori, score, break, boss, sala giochi), `items` (item, contenitori, shop, diavolo), `events`, `profile` (score, token, svago), `inflation` (ritmo, tasso di cambio, quanto manca al platino), `settings`, `rng` |
 | `src/world/` | `st` | Il world e il progresso: `world` (caricamento, velocità personali, platino, scelta degli esercizi), `knowledge` (argomenti, padronanza, ripasso), `history` (lo storico), `registry` (le schede delle stanze: ricalcolo dei progressi, cestino, migrazione) |
 | `src/save/` | `st` | Lettura e scrittura di profilo, run, progresso, impostazioni, log |
 | `src/ai/` | `st::ai`, `st::proc` | Claude Code: `agent` (una chiamata `claude -p`), `demiurge*` (la costruzione del world, fase per fase, e l'aggiornamento), `forge` (prova finale, correzione, lacune, grafici, trascrizioni 1:1), `types` (i tipi degli esercizi), `master` (sunto e Test del Padrone), `chat` (le chat salvate e la domanda al Demiurgo), `process` (processi, finestre di sistema, TeX), `common` (file e prompt) |

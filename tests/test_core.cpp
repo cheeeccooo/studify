@@ -1640,6 +1640,10 @@ static void test_progress_roundtrip() {
     p.manual_demiurge = 1;
     p.base.ex_rooms = 4;
     p.theory_samples.push_back({1.5, 30, {{"t1", 1.0}}, 0.15, "7_3"});
+    p.page_reviews["a.pdf#3"] = 2;
+    p.done_at["e1"] = 55;
+    p.exercise_reviews["t1"] = {100, 200};
+    p.diamonds.insert("t1");
     save_progress(dir, p);
     WorldProgress q = load_progress(dir);
     CHECK(q.mastery.size() == 2 && near(q.mastery["c1"].score, 0.8) && q.mastery["c2"].attempts == 2);
@@ -1648,6 +1652,12 @@ static void test_progress_roundtrip() {
     CHECK(q.manual_untried.count("e9") && q.manual_demiurge == 1 && q.base.ex_rooms == 4);
     CHECK(q.theory_samples.size() == 1 && near(q.theory_samples[0].ratio, 1.5) && near(q.theory_samples[0].topics["t1"], 1));
     CHECK(near(q.theory_samples[0].weight, 0.15) && q.theory_samples[0].room == "7_3");
+    CHECK(q.page_reviews["a.pdf#3"] == 2 && near(q.done_at["e1"], 55) && q.exercise_reviews["t1"].size() == 2 && q.diamonds.count("t1"));
+    Profile pr;
+    pr.stars_sold = 6, pr.diamonds_sold = 3;
+    save_profile(dir + "/profile.json", pr);
+    Profile pr2 = load_profile(dir + "/profile.json");
+    CHECK(pr2.stars_sold == 6 && pr2.diamonds_sold == 3);
     std::filesystem::remove_all(dir);
 }
 
@@ -1925,20 +1935,20 @@ static void test_topic_bars() {
     CHECK(t1.pages_total == 2 && t1.core_total == 1 && t1.badge() == kBadgeNone); // i non essenziali non contano
     read_until(w, p, 2);
     t1 = topic_bars(w, p, "t1");
-    CHECK(near(t1.theory(), 1) && near(t1.exercises(), 0) && near(t1.all(), 2.0 / 3) && t1.badge() == kBadgeStar);
+    CHECK(near(t1.theory(), 1) && near(t1.exercises(), 0) && near(t1.all(), 2.0 / 3) && t1.badge() == 1);
     p.exercises["a"] = true;
-    CHECK(topic_bars(w, p, "t1").badge() == kBadgeDiamond);
+    CHECK(topic_bars(w, p, "t1").badge() == 2); // tutto al 100%: due stelline; il diamante solo dal Padrone
     p.pages_read.clear();
-    CHECK(topic_bars(w, p, "t1").badge() == kBadgeStar); // solo esercizi: stella
+    CHECK(topic_bars(w, p, "t1").badge() == 1); // solo esercizi: una stellina
     read_until(w, p, 2);
 
-    // Tutti i diamanti sono il platino, tranne il boss
+    // Il platino: pagine e set essenziale, più il boss
     Platinum pl = platinum(w, p);
-    CHECK(pl.diamonds == 1 && pl.plat_pages_total == 4 && pl.core_total == 2);
+    CHECK(pl.diamonds == 0 && pl.plat_pages_total == 4 && pl.core_total == 2);
     read_until(w, p, 4);
     p.exercises["c"] = true;
     pl = platinum(w, p);
-    CHECK(pl.diamonds == 2 && near(pl.platinum_progress(), 6.0 / 7) && !pl.dead_god);
+    CHECK(pl.diamonds == 0 && near(pl.platinum_progress(), 6.0 / 7) && !pl.dead_god);
     p.demiurge_defeated = true;
     pl = platinum(w, p);
     CHECK(near(pl.platinum_progress(), 1) && !pl.dead_god); // il Dead God vuole anche i non essenziali
@@ -2148,7 +2158,7 @@ static void test_topic_run() {
     f.tick(30);
     submit_correction(f.g, f.t, {true});
     CHECK(f.g.run.phase == Phase::Completed);
-    CHECK(topic_bars(f.world, f.progress, "t1").badge() == kBadgeDiamond && !topic_has_material(f.world, f.progress, "t1"));
+    CHECK(topic_bars(f.world, f.progress, "t1").full() && !topic_has_material(f.world, f.progress, "t1"));
     CHECK(!start_topic_run(f.g, 7, f.t, "t1")); // a barra piena non parte
 
     // Solo pagine: finisce con l'ultima, senza boss
@@ -2218,14 +2228,17 @@ static void test_master() {
     CHECK(ai::master_level(f.progress, *f.world.exercise("a1"), examples) == 1);
     CHECK(ai::master_level(f.progress, *f.world.exercise("a2"), examples) == 4);
 
-    // Il test: non oltre i 45 minuti, e se quelli scelti non bastano si aggiungono secondo la preferenza
+    // Gli esempi scelti dal Padrone valgono, il primo per tipo; per i tipi che mancano il migliore
+    auto picked = ai::master_examples(f.world, f.progress, "t1", {"a3", "a1", "z1"});
+    CHECK(picked.size() == 2 && picked[0] == "a3" && picked[1] == "b1");
+
+    // Il test: almeno un esercizio per tipo (per quelli che mancano, il candidato preferito), senza limite di durata
     ai::MasterTest test = ai::fit_master_test(f.world, f.progress, "t1", {"a1"}, examples);
-    CHECK(test.exercises.size() >= 2 && test.exercises[0] == "a1" && test.exercises[1] == "a3");
+    CHECK(test.exercises.size() == 2 && test.exercises[0] == "a1" && test.exercises[1] == "b1" && test.examples == examples);
     int points = 0;
     for (int n : test.points) points += n;
-    CHECK(points == 30 && near(test.minutes, 35));
-    test = ai::fit_master_test(f.world, f.progress, "t1", {"a1", "b1", "a3", "inventato"}, examples);
-    CHECK(test.exercises.size() == 2 && near(test.minutes, 45)); // a3 sforerebbe; inventato non c'è
+    CHECK(points == 30 && near(test.minutes, 45));
+    CHECK(near(ai::fit_master_test(f.world, f.progress, "t1", {"a1", "b1", "a3", "inventato"}, examples).minutes, 60)); // inventato non c'è
     CHECK(ai::fit_master_test(f.world, f.progress, "t2", {"a1"}, {}).exercises.size() == 2); // l'esercizio d'altro argomento è ammesso se scelto
 
     // Bocciato: restano i minuti e gli esiti, non si è Padroni
@@ -2359,6 +2372,7 @@ static void test_study_sessions() {
     finish_theory_session(f.g, f.t);
     close_session(f.g, f.t, 0);
     CHECK(near(theory_speed(f.progress), speed));
+    CHECK(f.progress.page_reviews[page_key(f.world.pages[0])] == 1 && !f.progress.page_reviews.count(page_key(f.world.pages[1]))); // RIPASSATA 1
     for (int i = 1; i < 5; ++i) f.progress.pages_read.erase(page_key(f.world.pages[size_t(i)]));
     WorldProgress played = f.progress;
 
@@ -2396,6 +2410,64 @@ static void test_study_sessions() {
 }
 
 // Ciò che si elimina sparisce: righe del log, cartelle vuote, conversazioni di Claude Code; e le run si rileggono dal log
+// Le stelline: una per barra piena, la terza con la teoria ripassata e un ripasso di esercizi 24 ore dopo il 100%; il
+// Padrone da Sfida il Padrone vale il diamante, da Completa ora la corona
+static void test_stars() {
+    World w;
+    w.topics = {{"t1", "Uno", {}}};
+    w.types = {{"a", "t1", "Calcolo"}};
+    for (int i = 1; i <= 2; ++i) w.pages.push_back({"libro.pdf", i, "t1", 3, 5.0, {}, ""});
+    Exercise x;
+    x.id = "x", x.type = "a", x.core = true, x.est_minutes = 10;
+    w.exercises = {x};
+    WorldProgress p;
+    std::vector<RoomCard> cards;
+    auto apply = [&](RoomCard c) { cards.push_back(c), apply_room_card(w, p, c); };
+    RoomCard th = theory_card_of(w, {0, 1}, true);
+    th.t = 100;
+    apply(th);
+    CHECK(topic_bars(w, p, "t1").badge() == 1);
+    RoomCard ex;
+    ex.kind = kCardExercises, ex.t = 200, ex.exercises = {{"x", true}};
+    apply(ex);
+    TopicBars b = topic_bars(w, p, "t1");
+    CHECK(b.full() && b.badge() == 2 && b.pages_reviewed == 0);
+    RoomCard rev = th;
+    rev.t = 300, rev.review = true, rev.topic = "t1";
+    apply(rev);
+    CHECK(topic_bars(w, p, "t1").pages_reviewed == 2 && topic_bars(w, p, "t1").badge() == 2);
+    RoomCard exrev = ex;
+    exrev.review = true, exrev.topic = "t1", exrev.t = 200 + 3600; // troppo presto
+    apply(exrev);
+    CHECK(topic_bars(w, p, "t1").badge() == 2);
+    exrev.t = 200 + kStarReviewDelay + 1;
+    exrev.exercises = {{"x", false}}; // sbagliato: la barra scende, e le 24 ore ripartono da quando torna piena
+    apply(exrev);
+    CHECK(topic_bars(w, p, "t1").badge() == 1);
+    exrev.t += 10, exrev.exercises = {{"x", true}};
+    apply(exrev);
+    CHECK(topic_bars(w, p, "t1").badge() == 2);
+    exrev.t += kStarReviewDelay;
+    apply(exrev);
+    CHECK(topic_bars(w, p, "t1").stars() == 3 && !topic_bars(w, p, "t1").crown);
+    RoomCard master = ex;
+    master.t = exrev.t + 100, master.master = true, master.won = true, master.topic = "t1";
+    apply(master);
+    b = topic_bars(w, p, "t1");
+    CHECK(b.badge() == 3 && b.crown && !b.diamond); // Completa ora: la corona
+    master.t += 100, master.challenge = true;
+    apply(master);
+    b = topic_bars(w, p, "t1");
+    CHECK(b.badge() == kBadgeDiamond && !b.crown && platinum(w, p).diamonds == 1);
+    // Rifacendo il registro torna tutto uguale
+    WorldProgress again;
+    replay_progress(w, again, cards);
+    CHECK(topic_bars(w, again, "t1").badge() == kBadgeDiamond && again.page_reviews == p.page_reviews && again.exercise_reviews == p.exercise_reviews);
+    // Una pagina nuova: la teoria non è più piena, il diamante resta
+    w.pages.push_back({"libro.pdf", 3, "t1", 3, 5.0, {}, ""});
+    CHECK(topic_bars(w, p, "t1").stars() == 1 && topic_bars(w, p, "t1").badge() == kBadgeDiamond);
+}
+
 static void test_real_deletion() {
     namespace fs = std::filesystem;
     fs::path root = temp_path("studify-test-delete");
@@ -2772,6 +2844,7 @@ int main() {
     test_history_roundtrip();
     test_real_deletion();
     test_study_sessions();
+    test_stars();
     test_master();
     test_topic_run();
     test_exercise_types();

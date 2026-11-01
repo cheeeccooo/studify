@@ -113,7 +113,7 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
     }
 }
 
-// Il riquadro Progressi: il platino, il tempo che manca e di cosa è fatto, quanto si è studiato, quando ci si arriva
+// Il riquadro Progressi: il platino, quanto manca e di cosa è fatto, quando ci si arriva, quanto si è studiato
 static void draw_progress_summary(Rectangle r, const World& w, const Platinum& pl, const std::string& dir, double now) {
     ui::panel(r);
     float x = r.x + 24, y = r.y + 14, cw = (r.width - 48 - 40) / 2;
@@ -133,7 +133,16 @@ static void draw_progress_summary(Rectangle r, const World& w, const Platinum& p
     if (c.at == 0 || now - c.at > 15) c = {now, world_study_rate(app->log_path, dir, now), world_studied_seconds(app->log_path, dir)};
     PlatinumEta eta = platinum_eta(w, app->progress, c.rate);
     float tx = x + cw + 40;
-    ui::text("TEMPO AL PLATINO", tx, y + 4, 18, col::purple, true);
+    ui::text("QUANTO MANCA", tx, y + 4, 18, col::purple, true);
+    // Quando ci si arriva al ritmo di adesso, in rosso se dopo l'esame
+    if (eta.minutes > 0 && eta.days >= 0) {
+        int days = int(std::ceil(eta.days)), left = days_until_date(w.exam.date, now);
+        std::time_t t = std::time_t(now + days * 86400.0);
+        char date[16];
+        std::strftime(date, sizeof date, "%d/%m", std::localtime(&t));
+        ui::text("tra " + std::to_string(days) + (days == 1 ? " giorno, il " : " giorni, il ") + date, tx + ui::measure("QUANTO MANCA", 18, true).x + 18, y + 6, 16,
+                 left > 0 ? (days <= left ? col::green : col::red) : col::dim, true);
+    }
     if (eta.minutes > 0) {
         ui::text_right("~" + ui::fmt_duration(eta.minutes), tx + cw, y - 2, 30, col::purple, true);
         // Una barra sola, un colore per parte; l'autocorrezione sta negli esercizi
@@ -155,16 +164,8 @@ static void draw_progress_summary(Rectangle r, const World& w, const Platinum& p
             lx += 18 + ui::measure(t, 16).x + 24;
         }
     }
-    // Sotto il platino: quanto si è studiato e, se manca, quando ci si arriva
-    std::string studied = "Studiato " + ui::fmt_duration(c.studied / 60);
-    ui::text(studied, x, y + 60, 16, col::text, true);
-    if (eta.minutes > 0 && eta.days >= 0) {
-        int days = int(std::ceil(eta.days)), left = days_until_date(w.exam.date, now);
-        std::time_t t = std::time_t(now + days * 86400.0);
-        char date[16];
-        std::strftime(date, sizeof date, "%d/%m", std::localtime(&t));
-        ui::text_right(std::string("al tuo ritmo il ") + date, x + cw, y + 60, 16, left > 0 ? (days <= left ? col::green : col::red) : col::dim);
-    }
+    // Sotto il platino: quanto si è studiato
+    ui::text("Studiato " + ui::fmt_duration(c.studied / 60), x, y + 60, 16, col::text, true);
 }
 
 // Il world non si legge (world.json rotto): l'errore e il tasto per eliminarlo

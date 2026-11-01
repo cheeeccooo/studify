@@ -20,6 +20,7 @@ struct Sandbox {
     bool hardcore = false;
     bool rich = true;
     bool mappa = true;
+    bool session = false; // una sessione di studio o un Test del Padrone in modalità debug, non un test del menu
     std::string error;
 };
 
@@ -261,10 +262,24 @@ void run_test(const std::string& what, double now) {
 
 void debug_test(const std::string& what, double now) { run_test(what, now); }
 
+void begin_session_sandbox() {
+    if (app->sandbox) return;
+    Sandbox& s = sb();
+    s.profile = app->profile;
+    s.progress = app->progress;
+    s.run = app->game.run;
+    s.had_run = app->has_run;
+    s.session = true;
+    app->sandbox = true;
+}
+
+bool session_sandbox() { return app->sandbox && sb().session; }
+
 void sandbox_end() {
     if (!app->sandbox) return;
     Sandbox& s = sb();
     app->sandbox = false;
+    s.session = false;
     app->profile = s.profile;
     app->progress = s.progress;
     app->game.run = s.run;
@@ -279,6 +294,10 @@ void sandbox_end() {
 void draw_sandbox_banner(double /*now*/) {
     if (!app->sandbox) return;
     float W = app_width();
+    if (sb().session) { // una sessione in modalità debug: si chiude da sé, ma non resta niente
+        ui::text_center("DEBUG: non si salva niente", W / 2, 96, 15, col::orange, true);
+        return;
+    }
     Rectangle b{W - 372, 22, 200, 40};
     DrawRectangleRounded({b.x - 6, b.y - 6, b.width + 12, b.height + 32}, 0.2f, 6, Fade(col::purple, 0.25f));
     if (btn(b, "FINE TEST", true, col::purple, 18)) {

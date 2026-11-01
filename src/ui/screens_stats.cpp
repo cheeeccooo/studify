@@ -28,26 +28,28 @@ const GlossaryEntry kGlossary[] = {
      "Fanno salire la barra Esercizi del loro argomento e il platino."},
     {"Capacità allenate", "Nei world senza set essenziale: le capacità con almeno un esercizio giusto; senza esercizi, basta aver letto tutta la teoria.",
      "Prendono il posto del set essenziale nel platino."},
-    {"Diamanti", "Gli argomenti con la barra Tutto al 100%: teoria letta e set essenziale giusto. La stella è teoria o esercizi al 100%.",
-     "Tutti i diamanti sono il platino, tranne la sfida al Demiurgo."},
+    {"Stelline", "Una per barra al 100% (teoria o esercizi), due con Tutto al 100%; la terza con tutta la teoria ripassata (RIPASSATA su ogni pagina) e un ripasso di esercizi superato almeno 24 ore dopo il 100%.",
+     "Con tre stelline si sblocca Sfida il Padrone. Al supermarket 3 stelline valgono un token."},
+    {"Diamanti", "Gli argomenti in cui si è superato il Test del Padrone da Sfida il Padrone, con tre stelline. Superarlo da Completa ora dà la corona.",
+     "Il diamante prende il posto delle stelline e della corona. Al supermarket 3 diamanti valgono un megatoken."},
     {"Dead God", "(tutte le pagine + tutti gli esercizi e quesiti del materiale giusti + sfida vinta) / (tutti + 1). Gli esercizi scritti dall'AI non contano.",
      "Il traguardo finale: anche i non essenziali e gli argomenti tolti dalle run."},
     {"Esercizi e prove d'esame", "Gli esercizi e i quesiti d'esame originali del materiale, giusti l'ultima volta.", "Contano solo per il Dead God, se non sono nel set essenziale."},
-    {"Quanto manca", "Teoria non letta × velocità di lettura dell'argomento + set essenziale non giusto × velocità sugli esercizi × tentativi attesi + la sua autocorrezione + la durata della prova finale.",
-     "È il tempo al platino; diviso i giorni all'esame dà il ritmo necessario."},
+    {"Quanto manca (al platino)", "Teoria non letta × velocità di lettura dell'argomento + set essenziale non giusto × velocità sugli esercizi × tentativi attesi + la sua autocorrezione + la durata della prova finale.",
+     "Diviso i giorni all'esame dà il ritmo necessario; al tuo studio al giorno dice quando ci arrivi."},
     {"Piani che mancano", "(teoria + esercizi che mancano) / 170 minuti, i minuti di stanza di un piano; con l'autocorrezione un piano dura di più.", "Dice quante run servono, circa."},
     {"Tentativi attesi", "1 / padronanza media delle capacità dell'esercizio, tra 0,35 e 1 (da 1 a quasi 3 tentativi). Senza dati, la padronanza media di tutte.",
      "Moltiplica il tempo degli esercizi che mancano."},
     {"Padronanza", "Per ogni capacità parte da 0,5; a ogni esito: valore + 0,4 × (esito - valore), con esito 1 se giusto e 0 se sbagliato.",
      "Sceglie gli esercizi delle stanze (prima le capacità deboli), decide i ripassi e i tentativi attesi."},
     {"Velocità di lettura", "Media geometrica di reale / stimato delle stanze e sessioni di teoria; ogni stanza pesa il 75% della successiva, quelle sotto i 20 minuti meno, e per quanto conta: CONTA 1, POCO 0,15, NO 0.",
-     "Moltiplica le stime della teoria: lunghezza delle stanze, tempo al platino, minuti a pagina."},
+     "Moltiplica le stime della teoria: lunghezza delle stanze, quanto manca, minuti a pagina."},
     {"Fattore di un argomento", "Quanto ci si mette su un argomento rispetto alla velocità di lettura, dalle sole stanze che l'hanno letto; con poche stanze resta vicino a 1.",
      "Corregge la velocità di lettura su quell'argomento."},
     {"Velocità sugli esercizi", "Parte da 1; ogni stanza di esercizi la sposta verso reale / stimato del 60% nelle prime 3 stanze e poi del 30%, per quanto conta la stanza.",
-     "Quanti esercizi entrano in una stanza, minuti a esercizio, tempo al platino."},
+     "Quanti esercizi entrano in una stanza, minuti a esercizio, quanto manca."},
     {"Velocità di autocorrezione", "Parte da 0,5; ogni autocorrezione la sposta verso tempo usato / tempo concesso, come la velocità sugli esercizi.",
-     "Il tempo di autocorrezione che conta come studio e la sua parte del tempo al platino."},
+     "Il tempo di autocorrezione che conta come studio e la sua parte di quanto manca."},
     {"Quanto conta una stanza", "CONTA, POCO (15%) o NO: si sceglie nella stanza, nel riepilogo, nei Rates e nello Storico. I ripassi partono da NO.",
      "Quanto quella stanza sposta le velocità; il tempo studiato conta sempre."},
     {"Tempo studiato", "La somma, dal registro, di stanze, autocorrezioni, sessioni di studio, Test del Padrone, valutazioni e stanze interrotte da una morte.",
@@ -101,51 +103,60 @@ float draw_goal(const char* name, double progress, bool done, Color c, std::init
     return y + 14;
 }
 
-// Quando ci si arriva al ritmo di adesso e quanto studiare per arrivarci prima dell'esame
+// Quanto manca: la barra con le parti, poi quando ci si arriva, cosa serve per l'esame e quanti piani
 float draw_eta_details(const World& w, double now, float x, float y, float cw) {
     StudyRate rate = world_study_rate(app->log_path, w.dir, now);
     PlatinumEta eta = platinum_eta(w, app->progress, rate);
-    ui::text("QUANTO MANCA", x, y, 20, col::purple, true);
+    ui::text("QUANTO MANCA", x, y + 2, 20, col::purple, true);
     if (eta.minutes <= 0) {
-        ui::text_right("niente", x + cw, y, 20, col::green, true);
-        return y + 40;
+        ui::text_right("niente", x + cw, y, 22, col::green, true);
+        return y + 44;
     }
-    ui::text_right("~" + ui::fmt_duration(eta.minutes), x + cw, y - 2, 24, col::purple, true);
+    ui::text_right("~" + ui::fmt_duration(eta.minutes), x + cw, y, 22, col::purple, true);
+    y += 32;
+    struct Part { const char* name; double minutes; Color color; };
+    const Part parts[] = {{"teoria", eta.theory, col::purple}, {"esercizi", eta.exercises, col::blue}, {"autocorrezione", eta.correction, Color{90, 160, 230, 255}}, {"prova", eta.boss, col::gold}};
+    float bx = x;
+    DrawRectangleRounded({x, y, cw, 13}, 0.5f, 6, col::panel_hi);
+    for (const auto& p : parts) {
+        float pw = cw * float(p.minutes / eta.minutes);
+        if (pw > 0.5f) DrawRectangleRec({bx, y, pw, 13}, p.color);
+        bx += pw;
+    }
+    y += 22;
+    float lx = x;
+    for (const auto& p : parts) {
+        if (p.minutes <= 0) continue;
+        std::string t = p.name + std::string(" ") + ui::fmt_duration(p.minutes);
+        float tw = 18 + ui::measure(t, 15).x + 22;
+        if (lx + tw > x + cw) lx = x, y += 24;
+        DrawRectangleRounded({lx, y + 3, 11, 11}, 0.3f, 4, p.color);
+        ui::text(t, lx + 17, y, 15, col::dim);
+        lx += tw;
+    }
     y += 34;
-    ui::text("teoria " + ui::fmt_duration(eta.theory) + "  ·  esercizi " + ui::fmt_duration(eta.exercises) + "  ·  autocorrezione " +
-                 ui::fmt_duration(eta.correction) + "  ·  prova " + ui::fmt_duration(eta.boss),
-             x, y, 16, col::dim);
-    y += 28;
+    auto row = [&](const std::string& k, const std::string& v, Color c) {
+        ui::text(k, x + 4, y, 16, col::dim);
+        ui::text_right(v, x + cw, y, 16, c, true);
+        y += 26;
+    };
     int left = days_until_date(w.exam.date, now);
-    std::string when = "Studia qualche giorno e si vedrà quando ci arrivi al tuo ritmo.";
-    Color wc = col::dim;
     if (eta.days >= 0) {
         int days = int(std::ceil(eta.days));
         std::time_t t = std::time_t(now + days * 86400.0);
         char date[16];
         std::strftime(date, sizeof date, "%d/%m", std::localtime(&t));
-        when = "Al tuo ritmo (" + ui::fmt_duration(eta.rate.per_day) + " al giorno) " +
-               (days <= 1 ? std::string("ci arrivi entro domani") : "ci arrivi in ~" + std::to_string(days) + " giorni, il " + date);
-        wc = col::text;
-        if (left > 0) {
-            when += days <= left ? ", prima dell'esame" : ", " + std::to_string(days - left) + " giorni dopo l'esame";
-            wc = days <= left ? col::green : col::red;
-        }
-        when += ".";
+        std::string v = "tra " + std::to_string(days) + (days == 1 ? " giorno, il " : " giorni, il ") + date;
+        if (left > 0) v += days <= left ? ", prima dell'esame" : ", " + std::to_string(days - left) + " giorni dopo l'esame";
+        row("Al tuo ritmo (" + ui::fmt_duration(eta.rate.per_day) + " al giorno)", v, left > 0 ? (days <= left ? col::green : col::red) : col::text);
+    } else {
+        row("Al tuo ritmo", "studia qualche giorno per saperlo", col::dim);
     }
-    y += ui::text_wrapped(when, x, y, cw, 17, wc) + 8;
-    std::string floors = eta.floors >= 0.5 ? "Mancano circa " + fmt_floors(eta.floors) + (eta.floors < 1.5 ? " piano" : " piani") + " (un piano è ~" +
-                                                 ui::fmt_duration(eta.floor_minutes) + " con l'autocorrezione)"
-                                           : "Manca meno di un piano";
-    std::string advice = ".";
     if (left > 0) {
         double per_day = eta.minutes / left, floors_day = eta.floor_minutes > 0 ? per_day / eta.floor_minutes : 0;
-        advice = ". Per arrivarci prima dell'esame: ~" + ui::fmt_duration(per_day) + " al giorno, circa " + fmt_floors(floors_day) + (floors_day < 1.05 ? " piano" : " piani") + " al giorno.";
-    } else if (eta.days >= 0 && eta.floor_minutes > 0) {
-        double floors_day = eta.rate.per_day / eta.floor_minutes;
-        advice = ". Al tuo ritmo fai circa " + fmt_floors(floors_day) + (floors_day < 1.05 ? " piano" : " piani") + " al giorno.";
+        row("Per arrivarci prima dell'esame", "~" + ui::fmt_duration(per_day) + " al giorno, " + fmt_floors(floors_day) + (floors_day < 1.05 ? " piano" : " piani"), col::text);
     }
-    y += ui::text_wrapped(floors + advice, x, y, cw, 17, col::text) + 8;
+    row("Piani che mancano", eta.floors >= 0.5 ? "~" + fmt_floors(eta.floors) + " da " + ui::fmt_duration(eta.floor_minutes) : "meno di uno", col::text);
     if (!eta.calibrated) y += ui::text_wrapped("Stima ancora grezza: la tua velocità si misura nelle prime stanze.", x, y, cw, 15, col::orange) + 4;
     return y + 16;
 }

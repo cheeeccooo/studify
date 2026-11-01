@@ -216,7 +216,7 @@ void draw_run_detail(Rectangle r, const RunRecord& run, double now) {
     }
 }
 
-// Il cestino: due tab, le run eliminate e le stanze eliminate raggruppate per run
+// Il cestino: due tab, le run eliminate intere e le stanze eliminate da sole, raggruppate per run (non quelle delle run intere)
 void draw_trash(Rectangle r, double now) {
     RunsState& s = rs();
     std::vector<const RunRecord*> runs, with_rooms;
@@ -225,8 +225,8 @@ void draw_trash(Rectangle r, double now) {
         else if (std::any_of(run.rooms.begin(), run.rooms.end(), [](const RunRoom& room) { return room.deleted; })) with_rooms.push_back(&run);
     }
     float tx = r.x, ty = r.y;
-    if (btn({tx, ty, 220, 40}, "RUN ELIMINATE  " + std::to_string(runs.size()), true, s.trash_rooms_tab ? col::panel_hi : col::purple, 16)) s.trash_rooms_tab = false, app->detail_scroll[0] = 0;
-    if (btn({tx + 230, ty, 240, 40}, "STANZE ELIMINATE  " + std::to_string(with_rooms.size()), true, s.trash_rooms_tab ? col::purple : col::panel_hi, 16)) s.trash_rooms_tab = true, app->detail_scroll[0] = 0;
+    if (btn({tx, ty, 220, 40}, "RUN  " + std::to_string(runs.size()), true, s.trash_rooms_tab ? col::panel_hi : col::purple, 16)) s.trash_rooms_tab = false, app->detail_scroll[0] = 0;
+    if (btn({tx + 230, ty, 240, 40}, "STANZE SINGOLE  " + std::to_string(with_rooms.size()), true, s.trash_rooms_tab ? col::purple : col::panel_hi, 16)) s.trash_rooms_tab = true, app->detail_scroll[0] = 0;
     if (confirm_btn({r.x + r.width - 300, ty, 300, 40}, "runs:purgeall", "SVUOTA IL CESTINO", "SICURO? NON SI RECUPERA", !runs.empty() || !with_rooms.empty(), col::panel_hi, now, 15)) {
         purge_trash(app->log_path, app->world.dir);
         changed();

@@ -547,6 +547,34 @@ static float draw_inflation_panel(float px, float py, float pw) {
     return h;
 }
 
+// Le stelline e i diamanti degli argomenti, di tutti i world: si vendono a tre per volta. L'icona dell'argomento resta
+static float draw_medals_panel(float x, float y, float w, double now) {
+    refresh_worlds(false);
+    int stars = 0, diamonds = 0;
+    for (const auto& e : app->worlds) stars += e.stars, diamonds += e.diamonds;
+    Profile& pr = app->profile;
+    int free_stars = std::max(0, stars - pr.stars_sold), free_diamonds = std::max(0, diamonds - pr.diamonds_sold);
+    Rectangle r{x, y, w, 64};
+    ui::panel(r);
+    float half = (w - 40) / 2;
+    auto cell = [&](float cx, bool diamond, int have) {
+        if (diamond) draw_eval_badge({cx + 18, r.y + 32}, 14, kBadgeDiamond);
+        else draw_eval_badge({cx + 18, r.y + 32}, 16, 3);
+        ui::text(std::to_string(have) + (diamond ? (have == 1 ? " diamante" : " diamanti") : have == 1 ? " stellina" : " stelline"), cx + 44, r.y + 10, 22, col::text, true);
+        ui::text(diamond ? "3 = 1 megatoken" : "3 = 1 token", cx + 44, r.y + 38, 15, col::dim);
+        if (!btn({cx + half - 150, r.y + 10, 140, 44}, "VENDI 3", have >= 3, col::green, 17)) return;
+        if (diamond) pr.diamonds_sold += 3, pr.megatokens++;
+        else pr.stars_sold += 3, pr.tokens++;
+        PlaySound(app->snd.coin);
+        append_log(app->log_path, now, "sold", {{"what", diamond ? "diamanti" : "stelline"}, {"count", 3}});
+        show_toast(diamond ? "+1 megatoken" : "+1 token");
+        save_all();
+    };
+    cell(r.x + 20, false, free_stars);
+    cell(r.x + 20 + half, true, free_diamonds);
+    return r.height;
+}
+
 void draw_shop(double now) {
     float W = app_width();
     draw_title("SUPERMARKET");
@@ -573,6 +601,7 @@ void draw_shop(double now) {
     ui::clip_begin(0, int(top), int(W), int(H - top));
     float y0 = 136 - app->scroll, y = y0;
     y += draw_inflation_panel(40, y, W - 80) + 16;
+    y += draw_medals_panel(40, y, W - 80, now) + 12;
     if (!app->shop_error.empty()) {
         ui::text(app->shop_error, 44, y - 8, 20, col::red);
         y += 24;

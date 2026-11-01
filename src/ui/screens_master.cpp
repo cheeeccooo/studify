@@ -1,5 +1,6 @@
-// Completa ora e il Test del Padrone: il sunto, un esercizio per tipo con la soluzione, poi il test. Si prepara tutto in
-// sottofondo mentre si legge; chiudendo l'app si riprende dalla stessa schermata.
+// Completa ora e il Test del Padrone: il sunto, un esercizio per tipo con la soluzione, poi il test, in tre schede (si
+// torna a quelle già viste). Si prepara tutto in sottofondo mentre si legge; chiudendo l'app si riprende dalla stessa
+// schermata. Sfida il Padrone (con tre stelline) è solo il test, e superato vale il diamante.
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -43,11 +44,12 @@ void pump_master() {
     }
 }
 
-void open_master(const std::string& topic, int view) {
+void open_master(const std::string& topic, int view, bool challenge) {
     app->master_topic = topic;
-    app->master_view = view;
+    app->master_view = challenge ? 2 : view;
+    app->master_challenge = challenge;
     app->topic_panel.clear();
-    if (view < 2) ai::set_master_step(app->world.dir, topic, view);
+    app->detail_scroll[0] = 0;
     go(Screen::Master);
 }
 
@@ -62,7 +64,8 @@ void draw_master(double now) {
     const std::string& dir = app->world.dir;
     const Topic* tp = app->world.topic(topic);
     static const char* titles[3] = {"IL SUNTO", "UN ESERCIZIO PER TIPO", "IL TEST DEL PADRONE"};
-    draw_title(titles[std::clamp(app->master_view, 0, 2)], tp ? ui::plain_math(tp->title) : topic);
+    bool challenge = app->master_challenge;
+    draw_title(challenge ? "SFIDA IL PADRONE" : titles[std::clamp(app->master_view, 0, 2)], tp ? ui::plain_math(tp->title) : topic);
     if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
         app->topic_panel = topic;
         app->detail_dir = dir;
@@ -76,6 +79,19 @@ void draw_master(double now) {
 
     constexpr float kFootH = 88;
     float top = 124;
+    // Le schede: si torna a quelle già viste, si va avanti con CONTINUA
+    if (!challenge) {
+        int reached = std::max(ai::master_step(dir, topic), app->master_view);
+        static const char* tabs[3] = {"SUNTO", "ESERCIZI", "TEST"};
+        float tx = 40;
+        for (int i = 0; i < 3; ++i) {
+            float tw = ui::measure(tabs[i], 16, true).x + 44;
+            if (btn({tx, top, tw, 42}, tabs[i], i <= reached, app->master_view == i ? col::purple : col::panel_hi, 16) && app->master_view != i)
+                app->master_view = i, app->detail_scroll[0] = 0;
+            tx += tw + 10;
+        }
+        top += 54;
+    }
     Rectangle body{40, top, W - 80, H - top - kFootH};
     ui::panel(body);
     float x = body.x + 28, w = body.width - 56 - 14;
@@ -96,8 +112,11 @@ void draw_master(double now) {
             y += 40;
         }
     } else if (app->master_view == 1) {
-        auto examples = ai::master_examples(app->world, app->progress, topic);
-        if (examples.empty()) ui::text("Su questo argomento non ci sono esercizi da mostrare.", x, y, 18, col::dim), y += 36;
+        // Li sceglie il Padrone con il test; un test di prima, senza, li prende da sé
+        std::vector<std::string> examples;
+        if (test) examples = test->examples.empty() ? ai::master_examples(app->world, app->progress, topic) : test->examples;
+        if (!test) ui::text(job_running() ? "Il Padrone sceglie gli esercizi: qualche minuto..." : "Gli esercizi non sono pronti: Claude Code non risponde.", x, y, 20, col::dim), y += 40;
+        else if (examples.empty()) ui::text("Su questo argomento non ci sono esercizi da mostrare.", x, y, 18, col::dim), y += 36;
         std::map<std::string, std::string> names;
         for (const auto& t : app->world.types) names[t.id] = t.name;
         for (const auto& id : examples) {
@@ -106,10 +125,10 @@ void draw_master(double now) {
             if (auto n = names.find(e->type); n != names.end()) ui::text(n->second, x, y, 20, col::purple, true), y += 32;
             y = draw_example_exercise(id, x, y, w) + 14;
         }
-        can_continue = true;
+        can_continue = test.has_value();
     } else {
         draw_crown({x + 18, y + 20}, 18, col::gold);
-        ui::text("Si supera con 18/30", x + 50, y + 8, 22, col::gold, true);
+        ui::text(challenge ? "Si supera con 18/30: vale il diamante" : "Si supera con 18/30: vale la corona", x + 50, y + 8, 22, col::gold, true);
         y += 56;
         if (test) {
             ui::text(std::to_string(test->exercises.size()) + (test->exercises.size() == 1 ? " esercizio" : " esercizi") + "  ·  " + ui::fmt_duration(test->minutes) + " di tempo", x, y, 22, col::text, true);
@@ -128,10 +147,11 @@ void draw_master(double now) {
     if (btn({W / 2 - 190, H - kFootH + 12, 380, 64}, next_label, can_continue, app->master_view == 2 ? col::gold : col::green, 24)) {
         if (app->master_view < 2) {
             app->master_view++;
-            ai::set_master_step(dir, topic, app->master_view);
+            ai::set_master_step(dir, topic, std::max(ai::master_step(dir, topic), app->master_view));
             app->detail_scroll[0] = 0;
         } else if (test) {
-            start_master_test(app->game, app->rng() % 1000000000ull, now, topic, test->exercises, test->points, test->minutes);
+            if (app->settings.debug) begin_session_sandbox(); // in modalità debug non resta niente
+            start_master_test(app->game, app->rng() % 1000000000ull, now, topic, test->exercises, test->points, test->minutes, challenge);
             app->has_run = true;
             app->room_view_key.clear();
             go(Screen::Run);
@@ -161,15 +181,16 @@ void draw_master_end(double now) {
     y += 70;
     ui::text_center(ui::fmt_num(c.grade, 0) + "/30", cx, y, 42, c.won ? col::green : col::red, true);
     y += 60;
-    ui::text_center(c.won ? "Bravo: ora sei padrone di questo argomento." : "Serviva 18: il Padrone ti aspetta con un test nuovo.", cx, y, 22, col::text);
+    ui::text_center(!c.won ? "Serviva 18: il Padrone ti aspetta con un test nuovo." : c.challenge ? "Bravo: le tre stelline diventano un diamante." : "Bravo: ora sei padrone di questo argomento.", cx, y, 22, col::text);
     y += 40;
     ui::text_center("Score: +" + ui::fmt_num(session_score(r, 0), 1), cx, y, 24, col::gold, true);
     if (btn({cx - 170, a.y + a.height - 86, 340, 64}, "CONTINUA", true, col::green, 26) || enter_pressed()) {
         std::string topic = r.session_topic, dir = app->world.dir;
-        bool won = c.won;
+        bool won = c.won, challenge = c.challenge;
         close_session(app->game, now, 0);
-        ai::discard_master_test(dir, topic);
-        if (won) {
+        if (!session_sandbox()) ai::discard_master_test(dir, topic); // in debug il test resta per la prossima prova
+        if (session_sandbox() || challenge) { // la sfida non tocca il punto di Completa ora
+        } else if (won) {
             std::error_code ec;
             std::filesystem::remove(std::filesystem::path(dir) / "master" / topic / "step.json", ec);
         }

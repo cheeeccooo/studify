@@ -229,7 +229,14 @@ void refresh_worlds(bool force) {
             WorldProgress prog = load_progress(dir);
             w.pages_done = std::min(w.pages_total, int(prog.pages_read.size()));
             try {
-                Platinum pl = platinum(load_world(dir), prog);
+                World world = load_world(dir);
+                Platinum pl = platinum(world, prog);
+                auto bars = all_topic_bars(world, prog);
+                for (const auto& t : world.topics) { // il diamante vale anche le sue tre stelline
+                    const TopicBars& b = bars[t.id];
+                    w.stars += b.diamond ? 3 : b.stars();
+                    w.diamonds += b.diamond;
+                }
                 w.platinum_progress = pl.platinum_progress();
                 w.dead_god_progress = pl.total();
                 w.has_platinum = pl.platinum;
@@ -268,7 +275,7 @@ void refresh_inflation() {
 }
 
 void go(Screen s) {
-    if (app->sandbox && s != Screen::Run && s != Screen::DebugRooms) sandbox_end();
+    if (app->sandbox && s != Screen::Run && s != Screen::DebugRooms && !session_sandbox()) sandbox_end();
     app->screen = s;
     app->scroll = 0;
     app->detail_scroll[0] = app->detail_scroll[1] = 0;
@@ -369,6 +376,7 @@ void start_new_run(int lap, bool quick, const Run* carry, int floors) {
 
 void start_topic_session(const std::string& topic, bool exercises, bool review) {
     uint64_t seed = app->rng() % 1000000000ull;
+    if (app->settings.debug) begin_session_sandbox(); // in modalità debug non resta niente
     double now = now_s();
     bool ok = false;
     if (exercises) {
@@ -378,6 +386,7 @@ void start_topic_session(const std::string& topic, bool exercises, bool review) 
         ok = start_theory_session(app->game, seed, now, topic, review);
     }
     if (!ok) {
+        if (session_sandbox()) sandbox_end();
         show_toast("Non c'è niente da fare su questo argomento");
         return;
     }
@@ -411,8 +420,11 @@ void end_topic_session() {
 
 void close_run() {
     if (app->sandbox) {
+        bool session = session_sandbox();
+        std::string topic = app->game.run.session ? app->game.run.session_topic : app->game.run.run_topic;
         sandbox_end();
-        go(Screen::DebugRooms);
+        if (session) app->topic_panel = topic, app->detail_dir = app->world.dir;
+        go(session ? Screen::WorldDetail : Screen::DebugRooms);
         return;
     }
     if (!app->game.run.run_topic.empty()) app->topic_panel = app->game.run.run_topic; // si torna all'argomento

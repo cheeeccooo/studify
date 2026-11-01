@@ -27,15 +27,21 @@ void draw_crown(Vector2 c, float r, Color color) {
     DrawRectangleRec({bl.x, c.y + r * 0.1f, 2 * r, r * 0.5f}, color);
 }
 
-// Icona di un argomento: stella d'oro o diamante
+static void draw_star(Vector2 c, float r) {
+    Vector2 pts[10];
+    for (int k = 0; k < 10; ++k) {
+        float a = -PI / 2 + float(k) * PI / 5, rr = k % 2 ? r * 0.45f : r;
+        pts[k] = {c.x + rr * std::cos(a), c.y + rr * std::sin(a)};
+    }
+    for (int k = 0; k < 10; ++k) ui::triangle(c, pts[k], pts[(k + 1) % 10], col::gold);
+}
+
+// Icona di un argomento: da 1 a 3 stelline piccole, a triangolo, o il diamante
 void draw_eval_badge(Vector2 c, float r, int badge) {
-    if (badge == kBadgeStar) {
-        Vector2 pts[10];
-        for (int k = 0; k < 10; ++k) {
-            float a = -PI / 2 + float(k) * PI / 5, rr = k % 2 ? r * 0.45f : r;
-            pts[k] = {c.x + rr * std::cos(a), c.y + rr * std::sin(a)};
-        }
-        for (int k = 0; k < 10; ++k) ui::triangle(c, pts[k], pts[(k + 1) % 10], col::gold);
+    if (badge >= 1 && badge <= 3) {
+        float s = r * 0.55f;
+        Vector2 at[3][3] = {{{c.x, c.y}}, {{c.x - s, c.y}, {c.x + s, c.y}}, {{c.x, c.y - s * 0.9f}, {c.x - s, c.y + s * 0.8f}, {c.x + s, c.y + s * 0.8f}}};
+        for (int k = 0; k < badge; ++k) draw_star(at[badge - 1][k], s);
     } else if (badge == kBadgeDiamond) {
         Color light{150, 230, 250, 255}, mid{70, 180, 230, 255}, dark{40, 120, 190, 255};
         Vector2 top{c.x, c.y - r}, bottom{c.x, c.y + r}, left{c.x - r * 0.8f, c.y - r * 0.15f}, right{c.x + r * 0.8f, c.y - r * 0.15f};
@@ -59,7 +65,7 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bar
     bool none = mode == kTopicBarTheory ? bars.pages_total == 0 : mode == kTopicBarExercises ? bars.core_total == 0 : bars.pages_total + bars.core_total == 0;
     Color tc = tp.review ? col::orange : !none && t >= 1 ? col::green : col::text;
     if (tp.badge != kBadgeNone) draw_eval_badge({row.x + 8, row.y + 10}, 8, tp.badge);
-    float tx = row.x + 22;
+    float tx = row.x + 22 + (bars.crown && tp.badge != kBadgeNone ? 20 : 0);
     std::string right = tp.review ? "ripasso" : none ? "-" : std::to_string(int(t * 100)) + "%";
     float room_w = bx - tx - 80;
     bool fits = (ui::has_latex(tp.title) ? ui::rich_width(tp.title, 18) : ui::measure(tp.title, 18).x) <= room_w;
@@ -68,7 +74,7 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bar
     if (hover && !fits) ui::tooltip(tp.title, row.x, row.y + row.height, tc);
     ui::progress_bar({bx, row.y + 5, bw, 10}, none ? 0 : t, !none && t >= 1 ? col::green : col::purple);
     ui::text_right(right, bx - 10, row.y, 16, tp.review ? col::orange : col::dim);
-    if (app->progress.mastered.count(tp.id)) draw_crown({bx - 60, row.y + 9}, 8, col::gold);
+    if (bars.crown) draw_crown({row.x + (tp.badge != kBadgeNone ? 26 : 8), row.y + 10}, 7, col::gold);
 }
 
 // Pannello di un argomento: le tre barre, le velocità, le sessioni di studio; già studiato e valuta conoscenze
@@ -77,18 +83,20 @@ static float draw_topic_bars(const std::string& id, const TopicBars& b, float x,
     const World& world = app->world;
     const WorldProgress& p = app->progress;
     float y0 = y;
-    auto bar = [&](const char* name, float f, int done, int total) {
+    auto bar = [&](const char* name, float f, int done, int total, bool percent) {
         ui::text(name, x, y, 17, col::text, true);
         if (total == 0) ui::text_right("-", x + w, y, 16, col::dim);
         else {
-            ui::progress_bar({x + 110, y + 5, w - 220, 10}, f, f >= 1 ? col::green : col::purple);
-            ui::text_right(std::to_string(done) + " / " + std::to_string(total), x + w, y, 16, col::dim);
+            ui::progress_bar({x + 110, y + 5, w - 250, 10}, f, f >= 1 ? col::green : col::purple);
+            std::string right = std::to_string(done) + " / " + std::to_string(total);
+            if (percent) right = std::to_string(int(f * 100)) + "%   " + right;
+            ui::text_right(right, x + w, y, 16, percent ? col::text : col::dim, percent);
         }
         y += 28;
     };
-    bar("Teoria", b.theory(), b.pages_read, b.pages_total);
-    bar("Esercizi", b.exercises(), b.core_done, b.core_total);
-    bar("Tutto", b.all(), b.pages_read + b.core_done, b.pages_total + b.core_total);
+    bar("Teoria", b.theory(), b.pages_read, b.pages_total, false);
+    bar("Esercizi", b.exercises(), b.core_done, b.core_total, false);
+    bar("Tutto", b.all(), b.pages_read + b.core_done, b.pages_total + b.core_total, true);
     // Quanto manca e quanto si impiega, alla velocità di adesso
     double theory_left = 0, core_left = 0, pages = 0, page_min = 0, exercises = 0, ex_min = 0;
     for (int i = 0; i < int(world.pages.size()); ++i) {
@@ -154,33 +162,40 @@ static float draw_session_buttons(const std::string& id, const TopicBars& b, flo
     return 68;
 }
 
-// Completa ora, Sfida il Padrone a barra piena, e da Padrone lo switch delle run. Ritorna l'altezza
+// Completa ora e la run rapida (oscurata a Tutto 100%); sotto Sfida il Padrone, con tre stelline; da Padrone lo switch
+// delle run. Ritorna l'altezza
 static float draw_master_buttons(const std::string& id, const TopicBars& b, float x, float y, float w) {
     WorldProgress& p = app->progress;
     float y0 = y, bw = (w - 12) / 2;
     bool free = !run_active() && !app->profile.active_session;
     if (btn({x, y, bw, 56}, "COMPLETA ORA", free && !app->claude_version.empty(), col::purple, 18)) {
-        open_master(id, ai::master_step(app->world.dir, id));
+        open_master(id, ai::master_step(app->world.dir, id), false);
         return 68;
     }
-    bool full = b.pages_total + b.core_total > 0 && b.pages_read + b.core_done == b.pages_total + b.core_total;
-    Rectangle right{x + bw + 12, y, bw, 56};
-    if (full) {
-        if (btn(right, "     SFIDA IL PADRONE", free && !app->claude_version.empty(), col::gold, 18)) {
-            open_master(id, 2);
-            return 68;
-        }
-        draw_crown({right.x + 24, right.y + 28}, 12, col::bg);
-    } else {
-        // Una sola partita salvata per world: si riprende quella
-        bool parked = std::filesystem::exists(parked_run_path(app->world.dir));
-        if (btn(right, parked ? "RIPRENDI RUN RAPIDA" : "RUN RAPIDA", free && (parked || topic_has_material(app->world, p, id)), col::red, 18)) {
-            if (parked) app->topic_panel.clear(), resume_parked(app->world.dir);
-            else start_quick_topic_run(id);
-            return 68;
-        }
+    // Una sola partita salvata per world: si riprende quella
+    bool parked = std::filesystem::exists(parked_run_path(app->world.dir));
+    if (btn({x + bw + 12, y, bw, 56}, parked ? "RIPRENDI RUN RAPIDA" : "RUN RAPIDA", free && (parked || (!b.full() && topic_has_material(app->world, p, id))), col::red, 18)) {
+        if (parked) app->topic_panel.clear(), resume_parked(app->world.dir);
+        else start_quick_topic_run(id);
+        return 68;
     }
     y += 68;
+    Rectangle challenge{x, y, w, 52};
+    bool can = b.stars() == 3 && !b.diamond;
+    if (btn(challenge, "SFIDA IL PADRONE", free && can && !app->claude_version.empty(), col::gold, 18)) {
+        open_master(id, 2, true);
+        return 68;
+    }
+    draw_crown({challenge.x + 30, challenge.y + 26}, 12, can ? col::bg : col::dim);
+    y += 60;
+    if (!can) {
+        std::string why = b.diamond ? "Superato: hai il diamante"
+                        : b.stars() < 2 ? "Si sblocca con la terza stellina: prima il 100% su teoria ed esercizi"
+                        : b.pages_reviewed < b.pages_total ? "Terza stellina: ripassa tutta la teoria (" + std::to_string(b.pages_reviewed) + "/" + std::to_string(b.pages_total) + " pagine)"
+                                                           : "Terza stellina: supera un ripasso di esercizi, almeno 24 ore dopo il 100%";
+        ui::text(why, x, y, 15, b.diamond ? col::green : col::dim);
+        y += 28;
+    }
     if (auto it = p.mastered.find(id); it != p.mastered.end()) {
         draw_crown({x + 12, y + 14}, 12, col::gold);
         ui::text("Sei padrone di questo argomento", x + 32, y + 3, 18, col::gold, true);
@@ -204,7 +219,7 @@ void draw_topic_panel(double now) {
     WorldProgress& p = app->progress;
     float W = app_width(), H = float(GetScreenHeight());
     DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.6f));
-    float ah = std::min(H - 40, 520.f);
+    float ah = std::min(H - 40, 600.f);
     Rectangle a{W / 2 - 340, H / 2 - ah / 2, 680, ah};
     ui::panel(a, col::panel);
     DrawRectangleRoundedLinesEx(a, 0.06f, 8, 2, col::purple);
@@ -212,8 +227,10 @@ void draw_topic_panel(double now) {
     TopicBars bars = topic_bars(app->world, p, id);
     int badge = bars.badge();
     if (badge != kBadgeNone) draw_eval_badge({a.x + a.width - 44, a.y + 38}, 16, badge);
-    if (ui::has_latex(topic_title(id))) y += ui::rich_text(topic_title(id), x, y, w - (badge ? 40 : 0), 24, col::text, 2) + 12;
-    else y += ui::text_wrapped(topic_title(id), x, y, w - (badge ? 40 : 0), 24, col::text, 2) + 12;
+    if (bars.crown) draw_crown({a.x + a.width - 84, a.y + 38}, 13, col::gold);
+    float icons = (badge ? 40 : 0) + (bars.crown ? 40 : 0);
+    if (ui::has_latex(topic_title(id))) y += ui::rich_text(topic_title(id), x, y, w - icons, 24, col::text, 2) + 12;
+    else y += ui::text_wrapped(topic_title(id), x, y, w - icons, 24, col::text, 2) + 12;
     y += draw_topic_bars(id, bars, x, y, w);
     y += draw_topic_state(id, x, y, w);
     y += draw_session_buttons(id, bars, x, y, w, now);

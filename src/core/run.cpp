@@ -790,9 +790,10 @@ bool start_exercise_session(Game& g, uint64_t seed, double now, const std::strin
 }
 
 void start_master_test(Game& g, uint64_t seed, double now, const std::string& topic, const std::vector<std::string>& exercises,
-                       const std::vector<int>& points, double minutes) {
+                       const std::vector<int>& points, double minutes, bool challenge) {
     Run r = session_run(g, seed, now, topic, false);
     r.master = true;
+    r.challenge = challenge;
     Room room;
     room.kind = RoomKind::Exercises;
     room.boss = true;
@@ -840,6 +841,8 @@ void finish_theory_session(Game& g, double now) {
     for (int i : r.room.pages_read) r.room.est_minutes += adjusted_minutes(w, *g.progress, i, i + 1);
     RoomCard c = theory_card_of(w, r.room.pages_read, true);
     c.t = now;
+    c.review = r.session_review;
+    c.topic = r.session_topic;
     c.id = "sessione_" + std::to_string(int64_t(now));
     c.seconds = r.room.clock.elapsed(now);
     c.weight = r.room.rate_weight;
@@ -1437,10 +1440,12 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
         res.exam = true;
         res.grade = exam_grade(room, part);
         res.card.master = true;
+        res.card.challenge = r.challenge;
         res.card.grade = res.grade;
         res.card.won = res.final_won = res.grade >= kPassGrade - 1e-9;
         res.card.topic = r.session_topic;
     }
+    if (r.session && !r.master) res.card.review = r.session_review, res.card.topic = r.session_topic;
     res.review = apply_room_card(*g.world, *g.progress, res.card);
     clear_manual(*g.progress, res.card);
     if (r.session) {

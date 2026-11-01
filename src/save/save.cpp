@@ -50,6 +50,8 @@ void save_profile(const std::string& path, const Profile& p) {
         {"score", p.score},
         {"tokens", p.tokens},
         {"megatokens", p.megatokens},
+        {"stars_sold", p.stars_sold},
+        {"diamonds_sold", p.diamonds_sold},
         {"meals_day", p.meals_day},
         {"meals_used", p.meals_used},
         {"total_study_seconds", p.total_study_seconds},
@@ -74,6 +76,8 @@ Profile load_profile(const std::string& path) {
     p.score = j->value("score", 0.0);
     p.tokens = j->value("tokens", 0);
     p.megatokens = j->value("megatokens", 0);
+    p.stars_sold = j->value("stars_sold", 0);
+    p.diamonds_sold = j->value("diamonds_sold", 0);
     p.meals_day = j->value("meals_day", std::string());
     p.meals_used = j->value("meals_used", 0);
     p.total_study_seconds = j->value("total_study_seconds", 0.0);
@@ -161,6 +165,10 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"mastery", mastery},
                   {"ex_stats", stats},
                   {"auto_gaps_at", p.auto_gaps_at},
+                  {"page_reviews", p.page_reviews},
+                  {"done_at", p.done_at},
+                  {"exercise_reviews", p.exercise_reviews},
+                  {"diamonds", p.diamonds},
                   {"base", {{"theory_samples", samples_json(p.base.theory_samples)},
                             {"ex_speed", p.base.ex_speed},
                             {"correction_speed", p.base.correction_speed},
@@ -208,6 +216,10 @@ WorldProgress load_progress(const std::string& world_dir) {
     const json mastery = j->value("mastery", json::object()), stats = j->value("ex_stats", json::object());
     for (const auto& [id, m] : mastery.items()) p.mastery[id] = {m.value("score", 0.5), m.value("attempts", 0), m.value("last", 0.0)};
     p.auto_gaps_at = j->value("auto_gaps_at", 0.0);
+    p.page_reviews = j->value("page_reviews", std::map<std::string, int>{});
+    p.done_at = j->value("done_at", std::map<std::string, double>{});
+    p.exercise_reviews = j->value("exercise_reviews", std::map<std::string, std::vector<double>>{});
+    p.diamonds = j->value("diamonds", std::set<std::string>{});
     if (j->contains("base")) {
         const json& b = (*j)["base"];
         p.base.theory_samples = samples_from(b.value("theory_samples", json::array()));
@@ -360,6 +372,7 @@ void save_run(const std::string& path, const Run& r) {
         {"session_topic", r.session_topic},
         {"session_review", r.session_review},
         {"master", r.master},
+        {"challenge", r.challenge},
         {"session_card", card_to_json(r.session_card)},
         {"final_boss", r.final_boss},
         {"final_dir", r.final_dir},
@@ -454,6 +467,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.session_topic = j.value("session_topic", std::string());
     r.session_review = j.value("session_review", false);
     r.master = j.value("master", false);
+    r.challenge = j.value("challenge", false);
     if (j.contains("session_card")) card_from_json(j["session_card"], r.session_card);
     r.final_boss = j.value("final_boss", false);
     r.final_dir = j.value("final_dir", "");

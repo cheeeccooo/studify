@@ -55,6 +55,7 @@ struct WorldEntry {
     double platinum_progress = 0; // 0..1 verso il platino
     double dead_god_progress = 0; // 0..1 verso il Dead God
     bool has_platinum = false, has_dead_god = false;
+    int stars = 0, diamonds = 0; // per il supermarket
     std::string exam_date;
     bool quick = false;  // partita rapida (cartella quick/)
     bool parked = false; // partita rapida salvata a un checkpoint
@@ -79,7 +80,7 @@ struct QuizState {
 // Lo storico del world (screens_history.cpp)
 enum class HistoryTab { Theory, Exercises, Exams };
 // Gli elenchi dello storico: uno per scheda, più gli esami divisi per chi li fa
-enum HistoryList { kListTheory, kListExercises, kListExams, kListExamsBoss, kListExamsEnigmista, kListExamsDemiurge, kListExamsPadrone, kListCount };
+enum HistoryList { kListTheory, kListExercises, kListExams, kListExamsBoss, kListExamsPadrone, kListExamsEnigmista, kListExamsDemiurge, kListCount };
 struct HistoryItem {
     std::string group;     // esercizi: l'argomento o la fonte
     std::string title, subtitle;
@@ -94,7 +95,7 @@ struct HistoryItem {
 };
 struct HistoryState {
     HistoryTab tab = HistoryTab::Theory;
-    int exam_kind = 0;   // esami: 0 boss di fine piano, 1 Enigmista, 2 Demiurgo, 3 Padrone
+    int exam_kind = 0;   // esami: 0 boss di fine piano, 1 Padrone, 2 Enigmista, 3 Demiurgo
     bool by_source = false; // esercizi: per fonte invece che per argomento
     bool only_core = false; // esercizi: solo il set essenziale
     int selected = -1;
@@ -199,6 +200,7 @@ struct App {
     std::shared_ptr<std::atomic<bool>> master_cancel;
     std::string master_topic;                       // l'argomento della schermata di Completa ora
     int master_view = 0;                            // a che schermata: il sunto, gli esercizi, il test
+    bool master_challenge = false;                  // Sfida il Padrone: solo il test, e superato vale il diamante
     std::future<ai::FigureResult> figure_job;
     std::string figure_job_ex;
     std::map<std::string, ai::FigureResult> figures;
@@ -262,7 +264,7 @@ struct App {
     // Le schermate fuori dalla run
     Screen screen = Screen::Start;
     float scroll = 0;                   // lo scorrimento della schermata (elenchi, settings, test)
-    float detail_scroll[3] = {0, 0, 0}; // riquadri del dettaglio del world: progresso, Demiurgo, tempo al platino
+    float detail_scroll[3] = {0, 0, 0}; // riquadri del dettaglio del world: argomenti, Demiurgo, quanto manca
     NewWorldForm form;
     WorldEditForm edit;
     ui::TextField claude_field;         // Settings: il comando di Claude Code
@@ -402,6 +404,7 @@ void draw_history(double now);      // screens_history.cpp
 void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bars, int mode); // screens_knowledge.cpp
 void draw_topic_panel(double now);
 void draw_crown(Vector2 c, float r, Color color);       // l'icona del Padrone
+void draw_eval_badge(Vector2 c, float r, int badge);   // le stelline (1-3, a triangolo) o il diamante di un argomento
 void draw_debug(double now);        // screens_debug.cpp
 void draw_debug_rooms(double now);
 void draw_debug_rates(double now);  // screens_rates.cpp
@@ -413,11 +416,13 @@ void draw_session_reading(double now); // screens_session.cpp
 void draw_session_end(double now);
 void draw_master(double now);          // screens_master.cpp
 void draw_master_end(double now);
-void open_master(const std::string& topic, int view);  // Completa ora (view 0) o Sfida il Padrone (view 2)
+void open_master(const std::string& topic, int view, bool challenge);  // Completa ora (dallo step salvato) o Sfida il Padrone
 void pump_master();                    // il lavoro in sottofondo: quando finisce, ricarica il world se è cambiato
 void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta); // screens_rates.cpp
 void draw_sandbox_banner(double now);
 void sandbox_end();                   // fine del test: tornano profilo, progresso e run veri
+void begin_session_sandbox();         // modalità debug: la sessione o il test che parte lavora su una copia
+bool session_sandbox();
 void debug_test(const std::string& what, double now); // avvia un test (per gli screenshot)
 
 // ---------------------------------------------------------------- la run

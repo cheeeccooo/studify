@@ -1175,10 +1175,17 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
+   "examples",
    "picks",
    "new_capabilities"
   ],
   "properties": {
+   "examples": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   },
    "picks": {
     "type": "array",
     "items": {

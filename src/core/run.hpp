@@ -158,6 +158,7 @@ struct Run {
     std::string session_topic;
     bool session_review = false;       // ripasso: non conta per la velocità di lettura e non cambia le barre
     bool master = false;               // la sessione è il Test del Padrone: niente distrazione, un voto in trentesimi
+    bool challenge = false;            // il Test del Padrone da Sfida il Padrone: superato vale il diamante
     RoomCard session_card;             // finita la stanza, in attesa della distrazione
     std::string final_dir;
     int final_target = 18;
@@ -291,7 +292,7 @@ bool start_exercise_session(Game& g, uint64_t seed, double now, const std::strin
 // Il Test del Padrone: una simulazione d'esame fuori dalle run, come l'Enigmista. Con 18 si diventa Padroni; lo score è il
 // tempo, con il bonus dell'Enigmista se promossi
 void start_master_test(Game& g, uint64_t seed, double now, const std::string& topic, const std::vector<std::string>& exercises,
-                       const std::vector<int>& points, double minutes);
+                       const std::vector<int>& points, double minutes, bool challenge = false);
 // Le pagine si leggono in ordine: una si segna solo se la precedente è segnata, e si toglie solo se la successiva non lo è
 bool session_page_can_toggle(const Room& room, int page);
 bool toggle_session_page(Run& r, int page); // false: non si può ancora

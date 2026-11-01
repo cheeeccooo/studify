@@ -76,7 +76,7 @@ void draw_session_reading(double now) {
     ui::text("stima " + ui::fmt_duration(room.est_minutes), x, y, 15, col::dim);
     y += 26;
 
-    // Le pagine: si legge, si segna LETTA, si passa alla prossima
+    // Le pagine: si legge, si segna LETTA (RIPASSATA nel ripasso), si passa alla prossima
     constexpr float kFootH = 84;
     Rectangle list{x - 4, y, w + 8, H - y - kFootH - 124};
     static float content_h = 0;
@@ -97,14 +97,22 @@ void draw_session_reading(double now) {
             ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
             if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) show_page(segs, i);
         }
-        // Si leggono in ordine: il tasto è sbiadito finché non si è letta la precedente
+        // Si leggono in ordine: il tasto è sbiadito finché non si è letta la precedente. Nel ripasso: RIPASSATA e quante volte
         bool can = session_page_can_toggle(room, i);
-        Rectangle mark{x + w - 118, ly, 110, 32};
+        std::string yes = "LETTA", ask = "LETTA?";
+        if (r.session_review) {
+            auto it = app->progress.page_reviews.find(page_key(pg));
+            int before = it == app->progress.page_reviews.end() ? 0 : it->second;
+            yes = "RIPASSATA " + std::to_string(before + 1);
+            ask = "RIPASSATA ?";
+        }
+        float mw = r.session_review ? 150 : 110;
+        Rectangle mark{x + w - mw - 8, ly, mw, 32};
         if (done && !can) { // letta, con altre lette dopo: resta verde e ferma
             DrawRectangleRounded(mark, 0.25f, 8, col::green);
-            Vector2 m = ui::measure("LETTA", 15, true);
-            ui::text("LETTA", mark.x + (mark.width - m.x) / 2, mark.y + (mark.height - m.y) / 2, 15, col::bg, true);
-        } else if (btn(mark, done ? "LETTA" : "LETTA?", can, done ? col::green : col::blue, 15)) {
+            Vector2 m = ui::measure(yes, 15, true);
+            ui::text(yes, mark.x + (mark.width - m.x) / 2, mark.y + (mark.height - m.y) / 2, 15, col::bg, true);
+        } else if (btn(mark, done ? yes : ask, can, done ? col::green : col::blue, 15)) {
             toggle_session_page(r, i);
             if (!done && k + 1 < room.pages.size()) show_page(segs, room.pages[k + 1]); // appena letta, si va alla prossima
             save_all();
@@ -171,7 +179,7 @@ void draw_session_end(double now) {
     if (btn({cx - 170, y, 340, 64}, "CONFERMA", true, col::green, 26) || enter_pressed()) {
         close_session(app->game, now_s(), chosen);
         PlaySound(app->snd.coin);
-        show_toast("Sessione salvata: +" + ui::fmt_num(c.score, 1) + " score", 4);
+        show_toast(session_sandbox() ? "Modalità debug: la sessione non è salvata" : "Sessione salvata: +" + ui::fmt_num(c.score, 1) + " score", 4);
         end_topic_session();
     }
 }

@@ -1,6 +1,8 @@
-// I rates di un world (Debug > Rates): tutti calcolati dalle stanze fatte, si vedono soltanto. Si sceglie solo quanto
-// conta ogni stanza di teoria: per intero, poco o niente. Ritmo, pressione e tasso di cambio si vedono soltanto: sono calcolati. Si scrive sui progressi veri.
+// I rates di un world (Debug > Rates): tutti calcolati dalle stanze fatte, si vedono soltanto. A destra, in schede, tutto
+// ciò che li fa: stanze di teoria, stanze di esercizi, studio degli ultimi giorni. Si sceglie solo quanto conta ogni stanza. Ritmo, pressione e tasso di cambio si vedono soltanto: sono calcolati. Si scrive sui progressi veri.
 #include <algorithm>
+#include <ctime>
+#include <fstream>
 
 #include "ui/app_state.hpp"
 #include "ui/math.hpp"
@@ -27,7 +29,7 @@ float draw_world_picker(float x, float y, float W) {
 
 namespace {
 
-// Il tasso di cambio dipende dal tempo al platino: dopo ogni modifica si ricalcola, e si salva subito
+// Il tasso di cambio dipende da quanto manca al platino: dopo ogni modifica si ricalcola, e si salva subito
 void rates_changed() {
     refresh_inflation();
     save_all();
@@ -51,7 +53,7 @@ void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta) {
     PlatinumEta eta = platinum_eta(w, p, rate);
 
     if (with_eta) {
-        ui::text("TEMPO AL PLATINO", x, y + 2, 18, col::purple, true);
+        ui::text("QUANTO MANCA", x, y + 2, 18, col::purple, true);
         ui::text_right(p.demiurge_defeated ? "ottenuto" : ui::fmt_duration(eta.minutes), x + bw, y - 2, 24, col::purple, true);
         y += 30;
         if (!p.demiurge_defeated) {
@@ -123,37 +125,165 @@ void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta) {
 
 namespace {
 
-// I campioni di lettura, dal più recente, e quanto conta ognuno
-void draw_samples_panel(Rectangle r) {
-    WorldProgress& p = app->progress;
-    ui::panel(r);
-    static float content_h = 0;
-    Rectangle area{r.x + 12, r.y + 10, r.width - 24, r.height - 20};
-    ui::scroll_begin(area, app->detail_scroll[1], content_h);
-    float x = r.x + 24, y = r.y + 20 - app->detail_scroll[1], y0 = y, bw = r.width - 48;
-    ui::text("CAMPIONI DI LETTURA", x, y, 18, col::gold, true);
-    ui::text_right(std::to_string(p.theory_samples.size()), x + bw, y, 18, col::gold, true);
-    y += 26;
-    y += ui::text_wrapped("Le stanze di teoria, dalla più recente. Su NO una stanza resta qui ma non conta per la velocità.", x, y, bw, 15, col::dim) + 12;
-    if (p.theory_samples.empty()) ui::text("Nessun campione: la velocità di lettura è quella iniziale.", x, y, 17, col::dim);
-    for (size_t i = p.theory_samples.size(); i-- > 0;) {
-        TheorySample& s = p.theory_samples[i];
-        std::string topics;
-        for (const auto& [t, share] : s.topics) topics += (topics.empty() ? "" : ", ") + t;
-        // Il rapporto salvato è limitato tra 0,25 e 4: al limite la stima è solo un bordo
-        std::string est = std::string(s.ratio <= 0.25 ? "≥ " : s.ratio >= 4 ? "≤ " : "") + ui::fmt_num(s.minutes / s.ratio, 0) + " min";
-        ui::text(ui::ellipsize(topics, bw - 90, 17, true), x, y, 17, col::text, true);
-        ui::text_right("x " + ui::fmt_num(s.ratio, 2), x + bw, y, 17, s.ratio > 1.05 ? col::orange : s.ratio < 0.95 ? col::green : col::dim, true);
-        y += 26;
-        ui::text("reale " + ui::fmt_time(s.minutes * 60) + "  ·  stima " + est, x, y + 6, 15, col::dim);
-        double weight = s.weight;
-        if (rate_switch(x + bw - kRateSwitchW, y, weight)) {
-            std::string room = s.room;
-            set_card_weight(app->world, p, room, weight); // rifà i campioni: s non vale più
-            rates_changed();
-            break;
+std::string when(double t) {
+    std::time_t s = std::time_t(t);
+    char buf[32];
+    std::strftime(buf, sizeof buf, "%d/%m %H:%M", std::localtime(&s));
+    return buf;
+}
+
+// Che stanza era, come nello storico
+std::string room_label(const nlohmann::json& d) {
+    std::string id = d.value("id", std::string());
+    bool session = id.rfind("sessione_", 0) == 0;
+    if (d.value("kind", std::string()) == kCardTheory) {
+        std::string what = !d.value("review_topic", std::string()).empty() ? "Ripasso" : session ? (d.value("review", false) ? "Ripassa teoria" : "Studia argomento") : "Teoria";
+        return what + ", pagine " + std::to_string(d.value("from_page", 0) + 1) + "-" + std::to_string(d.value("to_page", 0));
+    }
+    int n = int(d.value("exercises", nlohmann::json::array()).size());
+    std::string where = d.value("master", false) ? "Test del Padrone"
+                      : session ? (d.value("review", false) ? "Ripassa esercizi" : "Esercitati")
+                      : d.value("boss", false) ? "Boss del piano " + std::to_string(d.value("floor", 1))
+                                               : std::string(d.value("kind", std::string()) == kCardLives ? "Esercizi a vite" : "Esercizi a tempo") + ", piano " + std::to_string(d.value("floor", 1));
+    return where + ", " + std::to_string(n) + (n == 1 ? " esercizio" : " esercizi");
+}
+
+// Quanto conta, da qui: le velocità si rifanno
+bool weight_switch(float x, float y, const nlohmann::json& d) {
+    double weight = d.value("weight", 1.0);
+    if (!rate_switch(x, y, weight)) return false;
+    set_card_weight(app->world, app->progress, d.value("id", std::string()), weight);
+    rates_changed();
+    return true;
+}
+
+struct Contributions {
+    std::string dir;
+    double at = 0;
+    std::vector<HistoryEntry> theory, exercises;
+    struct Study {
+        double t, minutes;
+        std::string what;
+    };
+    std::vector<Study> study;
+};
+
+// Tutto ciò che fa le velocità e lo studio al giorno: le schede delle stanze e le righe del registro degli ultimi giorni
+Contributions& contributions(double now, bool force) {
+    static Contributions c;
+    if (!force && c.dir == app->world.dir && now - c.at < 5) return c;
+    c = Contributions{};
+    c.dir = app->world.dir;
+    c.at = now;
+    for (const char* kind : {kHistoryRooms, kHistoryExams})
+        for (auto& e : load_history(app->world.dir, kind)) {
+            std::string k = e.data.value("kind", std::string());
+            if (k == kCardTheory) c.theory.push_back(e);
+            else if (k == kCardExercises || k == kCardLives) c.exercises.push_back(e);
         }
-        y += 42;
+    auto newest = [](const HistoryEntry& a, const HistoryEntry& b) { return a.t > b.t; };
+    std::sort(c.theory.begin(), c.theory.end(), newest);
+    std::sort(c.exercises.begin(), c.exercises.end(), newest);
+    std::ifstream in(app->log_path);
+    std::string line;
+    while (std::getline(in, line)) {
+        try {
+            auto j = nlohmann::json::parse(line);
+            std::string type = j.value("type", std::string());
+            const auto& d = j["data"];
+            if (d.value("world", std::string()) != app->world.dir || d.value("deleted", false)) continue;
+            double t = j.value("t", 0.0);
+            if ((now - t) / 86400.0 >= kPaceDays) continue;
+            double seconds = d.value("seconds", 0.0);
+            std::string what;
+            if (type == "room_cleared" || type == "study_session") {
+                seconds = d.value("actual_seconds", 0.0) + (d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0));
+                what = type == "study_session" ? (d.value("master", false) ? "Test del Padrone" : "Sessione di studio") : d.value("kind", 0) == 0 ? "Stanza di teoria" : "Stanza di esercizi";
+            } else if (type == "placement_test") {
+                what = "Valutazione";
+            } else if (type == "room_interrupted") {
+                what = "Stanza interrotta da una morte";
+            } else {
+                continue;
+            }
+            c.study.push_back({t, seconds / 60, what});
+        } catch (const nlohmann::json::exception&) {
+        }
+    }
+    std::reverse(c.study.begin(), c.study.end());
+    return c;
+}
+
+// A destra, in tre schede, tutto ciò che contribuisce ai rates
+void draw_contributions(Rectangle r, double now) {
+    static int tab = 0;
+    float tx = r.x;
+    const char* names[3] = {"LETTURA", "ESERCIZI", "STUDIO AL GIORNO"};
+    for (int i = 0; i < 3; ++i) {
+        float tw = ui::measure(names[i], 15, true).x + 36;
+        if (btn({tx, r.y, tw, 40}, names[i], true, tab == i ? col::purple : col::panel_hi, 15) && tab != i) tab = i, app->detail_scroll[1] = 0;
+        tx += tw + 10;
+    }
+    Rectangle body{r.x, r.y + 52, r.width, r.height - 52};
+    ui::panel(body);
+    static float content_h = 0;
+    Rectangle area{body.x + 12, body.y + 10, body.width - 24, body.height - 20};
+    ui::scroll_begin(area, app->detail_scroll[1], content_h);
+    float x = body.x + 24, y = body.y + 18 - app->detail_scroll[1], y0 = y, bw = body.width - 48;
+    Contributions& c = contributions(now, false);
+    auto note = [&](const std::string& s) { y += ui::text_wrapped(s, x, y, bw, 15, col::dim) + 12; };
+    auto ratio_color = [](double q) { return q > 1.05 ? col::orange : q < 0.95 ? col::green : col::dim; };
+    if (tab == 0) {
+        note("Velocità di lettura: le stanze di teoria e le sessioni, dalla più recente, con il tempo reale rispetto alla stima del Demiurgo. Su NO una stanza non conta.");
+        for (const auto& e : c.theory) {
+            const auto& d = e.data;
+            double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0), q = raw > 0 ? real / raw : 0;
+            ui::text(room_label(d), x, y, 17, col::text, true);
+            if (raw > 0) ui::text_right("x " + ui::fmt_num(q, 2), x + bw, y, 17, ratio_color(q), true);
+            y += 26;
+            ui::text(when(e.t) + "  ·  reale " + ui::fmt_time(real * 60) + "  ·  stima " + ui::fmt_duration(raw), x, y + 6, 15, col::dim);
+            if (weight_switch(x + bw - kRateSwitchW, y, d)) break;
+            y += 44;
+        }
+        for (const auto& s : app->progress.base.theory_samples) {
+            ui::text("Stanze di prima del registro", x, y, 17, col::text, true);
+            ui::text_right("x " + ui::fmt_num(s.ratio, 2), x + bw, y, 17, ratio_color(s.ratio), true);
+            y += 26;
+            ui::text("reale " + ui::fmt_time(s.minutes * 60), x, y, 15, col::dim);
+            y += 32;
+        }
+        if (c.theory.empty() && app->progress.base.theory_samples.empty()) ui::text("Nessuna stanza: la velocità è quella iniziale.", x, y, 17, col::dim);
+    } else if (tab == 1) {
+        note("Velocità sugli esercizi e di autocorrezione: le stanze di esercizi, dalla più recente. Ognuna sposta le velocità verso il suo rapporto, del 60% nelle prime 3 e poi del 30%, per quanto conta.");
+        for (const auto& e : c.exercises) {
+            const auto& d = e.data;
+            double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0), q = raw > 0 ? real / raw : 0;
+            double used = d.value("correction_seconds", 0.0) / 60, allowed = d.value("correction_allowed", 0.0) / 60;
+            ui::text(room_label(d), x, y, 17, col::text, true);
+            if (raw > 0) ui::text_right("x " + ui::fmt_num(q, 2), x + bw, y, 17, ratio_color(q), true);
+            y += 26;
+            std::string line = when(e.t) + "  ·  reale " + ui::fmt_time(real * 60) + "  ·  stima " + ui::fmt_duration(raw);
+            if (allowed > 0) line += "  ·  correzione " + ui::fmt_time(used * 60) + " su " + ui::fmt_duration(allowed);
+            ui::text(ui::ellipsize(line, bw - kRateSwitchW - 16, 15), x, y + 6, 15, col::dim);
+            if (weight_switch(x + bw - kRateSwitchW, y, d)) break;
+            y += 44;
+        }
+        if (app->progress.base.ex_rooms > 0) {
+            ui::text("Stanze di prima del registro: " + std::to_string(app->progress.base.ex_rooms), x, y, 17, col::text, true);
+            y += 30;
+        }
+        if (c.exercises.empty() && app->progress.base.ex_rooms == 0) ui::text("Nessuna stanza di esercizi: le velocità sono quelle iniziali.", x, y, 17, col::dim);
+    } else {
+        note("Studio al giorno: lo studio degli ultimi 5 giorni. Ognuno pesa da 5 (adesso) a 0 (5 giorni fa); la somma pesata si divide 12,5, o meno se si è iniziato da poco.");
+        for (const auto& s : c.study) {
+            double weight = std::max(0.0, kPaceDays - (now - s.t) / 86400.0);
+            ui::text(s.what, x, y, 17, col::text, true);
+            ui::text_right(ui::fmt_duration(s.minutes) + "  ·  peso " + ui::fmt_num(weight, 1), x + bw, y, 16, col::text, true);
+            y += 24;
+            ui::text(when(s.t), x, y, 15, col::dim);
+            y += 30;
+        }
+        if (c.study.empty()) ui::text("Niente studio negli ultimi 5 giorni.", x, y, 17, col::dim);
     }
     content_h = y - y0 + 26;
     ui::scroll_end(area, app->detail_scroll[1], content_h);
@@ -175,7 +305,7 @@ void draw_debug_rates(double now) {
     }
     float ph = H - top - 30;
     draw_rates_panel({40, top, W * 0.5f - 52, ph}, app->world, now, true);
-    draw_samples_panel({W * 0.5f + 12, top, W * 0.5f - 52, ph});
+    draw_contributions({W * 0.5f + 12, top, W * 0.5f - 52, ph}, now);
 }
 
 } // namespace sapp

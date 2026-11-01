@@ -504,8 +504,8 @@ static int list_of(const HistoryState& h) {
     return h.tab == HistoryTab::Theory ? kListTheory : h.tab == HistoryTab::Exercises ? kListExercises : kListExamsBoss + h.exam_kind;
 }
 
-// Le schede in alto: TEORIA, ESERCIZI (per argomento o per fonte, solo il set essenziale) ed ESAMI (BOSS, ENIGMISTA,
-// DEMIURGO, PADRONE)
+// Le schede in alto: TEORIA, ESERCIZI (per argomento o per fonte, solo il set essenziale) ed ESAMI (BOSS, PADRONE,
+// ENIGMISTA, DEMIURGO)
 static void draw_history_tabs(HistoryState& h) {
     const char* names[3] = {"TEORIA", "ESERCIZI", "ESAMI"};
     const int lists[3] = {kListTheory, kListExercises, kListExams};
@@ -534,8 +534,8 @@ static void draw_history_tabs(HistoryState& h) {
         }
     }
     if (h.tab == HistoryTab::Exams) {
-        const char* kinds[4] = {"BOSS", "ENIGMISTA", "DEMIURGO", "PADRONE"};
-        Color kc[4] = {col::blue, col::green, col::gold, col::orange};
+        const char* kinds[4] = {"BOSS", "PADRONE", "ENIGMISTA", "DEMIURGO"};
+        Color kc[4] = {col::blue, col::orange, col::green, col::gold};
         for (int k = 0; k < 4; ++k) {
             std::string label = std::string(kinds[k]) + "  " + std::to_string(h.items[kListExamsBoss + k].size());
             float kw = ui::measure(label, 15, true).x + 36;
@@ -580,9 +580,9 @@ static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& i
     if (items.empty()) {
         const char* empty[3] = {"Nessuna stanza di teoria ancora.", "Nessun esercizio.", ""};
         const char* empty_exam[4] = {"Nessun boss di fine piano ancora.",
+                                     "Nessun Test del Padrone ancora: si affronta dal pannello di un argomento.",
                                      "Nessuna prova dell'Enigmista ancora: lo si incontra alla fine delle run da due piani in su.",
-                                     "Nessuna sfida al Demiurgo ancora: si sblocca dal dettaglio del world.",
-                                     "Nessun Test del Padrone ancora: si affronta dal pannello di un argomento."};
+                                     "Nessuna sfida al Demiurgo ancora: si sblocca dal dettaglio del world."};
         y += ui::text_wrapped(h.tab == HistoryTab::Exams ? empty_exam[h.exam_kind] : empty[int(h.tab)], lx, y + 8, lw, 16, col::dim, 4) + 16;
     }
     std::string group;
