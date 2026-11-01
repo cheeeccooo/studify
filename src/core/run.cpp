@@ -21,11 +21,13 @@ namespace {
 bool material_over(const Game& g);
 int next_topic_page(const World& w, const WorldProgress& p, const std::string& topic);
 std::vector<int> topic_pool(const Game& g, bool with_reserve);
+void plan_topic_map(Game& g);
 
 
 // Salt dei vari stream casuali, così aggiungere un uso del seed non sposta gli altri.
 constexpr uint64_t kSaltFloors = 1;
 constexpr uint64_t kSaltRoom = 1000;
+constexpr uint64_t kSaltTopicMap = 5000;
 constexpr uint64_t kSaltDrop = 500000;
 constexpr uint64_t kSaltShop = 700000;
 constexpr uint64_t kSaltLoot = 900000;
@@ -184,7 +186,7 @@ bool advance(Run& r) {
         r.shop.clear();
         r.treasure.clear();
     }
-    if (r.quick && r.floor >= int(r.floors.size())) {
+    if (r.quick && r.run_topic.empty() && r.floor >= int(r.floors.size())) {
         // La partita rapida non finisce con i piani ma con il materiale: se ne generano altri.
         for (auto& f : generate_floors(mix64(r.seed + r.floors.size()), 1, int(r.floors.size()))) r.floors.push_back(f);
     }
@@ -279,6 +281,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
                            {"coins", res.coins}, {"loot", res.loot.size()}});
 
     int floor_before = r.floor;
+    if (!r.run_topic.empty() && !material_over(g)) plan_topic_map(g); // la mappa segue il materiale che resta
     if (!advance(r) || material_over(g)) {
         complete(g, now);
         res.run_completed = true;
@@ -696,24 +699,82 @@ bool topic_has_material(const World& w, const WorldProgress& p, const std::strin
     return false;
 }
 
+std::vector<NodeType> topic_plan(double theory, double exercises, bool after_normal) {
+    std::vector<NodeType> plan;
+    auto left = [&] { return theory + exercises > 1e-6; };
+    // Una normale legge prima la teoria; un boss fa prima gli esercizi
+    auto normal = [&] {
+        plan.push_back(NodeType::Enemy);
+        double t = std::min(theory, kTopicRoomMinutes);
+        theory -= t, exercises = std::max(0.0, exercises - (kTopicRoomMinutes - t));
+    };
+    if (!left()) return plan;
+    if (!after_normal) normal(); // all'inizio e dopo un boss, una normale
+    while (left()) {
+        if (exercises > 1e-6 && theory + exercises >= kTopicBossMinutes - 1e-6) {
+            plan.push_back(NodeType::Boss);
+            double e = std::min(exercises, kTopicBossMinutes);
+            exercises -= e, theory = std::max(0.0, theory - (kTopicBossMinutes - e));
+            if (left()) normal();
+        } else { // non basta per un boss: un'ultima normale
+            normal();
+            break;
+        }
+    }
+    return plan;
+}
+
+namespace {
+
+// Il materiale che resta alla run rapida, in minuti con le velocità di adesso: le pagine non lette dell'argomento e gli
+// esercizi essenziali mai fatti giusti e non ancora usati in questa run
+void topic_material(const Game& g, double& theory, double& exercises) {
+    const World& w = *g.world;
+    theory = exercises = 0;
+    for (int i = 0; i < int(w.pages.size()); ++i)
+        if (w.pages[size_t(i)].topic == g.run.run_topic && !page_read(w, *g.progress, i)) theory += adjusted_minutes(w, *g.progress, i, i + 1);
+    for (int i : topic_pool(g, true)) exercises += w.exercises[size_t(i)].est_minutes * g.progress->ex_speed;
+}
+
+// Rifà la mappa da dove si è: tiene i nodi fino a quello appena fatto (o niente, a inizio piano) e mette in fila le
+// stanze del piano. Un boss chiude il piano: dopo, il piano successivo
+void plan_topic_map(Game& g) {
+    Run& r = g.run;
+    double theory = 0, exercises = 0;
+    topic_material(g, theory, exercises);
+    r.floors.resize(size_t(r.floor) + 1);
+    std::vector<Node>& here = r.floors[size_t(r.floor)];
+    bool done = r.node >= 0 && r.node < int(here.size());
+    bool at_boss = done && here[size_t(r.node)].type == NodeType::Boss;
+    std::vector<NodeType> plan = topic_plan(theory, exercises, done && !at_boss);
+    if (r.node >= 0 && r.node < int(here.size())) here.resize(size_t(r.node) + 1), here.back().next.clear();
+    else here.clear();
+    size_t f = size_t(r.floor);
+    if (at_boss) r.floors.emplace_back(), f++;
+    Rng rng(r.seed, kSaltTopicMap + uint64_t(r.rooms_generated));
+    for (NodeType type : plan) {
+        std::vector<Node>& fl = r.floors[f];
+        Node n;
+        n.type = type;
+        n.size = type == NodeType::Boss ? RoomSize::Big : RoomSize::Normal;
+        n.layer = int(fl.size());
+        n.lane = 1.5f;
+        n.roll = float(rng.uniform());
+        if (!fl.empty()) fl.back().next = {int(fl.size())};
+        fl.push_back(n);
+        if (type == NodeType::Boss) r.floors.emplace_back(), f++;
+    }
+    while (r.floors.size() > size_t(r.floor) + 1 && r.floors.back().empty()) r.floors.pop_back();
+}
+
+} // namespace
+
 bool start_topic_run(Game& g, uint64_t seed, double now, const std::string& topic) {
     if (!topic_has_material(*g.world, *g.progress, topic)) return false;
     start_run(g, seed, 0, now, true);
     Run& r = g.run;
     r.run_topic = topic;
-    // Da parte per il boss finale: quesiti d'esame prima, i più lunghi, fino a mezz'ora di esercizi
-    std::vector<int> pool = topic_pool(g, true);
-    std::stable_sort(pool.begin(), pool.end(), [&](int a, int b) {
-        const Exercise& x = g.world->exercises[size_t(a)];
-        const Exercise& y = g.world->exercises[size_t(b)];
-        return std::make_tuple(x.kind == "quesito_esame", x.est_minutes) > std::make_tuple(y.kind == "quesito_esame", y.est_minutes);
-    });
-    double minutes = 0;
-    for (int i : pool) {
-        if (minutes >= kTopicReserveMinutes) break;
-        r.topic_reserve.push_back(g.world->exercises[size_t(i)].id);
-        minutes += g.world->exercises[size_t(i)].est_minutes;
-    }
+    plan_topic_map(g);
     g.log("run_topic", {{"topic", topic}, {"world", r.world_dir}});
     return true;
 }
@@ -915,6 +976,7 @@ void resume_checkpoint(Game& g, double now) {
         complete(g, now);
         return;
     }
+    if (!r.run_topic.empty()) plan_topic_map(g); // il piano si rifà con il materiale che resta
     r.phase = Phase::Intermezzo;
     r.between.reset();
     r.between_applied = 1.0;

@@ -150,7 +150,7 @@ void draw_master(double now) {
             ai::set_master_step(dir, topic, std::max(ai::master_step(dir, topic), app->master_view));
             app->detail_scroll[0] = 0;
         } else if (test) {
-            if (app->settings.debug) begin_session_sandbox(); // in modalità debug non resta niente
+            if (app->settings.debug) begin_play_sandbox(); // in modalità debug non resta niente
             start_master_test(app->game, app->rng() % 1000000000ull, now, topic, test->exercises, test->points, test->minutes, challenge);
             app->has_run = true;
             app->room_view_key.clear();
@@ -188,8 +188,8 @@ void draw_master_end(double now) {
         std::string topic = r.session_topic, dir = app->world.dir;
         bool won = c.won, challenge = c.challenge;
         close_session(app->game, now, 0);
-        if (!session_sandbox()) ai::discard_master_test(dir, topic); // in debug il test resta per la prossima prova
-        if (session_sandbox() || challenge) { // la sfida non tocca il punto di Completa ora
+        if (!play_sandbox()) ai::discard_master_test(dir, topic); // in debug il test resta per la prossima prova
+        if (play_sandbox() || challenge) { // la sfida non tocca il punto di Completa ora
         } else if (won) {
             std::error_code ec;
             std::filesystem::remove(std::filesystem::path(dir) / "master" / topic / "step.json", ec);

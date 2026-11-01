@@ -400,13 +400,14 @@ void draw_run(double now) {
         }
     } else if (run_active() && r.phase != Phase::Checkpoint) {
         bool confirming = now < app->confirm_until;
-        // In modalità debug la run si scarta: non conta come persa e non resta niente (nei test c'è già la copia)
-        bool discard = app->game.debug && !app->sandbox;
+        // In modalità debug la run si scarta: non conta come persa e non resta niente
+        bool discard = app->game.debug && (!app->sandbox || play_sandbox());
         std::string sure = discard ? "SICURO? NON SALVA NIENTE" : r.quick ? "SICURO? PERDI IL PIANO" : "SICURO? PERDI TUTTO";
         if (btn({24, H - 64, confirming ? 300.f : 200.f, 44}, confirming ? sure : (r.quick ? "Abbandona piano" : "Abbandona run"), true,
                 confirming ? col::red : col::panel_hi, 18)) {
             if (confirming && discard) {
-                discard_run();
+                if (play_sandbox()) close_run(), show_toast("Run scartata (debug): non resta niente", 4);
+                else discard_run(); // partita prima di accendere la modalità debug
                 return;
             } else if (confirming) {
                 abandon(app->game, now);

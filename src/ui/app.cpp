@@ -283,7 +283,7 @@ void refresh_inflation() {
 }
 
 void go(Screen s) {
-    if (app->sandbox && s != Screen::Run && s != Screen::DebugRooms && !session_sandbox()) sandbox_end();
+    if (app->sandbox && s != Screen::Run && s != Screen::DebugRooms && !play_sandbox()) sandbox_end();
     app->screen = s;
     app->scroll = 0;
     app->detail_scroll[0] = app->detail_scroll[1] = 0;
@@ -374,6 +374,7 @@ void remember_run_start() {
 
 void start_new_run(int lap, bool quick, const Run* carry, int floors) {
     uint64_t seed = app->rng() % 1000000000ull; // corto, da poter leggere e annotare
+    if (app->settings.debug) begin_play_sandbox(); // in modalità debug non resta niente
     start_run(app->game, seed, lap, now_s(), quick, carry, floors);
     remember_run_start();
     app->floors_for.clear();
@@ -384,7 +385,7 @@ void start_new_run(int lap, bool quick, const Run* carry, int floors) {
 
 void start_topic_session(const std::string& topic, bool exercises, bool review) {
     uint64_t seed = app->rng() % 1000000000ull;
-    if (app->settings.debug) begin_session_sandbox(); // in modalità debug non resta niente
+    if (app->settings.debug) begin_play_sandbox(); // in modalità debug non resta niente
     double now = now_s();
     bool ok = false;
     if (exercises) {
@@ -394,7 +395,7 @@ void start_topic_session(const std::string& topic, bool exercises, bool review) 
         ok = start_theory_session(app->game, seed, now, topic, review);
     }
     if (!ok) {
-        if (session_sandbox()) sandbox_end();
+        if (play_sandbox()) sandbox_end();
         show_toast("Non c'è niente da fare su questo argomento");
         return;
     }
@@ -407,7 +408,9 @@ void start_topic_session(const std::string& topic, bool exercises, bool review) 
 
 void start_quick_topic_run(const std::string& topic) {
     uint64_t seed = app->rng() % 1000000000ull;
+    if (app->settings.debug) begin_play_sandbox(); // in modalità debug non resta niente
     if (!start_topic_run(app->game, seed, now_s(), topic)) {
+        if (play_sandbox()) sandbox_end();
         show_toast("Non resta niente da fare su questo argomento");
         return;
     }
@@ -427,12 +430,12 @@ void end_topic_session() {
 }
 
 void close_run() {
-    if (app->sandbox) {
-        bool session = session_sandbox();
+    if (app->sandbox) { // una copia: si torna a com'era prima, dove si era
+        bool play = play_sandbox();
         std::string topic = app->game.run.session ? app->game.run.session_topic : app->game.run.run_topic;
         sandbox_end();
-        if (session) app->topic_panel = topic, app->detail_dir = app->world.dir;
-        go(session ? Screen::WorldDetail : Screen::DebugRooms);
+        if (play) app->topic_panel = topic, app->detail_dir = app->world.dir;
+        go(play ? Screen::WorldDetail : Screen::DebugRooms);
         return;
     }
     if (!app->game.run.run_topic.empty()) app->topic_panel = app->game.run.run_topic; // si torna all'argomento
@@ -481,6 +484,11 @@ void discard_run() {
 std::string parked_run_path(const std::string& world_dir) { return (fs::path(world_dir) / "run.json").string(); }
 
 void park_run() {
+    if (play_sandbox()) { // in modalità debug non si salva: la partita finisce qui
+        show_toast("Modalità debug: la partita non si salva", 4);
+        close_run();
+        return;
+    }
     save_all();
     save_run(parked_run_path(app->game.run.world_dir), app->game.run);
     delete_run(app->run_path);
@@ -494,9 +502,10 @@ bool resume_parked(const std::string& dir) {
     if (run_active()) return false;
     auto saved = load_run(parked_run_path(dir));
     if (!saved || !open_world(dir)) return false;
+    if (app->settings.debug) begin_play_sandbox(); // in modalità debug la partita salvata resta com'era
     app->game.run = *saved;
     app->has_run = true;
-    delete_run(parked_run_path(dir));
+    if (!app->sandbox) delete_run(parked_run_path(dir));
     save_all();
     go(Screen::Run);
     return true;

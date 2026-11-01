@@ -179,7 +179,7 @@ void draw_session_end(double now) {
     if (btn({cx - 170, y, 340, 64}, "CONFERMA", true, col::green, 26) || enter_pressed()) {
         close_session(app->game, now_s(), chosen);
         PlaySound(app->snd.coin);
-        show_toast(session_sandbox() ? "Modalità debug: la sessione non è salvata" : "Sessione salvata: +" + ui::fmt_num(c.score, 1) + " score", 4);
+        show_toast(play_sandbox() ? "Modalità debug: la sessione non è salvata" : "Sessione salvata: +" + ui::fmt_num(c.score, 1) + " score", 4);
         end_topic_session();
     }
 }

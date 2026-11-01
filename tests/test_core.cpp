@@ -2076,8 +2076,18 @@ static void test_exercise_types() {
     fs::remove_all(dir);
 }
 
-// La run rapida: solo ciò che serve per platinare l'argomento, gli ultimi esercizi al boss finale, senza Demiurgo
+// La run rapida: solo ciò che serve per platinare l'argomento, senza Demiurgo, con una mappa quanto il materiale
 static void test_topic_run() {
+    using N = NodeType;
+    // La prima normale; un boss solo se restano 45 minuti con degli esercizi, poi una normale e si ripete
+    CHECK(topic_plan(0, 9, false) == std::vector<N>{N::Enemy}); // poco: una stanza sola, niente boss
+    CHECK(topic_plan(0, 50, false) == (std::vector<N>{N::Enemy, N::Enemy}));
+    CHECK(topic_plan(0, 70, false) == (std::vector<N>{N::Enemy, N::Boss, N::Enemy}));
+    CHECK(topic_plan(20, 99, false) == (std::vector<N>{N::Enemy, N::Boss, N::Enemy, N::Enemy}));
+    CHECK(topic_plan(100, 0, false) == (std::vector<N>{N::Enemy, N::Enemy})); // solo teoria: niente boss
+    CHECK(topic_plan(0, 50, true) == (std::vector<N>{N::Boss, N::Enemy}));    // dopo una normale: il boss, e i 5 minuti che restano
+    CHECK(topic_plan(0, 0, false).empty());
+
     Fixture f;
     f.world.pages.resize(12); // 4 di t1, poi t2 e t3: una stanza legge 3-5 pagine
     f.world.topics = {{"t1", "Uno", {}}, {"t2", "Due", {"t1"}}, {"t3", "Tre", {}}};
@@ -2102,9 +2112,10 @@ static void test_topic_run() {
 
     CHECK(start_topic_run(f.g, 5, f.t, "t1"));
     Run& r = f.g.run;
-    CHECK(r.quick && r.run_topic == "t1");
-    // Da parte i quesiti d'esame, mezz'ora: q1 e q0
-    CHECK(r.topic_reserve.size() == 2 && r.topic_reserve[0] == "q1" && r.topic_reserve[1] == "q0");
+    CHECK(r.quick && r.run_topic == "t1" && r.topic_reserve.empty());
+    // 20 minuti di teoria e 99 di esercizi: una normale e il boss, poi due normali
+    CHECK(r.floors.size() == 2 && r.floors[0].size() == 2 && r.floors[0][1].type == N::Boss && r.floors[1].size() == 2);
+    CHECK(r.floors[0][0].next == std::vector<int>{1} && r.floors[1][1].type == N::Enemy);
     bool boss_seen = false;
     int guard = 0, right = 0;
     std::set<std::string> seen;
@@ -2119,17 +2130,16 @@ static void test_topic_run() {
         }
         CHECK(f.enter());
         Room& room = f.g.run.room;
-        bool last = true;
         for (const auto& id : room.exercises) {
             CHECK(seen.insert(id).second); // ogni esercizio una volta
             CHECK(id[0] == 'c' || id[0] == 'q'); // niente non essenziali, generati o d'altro argomento
-            last = last && id[0] == 'q';
         }
         if (room.kind == RoomKind::Theory) {
             for (int i = room.from_page; i < room.to_page; ++i) CHECK(f.world.pages[size_t(i)].topic == "t1");
             CHECK(room.review_topic.empty());
-        } else if (!room.exercises.empty() && last) {
-            CHECK(room.boss && room.exercises.size() == 2 && !room.exam); // il boss finale: un boss normale
+        }
+        if (room.boss) {
+            CHECK(!room.exam && !room.exercises.empty()); // un boss normale, non l'Enigmista
             boss_seen = true;
         }
         f.tick(200);
@@ -2152,11 +2162,11 @@ static void test_topic_run() {
     CHECK(!f.progress.exercises.count("n0") && !f.progress.exercises.count("g0"));
     CHECK(topic_has_material(f.world, f.progress, "t1")); // c0 è sbagliato: torna nella prossima
 
-    // La prossima: solo c0, che va al boss finale subito
+    // La prossima: solo c0, una stanza normale e basta
     CHECK(start_topic_run(f.g, 6, f.t, "t1"));
-    CHECK(f.g.run.topic_reserve.size() == 1 && f.g.run.topic_reserve[0] == "c0");
+    CHECK(f.g.run.floors.size() == 1 && f.g.run.floors[0].size() == 1 && f.g.run.floors[0][0].type == N::Enemy);
     CHECK(f.enter());
-    CHECK(f.g.run.room.boss && f.g.run.room.exercises.size() == 1 && f.g.run.room.exercises[0] == "c0");
+    CHECK(!f.g.run.room.boss && f.g.run.room.exercises.size() == 1 && f.g.run.room.exercises[0] == "c0");
     f.tick(200);
     clear_room(f.g, f.t);
     f.tick(30);

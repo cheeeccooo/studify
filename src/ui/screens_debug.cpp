@@ -1,10 +1,14 @@
 // La schermata di debug (dai Settings) e i test delle stanze: provano una stanza o un nodo alla volta, su una copia del
-// profilo, del progresso e della run. Durante il test non si salva niente; alla fine si torna esattamente a prima.
+// profilo, del progresso e della run. Durante il test non si salva niente; alla fine si torna esattamente a prima. Lo
+// stesso per ogni run, sessione o Test del Padrone giocati in modalità debug.
 #include <algorithm>
 #include <cstdlib>
+#include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <optional>
 
+#include "save/save.hpp"
 #include "ui/app_state.hpp"
 
 namespace sapp {
@@ -20,7 +24,8 @@ struct Sandbox {
     bool hardcore = false;
     bool rich = true;
     bool mappa = true;
-    bool session = false; // una sessione di studio o un Test del Padrone in modalità debug, non un test del menu
+    bool session = false; // una run, una sessione di studio o un Test del Padrone in modalità debug, non un test del menu
+    double started = 0;   // da quando: ciò che la run scrive su disco dopo si toglie alla fine
     std::string error;
 };
 
@@ -36,6 +41,7 @@ void begin(double now) {
         s.progress = app->progress;
         s.run = app->game.run;
         s.had_run = app->has_run;
+        s.started = double(std::time(nullptr));
         app->sandbox = true;
     } else {
         // Un test dopo l'altro: si riparte sempre dai dati veri
@@ -262,7 +268,7 @@ void run_test(const std::string& what, double now) {
 
 void debug_test(const std::string& what, double now) { run_test(what, now); }
 
-void begin_session_sandbox() {
+void begin_play_sandbox() {
     if (app->sandbox) return;
     Sandbox& s = sb();
     s.profile = app->profile;
@@ -270,14 +276,42 @@ void begin_session_sandbox() {
     s.run = app->game.run;
     s.had_run = app->has_run;
     s.session = true;
+    s.started = double(std::time(nullptr));
     app->sandbox = true;
 }
 
-bool session_sandbox() { return app->sandbox && sb().session; }
+bool play_sandbox() { return app->sandbox && sb().session; }
+
+// Ciò che una run scrive da sé mentre si gioca: i fogli delle stanze e le consegne della prova finale corrette da
+// Claude (con le sue conversazioni). Di una copia di debug non deve restare niente
+static void forget_sandbox_files(const Sandbox& s) {
+    if (!app->has_world) return;
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path dir(app->world.dir);
+    std::vector<fs::path> gone;
+    std::string prefix = std::to_string(app->game.run.seed) + "_";
+    for (const auto& f : fs::directory_iterator(dir / "rooms", ec))
+        if (f.path().filename().string().rfind(prefix, 0) == 0) gone.push_back(f.path());
+    auto after = [&](const fs::path& p) {
+        auto t = fs::last_write_time(p, ec);
+        auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration>(t - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+        return double(std::chrono::system_clock::to_time_t(sys)) >= s.started - 1;
+    };
+    for (const auto& f : fs::directory_iterator(dir / "boss" / "consegne", ec))
+        if (f.is_directory() && after(f.path())) {
+            st::forget_claude_sessions(st::claude_projects_dir(), f.path().string());
+            gone.push_back(f.path());
+        }
+    for (const auto& p : gone) fs::remove_all(p, ec);
+    st::prune_empty_dirs(dir / "rooms", app->world.dir);
+    st::prune_empty_dirs(dir / "boss" / "consegne", app->world.dir);
+}
 
 void sandbox_end() {
     if (!app->sandbox) return;
     Sandbox& s = sb();
+    forget_sandbox_files(s);
     app->sandbox = false;
     s.session = false;
     app->profile = s.profile;

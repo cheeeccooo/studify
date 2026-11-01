@@ -451,6 +451,7 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, bool qui
             if (go_now) {
                 FinalBoss boss = *ready;
                 boss.target_grade = w.exam.target_grade >= 18 ? w.exam.target_grade : 18;
+                if (app->settings.debug) begin_play_sandbox(); // in modalità debug non resta niente
                 start_final_boss(app->game, app->rng() % 1000000000ull, now, boss);
                 remember_run_start();
                 app->has_run = true;

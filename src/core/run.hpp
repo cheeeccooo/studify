@@ -271,7 +271,11 @@ double penalty_multiplier(double t, double grace);
 
 // carry: run precedente da cui un victory lap eredita item, coins e pickup
 void start_run(Game& g, uint64_t seed, int lap, double now, bool quick = false, const Run* carry = nullptr, int floors = 2);
-inline constexpr double kTopicReserveMinutes = 30; // i minuti di esercizi tenuti da parte per il boss finale della run rapida
+// La mappa della run rapida è una fila di stanze quanto il materiale che resta: la prima normale; poi un boss se restano
+// almeno kTopicBossMinutes con degli esercizi (dopo il boss un'altra normale, e si ripete), se no un'ultima normale. Si
+// rifà dopo ogni stanza, con il materiale vero
+inline constexpr double kTopicRoomMinutes = 20, kTopicBossMinutes = 45;
+std::vector<NodeType> topic_plan(double theory_minutes, double exercise_minutes, bool after_normal);
 // La run rapida su un argomento (DESIGN.md §4.6). Se non c'è niente da fare non parte
 bool start_topic_run(Game& g, uint64_t seed, double now, const std::string& topic);
 // Le pagine non lette e gli esercizi essenziali non ancora giusti dell'argomento

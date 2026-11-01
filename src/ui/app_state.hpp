@@ -421,8 +421,8 @@ void pump_master();                    // il lavoro in sottofondo: quando finisc
 void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta); // screens_rates.cpp
 void draw_sandbox_banner(double now);
 void sandbox_end();                   // fine del test: tornano profilo, progresso e run veri
-void begin_session_sandbox();         // modalità debug: la sessione o il test che parte lavora su una copia
-bool session_sandbox();
+void begin_play_sandbox(); // modalità debug: la run, la sessione o il test che parte lavora su una copia; alla fine non resta niente
+bool play_sandbox();
 void debug_test(const std::string& what, double now); // avvia un test (per gli screenshot)
 
 // ---------------------------------------------------------------- la run
