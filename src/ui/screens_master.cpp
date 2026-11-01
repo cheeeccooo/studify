@@ -115,10 +115,14 @@ void draw_master(double now) {
         }
     } else if (app->master_view == 1) {
         // Li sceglie il Padrone con il test; un test di prima, senza, li prende da sé
-        std::vector<std::string> examples = test ? test->examples : ai::load_master_examples(dir, topic);
+        // Appena il Padrone li sceglie (esempi.json), anche mentre il test si prepara
+        std::vector<std::string> examples = test && !test->examples.empty() ? test->examples : ai::load_master_examples(dir, topic);
         if (examples.empty() && (test || consult)) examples = ai::master_examples(app->world, app->progress, topic);
-        if (!test && !consult) ui::text(job_running() ? "Il Padrone sceglie gli esercizi: qualche minuto..." : "Gli esercizi non sono pronti: Claude Code non risponde.", x, y, 20, col::dim), y += 40;
+        bool waiting = examples.empty() && !test && !consult;
+        if (waiting) ui::text(job_running() ? "Il Padrone sceglie gli esercizi: qualche minuto..." : "Gli esercizi non sono pronti: Claude Code non risponde.", x, y, 20, col::dim), y += 40;
         else if (examples.empty()) ui::text("Su questo argomento non ci sono esercizi da mostrare.", x, y, 18, col::dim), y += 36;
+        if (!test && !consult && !examples.empty()) // il test si prepara ancora: magari il Demiurgo scrive esercizi simili
+            ui::text(job_running() ? "Il Padrone prepara il test: gli esercizi che mancano li scrive il Demiurgo..." : "", x, y, 16, col::dim), y += job_running() ? 30 : 0;
         std::map<std::string, std::string> names;
         for (const auto& t : app->world.types) names[t.id] = t.name;
         for (const auto& id : examples) {

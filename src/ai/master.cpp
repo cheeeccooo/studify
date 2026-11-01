@@ -112,29 +112,33 @@ std::string master_kind(const World& w, const Exercise& e, const std::string& to
 }
 
 std::vector<std::string> master_examples(const World& w, const WorldProgress& p, const std::string& topic, const std::vector<std::string>& picks) {
-    // Il migliore da mostrare: con il testo trascritto, non essenziale, non ancora fatto giusto, il più breve
+    // Il migliore da mostrare: con il testo trascritto, il più breve (com'è andato non conta: mostrarlo non cambia niente)
     auto better = [&](const Exercise& a, const Exercise& b) {
-        auto solved = [&](const Exercise& e) {
-            auto it = p.exercises.find(e.id);
-            return it != p.exercises.end() && it->second;
-        };
-        auto rank = [&](const Exercise& e) { return std::make_tuple(e.transcribed(), !e.core, !e.generated, !solved(e), -e.est_minutes); };
+        auto rank = [&](const Exercise& e) { return std::make_tuple(e.transcribed(), -e.est_minutes); };
         return rank(a) > rank(b);
     };
+    (void)p;
     std::vector<std::string> kinds = master_kinds(w, topic);
     // Con pochi tipi due esempi per tipo, finché non se ne hanno kMinExamples
     size_t per_kind = kinds.size() < kMinExamples ? 2 : 1;
     std::map<std::string, std::vector<const Exercise*>> chosen;
     std::set<std::string> taken;
-    for (const auto& id : picks) // quelli scelti dal Padrone, nel suo ordine
-        if (const Exercise* e = w.exercise(id)) {
+    auto core_of = [&](const std::string& k) {
+        int n = 0;
+        for (const auto& e : w.exercises) n += e.core && !e.generated && master_kind(w, e, topic) == k;
+        return n;
+    };
+    // Un secondo esempio solo se nel tipo resta un esercizio essenziale per il test
+    auto room_for = [&](const std::string& k) { return chosen[k].empty() || (chosen[k].size() < per_kind && core_of(k) > int(chosen[k].size()) + 1); };
+    for (const auto& id : picks) // quelli scelti dal Padrone, nel suo ordine (solo dal set essenziale)
+        if (const Exercise* e = w.exercise(id); e && e->core && !e->generated) {
             std::string k = master_kind(w, *e, topic);
-            if (!k.empty() && chosen[k].size() < per_kind && taken.insert(e->id).second) chosen[k].push_back(e);
+            if (!k.empty() && room_for(k) && taken.insert(e->id).second) chosen[k].push_back(e);
         }
     auto best_left = [&](const std::string& k) {
         const Exercise* best = nullptr;
         for (const auto& e : w.exercises)
-            if (master_kind(w, e, topic) == k && !taken.count(e.id) && (!best || better(e, *best))) best = &e;
+            if (e.core && !e.generated && master_kind(w, e, topic) == k && !taken.count(e.id) && (!best || better(e, *best))) best = &e;
         return best;
     };
     size_t total = 0;
@@ -144,7 +148,7 @@ std::vector<std::string> master_examples(const World& w, const WorldProgress& p,
         total += chosen[k].size();
     }
     for (const auto& k : kinds) { // e un secondo, se sono pochi
-        if (total >= kMinExamples || chosen[k].size() >= per_kind) continue;
+        if (total >= kMinExamples || !room_for(k)) continue;
         if (const Exercise* e = best_left(k)) chosen[k].push_back(e), taken.insert(e->id), total++;
     }
     std::vector<std::string> out;
@@ -166,15 +170,20 @@ MasterTest fit_master_test(const World& w, const WorldProgress& p, const std::st
         t.exercises.push_back(e.id);
         sum += e.est_minutes;
     };
+    auto shown = [&](const std::string& id) { return std::find(examples.begin(), examples.end(), id) != examples.end(); };
+    // Il set essenziale non mostrato negli esempi, e gli esercizi scritti apposta dal Demiurgo
+    auto usable = [&](const Exercise& e) { return e.generated || (e.core && !shown(e.id)); };
     for (const auto& id : picks)
-        if (const Exercise* e = w.exercise(id)) add(*e);
-    // Almeno un esercizio per tipo: per quelli che mancano il candidato preferito (un esempio solo se non c'è altro)
+        if (const Exercise* e = w.exercise(id); e && usable(*e)) add(*e);
+    // Almeno un esercizio per tipo: per quelli che mancano il preferito del set essenziale; se non ne restano, il tipo va
+    // scritto (missing_kinds)
     for (const auto& k : master_kinds(w, topic)) {
         if (covered.count(k)) continue;
         const Exercise* best = nullptr;
         for (const auto& e : w.exercises)
-            if (master_kind(w, e, topic) == k && (!best || master_level(p, e, examples) < master_level(p, *best, examples))) best = &e;
+            if (usable(e) && master_kind(w, e, topic) == k && (!best || master_level(p, e, examples) < master_level(p, *best, examples))) best = &e;
         if (best) add(*best);
+        else t.missing_kinds.push_back(k);
     }
     t.minutes = std::max(5.0, std::ceil(sum / 5) * 5);
     // 30 punti: almeno uno a esercizio, il resto in proporzione ai minuti, interi ai resti più grandi
@@ -252,8 +261,9 @@ MasterResult prepare_master(const std::string& root, const std::string& world_di
                 type_name[ty.id] = ty.name;
                 if (ty.topic == topic) types += "- " + ty.name + " (" + ty.id + ")\n";
             }
+            // Solo il set essenziale dell'argomento: è quello che Completa ora deve far padroneggiare
             for (const auto& e : w.exercises) {
-                if (master_kind(w, e, topic).empty() && exercise_topic(w, e) != topic) continue;
+                if (!e.core || e.generated || master_kind(w, e, topic).empty()) continue;
                 std::string text = e.statement;
                 if (text.size() > 280) text.resize(280);
                 std::string list;
@@ -275,19 +285,28 @@ MasterResult prepare_master(const std::string& root, const std::string& world_di
             auto out = ask(call);
             if (!out) return res;
             std::vector<std::string> picks = out->value("picks", std::vector<std::string>{});
-            // Il Demiurgo scrive ciò che manca; i nuovi entrano nel test
-            std::vector<std::string> missing;
-            std::set<std::string> known_caps;
-            for (const auto& c : w.capabilities) known_caps.insert(c.id);
-            for (const auto& c : out->value("new_capabilities", std::vector<std::string>{}))
-                if (known_caps.count(c)) missing.push_back(c);
-            if (!missing.empty() && !(cancel && cancel->load())) {
+            examples = master_examples(w, progress, topic, out->value("examples", std::vector<std::string>{}));
+            write_json(dir / "esempi.json", {{"examples", examples}}); // si leggono subito, anche mentre il test si prepara
+            // I tipi di cui non resta un esercizio essenziale per il test: il Demiurgo ne scrive di simili, mentre si legge
+            MasterTest test = fit_master_test(w, progress, topic, picks, examples);
+            if (!test.missing_kinds.empty() && !(cancel && cancel->load())) {
+                std::map<std::string, std::string> models;
+                std::vector<std::string> focus;
+                for (const auto& k : test.missing_kinds)
+                    for (const auto& id : examples)
+                        if (const Exercise* e = w.exercise(id); e && master_kind(w, *e, topic) == k && !e->capabilities.empty()) {
+                            std::string& m = models[e->capabilities.front()];
+                            if (m.empty()) focus.push_back(e->capabilities.front());
+                            m += (m.empty() ? "" : " / ") + e->statement;
+                            break;
+                        }
                 std::set<std::string> before;
                 for (const auto& e : w.exercises) before.insert(e.id);
                 std::vector<std::string> allowed;
                 for (const auto& tp : w.topics) allowed.push_back(tp.id);
                 BossForge forge(root, world_dir, settings, ForgeMode::Gaps);
-                forge.set_focus(missing, true, allowed);
+                forge.set_focus(focus, false, allowed);
+                forge.set_models(models);
                 forge.start();
                 while (forge.status().running) {
                     if (cancel && cancel->load()) forge.stop();
@@ -299,17 +318,15 @@ MasterResult prepare_master(const std::string& root, const std::string& world_di
                     if (!w.types.empty()) assign_exercise_types(root, world_dir, settings, {}, cancel);
                     w = load_world(world_dir);
                     for (const auto& e : w.exercises)
-                        if (!before.count(e.id)) picks.push_back(e.id);
+                        if (!before.count(e.id)) picks.push_back(e.id); // i nuovi entrano nel test
+                    test = fit_master_test(w, progress, topic, picks, examples);
                 }
             }
-            examples = master_examples(w, progress, topic, out->value("examples", std::vector<std::string>{}));
-            MasterTest test = fit_master_test(w, progress, topic, picks, examples);
             if (test.exercises.empty()) {
                 res.error = "Su questo argomento non ci sono esercizi per un test";
                 return res;
             }
             write_json(dir / "test.json", {{"exercises", test.exercises}, {"points", test.points}, {"minutes", test.minutes}, {"examples", test.examples}});
-            write_json(dir / "esempi.json", {{"examples", test.examples}}); // restano per CONSULTA SUNTO
         }
         res.ok = true;
     } catch (const std::exception& e) {

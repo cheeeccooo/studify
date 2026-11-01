@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -97,6 +98,9 @@ public:
         focus_new_ = new_topics;
         allowed_ = std::move(allowed_topics);
     }
+    // Esercizi simili a dei modelli (il Test del Padrone, quando nel set essenziale non ne restano di un tipo): capacità ->
+    // testo del modello. Le capacità vanno anche nel focus
+    void set_models(std::map<std::string, std::string> models) { models_ = std::move(models); }
     ForgeStatus status() const;
     const std::string& world_dir() const { return world_dir_; }
 
@@ -115,6 +119,7 @@ private:
     std::vector<std::string> focus_;
     bool focus_new_ = false;
     std::vector<std::string> allowed_;
+    std::map<std::string, std::string> models_;
     mutable std::mutex mu_;
     ForgeStatus st_;
     std::atomic<bool> cancel_{false};

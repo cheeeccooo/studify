@@ -2259,30 +2259,35 @@ static void test_master() {
     f.g.log = [&](const std::string& type, const nlohmann::json& data) { append_log(log, f.t, type, data); };
     f.g.card = [&](const RoomCard& c) { save_card(f.world.dir, kHistoryExams, c); };
 
-    // Un esempio per tipo, di preferenza non essenziale; con meno di 4 tipi un secondo per tipo, se c'è. Non conta come fatto
+    // Gli esempi: solo dal set essenziale, uno per tipo; il secondo (con meno di 4 tipi) solo se nel tipo ne resta uno per
+    // il test. I più brevi; non contano come fatti
     auto examples = ai::master_examples(f.world, f.progress, "t1");
-    CHECK(examples.size() == 3 && examples[0] == "a2" && examples[1] == "a3" && examples[2] == "b1");
+    CHECK(examples.size() == 2 && examples[0] == "a3" && examples[1] == "b1"); // a2 non è essenziale
     CHECK(f.progress.exercises.empty());
     CHECK(ai::master_level(f.progress, *f.world.exercise("a1"), examples) == 1);
-    CHECK(ai::master_level(f.progress, *f.world.exercise("a2"), examples) == 4);
+    CHECK(ai::master_level(f.progress, *f.world.exercise("a3"), examples) == 4);
+    ex("a4", "a", true, 30);
+    CHECK(ai::master_examples(f.world, f.progress, "t1").size() == 3); // ora in a ne restano due: uno va negli esempi
+    f.world.exercises.pop_back();
 
-    // Gli esempi scelti dal Padrone valgono, il primo per tipo; per i tipi che mancano il migliore
-    auto picked = ai::master_examples(f.world, f.progress, "t1", {"a3", "a1", "z1"});
-    CHECK(picked.size() == 3 && picked[0] == "a3" && picked[1] == "a1" && picked[2] == "b1");
+    // Gli esempi scelti dal Padrone valgono, se essenziali; per i tipi che mancano il migliore
+    auto picked = ai::master_examples(f.world, f.progress, "t1", {"a2", "a1", "z1"});
+    CHECK(picked.size() == 2 && picked[0] == "a1" && picked[1] == "b1");
 
-    // Il test: almeno un esercizio per tipo (per quelli che mancano, il candidato preferito), senza limite di durata
-    ai::MasterTest test = ai::fit_master_test(f.world, f.progress, "t1", {"a1"}, examples);
-    CHECK(test.exercises.size() == 2 && test.exercises[0] == "a1" && test.exercises[1] == "b1" && test.examples == examples);
+    // Il test: il set essenziale non mostrato; un tipo senza più esercizi essenziali va scritto
+    ai::MasterTest test = ai::fit_master_test(f.world, f.progress, "t1", {"a1", "a2", "b1", "inventato"}, examples);
+    CHECK(test.exercises == std::vector<std::string>{"a1"} && test.missing_kinds == std::vector<std::string>{"b"} && test.examples == examples);
+    ex("b2", "b", false, 25); // scritto dal Demiurgo, simile a b1
+    f.world.exercises.back().generated = true;
+    test = ai::fit_master_test(f.world, f.progress, "t1", {"a1", "b2"}, examples);
+    CHECK(test.exercises.size() == 2 && test.exercises[1] == "b2" && test.missing_kinds.empty());
     int points = 0;
     for (int n : test.points) points += n;
     CHECK(points == 30 && near(test.minutes, 45));
-    CHECK(near(ai::fit_master_test(f.world, f.progress, "t1", {"a1", "b1", "a3", "inventato"}, examples).minutes, 60)); // inventato non c'è
-    f.world.exercises.push_back(f.world.exercises[0]);
-    f.world.exercises.back().id = "breve", f.world.exercises.back().est_minutes = 0.5;
-    test = ai::fit_master_test(f.world, f.progress, "t1", {"a1", "b1", "breve"}, examples);
-    CHECK(test.points.size() == 3 && test.points[2] >= 1 && test.points[0] + test.points[1] + test.points[2] == 30); // nessuno a 0 punti
+    ex("breve", "a", true, 0.5);
+    ai::MasterTest brief = ai::fit_master_test(f.world, f.progress, "t1", {"a1", "b2", "breve"}, examples);
+    CHECK(brief.points.size() == 3 && brief.points[2] >= 1 && brief.points[0] + brief.points[1] + brief.points[2] == 30); // nessuno a 0 punti
     f.world.exercises.pop_back();
-    test = ai::fit_master_test(f.world, f.progress, "t1", {"a1"}, examples);
     CHECK(ai::fit_master_test(f.world, f.progress, "t2", {"a1"}, {}).exercises.size() == 2); // l'esercizio d'altro argomento è ammesso se scelto
 
     // Bocciato: restano i minuti e gli esiti, non si è Padroni
@@ -2308,7 +2313,7 @@ static void test_master() {
     CHECK(near(session_score(f.g.run, 0), 20)); // voto pieno: il doppio dei minuti
     close_session(f.g, f.t, 0);
     CHECK(f.progress.mastered.count("t1") && !f.progress.mastered["t1"]);
-    CHECK(f.progress.exercises["a1"] && f.progress.exercises["b1"]); // i giusti contano per le barre
+    CHECK(f.progress.exercises["a1"] && f.progress.exercises["b2"]); // i giusti contano per le barre
     CHECK(topic_out_of_runs(f.progress, "t1") && next_theory_page(f.world, f.progress) == 4);
 
     // Lo switch resta quello scelto se si rifà il registro; eliminando la scheda non si è più Padroni

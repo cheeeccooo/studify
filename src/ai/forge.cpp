@@ -316,7 +316,8 @@ std::string capability_text(const World& w, const std::string& cap) {
 
 // Le lacune da colmare, per il prompt (al più 6): le capacità in focus (quelle che lo studente sbaglia, o degli argomenti
 // appena studiati senza esercizi), oppure quelle segnalate dal Demiurgo in verifica non ancora colmate da due lotti
-std::string gaps_list(const World& w, const json& wj, const std::vector<std::string>& focus, bool focus_new, int* n_gaps) {
+std::string gaps_list(const World& w, const json& wj, const std::vector<std::string>& focus, bool focus_new, int* n_gaps,
+                      const std::map<std::string, std::string>& models) {
     std::map<std::string, int> covered;
     for (const auto& e : w.exercises)
         if (e.generated)
@@ -325,6 +326,14 @@ std::string gaps_list(const World& w, const json& wj, const std::vector<std::str
     *n_gaps = 0;
     for (const auto& cap : focus) {
         if (*n_gaps >= 6) break;
+        if (auto m = models.find(cap); m != models.end()) { // per il Test del Padrone: come il modello, con dati diversi
+            gaps += "- `" + cap + "` " + capability_text(w, cap) +
+                    "\n  Problema: per il Test del Padrone serve un esercizio come questo del set essenziale, ma non ne restano.\n"
+                    "  Modello: " + m->second + "\n  Proposta: un esercizio dello stesso tipo e con lo stesso metodo, con dati e "
+                    "richieste diversi, dello stesso livello.\n";
+            (*n_gaps)++;
+            continue;
+        }
         gaps += "- `" + cap + "` " + capability_text(w, cap) +
                 (focus_new ? "\n  Problema: lo studente ha appena studiato questo argomento, ma nel materiale non c'è nessun esercizio "
                              "che possa fare adesso (quelli che ci sono richiedono argomenti che non ha ancora studiato).\n"
@@ -397,7 +406,7 @@ void BossForge::run_gaps() {
         auto schemas = load_schemas(root_);
 
         int n_gaps = 0;
-        std::string gaps = gaps_list(w, wj, focus_, focus_new_, &n_gaps);
+        std::string gaps = gaps_list(w, wj, focus_, focus_new_, &n_gaps, models_);
         if (n_gaps == 0) {
             fail("Nessuna lacuna da colmare: il materiale copre già tutte le capacità");
             return;

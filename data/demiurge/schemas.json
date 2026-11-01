@@ -1176,8 +1176,7 @@
   "additionalProperties": false,
   "required": [
    "examples",
-   "picks",
-   "new_capabilities"
+   "picks"
   ],
   "properties": {
    "examples": {
@@ -1187,12 +1186,6 @@
     }
    },
    "picks": {
-    "type": "array",
-    "items": {
-     "type": "string"
-    }
-   },
-   "new_capabilities": {
     "type": "array",
     "items": {
      "type": "string"
