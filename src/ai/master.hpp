@@ -20,6 +20,9 @@ struct MasterTest {
 };
 
 std::optional<std::string> load_master_summary(const std::string& world_dir, const std::string& topic);
+bool has_master_summary(const std::string& world_dir, const std::string& topic); // senza leggerlo: per i tasti
+// Gli esercizi mostrati con la soluzione, che restano anche dopo il test (per CONSULTA SUNTO); vuoto se non ci sono
+std::vector<std::string> load_master_examples(const std::string& world_dir, const std::string& topic);
 std::optional<MasterTest> load_master_test(const std::string& world_dir, const std::string& topic);
 void discard_master_test(const std::string& world_dir, const std::string& topic); // la prossima volta un test nuovo
 int master_step(const std::string& world_dir, const std::string& topic);

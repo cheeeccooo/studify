@@ -37,6 +37,16 @@ std::optional<std::string> load_master_summary(const std::string& world_dir, con
     return j->value("tex", std::string());
 }
 
+bool has_master_summary(const std::string& world_dir, const std::string& topic) {
+    std::error_code ec;
+    return fs::exists(master_dir(world_dir, topic) / "sunto.json", ec);
+}
+
+std::vector<std::string> load_master_examples(const std::string& world_dir, const std::string& topic) {
+    auto j = read_json(master_dir(world_dir, topic) / "esempi.json");
+    return j ? j->value("examples", std::vector<std::string>{}) : std::vector<std::string>{};
+}
+
 std::optional<MasterTest> load_master_test(const std::string& world_dir, const std::string& topic) {
     auto j = read_json(master_dir(world_dir, topic) / "test.json");
     if (!j) return std::nullopt;
@@ -276,6 +286,7 @@ MasterResult prepare_master(const std::string& root, const std::string& world_di
                 return res;
             }
             write_json(dir / "test.json", {{"exercises", test.exercises}, {"points", test.points}, {"minutes", test.minutes}, {"examples", test.examples}});
+            write_json(dir / "esempi.json", {{"examples", test.examples}}); // restano per CONSULTA SUNTO
         }
         res.ok = true;
     } catch (const std::exception& e) {

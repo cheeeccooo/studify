@@ -44,10 +44,11 @@ void pump_master() {
     }
 }
 
-void open_master(const std::string& topic, int view, bool challenge) {
+void open_master(const std::string& topic, int view, bool challenge, bool consult) {
     app->master_topic = topic;
-    app->master_view = challenge ? 2 : view;
+    app->master_view = challenge ? 2 : consult ? 0 : view;
     app->master_challenge = challenge;
+    app->master_consult = consult;
     app->topic_panel.clear();
     app->detail_scroll[0] = 0;
     go(Screen::Master);
@@ -64,7 +65,8 @@ void draw_master(double now) {
     const std::string& dir = app->world.dir;
     const Topic* tp = app->world.topic(topic);
     static const char* titles[3] = {"IL SUNTO", "UN ESERCIZIO PER TIPO", "IL TEST DEL PADRONE"};
-    bool challenge = app->master_challenge;
+    if (app->master_consult) app->master_view = std::min(app->master_view, 1); // consultando non c'è il test
+    bool challenge = app->master_challenge, consult = app->master_consult;
     draw_title(challenge ? "SFIDA IL PADRONE" : titles[std::clamp(app->master_view, 0, 2)], tp ? ui::plain_math(tp->title) : topic);
     if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
         app->topic_panel = topic;
@@ -74,17 +76,17 @@ void draw_master(double now) {
     }
     auto summary = ai::load_master_summary(dir, topic);
     auto test = ai::load_master_test(dir, topic);
-    // Quello che manca si prepara da solo, anche per le schermate dopo
-    if ((app->master_view < 2 && !summary) || !test) start_job(topic, app->master_view < 2);
+    // Quello che manca si prepara da solo, anche per le schermate dopo (consultando, solo il sunto)
+    if (consult ? !summary : (app->master_view < 2 && !summary) || !test) start_job(topic, app->master_view < 2);
 
     constexpr float kFootH = 88;
     float top = 124;
     // Le schede: si torna a quelle già viste, si va avanti con CONTINUA
     if (!challenge) {
-        int reached = std::max(ai::master_step(dir, topic), app->master_view);
+        int reached = consult ? 1 : std::max(ai::master_step(dir, topic), app->master_view);
         static const char* tabs[3] = {"SUNTO", "ESERCIZI", "TEST"};
         float tx = 40;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < (consult ? 2 : 3); ++i) {
             float tw = ui::measure(tabs[i], 16, true).x + 44;
             if (btn({tx, top, tw, 42}, tabs[i], i <= reached, app->master_view == i ? col::purple : col::panel_hi, 16) && app->master_view != i)
                 app->master_view = i, app->detail_scroll[0] = 0;
@@ -113,9 +115,9 @@ void draw_master(double now) {
         }
     } else if (app->master_view == 1) {
         // Li sceglie il Padrone con il test; un test di prima, senza, li prende da sé
-        std::vector<std::string> examples;
-        if (test) examples = test->examples.empty() ? ai::master_examples(app->world, app->progress, topic) : test->examples;
-        if (!test) ui::text(job_running() ? "Il Padrone sceglie gli esercizi: qualche minuto..." : "Gli esercizi non sono pronti: Claude Code non risponde.", x, y, 20, col::dim), y += 40;
+        std::vector<std::string> examples = test ? test->examples : ai::load_master_examples(dir, topic);
+        if (examples.empty() && (test || consult)) examples = ai::master_examples(app->world, app->progress, topic);
+        if (!test && !consult) ui::text(job_running() ? "Il Padrone sceglie gli esercizi: qualche minuto..." : "Gli esercizi non sono pronti: Claude Code non risponde.", x, y, 20, col::dim), y += 40;
         else if (examples.empty()) ui::text("Su questo argomento non ci sono esercizi da mostrare.", x, y, 18, col::dim), y += 36;
         std::map<std::string, std::string> names;
         for (const auto& t : app->world.types) names[t.id] = t.name;
@@ -125,7 +127,7 @@ void draw_master(double now) {
             if (auto n = names.find(e->type); n != names.end()) ui::text(n->second, x, y, 20, col::purple, true), y += 32;
             y = draw_example_exercise(id, x, y, w) + 14;
         }
-        can_continue = test.has_value();
+        can_continue = test.has_value() && !consult;
     } else {
         draw_crown({x + 18, y + 20}, 18, col::gold);
         ui::text(challenge ? "Si supera con 18/30: vale il diamante" : "Si supera con 18/30: vale la corona", x + 50, y + 8, 22, col::gold, true);
@@ -143,11 +145,12 @@ void draw_master(double now) {
     content_h = y - y0 + 30;
     ui::scroll_end(area, scroll, content_h);
 
-    // In fondo, sempre lo stesso tasto: la schermata dopo
+    // In fondo, sempre lo stesso tasto: la schermata dopo (consultando, dal sunto agli esercizi e basta)
+    if (consult && app->master_view >= 1) return;
     if (btn({W / 2 - 190, H - kFootH + 12, 380, 64}, next_label, can_continue, app->master_view == 2 ? col::gold : col::green, 24)) {
         if (app->master_view < 2) {
             app->master_view++;
-            ai::set_master_step(dir, topic, std::max(ai::master_step(dir, topic), app->master_view));
+            if (!consult) ai::set_master_step(dir, topic, std::max(ai::master_step(dir, topic), app->master_view));
             app->detail_scroll[0] = 0;
         } else if (test) {
             if (app->settings.debug) begin_play_sandbox(); // in modalità debug non resta niente

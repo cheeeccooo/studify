@@ -168,8 +168,10 @@ static float draw_master_buttons(const std::string& id, const TopicBars& b, floa
     WorldProgress& p = app->progress;
     float y0 = y, bw = (w - 12) / 2;
     bool free = !run_active() && !app->profile.active_session;
-    if (btn({x, y, bw, 56}, "COMPLETA ORA", free && !app->claude_version.empty(), col::purple, 18)) {
-        open_master(id, ai::master_step(app->world.dir, id), false);
+    // Superato il Test del Padrone con il sunto pronto: si rileggono sunto ed esercizi
+    bool consult = p.mastered.count(id) && ai::has_master_summary(app->world.dir, id);
+    if (btn({x, y, bw, 56}, consult ? "CONSULTA SUNTO" : "COMPLETA ORA", consult || (free && !app->claude_version.empty()), col::purple, 18)) {
+        open_master(id, ai::master_step(app->world.dir, id), false, consult);
         return 68;
     }
     // Una sola partita salvata per world: si riprende quella

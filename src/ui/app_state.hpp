@@ -202,6 +202,7 @@ struct App {
     std::string master_topic;                       // l'argomento della schermata di Completa ora
     int master_view = 0;                            // a che schermata: il sunto, gli esercizi, il test
     bool master_challenge = false;                  // Sfida il Padrone: solo il test, e superato vale il diamante
+    bool master_consult = false;                    // CONSULTA SUNTO: Completa ora superato, sunto ed esercizi da rileggere
     std::future<ai::FigureResult> figure_job;
     std::string figure_job_ex;
     std::map<std::string, ai::FigureResult> figures;
@@ -417,7 +418,7 @@ void draw_session_reading(double now); // screens_session.cpp
 void draw_session_end(double now);
 void draw_master(double now);          // screens_master.cpp
 void draw_master_end(double now);
-void open_master(const std::string& topic, int view, bool challenge);  // Completa ora (dallo step salvato) o Sfida il Padrone
+void open_master(const std::string& topic, int view, bool challenge, bool consult = false);  // Completa ora (dallo step salvato), Sfida il Padrone o CONSULTA SUNTO
 void pump_master();                    // il lavoro in sottofondo: quando finisce, ricarica il world se è cambiato
 void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta); // screens_rates.cpp
 void draw_sandbox_banner(double now);
