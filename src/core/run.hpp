@@ -85,7 +85,7 @@ struct Room {
     bool exam = false;     // l'Enigmista di fine run: simulazione d'esame, il tempo è quello della consegna (ExamOver)
     int damage = 0;        // mezzi cuori persi davvero (l'angel room richiede zero nel boss)
     bool hardcore = false; // meno tempo (o un cuore intero per errore), più premi
-    std::vector<int> points; // boss finale: punti di ogni quesito
+    std::vector<double> points; // boss finale: punti di ogni quesito (anche mezzi)
     double rate_weight = 1;        // quanto conta per le velocità personali (kRateFull/Low/None); il ripasso parte da 0
     double correction_start = 0;   // inizio dell'autocorrezione (orario assoluto; si sposta in avanti dopo una pausa)
     double correction_paused = 0;  // >0: autocorrezione in pausa (emergenza, megatoken, pasto) da quest'istante
@@ -99,7 +99,7 @@ struct FinalBoss {
     std::string title;
     double minutes = 120;      // durata reale della prova: è il tempo da battere
     std::vector<std::string> labels;
-    std::vector<int> points;
+    std::vector<double> points;
     int target_grade = 18;     // voto (in trentesimi) da raggiungere per vincere
     std::string real_exam;     // una prova vera della libreria: il suo file; dir è vuota e labels sono i suoi esercizi
 };
@@ -301,9 +301,12 @@ bool start_topic_run(Game& g, uint64_t seed, double now, const std::string& topi
 bool topic_has_material(const World& w, const WorldProgress& p, const std::string& topic);
 void resume_checkpoint(Game& g, double now); // partita rapida: riparte dal checkpoint
 // 30 punti, divisi in proporzione ai minuti stimati (interi, ai resti più grandi)
-std::vector<int> thirty_points(const std::vector<double>& minutes);
-// Una prova reale come sfida: i punti divisi come per l'Enigmista (chi ha i testi li sostituisce con quelli veri, se ci sono)
-FinalBoss real_exam_boss(const World& w, const RealExam& exam);
+std::vector<double> thirty_points(const std::vector<double>& minutes);
+// Il voto dai punti presi: in proporzione; un compito da più di 30 punti ha il voto nei punti stessi, fino a 30
+double thirtieths(double got, double all);
+// Una prova reale come sfida, della durata scelta: i punti del compito o, se non li riporta, divisi come per l'Enigmista
+inline constexpr double kRealExamMinutes = 150;
+FinalBoss real_exam_boss(const World& w, const RealExam& exam, double minutes);
 // Sfida al boss finale: una run di una sola stanza, la prova generata o una reale. Vincere vale il platino.
 void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb);
 // Le sessioni di studio su un argomento (DESIGN.md §3.6), fuori dalle run: niente cuori, token, coins o drop. Ignorano i

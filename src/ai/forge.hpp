@@ -74,7 +74,7 @@ struct GradeResult {
 };
 GradeResult grade_exam(const std::string& root, const std::string& world_dir, const Settings& settings,
                        const std::string& prova_pdf, const std::string& soluzioni_pdf, const std::vector<std::string>& labels,
-                       const std::vector<int>& points, const std::vector<std::string>& files);
+                       const std::vector<double>& points, const std::vector<std::string>& files);
 
 // Cosa forgiare: la prova del Demiurgo o un lotto di esercizi AGGIUNTI
 // per le lacune del world (in <world>/generated/, aggiunti a world.json).

@@ -327,7 +327,7 @@ Room room_from_json(const json& room) {
     r.revealed = room.value("revealed", false);
     r.exam = room.value("exam", false);
     r.damage = room.value("damage", 0);
-    r.points = room.value("points", std::vector<int>{});
+    r.points = room.value("points", std::vector<double>{});
     r.hardcore = room.value("hardcore", false);
     r.rate_weight = room.value("rate_weight", 1.0);
     r.correction_start = room.value("correction_start", 0.0);

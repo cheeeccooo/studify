@@ -2,6 +2,7 @@
 // Lo stato dell'app (struct App, uno solo, `app`) e le funzioni che le schermate si scambiano. Ogni schermata è una
 // funzione draw_* chiamata a ogni frame da app.cpp: legge e cambia lo stato, chiama le regole del core (st::) e
 // disegna con i mattoni di ui.hpp. Le dichiarazioni in fondo sono raggruppate per file.
+#include <cmath>
 #include <map>
 #include <future>
 #include <memory>
@@ -289,6 +290,7 @@ struct App {
     double challenge_t0 = 0;
     std::optional<RealExam> challenge_exam;
     int challenge_real_left = 0, challenge_real_all = 0;
+    double challenge_minutes = kRealExamMinutes; // la durata scelta per la prova reale
     int rapid_rooms = 3;
     std::string material_checked; // il form: cartella già contata
     int material_files = -1;
@@ -428,7 +430,8 @@ void draw_history(double now);      // screens_history.cpp
 void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bars, int mode); // screens_knowledge.cpp
 void draw_topic_panel(double now);
 void draw_challenge_choice(double now); // Sfida il Demiurgo: la sua prova o una reale
-FinalBoss real_exam_challenge(const World& w, const RealExam& exam);
+// I punti come si scrivono: "8", "6.5"
+inline std::string points_text(double p) { return ui::fmt_num(p, p == std::floor(p) ? 0 : 1); }
 void draw_crown(Vector2 c, float r, Color color);       // l'icona del Padrone
 void draw_topic_badge(Vector2 c, float r, int badge);   // le stelline (1-3, a triangolo) o il diamante di un argomento
 void draw_debug(double now);        // screens_debug.cpp

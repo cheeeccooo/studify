@@ -485,6 +485,7 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, bool qui
             app->challenge_exam = next ? std::optional<RealExam>(*next) : std::nullopt;
             app->challenge_real_all = int(all.size());
             app->challenge_real_left = int(std::count_if(all.begin(), all.end(), [&](const RealExam& x) { return !done.count(x.path); }));
+            app->challenge_minutes = kRealExamMinutes;
             app->challenge_for = dir;
             app->challenge_t0 = now;
         }
@@ -504,22 +505,6 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, bool qui
         ui::clip_end();
     }
     return false;
-}
-
-FinalBoss real_exam_challenge(const World& w, const RealExam& exam) {
-    FinalBoss boss = real_exam_boss(w, exam);
-    // I punti veri, se tutti i quesiti li riportano nel testo: l'intestazione non deve contraddire le parti
-    std::vector<int> written;
-    for (const auto& id : exam.exercises) {
-        const Exercise* e = w.exercise(id);
-        if (!e) break;
-        std::string text = e->intro >= 0 ? exercise_block(*e, e->intro, false) : "";
-        for (const auto& p : e->parts) text += " " + exercise_block(*e, p.q, false);
-        if (int n = points_in_text(text)) written.push_back(n);
-        else break;
-    }
-    if (written.size() == exam.exercises.size()) boss.points = written;
-    return boss;
 }
 
 // La sfida comincia: una stanza sola, fuori dalle run
@@ -544,7 +529,7 @@ void draw_challenge_choice(double now) {
     float W = app_width(), H = float(GetScreenHeight()), cx = W / 2;
     DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.65f));
     ui::set_input_enabled(now - app->challenge_t0 > 0.15); // il clic che ha aperto la scelta non conta
-    Rectangle a{cx - 400, H / 2 - 180, 800, 360};
+    Rectangle a{cx - 400, H / 2 - 210, 800, 420};
     ui::panel(a);
     ui::text_center("SFIDA IL DEMIURGO", cx, a.y + 28, 34, col::gold, true);
     int target = w.exam.target_grade >= 18 ? w.exam.target_grade : 18;
@@ -577,18 +562,29 @@ void draw_challenge_choice(double now) {
     // A destra quella reale
     const auto& exam = app->challenge_exam;
     if (btn({rx, cy, cw, 72}, "PROVA REALE", exam && can, col::blue, 22)) {
-        begin_challenge(real_exam_challenge(w, *exam), w, now);
+        begin_challenge(real_exam_boss(w, *exam, app->challenge_minutes), w, now);
         return;
     }
     std::string right;
     if (exam) {
-        right = exam->label + ": " + std::to_string(exam->exercises.size()) + " esercizi, " + ui::fmt_num(exam->minutes, 0) + " min. ";
+        right = exam->label + ", " + std::to_string(exam->exercises.size()) + " esercizi. ";
+        right += exam->points.empty() ? "Il compito non riporta i punti: stimati dal tempo. " : "Con i punti del compito. ";
         right += app->challenge_real_left == 0 ? "Le hai fatte tutte: si riparte dalla più recente."
                  : "Da fare " + std::to_string(app->challenge_real_left) + " su " + std::to_string(app->challenge_real_all) + ", dalla più recente.";
     } else {
         right = "In questo world non c'è una prova d'esame intera con i testi e le soluzioni.";
     }
     ui::text_wrapped(right, rx + 4, cy + 86, cw - 8, 17, col::text, 5);
+    if (exam) { // quanto dura: nei compiti non c'è, la si sceglie
+        float dy = cy + 168;
+        double& m = app->challenge_minutes;
+        ui::text("Durata", rx + 4, dy + 8, 18, col::text, true);
+        char shown[16];
+        std::snprintf(shown, sizeof shown, "%d:%02d h", int(m) / 60, int(m) % 60);
+        ui::text_center(shown, rx + cw - 88, dy + 8, 20, col::gold, true);
+        if (btn({rx + cw - 168, dy, 36, 36}, "-", m > 30, col::panel_hi, 20)) m -= 15;
+        if (btn({rx + cw - 44, dy, 36, 36}, "+", m < 300, col::panel_hi, 20)) m += 15;
+    }
 
     if (btn({cx - 100, a.y + a.height - 70, 200, 50}, "ANNULLA", true, col::panel_hi, 18) || back_pressed()) app->challenge_for.clear();
 }

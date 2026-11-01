@@ -133,11 +133,12 @@ void apply_demo(const std::string& d, double now) {
         demo_map(d, now);
     } else if (d.rfind("final:", 0) == 0) {
         open_world(app->root + "/worlds/" + d.substr(6));
-        // STUDIFY_REAL: la prova reale più recente, al posto di quella del Demiurgo
+        // STUDIFY_REAL=<n>: la prova reale n-esima, dalla più recente, al posto di quella del Demiurgo
         auto fb = ai::load_final_boss(app->world.dir);
-        if (std::getenv("STUDIFY_REAL")) {
+        if (const char* n = std::getenv("STUDIFY_REAL")) {
             std::vector<RealExam> all = real_exams(app->world);
-            fb = all.empty() ? std::nullopt : std::optional<FinalBoss>(real_exam_challenge(app->world, all.front()));
+            size_t i = size_t(std::max(0, std::atoi(n)));
+            fb = i < all.size() ? std::optional<FinalBoss>(real_exam_boss(app->world, all[i], kRealExamMinutes)) : std::nullopt;
         }
         if (fb) {
             start_final_boss(app->game, 42, now - 1500, *fb);

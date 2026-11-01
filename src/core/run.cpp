@@ -933,7 +933,7 @@ void start_master_test(Game& g, uint64_t seed, double now, const std::string& to
     room.exam = true;
     room.revealed = true;
     room.exercises = exercises;
-    room.points = points;
+    room.points.assign(points.begin(), points.end());
     room.est_minutes = minutes;
     room.hidden_seconds = minutes * 60;
     room.rate_weight = kRateFull;
@@ -1029,16 +1029,21 @@ void close_session(Game& g, double /*now*/) {
     r.phase = Phase::Completed;
 }
 
-std::vector<int> thirty_points(const std::vector<double>& minutes) {
+double thirtieths(double got, double all) {
+    if (all <= 0) return 0;
+    return all > 30 ? std::min(30.0, got) : 30.0 * got / all;
+}
+
+std::vector<double> thirty_points(const std::vector<double>& minutes) {
     double sum = 0;
     for (double m : minutes) sum += std::max(1.0, m);
-    std::vector<int> points(minutes.size(), 0);
+    std::vector<double> points(minutes.size(), 0);
     std::vector<std::pair<double, size_t>> rest;
     int given = 0;
     for (size_t i = 0; i < minutes.size(); ++i) {
         double exact = 30 * std::max(1.0, minutes[i]) / sum;
-        points[i] = int(std::floor(exact));
-        given += points[i];
+        points[i] = std::floor(exact);
+        given += int(points[i]);
         rest.push_back({exact - points[i], i});
     }
     std::sort(rest.begin(), rest.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -1046,12 +1051,14 @@ std::vector<int> thirty_points(const std::vector<double>& minutes) {
     return points;
 }
 
-FinalBoss real_exam_boss(const World& w, const RealExam& exam) {
+FinalBoss real_exam_boss(const World& w, const RealExam& exam, double minutes) {
     FinalBoss fb;
     fb.title = exam.label;
-    fb.minutes = exam.minutes;
+    fb.minutes = minutes;
     fb.labels = exam.exercises;
     fb.real_exam = exam.path;
+    fb.points = exam.points;
+    if (!fb.points.empty()) return fb;
     std::vector<double> est;
     for (const auto& id : exam.exercises) {
         const Exercise* e = w.exercise(id);
@@ -1651,7 +1658,7 @@ double exam_grade(const Room& room, const std::vector<double>& credit) {
         all += p;
         got += p * std::clamp(i < credit.size() ? credit[i] : 0.0, 0.0, 1.0);
     }
-    return all > 0 ? 30.0 * got / all : 0;
+    return thirtieths(got, all);
 }
 
 RoomResult submit_correction(Game& g, double now, const std::vector<bool>& correct, std::vector<Event>* events,

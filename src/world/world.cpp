@@ -117,6 +117,15 @@ World load_world(const std::string& dir) {
         if (l.value("excluded", false) || !l.contains("path")) continue;
         w.library.push_back({l.value("path", ""), l.value("title", ""), l.value("role", "altro"), l.value("original", ""), l.value("label", "")});
     }
+    if (std::ifstream real{std::filesystem::path(dir) / "prove_reali.json"}) {
+        json exams = json::parse(real, nullptr, false);
+        if (exams.is_object())
+            for (auto& f : w.library)
+                if (exams.contains(f.path)) {
+                    f.exam_points = exams[f.path].value("points", std::vector<double>{});
+                    f.exam_incomplete = exams[f.path].value("incomplete", false);
+                }
+    }
     w.report = j.value("report", "");
     // I world costruiti prima indicano i PDF compilati (items/testi.pdf): il sorgente è accanto
     auto tex = [&](const char* key, const char* old) {
@@ -641,7 +650,7 @@ std::vector<RealExam> real_exams(const World& w) {
         if (e.kind == "quesito_esame" && !e.generated) by_source[e.source].push_back(&e);
     std::vector<RealExam> out;
     for (const auto& f : w.library) {
-        if (f.role != "esame") continue;
+        if (f.role != "esame" || f.exam_incomplete) continue;
         std::string name = f.path + " " + f.label;
         for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
         if (name.find("esonero") != std::string::npos) continue;
@@ -653,31 +662,21 @@ std::vector<RealExam> real_exams(const World& w) {
         x.date = exam_date(f);
         std::set<int> numbers;
         bool ok = true;
-        for (const Exercise* e : it->second) {
+        std::vector<const Exercise*> in_order = it->second;
+        std::stable_sort(in_order.begin(), in_order.end(), [](const Exercise* a, const Exercise* b) { return exercise_number(a->label) < exercise_number(b->label); });
+        for (const Exercise* e : in_order) {
             ok = ok && e->transcribed() && !e->solution_source.empty();
             if (int n = exercise_number(e->label)) numbers.insert(n);
             x.exercises.push_back(e->id);
-            x.minutes += e->est_minutes;
         }
         // Un compito con un esercizio che manca non è più quel compito
         if (!numbers.empty() && *numbers.rbegin() != int(numbers.size())) ok = false;
         if (!ok) continue;
-        x.minutes = std::max(15.0, std::ceil(x.minutes / 5 - 1e-9) * 5);
+        if (f.exam_points.size() == x.exercises.size()) x.points = f.exam_points;
         out.push_back(std::move(x));
     }
     std::stable_sort(out.begin(), out.end(), [](const RealExam& a, const RealExam& b) { return a.date > b.date; });
     return out;
-}
-
-int points_in_text(const std::string& text) {
-    int sum = 0;
-    for (size_t at = text.find(" punti)"); at != std::string::npos; at = text.find(" punti)", at + 1)) {
-        size_t open = text.rfind('(', at);
-        if (open == std::string::npos) continue;
-        std::string n = text.substr(open + 1, at - open - 1);
-        if (!n.empty() && std::all_of(n.begin(), n.end(), [](unsigned char c) { return std::isdigit(c); })) sum += std::atoi(n.c_str());
-    }
-    return sum;
 }
 
 const RealExam* next_real_exam(const std::vector<RealExam>& exams, const std::set<std::string>& done) {

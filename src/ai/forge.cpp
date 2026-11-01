@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
@@ -85,7 +86,7 @@ std::optional<FinalBoss> load_final_boss(const std::string& world_dir) {
         fb.minutes = j.value("minutes", 120.0);
         for (const auto& q : j.at("questions")) {
             fb.labels.push_back(q.value("label", "Esercizio"));
-            fb.points.push_back(q.value("points", 1));
+            fb.points.push_back(q.value("points", 1.0));
         }
         if (!fs::exists(dir / "prova.pdf") || !fs::exists(dir / "soluzioni.pdf") || fb.labels.empty()) return std::nullopt;
         return fb;
@@ -622,7 +623,7 @@ FigureResult generate_figure(const std::string& root, const std::string& world_d
 
 GradeResult grade_exam(const std::string& root, const std::string& world_dir, const Settings& settings,
                        const std::string& prova_pdf, const std::string& soluzioni_pdf, const std::vector<std::string>& labels,
-                       const std::vector<int>& points, const std::vector<std::string>& files) {
+                       const std::vector<double>& points, const std::vector<std::string>& files) {
     GradeResult res;
     try {
         // L'elaborato si copia dentro il world: gli agenti leggono solo lì
@@ -645,9 +646,11 @@ GradeResult grade_exam(const std::string& root, const std::string& world_dir, co
         std::string pts;
         double total = 0;
         for (size_t i = 0; i < labels.size(); ++i) {
-            int p = i < points.size() ? points[i] : 1;
+            double p = i < points.size() ? points[i] : 1;
             total += p;
-            pts += (i ? "; " : "") + std::to_string(i + 1) + ". " + labels[i] + " (" + std::to_string(p) + " punti)";
+            char value[16];
+            std::snprintf(value, sizeof value, "%g", p);
+            pts += (i ? "; " : "") + std::to_string(i + 1) + ". " + labels[i] + " (" + value + " punti)";
         }
         auto schemas = load_schemas(root);
         AgentCall call;
@@ -682,7 +685,7 @@ GradeResult grade_exam(const std::string& root, const std::string& world_dir, co
             all += mx;
         }
         if (all < total) all = total; // esercizi saltati nella risposta: valgono 0
-        res.grade = all > 0 ? std::round(30.0 * got / all * 2) / 2 : 0;
+        res.grade = std::round(thirtieths(got, all) * 2) / 2;
         res.ok = true;
         write_text(dir / "voto.json", json{{"grade", res.grade}, {"exercises", res.exercises}, {"feedback", res.feedback}}.dump(1));
     } catch (const std::exception& e) {

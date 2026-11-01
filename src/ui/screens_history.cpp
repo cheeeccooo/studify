@@ -436,7 +436,7 @@ float draw_room_exercise(const json& x, size_t idx, const HistoryItem& it, float
             std::string c = cm[idx].value("comment", "");
             if (!c.empty()) y += ui::rich_text(c, px, y, w, 16, col::dim) + 8;
         } else if (x.contains("points")) {
-            ui::text(std::to_string(x.value("points", 0)) + " punti", px, y, 16, col::dim);
+            ui::text(points_text(x.value("points", 0.0)) + " punti", px, y, 16, col::dim);
             y += 24;
         }
         return y + 14;
@@ -487,7 +487,7 @@ float draw_room(const HistoryItem& it, float x, float y, float w) {
         const json& labels = d.value("labels", json::array());
         const json& points = d.value("points", json::array());
         for (size_t i = 0; i < labels.size(); ++i) {
-            std::string pts = i < points.size() ? "  (" + std::to_string(points[i].get<int>()) + " punti)" : "";
+            std::string pts = i < points.size() ? "  (" + points_text(points[i].get<double>()) + " punti)" : "";
             ui::text(std::to_string(i + 1) + ". " + labels[i].get<std::string>() + pts, x, y, 17, col::text);
             y += 26;
         }

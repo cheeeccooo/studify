@@ -38,8 +38,8 @@ float draw_fake_exam(float x, float y, float w, bool with_solutions) {
     const Room& room = app->game.run.room;
     float y0 = y;
     for (size_t i = 0; i < room.exercises.size(); ++i) {
-        int pts = i < room.points.size() ? room.points[i] : 0;
-        ui::text("Esercizio " + std::to_string(i + 1) + (pts ? "  (" + std::to_string(pts) + " punti)" : ""), x, y, 22, col::gold, true);
+        double pts = i < room.points.size() ? room.points[i] : 0;
+        ui::text("Esercizio " + std::to_string(i + 1) + (pts > 0 ? "  (" + points_text(pts) + " punti)" : ""), x, y, 22, col::gold, true);
         y += 34;
         const Exercise* e = app->world.exercise(room.exercises[i]);
         if (!e) continue;
@@ -65,8 +65,8 @@ void write_exam_tex(const std::string& dir) {
     const Room& room = app->game.run.room;
     std::string prova = "\\section*{Prova}\n", sol = "\\section*{Soluzioni}\n";
     for (size_t i = 0; i < room.exercises.size(); ++i) {
-        int pts = i < room.points.size() ? room.points[i] : 0;
-        std::string head = "\n\\subsection*{Esercizio " + std::to_string(i + 1) + (pts ? " (" + std::to_string(pts) + " punti)" : "") + "}\n";
+        double pts = i < room.points.size() ? room.points[i] : 0;
+        std::string head = "\n\\subsection*{Esercizio " + std::to_string(i + 1) + (pts > 0 ? " (" + points_text(pts) + " punti)" : "") + "}\n";
         prova += head;
         sol += head;
         const Exercise* e = app->world.exercise(room.exercises[i]);
@@ -204,9 +204,9 @@ void draw_final_room(double now) {
     for (size_t i = 0; list && i < room.exercises.size(); ++i) {
         const Exercise* e = app->world.exercise(room.exercises[i]);
         std::string label = e ? "Esercizio " + std::to_string(i + 1) : room.exercises[i];
-        int pts = i < room.points.size() ? room.points[i] : 0;
+        double pts = i < room.points.size() ? room.points[i] : 0;
         ui::text(label, x, y, 17, col::text);
-        if (pts) ui::text_right(std::to_string(pts) + " punti", x + w, y, 17, col::dim);
+        if (pts > 0) ui::text_right(points_text(pts) + " punti", x + w, y, 17, col::dim);
         y += 26;
     }
     y += 12;

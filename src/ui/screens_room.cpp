@@ -398,7 +398,7 @@ static float draw_exercise_list(float x, float y, float w, float max_h, bool cor
         ui::clip_begin(int(x + 10), int(ry), int(w - 20 - bw), int(row));
         ui::text(std::to_string(i + 1) + ". " + label, x + 10, ry + 6, 17, col::text, true);
         if (e) ui::text(exercise_source(*e), x + 10, ry + 28, 14, col::dim);
-        else if (i < r.room.points.size()) ui::text(std::to_string(r.room.points[i]) + " punti", x + 10, ry + 28, 14, col::dim);
+        else if (i < r.room.points.size()) ui::text(points_text(r.room.points[i]) + " punti", x + 10, ry + 28, 14, col::dim);
         ui::clip_end();
         if (points && i < app->self_points.size()) { // [-] 3,5 / 6 [+], a mezzi punti
             double& p = app->self_points[i];
@@ -406,7 +406,7 @@ static float draw_exercise_list(float x, float y, float w, float max_h, bool cor
             if (btn({x + w - 132, ry + 10, 36, 38}, "-", p > 0, col::panel_hi, 20)) p = std::max(0.0, p - 0.5);
             if (btn({x + w - 40, ry + 10, 36, 38}, "+", p < mx, col::panel_hi, 20)) p = p < 0 ? 0.5 : std::min(mx, p + 0.5);
             std::string v = p < 0 ? "?" : ui::fmt_num(p, p == std::floor(p) ? 0 : 1);
-            ui::text_center(v + "/" + ui::fmt_num(mx, 0), x + w - 68, ry + 18, 17,
+            ui::text_center(v + "/" + points_text(mx), x + w - 68, ry + 18, 17,
                             p < 0 ? col::orange : p >= mx ? col::green : p <= 0 ? col::red : col::text, true);
         } else if (correction) {
             int& m = app->marks[i];

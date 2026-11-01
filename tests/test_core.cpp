@@ -1582,25 +1582,38 @@ static void test_real_exams() {
     std::vector<RealExam> all = real_exams(w);
     CHECK(all.size() == 3);
     CHECK(all[0].date == "2026-02-13" && all[1].date == "2024-06-01" && all[2].date == "2022-03-05");
-    CHECK(near(all[0].minutes, 60) && near(all[1].minutes, 65) && all[1].exercises.size() == 2); // a 5 minuti
+    CHECK(all[1].exercises.size() == 2);
     // Dalla più recente; fatte tutte si ricomincia
     CHECK(next_real_exam(all, {})->date == "2026-02-13");
     CHECK(next_real_exam(all, {all[0].path})->date == "2024-06-01");
     CHECK(next_real_exam(all, {all[0].path, all[1].path, all[2].path})->date == "2026-02-13");
     CHECK(next_real_exam({}, {}) == nullptr);
-    CHECK(points_in_text("(a) (2 punti) Si dica. (b) (3 punti) Si provi (nei punti) che") == 5);
-    CHECK(points_in_text("Si trovino i punti critici") == 0 && points_in_text("(6.5 punti) Sia") == 0);
+    // I dati ricavati dai PDF: un compito incompleto non si propone; i punti veri, anche mezzi, per esercizio in ordine
+    w.library[0].exam_points = {6.5, 25.5};
+    w.library[1].exam_incomplete = true;
+    {
+        std::vector<RealExam> known = real_exams(w);
+        CHECK(known.size() == 2 && known[0].date == "2024-06-01" && (known[0].points == std::vector<double>{6.5, 25.5}));
+        FinalBoss real = real_exam_boss(w, known[0], 150);
+        CHECK(near(real.minutes, 150) && (real.points == std::vector<double>{6.5, 25.5}));
+        CHECK(known[1].points.empty()); // questo non li riporta: si stimano
+    }
+    w.library[0].exam_points.clear();
+    w.library[1].exam_incomplete = false;
+    // Il voto: in proporzione fino a 30 punti; oltre, i punti stessi fino a 30
+    CHECK(near(thirtieths(15, 30), 15) && near(thirtieths(15, 20), 22.5));
+    CHECK(near(thirtieths(18, 32), 18) && near(thirtieths(31, 32), 30) && near(thirtieths(0, 0), 0));
     // Come sfida: 30 punti, niente cartella; i quesiti sono esercizi veri, e il loro stato non cambia
-    FinalBoss fb = real_exam_boss(w, all[1]);
-    CHECK(fb.dir.empty() && fb.real_exam == all[1].path && near(fb.minutes, 65) && fb.labels == all[1].exercises);
+    FinalBoss fb = real_exam_boss(w, all[1], 90);
+    CHECK(fb.dir.empty() && fb.real_exam == all[1].path && near(fb.minutes, 90) && fb.labels == all[1].exercises);
     CHECK(fb.points[0] + fb.points[1] == 30 && fb.points[0] > fb.points[1]);
-    CHECK((thirty_points({1, 1, 1}) == std::vector<int>{10, 10, 10}));
+    CHECK((thirty_points({1, 1, 1}) == std::vector<double>{10, 10, 10}));
     Fixture f;
     f.world = w;
     start_final_boss(f.g, 61, f.t, fb);
     Run& r = f.g.run;
     CHECK(r.final_boss && r.real_exam == all[1].path && r.final_dir.empty() && r.room.exercises == all[1].exercises);
-    CHECK(near(r.room.hidden_seconds, 65 * 60));
+    CHECK(near(r.room.hidden_seconds, 90 * 60));
     f.tick(600);
     clear_room(f.g, f.t);
     CHECK(r.phase == Phase::Correction);
