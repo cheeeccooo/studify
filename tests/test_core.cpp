@@ -2057,7 +2057,7 @@ static void test_exercise_types() {
     fs::remove_all(dir);
 }
 
-// La run rapida: solo ciò che serve per platinare l'argomento, senza Demiurgo, con una mappa quanto il materiale
+// La run su argomento: solo ciò che serve per platinare l'argomento, senza Demiurgo, con una mappa quanto il materiale
 static void test_topic_run() {
     using N = NodeType;
     // La prima normale; un boss solo se restano 45 minuti con degli esercizi, poi una normale e si ripete

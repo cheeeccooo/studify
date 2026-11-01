@@ -131,8 +131,8 @@ static void draw_world_cards(const std::vector<const WorldEntry*>& list, float t
         // x in alto a destra: il primo clic chiede conferma, il secondo elimina
         bool confirming = app->confirm_dir == w.dir && now < app->confirm_until;
         Rectangle xr = confirming ? Rectangle{r.x + r.width - 238, r.y + 10, 228, 36} : Rectangle{r.x + r.width - 46, r.y + 10, 36, 36};
-        // MODIFICA accanto alla x: le impostazioni del world (esame, materiale da aggiungere)
-        bool editable = !w.quick && w.built && !confirming;
+        // MODIFICA accanto alla x: le impostazioni (nome, esame o data obiettivo, materiale da aggiungere)
+        bool editable = w.built && !confirming;
         Rectangle er{r.x + r.width - 176, r.y + 10, 120, 36};
         bool mouse_in = ui::input_enabled() && GetMousePosition().y > top;
         bool hover_x = mouse_in && CheckCollisionPointRec(GetMousePosition(), xr);
@@ -164,8 +164,8 @@ static void draw_world_cards(const std::vector<const WorldEntry*>& list, float t
             float pct = float(w.platinum_progress);
             std::string info = std::to_string(w.pages_total) + " pagine di teoria  ·  " + std::to_string(w.exercises) +
                                " esercizi e quesiti  ·  " + std::to_string(w.capabilities) + " capacità";
-            int days = w.quick ? -1 : days_until(w.exam_date);
-            if (days >= 0) info += "  ·  esame tra " + std::to_string(days) + " giorni";
+            int days = days_until(w.exam_date);
+            if (days >= 0) info += (w.quick ? "  ·  obiettivo tra " : "  ·  esame tra ") + std::to_string(days) + " giorni";
             ui::text(info, r.x + 24, r.y + 56, 18, col::dim);
             ui::progress_bar({r.x + 24, r.y + 86, r.width - 300, 12}, pct, col::purple);
             ui::text_right("platino " + ui::fmt_num(pct * 100, 0) + "%  ·  dead god " + ui::fmt_num(w.dead_god_progress * 100, 0) + "%",

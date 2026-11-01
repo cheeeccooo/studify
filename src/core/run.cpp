@@ -17,7 +17,7 @@ namespace st {
 
 namespace {
 
-// La run rapida su un argomento: più sotto
+// La run su argomento: più sotto
 bool material_over(const Game& g);
 int next_topic_page(const World& w, const WorldProgress& p, const std::string& topic);
 std::vector<int> topic_pool(const Game& g, bool with_reserve);
@@ -726,7 +726,7 @@ std::vector<NodeType> topic_plan(double theory, double exercises, bool after_nor
 
 namespace {
 
-// Il materiale che resta alla run rapida, in minuti con le velocità di adesso: le pagine non lette dell'argomento e gli
+// Il materiale che resta alla run su argomento, in minuti con le velocità di adesso: le pagine non lette dell'argomento e gli
 // esercizi essenziali mai fatti giusti e non ancora usati in questa run
 void topic_material(const Game& g, double& theory, double& exercises) {
     const World& w = *g.world;
@@ -1048,7 +1048,7 @@ std::vector<Event> update(Game& g, double now) {
 
 namespace {
 
-// La prima pagina non letta dell'argomento della run rapida (pages.size() se non ce ne sono)
+// La prima pagina non letta dell'argomento della run su argomento (pages.size() se non ce ne sono)
 int next_topic_page(const World& w, const WorldProgress& p, const std::string& topic) {
     for (int i = 0; i < int(w.pages.size()); ++i)
         if (w.pages[size_t(i)].topic == topic && !page_read(w, p, i)) return i;
@@ -1060,7 +1060,7 @@ bool theory_left(const Game& g) {
     return st::theory_left(*g.world, *g.progress);
 }
 
-// Gli esercizi della run rapida ancora da fare: essenziali, dell'argomento, non giusti, non già usciti in questa run
+// Gli esercizi della run su argomento ancora da fare: essenziali, dell'argomento, non giusti, non già usciti in questa run
 std::vector<int> topic_pool(const Game& g, bool with_reserve) {
     const Run& r = g.run;
     std::vector<int> out;

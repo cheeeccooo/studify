@@ -54,7 +54,7 @@ struct RunRecord {
     std::string reason;              // perché è persa
     int lap = 0;
     bool quick = false;
-    bool topic_run = false;          // la run rapida su un argomento
+    bool topic_run = false;          // la run su argomento
     bool exam = false;               // la sfida al Demiurgo o all'Enigmista
     bool sessions = false;           // non è una run: le sessioni di studio del world, seed 0
     double grade = -1;               // il voto della sfida

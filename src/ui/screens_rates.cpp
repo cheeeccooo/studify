@@ -12,10 +12,10 @@
 namespace sapp {
 
 // I world costruiti, un tasto per ciascuno. Con una run in corso resta aperto il suo. Ritorna la y sotto i tasti
-float draw_world_picker(float x, float y, float W) {
+float draw_world_picker(float x, float y, float W, int quick) {
     float bw = 250, bh = 40, gap = 10, bx = x;
     for (const auto& e : app->worlds) {
-        if (!e.built || !e.error.empty()) continue;
+        if (!e.built || !e.error.empty() || (quick >= 0 && e.quick != bool(quick))) continue;
         if (bx + bw > W - 40) bx = x, y += bh + gap;
         bool open = app->has_world && app->world.dir == e.dir;
         if (btn({bx, y, bw, bh}, ui::ellipsize(e.name, bw - 20, 16, true), !run_active() || open, open ? col::blue : col::panel_hi, 16) && !open) {

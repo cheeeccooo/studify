@@ -323,7 +323,7 @@ void start_new_run(int lap, bool quick = false, const Run* carry = nullptr, int 
 bool is_quick_dir(const std::string& dir);
 void close_run();
 void start_topic_session(const std::string& topic, bool exercises, bool review); // una sessione di studio su un argomento
-void start_quick_topic_run(const std::string& topic); // la run rapida su un argomento
+void start_quick_topic_run(const std::string& topic); // la run su argomento
 void end_topic_session();                    // la sessione è finita: si torna al suo argomento
 void remember_run_start();                   // com'è tutto adesso: se la run si scarta, si torna qui
 void discard_run();                          // modalità debug: la run sparisce come se non fosse partita
@@ -409,7 +409,7 @@ void draw_topic_badge(Vector2 c, float r, int badge);   // le stelline (1-3, a t
 void draw_debug(double now);        // screens_debug.cpp
 void draw_debug_rooms(double now);
 void draw_debug_rates(double now);  // screens_rates.cpp
-float draw_world_picker(float x, float y, float W);
+float draw_world_picker(float x, float y, float W, int quick = -1); // quick: -1 tutti, 0 i world, 1 le partite rapide
 void draw_debug_runs(double now);   // screens_runs.cpp
 void draw_debug_progress(double now); // screens_progress.cpp
 void draw_stats(double now);        // screens_stats.cpp

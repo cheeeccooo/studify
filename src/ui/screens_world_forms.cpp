@@ -231,14 +231,15 @@ struct EditValues {
     int grade = 0, cfu = 0;
     bool exam_changed = false, material = false, needs_demiurge = false;
 };
-static EditValues read_edit_values(const WorldEditForm& f, const ai::WorldMeta& meta) {
+static EditValues read_edit_values(const WorldEditForm& f, const ai::WorldMeta& meta, bool quick) {
     EditValues v;
     v.name = trimmed(f.name.text), v.date = trimmed(f.exam_date.text), v.type = trimmed(f.exam_type.text);
     v.grade_s = trimmed(f.target_grade.text), v.cfu_s = trimmed(f.cfu.text);
     v.grade = std::atoi(v.grade_s.c_str()), v.cfu = std::atoi(v.cfu_s.c_str());
     v.exam_changed = v.date != meta.exam_date || v.type != meta.exam_type || v.grade != meta.target_grade || v.cfu != meta.cfu;
     v.material = !f.material.empty();
-    v.needs_demiurge = v.exam_changed || v.material;
+    // La data obiettivo di una partita rapida non cambia niente del world: all'Enigmista serve solo il materiale nuovo
+    v.needs_demiurge = (v.exam_changed && !quick) || v.material;
     return v;
 }
 
@@ -250,7 +251,7 @@ static std::string edit_error(const EditValues& v, const ai::WorldMeta& meta, co
     if (!v.grade_s.empty() && (v.grade < 18 || v.grade > 30)) return "Il voto obiettivo va da 18 a 30";
     if (!v.cfu_s.empty() && (v.cfu < 1 || v.cfu > 30)) return "CFU non validi";
     if (!v.exam_changed && !v.material && v.name == meta.name) return "Nessuna modifica";
-    if (v.needs_demiurge && app->claude_version.empty()) return "Claude Code non trovato: serve al Demiurgo (Settings)";
+    if (v.needs_demiurge && app->claude_version.empty()) return std::string("Claude Code non trovato: serve ") + (meta.quick ? "all'Enigmista" : "al Demiurgo") + " (Settings)";
     if (v.material && this_run) return "C'è una run in corso su questo world: finiscila o abbandonala prima di aggiungere materiale";
     if (v.needs_demiurge && busy)
         return app->demiurge && app->demiurge->world_dir() != dir ? "Il Demiurgo sta costruendo un altro world: aspetta che finisca"
@@ -281,7 +282,7 @@ static bool apply_world_edit(const EditValues& v, ai::WorldMeta& meta, WorldEdit
     refresh_worlds(true);
     refresh_inflation();
     if (v.needs_demiurge) start_demiurge(dir);
-    show_toast(v.needs_demiurge ? "Il Demiurgo applica le modifiche: lo vedi lavorare qui" : "Modifiche salvate", 5);
+    show_toast(v.needs_demiurge ? ai::agent_name(meta.quick) + " applica le modifiche: lo vedi lavorare qui" : "Modifiche salvate", 5);
     return true;
 }
 
@@ -289,12 +290,13 @@ void draw_world_edit(double now) {
     float W = app_width(), H = float(GetScreenHeight());
     const std::string dir = app->detail_dir;
     WorldEditForm& f = app->edit;
+    auto meta = ai::load_meta(dir);
+    bool quick = meta && meta->quick; // partita rapida: nome, data obiettivo, materiale
     if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
         app->edit = WorldEditForm{};
-        go(Screen::Worlds);
+        go(quick ? Screen::QuickPlay : Screen::Worlds);
         return;
     }
-    auto meta = ai::load_meta(dir);
     if (!meta) {
         draw_title("MODIFICA WORLD", world_name(dir));
         ui::text("Questo world è scritto a mano: si modifica nel suo world.json.", 44, 160, 20, col::orange);
@@ -309,7 +311,7 @@ void draw_world_edit(double now) {
         f.target_grade.text = meta->target_grade ? std::to_string(meta->target_grade) : "";
         f.cfu.text = meta->cfu ? std::to_string(meta->cfu) : "";
     }
-    draw_title("MODIFICA WORLD", meta->name);
+    draw_title(quick ? "MODIFICA PARTITA RAPIDA" : "MODIFICA WORLD", meta->name);
     take_material_to_add(f);
 
     float x = 40, lw = 300, fx = x + lw, fw = std::min(700.f, W - fx - 60), y = 140, row = 72;
@@ -317,22 +319,24 @@ void draw_world_edit(double now) {
         ui::text(l, x, y + 6, 22, col::text, true);
         if (!hint.empty()) ui::text(hint, x, y + 34, 15, col::dim);
     };
-    label("Materia", "il nome che vedi nell'app");
-    ui::text_field({fx, y, fw, 50}, f.name, "Nome della materia");
+    label(quick ? "Nome" : "Materia", "il nome che vedi nell'app");
+    ui::text_field({fx, y, fw, 50}, f.name, quick ? "Nome della partita" : "Nome della materia");
     y += row;
-    label("Data dell'esame", "AAAA-MM-GG");
+    label(quick ? "Data obiettivo" : "Data dell'esame", quick ? "entro quando vuoi finirla, AAAA-MM-GG" : "AAAA-MM-GG");
     ui::text_field({fx, y, 220, 50}, f.exam_date, "2027-01-20");
     if (!f.exam_date.text.empty() && !valid_date(trimmed(f.exam_date.text))) ui::text("scrivila come AAAA-MM-GG", fx + 236, y + 14, 17, col::orange);
     else if (int days = days_until(trimmed(f.exam_date.text)); days >= 0) ui::text("tra " + std::to_string(days) + " giorni", fx + 236, y + 14, 17, col::dim);
     y += row;
-    label("Tipo d'esame", "decide cosa conta nel set essenziale");
-    ui::text_field({fx, y, 300, 50}, f.exam_type, "scritto, orale, scritto e orale");
-    y += row;
-    label("Voto obiettivo", "da 18 a 30");
-    ui::text_field({fx, y, 120, 50}, f.target_grade, "27");
-    ui::text("CFU", fx + 160, y + 12, 22, col::text, true);
-    ui::text_field({fx + 220, y, 120, 50}, f.cfu, "9");
-    y += row;
+    if (!quick) { // l'esame: solo per i world
+        label("Tipo d'esame", "decide cosa conta nel set essenziale");
+        ui::text_field({fx, y, 300, 50}, f.exam_type, "scritto, orale, scritto e orale");
+        y += row;
+        label("Voto obiettivo", "da 18 a 30");
+        ui::text_field({fx, y, 120, 50}, f.target_grade, "27");
+        ui::text("CFU", fx + 160, y + 12, 22, col::text, true);
+        ui::text_field({fx + 220, y, 120, 50}, f.cfu, "9");
+        y += row;
+    }
     label("Aggiungi materiale", "trascina qui file o cartelle");
     bool picking = app->picker.valid();
     if (btn({fx, y + 3, 130, 44}, "Cartella...", !picking, col::blue, 17)) {
@@ -352,13 +356,15 @@ void draw_world_edit(double now) {
     bool busy = pending || (app->demiurge && app->demiurge->status().running) || ai::busy_elsewhere(dir) ||
                 (app->forge && app->forge->status().running); // anche gli esercizi per le lacune scrivono world.json
     float by = H - 100;
-    std::string info = pending ? "Il Demiurgo sta ancora applicando le modifiche precedenti: segui il lavoro nel world."
-                               : "Nome ed esame valgono subito. Se cambi l'esame o aggiungi materiale, il Demiurgo fa un nuovo controllo "
-                                 "generale: integra i file nuovi (argomenti, capacità, esercizi) senza toccare ciò che c'è e i tuoi "
-                                 "progressi, poi rifà la verifica del world (set essenziale, lacune, consigli) in base all'esame.";
+    std::string info = pending ? ai::agent_name(quick) + " sta ancora applicando le modifiche precedenti: segui il lavoro nel world."
+                     : quick ? "Nome e data obiettivo valgono subito. Se aggiungi materiale, l'Enigmista lo integra (argomenti, capacità, "
+                               "esercizi) senza toccare ciò che c'è e i tuoi progressi."
+                             : "Nome ed esame valgono subito. Se cambi l'esame o aggiungi materiale, il Demiurgo fa un nuovo controllo "
+                               "generale: integra i file nuovi (argomenti, capacità, esercizi) senza toccare ciò che c'è e i tuoi "
+                               "progressi, poi rifà la verifica del world (set essenziale, lacune, consigli) in base all'esame.";
     ui::text_wrapped(info, 40, by - 74, W - 80, 16, pending ? col::orange : col::dim, 3);
     if (btn({40, by, 380, 64}, "CONFERMA MODIFICHE", !pending, col::purple, 24)) {
-        EditValues v = read_edit_values(f, *meta);
+        EditValues v = read_edit_values(f, *meta, quick);
         f.error = edit_error(v, *meta, dir, busy);
         if (f.error.empty() && apply_world_edit(v, *meta, f, dir, now)) {
             app->edit = WorldEditForm{};

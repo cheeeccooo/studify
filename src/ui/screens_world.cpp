@@ -397,8 +397,8 @@ static void draw_run_actions(const std::string& dir, const World& w, bool quick,
         if (!why.empty()) ui::text(why, 44, by - 26, 16, col::dim);
     } else {
         bool ok = !other_run && !session && !pending && !world_exhausted(w, app->progress);
-        if (parked) { // una run rapida salvata a un checkpoint
-            if (btn({40, by, 300, 64}, "RIPRENDI RUN RAPIDA", !other_run && !session, col::red, 22)) resume_parked(dir);
+        if (parked) { // una run su argomento salvata a un checkpoint
+            if (btn({40, by, 300, 64}, "RIPRENDI RUN SU ARGOMENTO", !other_run && !session, col::red, 22)) resume_parked(dir);
         } else if (app->floors_for == dir && ok) {
             draw_floors_picker(by, now);
         } else {
@@ -505,9 +505,9 @@ void draw_world_detail(double now) {
     const World& w = app->world;
     draw_reset_and_history(dir, now);
     std::string sub = quick ? "Partita rapida" : "";
-    if (!quick && !w.exam.date.empty()) {
+    if (!w.exam.date.empty()) { // la partita rapida ha una data obiettivo, non un esame
         int days = days_until(w.exam.date);
-        sub = "Esame: " + w.exam.date + (days >= 0 ? "  (tra " + std::to_string(days) + " giorni)" : "");
+        sub = (quick ? "Partita rapida  ·  obiettivo: " : "Esame: ") + w.exam.date + (days >= 0 ? "  (tra " + std::to_string(days) + " giorni)" : "");
     }
     draw_title(w.name, sub);
 

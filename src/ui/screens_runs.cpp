@@ -1,5 +1,5 @@
 // Le run di un world (Debug > Gestisci run): tutte quelle che il log ricorda, con il loro esito e le loro stanze, in schede
-// per tipo (run, run rapide, partite rapide, sfide, sessioni, ripassi, Padrone). Si eliminano stanze o run intere, con
+// per tipo (run, run su argomento, sessioni, ripassi, Padrone, Demiurgo), per i world o per le partite rapide. Si eliminano stanze o run intere, con
 // tutto ciò che ne è conseguito; nel cestino si recuperano o si tolgono per sempre.
 #include <algorithm>
 #include <cstdlib>
@@ -15,10 +15,14 @@ namespace sapp {
 namespace {
 
 // Le schede: le run per tipo; le sessioni (una voce sola nel log) divise in studio, ripassi e Test del Padrone
-enum RunKind { kKindRuns, kKindTopic, kKindQuick, kKindChallenges, kKindSessions, kKindReviews, kKindMaster, kKindCount };
-const char* kKindNames[kKindCount] = {"RUN", "RUN RAPIDE", "PARTITE RAPIDE", "SFIDE", "SESSIONI", "RIPASSI", "PADRONE"};
+// Le run (con le partite rapide e la sfida all'Enigmista delle partite rapide), le run su argomento, le sessioni per tipo
+// (una voce sola nel log), il Test del Padrone e la sfida al Demiurgo
+enum RunKind { kKindRuns, kKindTopic, kKindStudy, kKindReviewTheory, kKindExercise, kKindReviewExercises, kKindMaster, kKindDemiurge, kKindCount };
+const char* kKindNames[kKindCount] = {"RUN", "RUN SU ARGOMENTO", "STUDIA ARGOMENTO", "RIPASSO TEORIA", "ESERCITATI", "RIPASSO ESERCIZI", "PADRONE", "DEMIURGO"};
+const char* kKindLabels[kKindCount] = {"Run", "Run su argomento", "Studia argomento", "Ripasso teoria", "Esercitati", "Ripasso esercizi", "Test del Padrone", "Sfida al Demiurgo"};
 
 struct RunsState {
+    bool quick = false; // la scheda in alto: i world o le partite rapide
     int kind = std::getenv("STUDIFY_KIND") ? std::clamp(std::atoi(std::getenv("STUDIFY_KIND")), 0, kKindCount - 1) : kKindRuns; // la scheda (le demo la scelgono)
     std::string for_dir;
     double loaded_at = 0;
@@ -116,9 +120,9 @@ int live_rooms(const RunRecord& r) {
 }
 
 std::string run_summary(const RunRecord& r) {
-    int k = rs().kind;
-    std::string kind = r.sessions ? (k == kKindReviews ? "Ripassi" : k == kKindMaster ? "Test del Padrone" : "Sessioni di studio")
-                     : r.exam ? "Sfida" : r.topic_run ? "Run rapida" : r.quick ? "Partita rapida" : r.lap > 0 ? "Victory lap " + std::to_string(r.lap) : "Run";
+    std::string kind = r.sessions ? kKindLabels[rs().kind]
+                     : r.exam ? (r.quick || app->world.quick ? "Sfida all'Enigmista" : "Sfida al Demiurgo") : r.topic_run ? "Run su argomento"
+                     : r.quick ? "Partita rapida" : r.lap > 0 ? "Victory lap " + std::to_string(r.lap) : "Run";
     int n = live_rooms(r);
     return kind + "  ·  " + std::to_string(n) + (n == 1 ? " stanza" : " stanze") + "  ·  " + ui::fmt_time(r.study_seconds);
 }
@@ -372,9 +376,18 @@ void draw_debug_runs(double now) {
         app->detail_scroll[0] = 0;
         s.loaded_at = 0;
     }
-    float top = draw_world_picker(40, 124, W);
-    if (!app->has_world) {
-        ui::text_center("Scegli un world.", W / 2, top + 40, 22, col::orange);
+    // In alto i world o le partite rapide, e sotto quale
+    const char* groups[2] = {"WORLD", "PARTITE RAPIDE"};
+    float gx = 40;
+    for (int q = 0; q < 2; ++q) {
+        float gw = ui::measure(groups[q], 16, true).x + 40;
+        if (btn({gx, 124, gw, 42}, groups[q], true, s.quick == bool(q) ? col::purple : col::panel_hi, 16) && s.quick != bool(q))
+            s.quick = q, s.kind = kKindRuns, s.selected = 0, s.rooms.clear(), app->detail_scroll[0] = app->detail_scroll[1] = 0;
+        gx += gw + 10;
+    }
+    float top = draw_world_picker(40, 178, W, s.quick ? 1 : 0);
+    if (!app->has_world || app->world.quick != s.quick) {
+        ui::text_center(s.quick ? "Scegli una partita rapida." : "Scegli un world.", W / 2, top + 40, 22, col::orange);
         return;
     }
     refresh_records(app->world.dir, now);
@@ -388,24 +401,25 @@ void draw_debug_runs(double now) {
     for (auto& v : by_kind) v.clear();
     for (const auto& r : s.records) {
         if (r.deleted) continue;
-        if (!r.sessions) {
-            by_kind[r.exam ? kKindChallenges : r.topic_run ? kKindTopic : r.quick ? kKindQuick : kKindRuns].push_back(r);
+        if (!r.sessions) { // la sfida all'Enigmista di una partita rapida sta con le sue run
+            by_kind[r.exam && !app->world.quick ? kKindDemiurge : r.topic_run ? kKindTopic : kKindRuns].push_back(r);
             continue;
         }
-        RunRecord parts[3] = {r, r, r};
-        for (auto& p : parts) p.rooms.clear(), p.study_seconds = 0;
+        RunRecord parts[kKindCount];
+        for (auto& p : parts) p = r, p.rooms.clear(), p.study_seconds = 0;
         for (const auto& room : r.rooms) {
-            RunRecord& p = parts[room.master ? 2 : room.review ? 1 : 0];
-            p.rooms.push_back(room);
-            if (!room.deleted) p.study_seconds += room.seconds;
+            int k = room.master ? kKindMaster : room.kind == 0 ? (room.review ? kKindReviewTheory : kKindStudy) : (room.review ? kKindReviewExercises : kKindExercise);
+            parts[k].rooms.push_back(room);
+            if (!room.deleted) parts[k].study_seconds += room.seconds;
         }
-        for (int i = 0; i < 3; ++i)
-            if (live_rooms(parts[i]) > 0) by_kind[kKindSessions + i].push_back(parts[i]); // le sessioni eliminate stanno solo nel cestino
+        for (int k = kKindStudy; k <= kKindMaster; ++k)
+            if (live_rooms(parts[k]) > 0) by_kind[k].push_back(parts[k]); // le sessioni eliminate stanno solo nel cestino
     }
     float tx = 40;
     for (int k = 0; k < kKindCount; ++k) {
+        if (k == kKindDemiurge && app->world.quick) continue; // nelle partite rapide la sfida è all'Enigmista, con le run
         size_t n = by_kind[k].size();
-        if (k >= kKindSessions && n) n = size_t(live_rooms(by_kind[k][0]));
+        if (k >= kKindStudy && k <= kKindMaster && n) n = size_t(live_rooms(by_kind[k][0]));
         std::string label = std::string(kKindNames[k]) + "  " + std::to_string(n);
         float tw = ui::measure(label, 15, true).x + 32;
         if (btn({tx, top, tw, 42}, label, true, s.kind == k ? col::purple : col::panel_hi, 15) && s.kind != k)

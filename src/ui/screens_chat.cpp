@@ -146,7 +146,7 @@ std::string situation() {
     }
     if (!app->has_run) return "Nella run.";
     if (r.master) return "Sta affrontando il Test del Padrone su un argomento: una prova d'esame.";
-    if (!r.run_topic.empty()) return "In una run rapida su un argomento: solo le sue pagine non lette e i suoi esercizi essenziali.";
+    if (!r.run_topic.empty()) return "In una run su argomento: solo le sue pagine non lette e i suoi esercizi essenziali.";
     if (r.session) return "Sta facendo una sessione di studio, fuori dalle run, su un argomento.";
     if (r.final_boss) return "Sta affrontando la prova finale.";
     if (r.phase == Phase::Correction) return "Sta correggendo gli esercizi della stanza appena finita, " + floor() + ".";

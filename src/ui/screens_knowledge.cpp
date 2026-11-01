@@ -172,7 +172,7 @@ static float draw_session_buttons(const std::string& id, const TopicBars& b, flo
     return 68;
 }
 
-// Completa ora e la run rapida (oscurata a Tutto 100%); sotto Sfida il Padrone, con tre stelline; da Padrone lo switch
+// Completa ora e la run su argomento (oscurata a Tutto 100%); sotto Sfida il Padrone, con tre stelline; da Padrone lo switch
 // delle run. Ritorna l'altezza
 static float draw_master_buttons(const std::string& id, const TopicBars& b, float x, float y, float w) {
     WorldProgress& p = app->progress;
@@ -186,7 +186,7 @@ static float draw_master_buttons(const std::string& id, const TopicBars& b, floa
     }
     // Una sola partita salvata per world: si riprende quella
     bool parked = std::filesystem::exists(parked_run_path(app->world.dir));
-    if (btn({x + bw + 12, y, bw, 56}, parked ? "RIPRENDI RUN RAPIDA" : "RUN RAPIDA", free && (parked || (!b.full() && topic_has_material(app->world, p, id))), col::red, 18)) {
+    if (btn({x + bw + 12, y, bw, 56}, parked ? "RIPRENDI RUN SU ARGOMENTO" : "RUN SU ARGOMENTO", free && (parked || (!b.full() && topic_has_material(app->world, p, id))), col::red, 18)) {
         if (parked) app->topic_panel.clear(), resume_parked(app->world.dir);
         else start_quick_topic_run(id);
         return 68;
