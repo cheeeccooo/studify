@@ -148,12 +148,16 @@ std::string room_label(const nlohmann::json& d) {
     return where + ", " + std::to_string(n) + (n == 1 ? " esercizio" : " esercizi");
 }
 
-// Quanto conta, da qui: le velocità si rifanno
+// Le schede si rileggono al più ogni 5 secondi, o subito dopo una modifica
+bool contributions_stale = false;
+
+// Quanto conta, da qui: le velocità si rifanno, e l'elenco si rilegge subito
 bool weight_switch(float x, float y, const nlohmann::json& d) {
     double weight = d.value("weight", 1.0);
     if (!rate_switch(x, y, weight)) return false;
     set_card_weight(app->world, app->progress, d.value("id", std::string()), weight);
     rates_changed();
+    contributions_stale = true;
     return true;
 }
 
@@ -171,7 +175,8 @@ struct Contributions {
 // Tutto ciò che fa le velocità e lo studio al giorno: le schede delle stanze e le righe del registro degli ultimi giorni
 Contributions& contributions(double now, bool force) {
     static Contributions c;
-    if (!force && c.dir == app->world.dir && now - c.at < 5) return c;
+    if (!force && !contributions_stale && c.dir == app->world.dir && now - c.at < 5) return c;
+    contributions_stale = false;
     c = Contributions{};
     c.dir = app->world.dir;
     c.at = now;
