@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <list>
 
+#include <fpdf_doc.h>
 #include <fpdf_edit.h>
 #include <fpdf_ppo.h>
 #include <fpdf_save.h>
@@ -178,6 +179,21 @@ void Renderer::drop_other_documents(const std::string& path) {
     std::erase_if(queue_, [&](const Job& j) { return j.page >= 0 && j.path != path; });
 }
 
+std::vector<Link> Renderer::links(const std::string& path, int page) {
+    std::lock_guard lk(mu_);
+    auto& pages = links_[path];
+    auto it = pages.find(page);
+    if (it != pages.end()) return it->second;
+    pages[page] = {};
+    Job job;
+    job.path = path;
+    job.page = -3;
+    job.link_page = page;
+    queue_.push_front(job);
+    cv_.notify_one();
+    return {};
+}
+
 std::vector<Image> Renderer::take_ready() {
     std::lock_guard lk(mu_);
     std::vector<Image> out;
@@ -296,6 +312,93 @@ void Renderer::render_job(const Job& job, DocCache& docs) {
     ready_.push_back(std::move(img));
 }
 
+void Renderer::links_job(const Job& job, DocCache& docs) {
+    std::string err;
+    FPDF_DOCUMENT doc = docs.get(job.path, &err);
+    if (!doc || job.link_page < 0 || job.link_page >= FPDF_GetPageCount(doc)) return;
+    FPDF_PAGE page = FPDF_LoadPage(doc, job.link_page);
+    if (!page) return;
+    // Da coordinate del PDF a frazioni della pagina, tenendo conto di rotazione e ritaglio
+    constexpr int kUnit = 100000;
+    auto fraction = [](FPDF_PAGE pg, double x, double y, float& fx, float& fy) {
+        int dx = 0, dy = 0;
+        FPDF_PageToDevice(pg, 0, 0, kUnit, kUnit, 0, x, y, &dx, &dy);
+        fx = float(dx) / kUnit, fy = float(dy) / kUnit;
+    };
+    auto set_rect = [&](Link& l, double left, double top, double right, double bottom) {
+        float ax, ay, bx, by;
+        fraction(page, left, top, ax, ay);
+        fraction(page, right, bottom, bx, by);
+        l.x0 = std::min(ax, bx), l.x1 = std::max(ax, bx), l.y0 = std::min(ay, by), l.y1 = std::max(ay, by);
+    };
+    std::vector<Link> out;
+    // I collegamenti del documento: a un suo punto o a un indirizzo
+    int pos = 0;
+    FPDF_LINK link = nullptr;
+    while (FPDFLink_Enumerate(page, &pos, &link)) {
+        FS_RECTF rect{};
+        if (!FPDFLink_GetAnnotRect(link, &rect)) continue;
+        Link l;
+        set_rect(l, rect.left, rect.top, rect.right, rect.bottom);
+        FPDF_ACTION action = FPDFLink_GetAction(link);
+        unsigned long type = action ? FPDFAction_GetType(action) : PDFACTION_UNSUPPORTED;
+        FPDF_DEST dest = FPDFLink_GetDest(doc, link);
+        if (!dest && type == PDFACTION_GOTO) dest = FPDFAction_GetDest(doc, action);
+        if (dest) {
+            l.page = FPDFDest_GetDestPageIndex(doc, dest);
+            FPDF_BOOL has_x = 0, has_y = 0, has_zoom = 0;
+            FS_FLOAT x = 0, y = 0, zoom = 0;
+            if (l.page >= 0 && FPDFDest_GetLocationInPage(dest, &has_x, &has_y, &has_zoom, &x, &y, &zoom) && has_y) {
+                if (FPDF_PAGE target = FPDF_LoadPage(doc, l.page)) {
+                    float fx;
+                    fraction(target, x, y, fx, l.page_y);
+                    FPDF_ClosePage(target);
+                }
+            }
+        } else if (type == PDFACTION_URI) {
+            unsigned long size = FPDFAction_GetURIPath(doc, action, nullptr, 0);
+            if (size > 1) {
+                std::string uri(size, '\0');
+                FPDFAction_GetURIPath(doc, action, uri.data(), size);
+                uri.resize(size - 1);
+                l.uri = uri;
+            }
+        }
+        if (l.page >= 0 || !l.uri.empty()) out.push_back(std::move(l));
+    }
+    // Gli indirizzi scritti nel testo, senza un collegamento vero
+    if (FPDF_TEXTPAGE text = FPDFText_LoadPage(page)) {
+        if (FPDF_PAGELINK web = FPDFLink_LoadWebLinks(text)) {
+            size_t annotated = out.size();
+            for (int i = 0, n = FPDFLink_CountWebLinks(web); i < n; ++i) {
+                int size = FPDFLink_GetURL(web, i, nullptr, 0);
+                if (size <= 1) continue;
+                std::vector<unsigned short> wide(size_t(size), 0);
+                FPDFLink_GetURL(web, i, wide.data(), size);
+                std::string uri;
+                for (int c = 0; c + 1 < size; ++c) uri += wide[size_t(c)] < 128 ? char(wide[size_t(c)]) : '?';
+                for (int k = 0, rects = FPDFLink_CountRects(web, i); k < rects; ++k) {
+                    double left, top, right, bottom;
+                    if (!FPDFLink_GetRect(web, i, k, &left, &top, &right, &bottom)) continue;
+                    Link l;
+                    set_rect(l, left, top, right, bottom);
+                    l.uri = uri;
+                    float cx = (l.x0 + l.x1) / 2, cy = (l.y0 + l.y1) / 2;
+                    bool taken = std::any_of(out.begin(), out.begin() + std::ptrdiff_t(annotated), [&](const Link& o) {
+                        return cx >= o.x0 && cx <= o.x1 && cy >= o.y0 && cy <= o.y1;
+                    });
+                    if (!taken) out.push_back(std::move(l));
+                }
+            }
+            FPDFLink_CloseWebLinks(web);
+        }
+        FPDFText_ClosePage(text);
+    }
+    FPDF_ClosePage(page);
+    std::lock_guard lk(mu_);
+    links_[job.path][job.link_page] = std::move(out);
+}
+
 void Renderer::loop() {
     FPDF_LIBRARY_CONFIG config{};
     config.version = 2;
@@ -312,6 +415,7 @@ void Renderer::loop() {
                 queue_.pop_front();
             }
             if (job.page == -2) compose_job(job, docs);
+            else if (job.page == -3) links_job(job, docs);
             else if (job.page < 0) info_job(job, docs);
             else render_job(job, docs);
         }

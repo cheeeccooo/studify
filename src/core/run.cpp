@@ -29,6 +29,7 @@ void plan_topic_map(Game& g);
 constexpr uint64_t kSaltFloors = 1;
 constexpr uint64_t kSaltRoom = 1000;
 constexpr uint64_t kSaltTopicMap = 5000;
+constexpr uint64_t kSaltRapidMap = 6000;
 constexpr uint64_t kSaltDrop = 500000;
 constexpr uint64_t kSaltShop = 700000;
 constexpr uint64_t kSaltLoot = 900000;
@@ -301,7 +302,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
         r.shop.clear();
         r.treasure.clear();
         checkpoint(g, res);
-    } else if (!advance(r) || material_over(g) || r.final_floor) { // dopo l'Enigmista la partita rapida è finita
+    } else if (bool rapid_done = r.rapid && r.node + 1 >= int(r.floors[size_t(r.floor)].size()); !advance(r) || material_over(g) || r.final_floor || rapid_done) { // dopo l'Enigmista la partita rapida è finita, dopo l'ultima stanza la run rapida
         complete(g, now);
         res.run_completed = true;
     } else if (r.quick && r.floor != floor_before) {
@@ -714,6 +715,30 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Ru
     r.between.start(now);
     g.run = r;
     g.log("run_started", {{"seed", seed}, {"lap", lap}, {"world", g.world->dir}, {"quick", quick}});
+}
+
+void start_rapid_run(Game& g, uint64_t seed, double now, int rooms) {
+    start_run(g, seed, 0, now, false, nullptr, 1);
+    Run& r = g.run;
+    r.rapid = true;
+    Rng rng(seed, kSaltRapidMap);
+    std::vector<Node> line;
+    auto add = [&](NodeType type) {
+        Node n;
+        n.type = type;
+        n.size = RoomSize::Normal;
+        n.layer = int(line.size());
+        n.lane = 1.5f;
+        n.roll = float(rng.uniform());
+        if (!line.empty()) line.back().next = {int(line.size())};
+        line.push_back(n);
+    };
+    for (int i = 0; i < std::clamp(rooms, 1, kRapidMaxRooms); ++i) {
+        if (i > 0 && i % 3 == 0) add(NodeType::Break);
+        add(NodeType::Enemy);
+    }
+    r.floors = {line};
+    g.log("run_rapid", {{"rooms", rooms}, {"world", r.world_dir}});
 }
 
 bool topic_has_material(const World& w, const WorldProgress& p, const std::string& topic) {

@@ -106,6 +106,7 @@ static void draw_hud(double now) {
     ui::clock_right(ui::fmt_time(std::floor(r.study_seconds) + open), W - 40 - tw - 36, 40, 34, col::gold);
     std::string meta = "seed " + std::to_string(r.seed);
     if (r.quick) meta = std::string(r.run_topic.empty() ? "partita rapida" : "run su argomento") + "  ·  incassati " + ui::fmt_num(r.cashed, 0) + "  ·  " + meta;
+    if (r.rapid) meta = "run rapida  ·  " + meta;
     if (r.lap) meta += "  ·  victory lap " + std::to_string(r.lap);
     ui::text_right(meta, W - 40, 78, 15, col::dim);
 }
@@ -382,7 +383,7 @@ static void draw_run_end(float top) {
         return;
     }
     if (r.phase == Phase::Completed) {
-        ui::text_center(r.run_topic.empty() ? "RUN COMPLETATA!" : "RUN SU ARGOMENTO COMPLETATA!", cx, top + 10, 64, col::gold, true);
+        ui::text_center(r.rapid ? "RUN RAPIDA COMPLETATA!" : r.run_topic.empty() ? "RUN COMPLETATA!" : "RUN SU ARGOMENTO COMPLETATA!", cx, top + 10, 64, col::gold, true);
         ui::text_center("Score incassato: " + ui::fmt_num(r.score(), 1), cx, top + 100, 30, col::text, true);
         ui::text_center("Token: +" + std::to_string(r.tokens_earned) + "   ·   Megatoken: +" +
                             std::to_string(r.megatokens_earned) + "   ·   Stanze: " + std::to_string(r.rooms_cleared) +
@@ -393,6 +394,10 @@ static void draw_run_end(float top) {
             bool full = bars.pages_read + bars.core_done == bars.pages_total + bars.core_total;
             ui::text_center(full ? "Argomento al 100%: ora puoi sfidare il Padrone." : "Quello che hai sbagliato torna nella prossima run su argomento.", cx, top + 190, 22, full ? col::gold : col::dim);
             if (btn({cx - 160, top + 250, 320, 80}, "TORNA ALL'ARGOMENTO", true, col::panel_hi, 22) || enter_pressed()) close_run();
+            return;
+        }
+        if (r.rapid) { // niente victory lap: una run rapida finisce qui
+            if (btn({cx - 160, top + 210, 320, 80}, "TORNA AL MENU", true, col::panel_hi, 26) || enter_pressed()) close_run();
             return;
         }
         bool more = !world_exhausted(app->world, app->progress);

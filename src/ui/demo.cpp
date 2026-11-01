@@ -268,6 +268,8 @@ void apply_demo(const std::string& d, double now) {
         // STUDIFY_FLOORS=<1-4>: la scelta dei piani aperta, con quella scelta
         if (const char* f = std::getenv("STUDIFY_FLOORS"))
             app->floors_for = app->detail_dir, app->floors_pick = std::clamp(std::atoi(f), 1, 4);
+        // STUDIFY_RAPID=<1-10>: la scelta delle stanze della run rapida
+        if (const char* f = std::getenv("STUDIFY_RAPID")) app->floors_for = app->detail_dir, app->floors_rapid = true, app->rapid_rooms = std::clamp(std::atoi(f), 1, 10);
         if (const char* t = std::getenv("STUDIFY_TOPIC")) open_world(app->detail_dir), app->topic_panel = t;
     } else if (d.rfind("chat", 0) == 0) {
         // chat, chathistory, chatcapture, con [:<world>] per aprirli sulla scheda del world

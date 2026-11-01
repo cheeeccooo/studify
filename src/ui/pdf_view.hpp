@@ -2,6 +2,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 #include <raylib.h>
 
@@ -23,6 +24,8 @@ struct PdfView {
     int current = 0;    // pagina al centro della vista
     bool dragging = false; // si sta trascinando la barra di scorrimento
     float wheel_zoom = 0;  // rotella con Ctrl/Cmd accumulata: uno scatto di zoom per tacca, anche dal trackpad
+    bool link_down = false;    // il clic è cominciato su un collegamento
+    std::vector<float> back;   // da dove si è seguito un collegamento, in frazione del documento: TORNA ci riporta
 
     struct Tex {
         Texture2D tex{};

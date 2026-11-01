@@ -282,6 +282,8 @@ struct App {
     std::string floors_for;   // world per cui si sta scegliendo quanti piani fare
     int floors_pick = 2;      // piani scelti (1 facile ... 4 estremo)
     double floors_pick_t = 0; // quando è cambiata la scelta (il colore arriva sfumando)
+    bool floors_rapid = false; // al posto dei piani si scelgono le stanze della run rapida
+    int rapid_rooms = 3;
     std::string material_checked; // il form: cartella già contata
     int material_files = -1;
     std::future<std::vector<std::string>> picker; // la finestra di sistema per scegliere il materiale
@@ -335,7 +337,8 @@ void start_new_run(int lap, bool quick = false, const Run* carry = nullptr, int 
 bool is_quick_dir(const std::string& dir);
 void close_run();
 void start_topic_session(const std::string& topic, bool exercises, bool review); // una sessione di studio su un argomento
-void start_quick_topic_run(const std::string& topic); // la run su argomento
+void start_quick_topic_run(const std::string& topic);
+void start_new_rapid_run(int rooms); // la run su argomento
 void end_topic_session();                    // la sessione è finita: si torna al suo argomento
 void remember_run_start(bool continuing = false); // com'è tutto adesso: se la run si scarta, si torna qui
 void discard_run();                          // modalità debug: la giocata sparisce come se non fosse partita

@@ -422,6 +422,16 @@ void start_topic_session(const std::string& topic, bool exercises, bool review) 
     save_all();
 }
 
+void start_new_rapid_run(int rooms) {
+    start_rapid_run(app->game, app->rng() % 1000000000ull, now_s(), rooms);
+    if (app->settings.debug) mark_debug();
+    else remember_run_start();
+    app->has_run = true;
+    app->floors_for.clear();
+    go(Screen::Run);
+    save_all();
+}
+
 void start_quick_topic_run(const std::string& topic) {
     uint64_t seed = app->rng() % 1000000000ull;
     if (!start_topic_run(app->game, seed, now_s(), topic)) {

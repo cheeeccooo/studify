@@ -123,7 +123,7 @@ bool icon_button(Rectangle r, bool check, Color accent) {
 // Dove si trova lo studente, per il prompt
 std::string situation() {
     const Run& r = app->game.run;
-    auto floor = [&] { return "al piano " + std::to_string(r.floor + 1); };
+    auto floor = [&] { return r.rapid ? std::string("in una run rapida") : "al piano " + std::to_string(r.floor + 1); };
     switch (app->screen) {
     case Screen::Start: return "Nel menu principale dell'app.";
     case Screen::Worlds: return "Nell'elenco dei world.";

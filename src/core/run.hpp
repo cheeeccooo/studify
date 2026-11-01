@@ -166,6 +166,7 @@ struct Run {
     bool challenge = false;            // il Test del Padrone da Sfida il Padrone: superato vale il diamante
     bool final_floor = false;          // partita rapida: finito il materiale, il piano con il solo Enigmista
     bool debug = false;                // giocata in modalità debug: alla fine si sceglie se salvarla
+    bool rapid = false;                // run rapida: un percorso dritto di poche stanze, senza boss, che finisce con l'ultima
     // Gli switch della run, l'uno esclude l'altro. Il tipo di una stanza si decide entrandoci, quindi valgono da subito per
     // tutte le stanze dopo. Con uno dei due non escono esami: i boss sono di teoria (di lettura, se la teoria è finita)
     bool read_exercises = false;       // le stanze di esercizi sono da leggere
@@ -289,6 +290,9 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick = false, 
 inline constexpr double kTopicRoomMinutes = 20, kTopicBossMinutes = 45;
 // theory_boss: con gli switch i boss sono di teoria, quindi non servono esercizi
 std::vector<NodeType> topic_plan(double theory_minutes, double exercise_minutes, bool after_normal, bool theory_boss = false);
+// La run rapida: le stanze scelte (da 1 a 10), una dopo l'altra, con una break room ogni 3. Niente boss né victory lap
+inline constexpr int kRapidMaxRooms = 10;
+void start_rapid_run(Game& g, uint64_t seed, double now, int rooms);
 // La run su argomento (DESIGN.md §4.6). Se non c'è niente da fare non parte
 bool start_topic_run(Game& g, uint64_t seed, double now, const std::string& topic);
 // Le pagine non lette e gli esercizi essenziali non ancora giusti dell'argomento

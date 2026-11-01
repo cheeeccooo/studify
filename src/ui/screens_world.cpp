@@ -382,6 +382,22 @@ static void draw_floors_picker(float by, double now) {
     if (back_pressed()) app->floors_for.clear();
 }
 
+// Le stanze della run rapida, da 1 a 10, con uno slider
+static void draw_rapid_picker(float by) {
+    int& rooms = app->rapid_rooms;
+    if (ui::key_prev() && rooms > 1) rooms--;
+    if (ui::key_next() && rooms < kRapidMaxRooms) rooms++;
+    ui::text("Quante stanze?", 44, by - 2, 17, col::text, true);
+    float value = float(rooms - 1) / float(kRapidMaxRooms - 1);
+    if (ui::slider({48, by + 28, 330, 10}, value)) rooms = 1 + int(std::lround(value * float(kRapidMaxRooms - 1)));
+    ui::text(std::to_string(rooms), 402, by + 8, 40, col::orange, true);
+    int breaks = (rooms - 1) / 3;
+    std::string note = "~" + ui::fmt_duration(rooms * 20.0) + (breaks ? "  ·  " + std::to_string(breaks) + " break room" : "");
+    ui::text(note, 48, by + 48, 15, col::dim);
+    if (btn({530, by, 150, 64}, "START", true, col::text, 26) || enter_pressed()) start_new_rapid_run(rooms);
+    if (back_pressed()) app->floors_for.clear(), app->floors_rapid = false;
+}
+
 // In basso a sinistra: riprendere la run in corso o cominciarne una (nella partita rapida GIOCA, o RIPRENDI quella
 // salvata al checkpoint), con il motivo se non si può
 static void draw_run_actions(const std::string& dir, const World& w, bool quick, bool pending, bool this_run, bool other_run, bool session,
@@ -407,10 +423,13 @@ static void draw_run_actions(const std::string& dir, const World& w, bool quick,
         if (parked) { // una run su argomento salvata a un checkpoint
             if (btn({40, by, 300, 64}, "RIPRENDI RUN SU ARGOMENTO", !other_run && !session, col::red, 22)) resume_parked(dir);
         } else if (app->floors_for == dir && ok) {
-            draw_floors_picker(by, now);
+            if (app->floors_rapid) draw_rapid_picker(by);
+            else draw_floors_picker(by, now);
         } else {
             if (btn({40, by, 300, 64}, "INIZIA RUN", ok, col::red, 28) || (ok && enter_pressed()))
-                app->floors_for = dir, app->floors_pick_t = now;
+                app->floors_for = dir, app->floors_rapid = false, app->floors_pick_t = now;
+            if (btn({352, by + 8, 170, 48}, "RUN RAPIDA", ok, col::orange, 18))
+                app->floors_for = dir, app->floors_rapid = true;
         }
         std::string why = other_run ? "C'è già una run in corso su un altro world"
                         : session  ? "Termina prima la sessione di svago"

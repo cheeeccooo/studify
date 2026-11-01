@@ -177,6 +177,7 @@ void pdf_open(PdfView& v, const std::string& path, int page, int hl_from, int hl
         v.path = path;
         v.zoom = 1;
         v.scroll_x = 0;
+        v.back.clear();
         if (renderer) renderer->drop_other_documents(path);
     }
     v.hl_from = hl_from;
@@ -202,6 +203,9 @@ struct Frame {
     int n, per_row;
     float page_w = 0, content_w = 0, total_h = 0;
     std::vector<float> top, left, row_top; // y di ogni pagina, x nella riga, y di ogni riga (più la fine)
+    bool over_link = false;   // il mouse è su un collegamento
+    Rectangle over_rect{};
+    std::string over_text;
 
     Frame(PdfView& view_, const st::pdf::DocInfo& info_, Rectangle area)
         : v(view_), info(info_), view(area), n(int(info_.page_sizes.size())), per_row(spread && n > 1 ? 2 : 1), top(size_t(n)),
@@ -349,13 +353,57 @@ struct Frame {
         }
     }
 
+    Rectangle page_rect(int p) const {
+        float x0 = view.x + std::max(kMargin, (view.width - content_w) / 2) - v.scroll_x;
+        auto [w, h] = info.page_sizes[size_t(p)];
+        return Rectangle{x0 + left[size_t(p)], view.y + top[size_t(p)] - v.scroll, page_w, page_w * h / std::max(1.f, w)};
+    }
+
+    // Segue un collegamento: dentro al documento si può tornare indietro con TORNA. Fuori si aprono solo le pagine web e
+    // la posta: un PDF può contenere indirizzi di ogni tipo
+    void follow(const st::pdf::Link& l) {
+        if (l.page >= 0 && l.page < n) {
+            v.back.push_back(v.scroll / std::max(1.f, total_h));
+            auto [w, h] = info.page_sizes[size_t(l.page)];
+            if (l.page_y < 0) go_to(l.page);
+            else v.scroll = top[size_t(l.page)] + page_w * h / std::max(1.f, w) * l.page_y - 24;
+        } else if (web_address(l.uri)) {
+            OpenURL(l.uri.c_str());
+        }
+    }
+    static bool web_address(const std::string& uri) {
+        std::string low = uri;
+        for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
+        return low.rfind("http://", 0) == 0 || low.rfind("https://", 0) == 0 || low.rfind("mailto:", 0) == 0;
+    }
+
+    // I collegamenti sotto il mouse: la manina, il riquadro, dove porta; il clic vale se comincia e finisce sullo stesso
+    void read_links(int first, int last) {
+        Vector2 mouse = GetMousePosition();
+        bool in_view = input_enabled() && CheckCollisionPointRec(mouse, view) && !CheckCollisionPointRec(mouse, track()) && !v.dragging;
+        if (in_view) {
+            for (int p = first; p <= last && !over_link; ++p) {
+                Rectangle r = page_rect(p);
+                if (!CheckCollisionPointRec(mouse, r)) continue;
+                float fx = (mouse.x - r.x) / r.width, fy = (mouse.y - r.y) / r.height;
+                for (const auto& l : renderer->links(v.path, p)) {
+                    if (fx < l.x0 || fx > l.x1 || fy < l.y0 || fy > l.y1) continue;
+                    if (l.page < 0 && !web_address(l.uri)) continue;
+                    over_link = true;
+                    over_rect = {r.x + l.x0 * r.width, r.y + l.y0 * r.height, (l.x1 - l.x0) * r.width, (l.y1 - l.y0) * r.height};
+                    over_text = l.page >= 0 ? "Vai a p. " + std::to_string(l.page + 1 + info.page_offset) : l.uri;
+                    set_cursor(MOUSE_CURSOR_POINTING_HAND);
+                    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) v.link_down = true;
+                    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && v.link_down) follow(l);
+                    break;
+                }
+            }
+        }
+        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT) || !over_link) v.link_down = false;
+    }
+
     void draw_pages(int first, int last) {
         ui::clip_begin(int(view.x), int(view.y), int(view.width), int(view.height));
-        float x0 = view.x + std::max(kMargin, (view.width - content_w) / 2) - v.scroll_x;
-        auto page_rect = [&](int p) {
-            auto [w, h] = info.page_sizes[size_t(p)];
-            return Rectangle{x0 + left[size_t(p)], view.y + top[size_t(p)] - v.scroll, page_w, page_w * h / std::max(1.f, w)};
-        };
         for (int p = first; p <= last; ++p) {
             Rectangle r = page_rect(p);
             auto it = v.textures.find(p);
@@ -372,7 +420,9 @@ struct Frame {
         // deve coprirle; anche quella appena sopra la vista, che può lasciare la sua etichetta in cima
         for (int p = std::max(0, first - per_row); p <= last; ++p)
             if (p >= v.hl_from && p <= v.hl_to) draw_target_frame(page_rect(p), p);
+        if (over_link) DrawRectangleRec(over_rect, Fade(col::blue, 0.18f));
         ui::clip_end();
+        if (over_link) tooltip(over_text, over_rect.x, std::min(over_rect.y + over_rect.height + 4, view.y + view.height - 30), col::text);
     }
 
     // Lo zoom in percentuale, scrivibile a mano: clic sul numero, Invio per applicarlo, Esc o clic fuori per lasciar perdere
@@ -427,6 +477,12 @@ struct Frame {
         bx += 104;
         // Una pagina per riga o due affiancate: la scelta vale per tutti i PDF e resta salvata
         if (button({bx, by, 124, bh}, spread ? "2 PAGINE" : "1 PAGINA", n > 1, spread ? col::blue : col::panel_hi, 16)) set_spread(!spread);
+        bx += 134;
+        // Dopo aver seguito un collegamento: si torna dov'era
+        if (!v.back.empty() && button({std::min(bx, tb.x + tb.width - 106), by, 96, bh}, "TORNA", true, col::blue, 16)) {
+            v.scroll = v.back.back() * total_h;
+            v.back.pop_back();
+        }
     }
 
     void draw_scrollbar() const {
@@ -468,6 +524,7 @@ int pdf_draw(PdfView& v, Rectangle area) {
     int want_w = std::max(kWidthBucket, int(std::lround(f.page_w * dpi / kWidthBucket)) * kWidthBucket);
     int first = f.page_at(v.scroll), last = std::min(f.n - 1, f.page_at(v.scroll + view.height) + f.per_row - 1);
     f.request_textures(first, last, want_w);
+    f.read_links(first, last);
     f.draw_pages(first, last);
     evict(v, first - 1, last + 1);
     f.draw_toolbar(tb);

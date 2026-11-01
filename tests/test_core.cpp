@@ -1544,6 +1544,47 @@ static void test_run_timer_survives_lap() {
 }
 
 // La stima del tempo al platino usa la velocità misurata, non le stime grezze
+static void test_rapid_run() {
+    auto types = [](const Run& r) {
+        std::string s;
+        for (const auto& n : r.floors[0]) s += n.type == NodeType::Break ? 'B' : n.type == NodeType::Enemy ? 'E' : '?';
+        return s;
+    };
+    {
+        Fixture f;
+        start_rapid_run(f.g, 51, f.t, 1);
+        CHECK(f.g.run.rapid && f.g.run.floors.size() == 1 && types(f.g.run) == "E");
+        start_rapid_run(f.g, 52, f.t, 3);
+        CHECK(types(f.g.run) == "EEE"); // alla fine non serve una break room
+        start_rapid_run(f.g, 53, f.t, 4);
+        CHECK(types(f.g.run) == "EEEBE");
+        start_rapid_run(f.g, 54, f.t, 10);
+        CHECK(types(f.g.run) == "EEEBEEEBEEEBE");
+        for (size_t i = 0; i + 1 < f.g.run.floors[0].size(); ++i) CHECK(f.g.run.floors[0][i].next == std::vector<int>{int(i) + 1});
+        start_rapid_run(f.g, 55, f.t, 99);
+        CHECK(types(f.g.run) == "EEEBEEEBEEEBE"); // al più 10
+    }
+    // Finisce con l'ultima stanza, anche se c'è altro materiale, e passa dalla break room
+    {
+        Fixture f;
+        start_rapid_run(f.g, 56, f.t, 4);
+        auto room = [&](int node) {
+            CHECK(choose_node(f.g, node, f.t));
+            CHECK(f.g.run.phase == Phase::Room);
+            f.g.run.room.kind = RoomKind::Theory;
+            f.tick(120);
+            return clear_room(f.g, f.t);
+        };
+        for (int i = 0; i < 3; ++i) CHECK(!room(i).run_completed && f.g.run.phase == Phase::Intermezzo);
+        CHECK(f.g.run.choices() == std::vector<int>{3} && f.g.run.floors[0][3].type == NodeType::Break);
+        CHECK(choose_node(f.g, 3, f.t));
+        leave_node(f.g);
+        RoomResult last = room(4);
+        CHECK(last.run_completed && f.g.run.phase == Phase::Completed && f.g.run.rooms_cleared == 4);
+        CHECK(f.progress.pages_read.size() < f.world.pages.size()); // c'era altro da leggere
+    }
+}
+
 static void test_distraction() {
     // Il tempo netto: ogni mezzo pallino il 9%; il massimo è il 90%; mai sotto metà della stima effettiva
     RoomCard c;
@@ -3092,6 +3133,7 @@ int main() {
     test_map_paths_differ();
     test_big_room_is_elite();
     test_run_timer_survives_lap();
+    test_rapid_run();
     test_distraction();
     test_platinum_eta_is_adaptive();
     test_correction_speed_is_measured();
