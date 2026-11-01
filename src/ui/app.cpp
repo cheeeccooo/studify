@@ -105,6 +105,7 @@ static void save_room_card(const RoomCard& c) {
     rec["est_minutes"] = r.room.est_minutes;
     if (!rec.contains("lives")) rec["lives"] = c.kind == kCardLives;
     if (!rec.contains("hardcore")) rec["hardcore"] = r.room.hardcore;
+    if (r.debug) rec["debug_run"] = r.seed; // modalità debug: si toglie se non la si salva
     bool exam = c.boss || c.kind == kCardFinal || c.master;
     std::string stamp = save_card(app->world.dir, exam ? kHistoryExams : kHistoryRooms, c, rec);
     // La prova finale si riscrive a ogni evocazione: nello storico ne resta una copia
@@ -283,7 +284,7 @@ void refresh_inflation() {
 }
 
 void go(Screen s) {
-    if (app->sandbox && s != Screen::Run && s != Screen::DebugRooms && !play_sandbox()) sandbox_end();
+    if (app->sandbox && s != Screen::Run && s != Screen::DebugRooms) sandbox_end();
     app->screen = s;
     app->scroll = 0;
     app->detail_scroll[0] = app->detail_scroll[1] = 0;
@@ -358,25 +359,40 @@ bool run_active() {
 
 bool is_quick_dir(const std::string& dir) { return fs::path(dir).parent_path().filename() == "quick"; }
 
-// Com'era tutto alla partenza della run: serve solo se poi la si scarta (discard_run)
+// Com'era tutto alla partenza della run: serve solo se poi la si scarta (discard_run). Un victory lap di una run di debug
+// continua la stessa fotografia: si aggiunge solo il suo seed
 static fs::path run_start_dir(const std::string& world_dir) { return fs::path(world_dir) / "run_start"; }
 
-void remember_run_start() {
+void remember_run_start(bool continuing) {
     if (app->sandbox) return;
     fs::path d = run_start_dir(app->world.dir);
     std::error_code ec;
+    if (continuing && fs::exists(d / "seeds.txt")) {
+        std::ofstream(d / "seeds.txt", std::ios::app) << app->game.run.seed << "\n";
+        return;
+    }
     fs::remove_all(d, ec);
     fs::create_directories(d, ec);
     save_progress(d.string(), app->progress);
     save_profile((d / "profile.json").string(), app->profile);
     std::ofstream(d / "seed.txt") << app->game.run.seed;
+    std::ofstream(d / "seeds.txt") << app->game.run.seed << "\n";
+    std::ofstream(d / "from.txt") << std::fixed << now_s();
+}
+
+// In modalità debug una run, una sessione o una sfida si segna: alla fine si sceglie se salvarla
+static void mark_debug(bool continuing = false) {
+    if (!app->settings.debug && !continuing) return;
+    app->game.run.debug = true;
+    remember_run_start(continuing);
 }
 
 void start_new_run(int lap, bool quick, const Run* carry, int floors) {
     uint64_t seed = app->rng() % 1000000000ull; // corto, da poter leggere e annotare
-    if (app->settings.debug) begin_play_sandbox(); // in modalità debug non resta niente
     start_run(app->game, seed, lap, now_s(), quick, carry, floors);
-    remember_run_start();
+    if (carry && carry->debug) mark_debug(true); // il victory lap di una run di debug
+    else if (app->settings.debug) mark_debug();
+    else remember_run_start();
     app->floors_for.clear();
     app->has_run = true;
     go(Screen::Run);
@@ -385,7 +401,6 @@ void start_new_run(int lap, bool quick, const Run* carry, int floors) {
 
 void start_topic_session(const std::string& topic, bool exercises, bool review) {
     uint64_t seed = app->rng() % 1000000000ull;
-    if (app->settings.debug) begin_play_sandbox(); // in modalità debug non resta niente
     double now = now_s();
     bool ok = false;
     if (exercises) {
@@ -395,10 +410,10 @@ void start_topic_session(const std::string& topic, bool exercises, bool review) 
         ok = start_theory_session(app->game, seed, now, topic, review);
     }
     if (!ok) {
-        if (play_sandbox()) sandbox_end();
         show_toast("Non c'è niente da fare su questo argomento");
         return;
     }
+    mark_debug();
     app->has_run = true;
     app->topic_panel.clear();
     app->room_view_key.clear();
@@ -408,13 +423,12 @@ void start_topic_session(const std::string& topic, bool exercises, bool review) 
 
 void start_quick_topic_run(const std::string& topic) {
     uint64_t seed = app->rng() % 1000000000ull;
-    if (app->settings.debug) begin_play_sandbox(); // in modalità debug non resta niente
     if (!start_topic_run(app->game, seed, now_s(), topic)) {
-        if (play_sandbox()) sandbox_end();
         show_toast("Non resta niente da fare su questo argomento");
         return;
     }
-    remember_run_start();
+    if (app->settings.debug) mark_debug();
+    else remember_run_start();
     app->has_run = true;
     app->floors_for.clear();
     app->topic_panel.clear();
@@ -430,14 +444,18 @@ void end_topic_session() {
 }
 
 void close_run() {
-    if (app->sandbox) { // una copia: si torna a com'era prima, dove si era
-        bool play = play_sandbox();
-        std::string topic = app->game.run.session ? app->game.run.session_topic : app->game.run.run_topic;
+    if (app->sandbox) { // il test di una stanza: si torna a com'era prima
         sandbox_end();
-        if (play) app->topic_panel = topic, app->detail_dir = app->world.dir;
-        go(play ? Screen::WorldDetail : Screen::DebugRooms);
+        go(Screen::DebugRooms);
         return;
     }
+    // Giocata in modalità debug: prima si sceglie se salvarla (draw_debug_save_prompt), poi si chiude
+    if (app->has_run && app->game.run.debug && !app->debug_answered) {
+        app->debug_ask = true;
+        return;
+    }
+    app->debug_answered = false;
+    app->debug_on_save = nullptr;
     if (!app->game.run.run_topic.empty()) app->topic_panel = app->game.run.run_topic; // si torna all'argomento
     delete_run(app->run_path);
     app->has_run = false;
@@ -448,47 +466,111 @@ void close_run() {
     save_all();
 }
 
-void discard_run() {
-    uint64_t seed = app->game.run.seed, saved_seed = 0;
+// Ciò che una giocata ha lasciato, tolto come se non fosse mai partita: profilo e progressi della fotografia iniziale, le
+// righe del log e le schede delle sue run (e del suo victory lap) o della sessione, i fogli delle stanze, le consegne
+// corrette da Claude con le loro conversazioni, la partita salvata
+static void forget_play(uint64_t seed) {
     std::string dir = app->world.dir;
     fs::path d = run_start_dir(dir);
+    std::set<uint64_t> seeds = {seed};
+    uint64_t s = 0;
+    std::ifstream in(d / "seeds.txt");
+    while (in >> s) seeds.insert(s);
+    double from = 0;
+    std::ifstream(d / "from.txt") >> from;
+    uint64_t saved_seed = 0;
     std::ifstream(d / "seed.txt") >> saved_seed;
-    if (saved_seed == seed) {
+    if (seeds.count(saved_seed)) {
         app->progress = load_progress(d.string());
         Profile start = load_profile((d / "profile.json").string());
-        app->profile.score = start.score;
-        app->profile.tokens = start.tokens;
-        app->profile.megatokens = start.megatokens;
-        app->profile.total_study_seconds = start.total_study_seconds;
-        app->profile.rooms_cleared = start.rooms_cleared;
+        start.selected_world = app->profile.selected_world;
+        start.exchange_rate = app->profile.exchange_rate;
+        start.leisure_history = app->profile.leisure_history;
+        start.active_session = app->profile.active_session;
+        app->profile = start;
     }
-    // Di questa run non resta niente: righe del log, schede dello storico, fogli delle stanze
-    remove_log_rows(app->log_path, [&](const nlohmann::json& row) { return row.value("data", nlohmann::json::object()).value("run", uint64_t(0)) == seed; });
+    auto mine = [&](const nlohmann::json& data) {
+        return seeds.count(data.value("run", uint64_t(0))) > 0 || seeds.count(data.value("debug_run", uint64_t(0))) > 0;
+    };
+    remove_log_rows(app->log_path, [&](const nlohmann::json& row) { return mine(row.value("data", nlohmann::json::object())); });
     for (const char* kind : {kHistoryRooms, kHistoryExams})
-        for (const auto& e : load_history(dir, kind))
-            if (e.data.value("seed", uint64_t(0)) == seed) delete_history(e);
+        for (const auto& e : load_history(dir, kind, true))
+            if ((e.data.value("seed", uint64_t(0)) && seeds.count(e.data.value("seed", uint64_t(0)))) || mine(e.data)) delete_history(e);
     std::error_code ec;
-    std::string prefix = std::to_string(seed) + "_";
-    std::vector<fs::path> sheets;
+    std::vector<fs::path> gone;
     for (const auto& f : fs::directory_iterator(fs::path(dir) / "rooms", ec))
-        if (f.path().filename().string().rfind(prefix, 0) == 0) sheets.push_back(f.path());
-    for (const auto& f : sheets) fs::remove(f, ec);
+        for (uint64_t k : seeds)
+            if (f.path().filename().string().rfind(std::to_string(k) + "_", 0) == 0) gone.push_back(f.path());
+    for (const auto& f : fs::directory_iterator(fs::path(dir) / "boss" / "consegne", ec)) {
+        auto t = fs::last_write_time(f.path(), ec);
+        auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration>(t - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+        if (from > 0 && double(std::chrono::system_clock::to_time_t(sys)) >= from - 1) {
+            forget_claude_sessions(claude_projects_dir(), f.path().string());
+            gone.push_back(f.path());
+        }
+    }
+    for (const auto& f : gone) fs::remove_all(f, ec);
     prune_empty_dirs(fs::path(dir) / "rooms", dir);
+    prune_empty_dirs(fs::path(dir) / "boss" / "consegne", dir);
     fs::remove(fs::path(app->run_path).parent_path() / "room_ui.json", ec);
+    if (auto parked = load_run(parked_run_path(dir)); parked && seeds.count(parked->seed)) delete_run(parked_run_path(dir));
+}
+
+// Una giocata in modalità debug tenuta: le righe e le schede perdono il segno di debug
+static void keep_play(uint64_t seed) {
+    edit_log_rows(app->log_path, [&](nlohmann::json& row) {
+        if (!row.contains("data") || row["data"].value("debug_run", uint64_t(0)) != seed) return false;
+        row["data"].erase("debug_run");
+        return true;
+    });
+    for (const char* kind : {kHistoryRooms, kHistoryExams})
+        for (auto& e : load_history(app->world.dir, kind, true))
+            if (e.data.value("debug_run", uint64_t(0)) == seed) {
+                e.data.erase("debug_run");
+                std::ofstream(e.path) << e.data.dump(1);
+            }
+    if (app->debug_on_save) app->debug_on_save(); // ciò che si fa solo se si salva (il test del Padrone usato)
+}
+
+void discard_run() {
+    forget_play(app->game.run.seed);
+    app->debug_answered = true;
     close_run();
     refresh_inflation();
     save_all();
-    show_toast("Run scartata (debug): non resta niente", 4);
+    show_toast("Modalità debug: non è stato salvato niente", 4);
+}
+
+void debug_answer(bool save) {
+    app->debug_ask = false;
+    if (!save) {
+        discard_run();
+        return;
+    }
+    keep_play(app->game.run.seed);
+    app->debug_answered = true;
+    close_run();
+    refresh_inflation();
+    show_toast("Salvato", 3);
+}
+
+void draw_debug_save_prompt() {
+    if (!app->debug_ask) return;
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight()), cx = W / 2;
+    DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.65f));
+    Rectangle a{cx - 330, H / 2 - 150, 660, 300};
+    ui::panel(a, col::panel);
+    DrawRectangleRoundedLinesEx(a, 0.06f, 8, 2, col::orange);
+    ui::text_center("MODALITÀ DEBUG", cx, a.y + 34, 22, col::orange, true);
+    ui::text_center("Salvare quello che hai fatto?", cx, a.y + 80, 30, col::text, true);
+    ui::text_center("Se no, non ne resta niente: progressi, score, token, storico e log tornano com'erano.", cx, a.y + 132, 16, col::dim);
+    if (btn({cx - 300, a.y + 190, 280, 72}, "SALVA", true, col::green, 26)) debug_answer(true);
+    else if (btn({cx + 20, a.y + 190, 280, 72}, "NON SALVARE", true, col::red, 26)) debug_answer(false);
 }
 
 std::string parked_run_path(const std::string& world_dir) { return (fs::path(world_dir) / "run.json").string(); }
 
 void park_run() {
-    if (play_sandbox()) { // in modalità debug non si salva: la partita finisce qui
-        show_toast("Modalità debug: la partita non si salva", 4);
-        close_run();
-        return;
-    }
     save_all();
     save_run(parked_run_path(app->game.run.world_dir), app->game.run);
     delete_run(app->run_path);
@@ -502,10 +584,9 @@ bool resume_parked(const std::string& dir) {
     if (run_active()) return false;
     auto saved = load_run(parked_run_path(dir));
     if (!saved || !open_world(dir)) return false;
-    if (app->settings.debug) begin_play_sandbox(); // in modalità debug la partita salvata resta com'era
     app->game.run = *saved;
     app->has_run = true;
-    if (!app->sandbox) delete_run(parked_run_path(dir));
+    delete_run(parked_run_path(dir));
     save_all();
     go(Screen::Run);
     return true;
@@ -802,6 +883,7 @@ static void load_state(double now) {
         if (app->sandbox) return;
         nlohmann::json row = data.is_object() ? data : nlohmann::json::object();
         if (!app->game.run.session) row["run"] = app->game.run.seed; // una sessione di studio non è una run
+        if (app->game.run.debug) row["debug_run"] = app->game.run.seed; // da togliere se non la si salva
         append_log(app->log_path, now_s(), type, row);
     };
     app->game.card = [](const RoomCard& c) { save_room_card(c); };
@@ -966,7 +1048,7 @@ static void draw_frame(double now, float dt) {
     BeginDrawing();
     ClearBackground(col::bg);
     bool topic_modal = app->screen == Screen::WorldDetail && !app->topic_panel.empty();
-    bool chat_blocks = chat_blocks_app();
+    bool chat_blocks = chat_blocks_app() || app->debug_ask; // la domanda della modalità debug blocca tutto il resto
     ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty() && !topic_modal && !chat_blocks);
     // L'overlay consuma Invio prima delle schermate sotto
     if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
@@ -1003,6 +1085,7 @@ static void draw_frame(double now, float dt) {
     draw_overlay(now);
     update_particles(dt);
     ui::set_input_enabled(true);
+    draw_debug_save_prompt();
     chat_grab_if_pending(); // lo screenshot per la chat: il frame com'è adesso, senza la finestra della chat
     draw_chat(now);
     draw_toast(now);

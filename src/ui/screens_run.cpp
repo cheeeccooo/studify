@@ -381,7 +381,8 @@ void draw_run(double now) {
         if (btn(lb, r.quick ? "Esci dalla partita" : "Esci dalla run", true, col::panel_hi, 18)) {
             leave_unstarted(app->game);
             show_toast("Run chiusa prima di cominciare: non conta come persa", 4);
-            close_run();
+            if (r.debug) discard_run(); // in modalità debug non c'è niente da salvare
+            else close_run();
             return;
         }
         if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), lb))
@@ -393,23 +394,18 @@ void draw_run(double now) {
                                                 confirming ? col::red : col::panel_hi, 18)) {
             if (confirming) {
                 app->pending_record = nullptr;
-                end_topic_session();
+                if (r.debug) app->topic_panel = r.session_topic, discard_run(); // niente da salvare
+                else end_topic_session();
                 return;
             }
             app->confirm_until = now + 3;
         }
     } else if (run_active() && r.phase != Phase::Checkpoint) {
         bool confirming = now < app->confirm_until;
-        // In modalità debug la run si scarta: non conta come persa e non resta niente
-        bool discard = app->game.debug && (!app->sandbox || play_sandbox());
-        std::string sure = discard ? "SICURO? NON SALVA NIENTE" : r.quick ? "SICURO? PERDI IL PIANO" : "SICURO? PERDI TUTTO";
+        std::string sure = r.quick ? "SICURO? PERDI IL PIANO" : "SICURO? PERDI TUTTO";
         if (btn({24, H - 64, confirming ? 300.f : 200.f, 44}, confirming ? sure : (r.quick ? "Abbandona piano" : "Abbandona run"), true,
                 confirming ? col::red : col::panel_hi, 18)) {
-            if (confirming && discard) {
-                if (play_sandbox()) close_run(), show_toast("Run scartata (debug): non resta niente", 4);
-                else discard_run(); // partita prima di accendere la modalità debug
-                return;
-            } else if (confirming) {
+            if (confirming) { // in modalità debug, alla fine si sceglie se salvarla
                 abandon(app->game, now);
                 PlaySound(app->snd.death);
                 save_all();

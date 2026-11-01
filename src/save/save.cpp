@@ -380,6 +380,7 @@ void save_run(const std::string& path, const Run& r) {
         {"master", r.master},
         {"challenge", r.challenge},
         {"final_floor", r.final_floor},
+        {"debug", r.debug},
         {"session_card", card_to_json(r.session_card)},
         {"final_boss", r.final_boss},
         {"final_dir", r.final_dir},
@@ -475,6 +476,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.master = j.value("master", false);
     r.challenge = j.value("challenge", false);
     r.final_floor = j.value("final_floor", false);
+    r.debug = j.value("debug", false);
     if (j.contains("session_card")) card_from_json(j["session_card"], r.session_card);
     r.final_boss = j.value("final_boss", false);
     r.final_dir = j.value("final_dir", "");

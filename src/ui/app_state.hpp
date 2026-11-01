@@ -6,6 +6,7 @@
 #include <future>
 #include <memory>
 #include <random>
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -203,6 +204,9 @@ struct App {
     bool master_challenge = false;                  // Sfida il Padrone: solo il test, e superato vale il diamante
     bool master_consult = false;                    // CONSULTA SUNTO: Completa ora superato, sunto ed esercizi da rileggere
     bool debug_demiurge = false;                    // modalità debug: la sfida al Demiurgo sbloccata a qualsiasi percentuale
+    bool debug_ask = false;                         // a fine giocata in modalità debug: si chiede se salvarla
+    bool debug_answered = false;                    // si è risposto: close_run chiude davvero
+    std::function<void()> debug_on_save;            // ciò che si fa solo se la si salva
     std::future<ai::FigureResult> figure_job;
     std::string figure_job_ex;
     std::map<std::string, ai::FigureResult> figures;
@@ -326,8 +330,10 @@ void close_run();
 void start_topic_session(const std::string& topic, bool exercises, bool review); // una sessione di studio su un argomento
 void start_quick_topic_run(const std::string& topic); // la run su argomento
 void end_topic_session();                    // la sessione è finita: si torna al suo argomento
-void remember_run_start();                   // com'è tutto adesso: se la run si scarta, si torna qui
-void discard_run();                          // modalità debug: la run sparisce come se non fosse partita
+void remember_run_start(bool continuing = false); // com'è tutto adesso: se la run si scarta, si torna qui
+void discard_run();                          // modalità debug: la giocata sparisce come se non fosse partita
+void draw_debug_save_prompt();               // modalità debug, a fine giocata: SALVA o NON SALVARE
+void debug_answer(bool save);                // la risposta: si tiene o si toglie tutto
 std::string parked_run_path(const std::string& world_dir);
 void park_run();                             // partita rapida: salva al checkpoint ed esce
 bool resume_parked(const std::string& dir);  // riprende una partita rapida salvata
@@ -423,8 +429,6 @@ void pump_master();                    // il lavoro in sottofondo: quando finisc
 void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta); // screens_rates.cpp
 void draw_sandbox_banner(double now);
 void sandbox_end();                   // fine del test: tornano profilo, progresso e run veri
-void begin_play_sandbox(); // modalità debug: la run, la sessione o il test che parte lavora su una copia; alla fine non resta niente
-bool play_sandbox();
 void debug_test(const std::string& what, double now); // avvia un test (per gli screenshot)
 
 // ---------------------------------------------------------------- la run

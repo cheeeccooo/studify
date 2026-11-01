@@ -1,6 +1,5 @@
 // La schermata di debug (dai Settings) e i test delle stanze: provano una stanza o un nodo alla volta, su una copia del
-// profilo, del progresso e della run. Durante il test non si salva niente; alla fine si torna esattamente a prima. Lo
-// stesso per ogni run, sessione o Test del Padrone giocati in modalità debug.
+// profilo, del progresso e della run. Durante il test non si salva niente; alla fine si torna esattamente a prima.
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>
@@ -24,8 +23,7 @@ struct Sandbox {
     bool hardcore = false;
     bool rich = true;
     bool mappa = true;
-    bool session = false; // una run, una sessione di studio o un Test del Padrone in modalità debug, non un test del menu
-    double started = 0;   // da quando: ciò che la run scrive su disco dopo si toglie alla fine
+    double started = 0;   // da quando: ciò che il test scrive su disco dopo si toglie alla fine
     std::string error;
 };
 
@@ -267,22 +265,8 @@ void run_test(const std::string& what, double now) {
 
 void debug_test(const std::string& what, double now) { run_test(what, now); }
 
-void begin_play_sandbox() {
-    if (app->sandbox) return;
-    Sandbox& s = sb();
-    s.profile = app->profile;
-    s.progress = app->progress;
-    s.run = app->game.run;
-    s.had_run = app->has_run;
-    s.session = true;
-    s.started = double(std::time(nullptr));
-    app->sandbox = true;
-}
-
-bool play_sandbox() { return app->sandbox && sb().session; }
-
-// Ciò che una run scrive da sé mentre si gioca: i fogli delle stanze e le consegne della prova finale corrette da
-// Claude (con le sue conversazioni). Di una copia di debug non deve restare niente
+// Ciò che un test scrive da sé mentre si gioca: i fogli delle stanze e le consegne della prova finale corrette da
+// Claude (con le sue conversazioni). Di un test non deve restare niente
 static void forget_sandbox_files(const Sandbox& s) {
     if (!app->has_world) return;
     namespace fs = std::filesystem;
@@ -312,7 +296,6 @@ void sandbox_end() {
     Sandbox& s = sb();
     forget_sandbox_files(s);
     app->sandbox = false;
-    s.session = false;
     app->profile = s.profile;
     app->progress = s.progress;
     app->game.run = s.run;
@@ -327,10 +310,6 @@ void sandbox_end() {
 void draw_sandbox_banner(double /*now*/) {
     if (!app->sandbox) return;
     float W = app_width();
-    if (sb().session) { // una sessione in modalità debug: si chiude da sé, ma non resta niente
-        ui::text_center("DEBUG: non si salva niente", W / 2, 96, 15, col::orange, true);
-        return;
-    }
     Rectangle b{W - 372, 22, 200, 40};
     DrawRectangleRounded({b.x - 6, b.y - 6, b.width + 12, b.height + 32}, 0.2f, 6, Fade(col::purple, 0.25f));
     if (btn(b, "FINE TEST", true, col::purple, 18)) {

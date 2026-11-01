@@ -158,6 +158,7 @@ struct Run {
     bool master = false;               // la sessione è il Test del Padrone: niente distrazione, un voto in trentesimi
     bool challenge = false;            // il Test del Padrone da Sfida il Padrone: superato vale il diamante
     bool final_floor = false;          // partita rapida: finito il materiale, il piano con il solo Enigmista
+    bool debug = false;                // giocata in modalità debug: alla fine si sceglie se salvarla
     RoomCard session_card;             // finita la stanza, in attesa della distrazione
     std::string final_dir;
     int final_target = 18;

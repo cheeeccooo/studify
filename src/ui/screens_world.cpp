@@ -426,7 +426,7 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, bool qui
     // Modalità debug: un interruttore accanto al tasto sblocca la sfida a qualsiasi percentuale del platino
     if (app->settings.debug && !this_run && app->floors_for != dir) {
         Rectangle sw{W / 2 + 184, by + 26, 52, 28};
-        ui::text("DEBUG: SEMPRE", sw.x, by + 4, 13, col::orange, true);
+        ui::text("DEBUG: ATTIVA", sw.x, by + 4, 13, col::orange, true);
         ui::toggle(sw, app->debug_demiurge);
         unlocked = unlocked || app->debug_demiurge;
     }
@@ -459,8 +459,8 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, bool qui
             if (go_now) {
                 FinalBoss boss = *ready;
                 boss.target_grade = w.exam.target_grade >= 18 ? w.exam.target_grade : 18;
-                if (app->settings.debug) begin_play_sandbox(); // in modalità debug non resta niente
                 start_final_boss(app->game, app->rng() % 1000000000ull, now, boss);
+                app->game.run.debug = app->settings.debug; // in modalità debug alla fine si sceglie se salvarla
                 remember_run_start();
                 app->has_run = true;
                 go(Screen::Run);
