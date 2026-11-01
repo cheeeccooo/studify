@@ -152,6 +152,9 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"theory_samples", samples_json(p.theory_samples)},
                   {"exercises", p.exercises},
                   {"solved", p.solved},
+                  {"exercises_read", p.exercises_read},
+                  {"read_speed", p.read_speed},
+                  {"read_rooms", p.read_rooms},
                   {"ex_speed", p.ex_speed},
                   {"ex_rooms", p.ex_rooms},
                   {"correction_speed", p.correction_speed},
@@ -200,6 +203,9 @@ WorldProgress load_progress(const std::string& world_dir) {
         if (minutes > 0) p.theory_samples.push_back({std::clamp(weighted / minutes, 0.25, 4.0), minutes, {}, 1.0, "precedenti"});
     }
     p.exercises = j->value("exercises", std::map<std::string, bool>{});
+    p.exercises_read = j->value("exercises_read", std::set<std::string>{});
+    p.read_speed = j->value("read_speed", 1.0);
+    p.read_rooms = j->value("read_rooms", 0);
     if (j->contains("solved")) p.solved = j->value("solved", std::set<std::string>{});
     else // salvataggio di prima: i giusti di adesso
         for (const auto& [id, ok] : p.exercises)
@@ -381,6 +387,7 @@ void save_run(const std::string& path, const Run& r) {
         {"challenge", r.challenge},
         {"final_floor", r.final_floor},
         {"debug", r.debug},
+        {"read_exercises", r.read_exercises},
         {"session_card", card_to_json(r.session_card)},
         {"final_boss", r.final_boss},
         {"final_dir", r.final_dir},
@@ -477,6 +484,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.challenge = j.value("challenge", false);
     r.final_floor = j.value("final_floor", false);
     r.debug = j.value("debug", false);
+    r.read_exercises = j.value("read_exercises", false);
     if (j.contains("session_card")) card_from_json(j["session_card"], r.session_card);
     r.final_boss = j.value("final_boss", false);
     r.final_dir = j.value("final_dir", "");

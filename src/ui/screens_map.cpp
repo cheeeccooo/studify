@@ -59,6 +59,7 @@ NodeLook look(const Node& n) {
     case RoomKind::Theory: l.label = "teoria", l.info += "  ·  teoria", l.eyes = 1; break;
     case RoomKind::Exercises: l.label = "a tempo", l.info += "  ·  esercizi a tempo", l.eyes = 2; break;
     case RoomKind::Lives: l.label = "a vite", l.info += "  ·  esercizi a vite", l.eyes = 3; break;
+    case RoomKind::Reading: l.label = "da leggere", l.info += "  ·  esercizi da leggere", l.eyes = 1; break;
     }
     l.hardcore = n.hardcore;
     if (l.enigmista) { // simulazione d'esame: per forza a tempo, l'etichetta non serve
@@ -110,7 +111,7 @@ void draw_eye(Vector2 e, float r, int kind, Color hole, bool dim) {
 
 } // namespace
 
-void draw_room_symbol(RoomKind kind, Vector2 c, float r) { draw_eye(c, r, int(kind) + 1, Color{28, 20, 22, 255}, false); }
+void draw_room_symbol(RoomKind kind, Vector2 c, float r) { draw_eye(c, r, kind == RoomKind::Reading ? 1 : int(kind) + 1, Color{28, 20, 22, 255}, false); }
 
 // L'Enigmista: un giullare con la maschera, il cappello a due punte con i sonagli e un punto di domanda sulla fronte
 void draw_enigmista(Vector2 p, float s, bool dim) {
@@ -691,6 +692,13 @@ void draw_map_screen(double now) {
     else info = "Reward a un quarto, run persa tra " + ui::fmt_left(kLostAt - t);
     ui::text_wrapped(info, x, top + 112, w, 18, c, 2);
     draw_secondary_actions(now, top + 170, true, x, w);
+    // Lo switch: le prossime stanze di esercizi si leggono soltanto, con le soluzioni; lo stato degli esercizi non cambia
+    if (!r.final_boss) {
+        float sy = top + 170 + 152 + 14;
+        ui::text("Esercizi in sola lettura", x, sy + 5, 17, col::text, true);
+        if (ui::toggle({x + w - 56, sy, 56, 30}, r.read_exercises)) save_all();
+        ui::text_wrapped("Soluzioni subito, senza autocorrezione: non cambia lo stato degli esercizi. I boss restano veri.", x, sy + 38, w, 14, col::dim, 3);
+    }
 
     Rectangle a = map_area();
     const Node* n = r.current_node();

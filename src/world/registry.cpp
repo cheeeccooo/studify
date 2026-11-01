@@ -107,6 +107,7 @@ json card_to_json(const RoomCard& c) {
             {"est_raw", c.est_raw},
             {"topics", c.topics},
             {"exercises", ex},
+            {"read", c.read},
             {"won", c.won},
             {"topic", c.topic},
             {"score", c.score},
@@ -140,6 +141,7 @@ bool card_from_json(const json& j, RoomCard& c) {
     c.est_raw = j.value("est_raw", 0.0);
     c.topics = j.value("topics", std::map<std::string, double>{});
     for (const auto& x : j.value("exercises", json::array())) c.exercises.emplace_back(x.value("id", std::string()), x.value("ok", false));
+    c.read = j.value("read", std::vector<std::string>{});
     c.won = j.value("won", false);
     c.topic = j.value("topic", std::string());
     c.score = j.value("score", 0.0);

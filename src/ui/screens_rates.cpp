@@ -83,6 +83,7 @@ void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta) {
     };
     speed("Esercizi", "reale / stimato nelle stanze di esercizi", p.ex_speed);
     speed("Autocorrezione", "tempo usato / tempo concesso", p.correction_speed);
+    speed("Lettura esercizi", "reale / stimato nelle stanze in sola lettura", p.read_speed);
     y += 8;
 
     ui::text("RITMO E INFLAZIONE", x, y, 18, col::gold, true);
@@ -137,6 +138,10 @@ std::string when(double t) {
 // Che stanza era, come nello storico
 std::string room_label(const nlohmann::json& d) {
     std::string id = d.value("id", std::string());
+    if (d.value("kind", std::string()) == kCardReading) {
+        int n = int(d.value("read", nlohmann::json::array()).size());
+        return "Lettura esercizi, piano " + std::to_string(d.value("floor", 1)) + ", " + std::to_string(n) + (n == 1 ? " esercizio" : " esercizi");
+    }
     bool session = id.rfind("sessione_", 0) == 0;
     if (d.value("kind", std::string()) == kCardTheory) {
         std::string what = session ? (d.value("review", false) ? "Ripassa teoria" : "Studia argomento") : "Teoria";
@@ -166,7 +171,7 @@ bool weight_switch(float x, float y, const nlohmann::json& d) {
 struct Contributions {
     std::string dir;
     double at = 0;
-    std::vector<HistoryEntry> theory, exercises;
+    std::vector<HistoryEntry> theory, exercises, reading;
     struct Study {
         double t, minutes;
         std::string what;
@@ -187,10 +192,12 @@ Contributions& contributions(double now, bool force) {
             std::string k = e.data.value("kind", std::string());
             if (k == kCardTheory) c.theory.push_back(e);
             else if (k == kCardExercises || k == kCardLives) c.exercises.push_back(e);
+            else if (k == kCardReading) c.reading.push_back(e);
         }
     auto newest = [](const HistoryEntry& a, const HistoryEntry& b) { return a.t > b.t; };
     std::sort(c.theory.begin(), c.theory.end(), newest);
     std::sort(c.exercises.begin(), c.exercises.end(), newest);
+    std::sort(c.reading.begin(), c.reading.end(), newest);
     std::ifstream in(app->log_path);
     std::string line;
     while (std::getline(in, line)) {
@@ -205,7 +212,7 @@ Contributions& contributions(double now, bool force) {
             std::string what;
             if (type == "room_cleared" || type == "study_session") {
                 seconds = d.value("actual_seconds", 0.0) + (d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0));
-                what = type == "study_session" ? (d.value("master", false) ? "Test del Padrone" : "Sessione di studio") : d.value("kind", 0) == 0 ? "Stanza di teoria" : "Stanza di esercizi";
+                what = type == "study_session" ? (d.value("master", false) ? "Test del Padrone" : "Sessione di studio") : d.value("kind", 0) == 0 ? "Stanza di teoria" : d.value("kind", 0) == 3 ? "Lettura esercizi" : "Stanza di esercizi";
             } else if (type == "room_interrupted") {
                 what = "Stanza interrotta da una morte";
             } else {
@@ -223,8 +230,8 @@ Contributions& contributions(double now, bool force) {
 void draw_contributions(Rectangle r, double now) {
     static int tab = 0;
     float tx = r.x;
-    const char* names[3] = {"LETTURA", "ESERCIZI", "STUDIO AL GIORNO"};
-    for (int i = 0; i < 3; ++i) {
+    const char* names[4] = {"LETTURA", "ESERCIZI", "LETTURA ESERCIZI", "STUDIO AL GIORNO"};
+    for (int i = 0; i < 4; ++i) {
         float tw = ui::measure(names[i], 15, true).x + 36;
         if (btn({tx, r.y, tw, 40}, names[i], true, tab == i ? col::purple : col::panel_hi, 15) && tab != i) tab = i, app->detail_scroll[1] = 0;
         tx += tw + 10;
@@ -239,12 +246,13 @@ void draw_contributions(Rectangle r, double now) {
     auto note = [&](const std::string& s) { y += ui::text_wrapped(s, x, y, bw, 15, col::dim) + 12; };
     auto ratio_color = [](double q) { return q > 1.05 ? col::orange : q < 0.95 ? col::green : col::dim; };
     // Per giornata, dalla più recente: cambiando world o scheda è aperta solo la prima
-    static std::set<std::string> open_days[3];
-    static std::string days_for[3];
+    static std::set<std::string> open_days[4];
+    static std::string days_for[4];
     std::vector<double> times;
     if (tab == 0) for (const auto& e : c.theory) times.push_back(e.t);
     if (tab == 1) for (const auto& e : c.exercises) times.push_back(e.t);
-    if (tab == 2) for (const auto& st : c.study) times.push_back(st.t);
+    if (tab == 2) for (const auto& e : c.reading) times.push_back(e.t);
+    if (tab == 3) for (const auto& st : c.study) times.push_back(st.t);
     std::map<std::string, int> per_day;
     for (double t : times) per_day[day_label(t)]++;
     if (days_for[tab] != app->world.dir) {
@@ -305,6 +313,20 @@ void draw_contributions(Rectangle r, double now) {
             y += 30;
         }
         if (c.exercises.empty() && app->progress.base.ex_rooms == 0) ui::text("Nessuna stanza di esercizi: le velocità sono quelle iniziali.", x, y, 17, col::dim);
+    } else if (tab == 2) {
+        note("Velocità di lettura degli esercizi: le stanze in sola lettura, dalla più recente. La stima è un quarto dei minuti per fare l'esercizio; non tocca le altre velocità.");
+        for (const auto& e : c.reading) {
+            if (!in_day(e.t)) continue;
+            const auto& d = e.data;
+            double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0), q = raw > 0 ? real / raw : 0;
+            ui::text(room_label(d), x, y, 17, col::text, true);
+            if (raw > 0) ui::text_right("x " + ui::fmt_num(q, 2), x + bw, y, 17, ratio_color(q), true);
+            y += 26;
+            ui::text(when(e.t) + "  ·  reale " + ui::fmt_time(real * 60) + "  ·  stima " + ui::fmt_duration(raw), x, y + 6, 15, col::dim);
+            if (weight_switch(x + bw - kRateSwitchW, y, d)) break;
+            y += 44;
+        }
+        if (c.reading.empty()) ui::text("Nessuna stanza in sola lettura: la velocità è quella iniziale.", x, y, 17, col::dim);
     } else {
         note("Studio al giorno: lo studio degli ultimi 5 giorni. Ognuno pesa da 5 (adesso) a 0 (5 giorni fa); la somma pesata si divide 12,5, o meno se si è iniziato da poco.");
         for (const auto& s : c.study) {

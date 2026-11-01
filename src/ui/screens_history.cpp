@@ -200,8 +200,9 @@ void load_exercises(std::vector<HistoryItem>& out, int order, bool only_core) {
             it.status_color = p->second ? col::green : col::red;
             if (!list.empty()) it.t = list.front().value("t", 0.0), it.subtitle += ", " + when(it.t);
         } else {
-            it.status = "MAI FATTO";
-            it.status_color = col::dim;
+            bool read = app->progress.exercises_read.count(ex.id) > 0; // letto con la soluzione: non è un esito
+            it.status = read ? "LETTO" : "MAI FATTO";
+            it.status_color = read ? col::blue : col::dim;
         }
         it.path = "ex:" + ex.id;
         char group[16];

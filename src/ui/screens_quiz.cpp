@@ -676,6 +676,57 @@ void fold_all_button(Rectangle r) {
     }
 }
 
+// Lettura esercizi: uno sotto l'altro con la soluzione già aperta, come nel sunto; niente risposte né autocorrezione
+void draw_reading_room(double now) {
+    Run& r = app->game.run;
+    const Room& room = r.room;
+    float W = app_width(), H = float(GetScreenHeight());
+    float sw = 340, x = 24, top = 116, w = sw - 24;
+    float ct = draw_room_banner(sw + 16, W - sw - 32);
+    // Le soluzioni partono aperte, una volta per stanza: poi si chiudono a mano
+    static std::string opened;
+    if (opened != room_id(r)) {
+        opened = room_id(r);
+        for (const auto& id : room.exercises)
+            if (const Exercise* e = app->world.exercise(id))
+                for (size_t k = 0; k < std::max<size_t>(1, e->parts.size()); ++k) app->sol_collapsed[id + "#" + std::to_string(k)] = false;
+        app->detail_scroll[0] = 0;
+    }
+    ui::text(std::to_string(room.exercises.size()) + (room.exercises.size() == 1 ? " esercizio" : " esercizi"), x, top + 28, 30, col::gold, true);
+    ui::text("da leggere: il loro stato non cambia", x, top + 66, 16, col::dim);
+    float y = top + 100;
+    y += draw_room_clock(x, y, w, now, 56);
+    double el = room_elapsed(r, now);
+    bool ok = can_clear(app->game, now);
+    if (btn({x, y, w, 64}, ok ? "LETTI, AVANTI" : "LETTI, AVANTI (tra " + ui::fmt_left(kMinRoomSeconds - el) + ")", ok, col::green, 21) || (ok && enter_pressed())) {
+        clear_current_room(now);
+        return;
+    }
+    y += 78;
+    draw_secondary_actions(now, y, true, x, w);
+
+    for (const auto& id : room.exercises)
+        if (const Exercise* e = app->world.exercise(id)) want_original(*e);
+    pump_originals();
+    Rectangle body{sw + 16, ct + 8, W - sw - 32, H - ct - 24};
+    ui::panel(body);
+    static float content_h = 0;
+    Rectangle area{body.x + 8, body.y + 8, body.width - 16, body.height - 16};
+    float& scroll = app->detail_scroll[0];
+    ui::scroll_begin(area, scroll, content_h);
+    float ex = body.x + 28, ew = body.width - 56 - 14, ey = body.y + 22 - scroll, y0 = ey;
+    std::map<std::string, std::string> names;
+    for (const auto& t : app->world.types) names[t.id] = t.name;
+    for (const auto& id : room.exercises) {
+        const Exercise* e = app->world.exercise(id);
+        if (!e) continue;
+        if (auto n = names.find(e->type); n != names.end()) ui::text(n->second, ex, ey, 20, col::purple, true), ey += 32;
+        ey = draw_example_exercise(id, ex, ey, ew) + 14;
+    }
+    content_h = ey - y0 + 30;
+    ui::scroll_end(area, scroll, content_h);
+}
+
 void draw_quiz_room(double now) {
     Run& r = app->game.run;
     const Room& room = r.room;

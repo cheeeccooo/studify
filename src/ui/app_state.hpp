@@ -477,6 +477,8 @@ std::string room_title(const Room& room);
 // Il cartellino della stanza in alto, centrato sopra l'area [x, x+w], con il simbolo del tipo ai lati. Ritorna la y da
 // cui parte il contenuto sotto.
 float draw_room_banner(float x, float w, const std::string& title = "");
+void draw_reading_room(double now);   // lettura esercizi (screens_quiz.cpp)
+void clear_current_room(double now);  // stanza senza autocorrezione finita: premi, riepilogo e fanfara
 // Nella colonna di sinistra: il cronometro della stanza e, sotto, il tempo da battere (o che ogni errore costa, a
 // vite; o il tempo che resta, nelle simulazioni d'esame). Ritorna l'altezza
 float draw_room_clock(float x, float y, float w, double now, float size);

@@ -113,6 +113,10 @@ std::optional<bool> test_room(const std::string& what, double now) {
     if (what == "grande") return room(RoomKind::Theory, false, RoomSize::Big, now);
     if (what == "tempo") return room(RoomKind::Exercises, false, RoomSize::Normal, now);
     if (what == "vite") return room(RoomKind::Lives, false, RoomSize::Normal, now);
+    if (what == "lettura") {
+        app->game.run.read_exercises = true;
+        return room(RoomKind::Reading, false, RoomSize::Normal, now);
+    }
     if (what == "boss_tempo") return room(RoomKind::Exercises, true, RoomSize::Big, now);
     if (what == "boss_vite") return room(RoomKind::Lives, true, RoomSize::Big, now);
     if (what == "correzione" || what == "boss_correzione") { // già finita: si entra subito nell'autocorrezione
@@ -421,6 +425,7 @@ void draw_debug_rooms(double now) {
                     {"Teoria, stanza grande", "grande", col::orange},
                     {"Esercizi a tempo", "tempo", col::red},
                     {"Esercizi a vite", "vite", col::red},
+                    {"Lettura esercizi", "lettura", col::blue},
                     {"Autocorrezione", "correzione", col::green}});
     // Nelle run: il boss di fine piano e, all'ultimo piano delle run da due piani in su, l'Enigmista (stanze di quesiti
     // d'esame con l'autocorrezione classica). Fuori dalle run: la sfida al Demiurgo (nella partita rapida all'Enigmista),

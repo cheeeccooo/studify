@@ -28,6 +28,8 @@ const GlossaryEntry kGlossary[] = {
      "Fanno salire la barra Esercizi del loro argomento e il platino."},
     {"Capacità allenate", "Nei world senza set essenziale: le capacità con almeno un esercizio giusto; senza esercizi, basta aver letto tutta la teoria.",
      "Prendono il posto del set essenziale nel platino."},
+    {"Lettura esercizi", "Con lo switch sulla mappa le stanze di esercizi (non i boss) si leggono con la soluzione. La stima è un quarto dei minuti dell'esercizio per la velocità di lettura esercizi: reale / stimato, come le altre.",
+     "Non cambia lo stato degli esercizi, né barre o platino; il tempo conta come studio. Non tocca le altre velocità."},
     {"Stelline", "Una per barra al 100% (teoria o esercizi), due con Tutto al 100%; la terza, passate 24 ore dalla seconda, completando un ripasso di teoria (RIPASSATA su ogni pagina) e superando un ripasso di esercizi.",
      "Con tre stelline si sblocca Sfida il Padrone. Al supermarket 3 stelline valgono un token."},
     {"Diamanti", "Gli argomenti in cui si è superato il Test del Padrone da Sfida il Padrone, con tre stelline. Superarlo da Completa ora dà la corona.",

@@ -129,8 +129,16 @@ struct Tokenizer {
         std::string label;
         if (i < s.size() && s[i] == '[') {
             size_t end = s.find(']', i);
-            label = s.substr(i + 1, end == std::string::npos ? std::string::npos : end - i - 1);
+            std::string raw = s.substr(i + 1, end == std::string::npos ? std::string::npos : end - i - 1);
             i = end == std::string::npos ? s.size() : end + 1;
+            // L'etichetta si scrive così com'è: via comandi di stile e graffe ("\\textbf{i)}" -> "i)")
+            for (size_t k = 0; k < raw.size(); ++k) {
+                if (raw[k] == '\\') {
+                    while (k + 1 < raw.size() && std::isalpha(static_cast<unsigned char>(raw[k + 1]))) ++k;
+                } else if (raw[k] != '{' && raw[k] != '}' && raw[k] != '$') {
+                    label += raw[k];
+                }
+            }
         } else if (!lists.empty() && lists.back() >= 0) {
             label = std::to_string(++lists.back()) + ".";
         } else {

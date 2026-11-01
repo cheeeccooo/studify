@@ -99,7 +99,7 @@ const char* room_name(const RunRoom& room) {
         return room.kind == 0 ? "Studia argomento" : "Esercitati";
     }
     if (room.boss) return "Boss";
-    return room.kind == 0 ? "Teoria" : room.kind == 1 ? "Esercizi a tempo" : room.kind == 2 ? "Esercizi a vite" : "Stanza";
+    return room.kind == 0 ? "Teoria" : room.kind == 1 ? "Esercizi a tempo" : room.kind == 2 ? "Esercizi a vite" : room.kind == 3 ? "Lettura esercizi" : "Stanza";
 }
 
 std::string room_what(const RunRoom& room) {
@@ -110,6 +110,7 @@ std::string room_what(const RunRoom& room) {
         return tp ? ui::plain_math(tp->title) : room.topic;
     }
     if (room.kind == 0) return "pagine " + std::to_string(room.from_page + 1) + "-" + std::to_string(room.to_page);
+    if (room.kind == 3) return std::to_string(room.exercises) + (room.exercises == 1 ? " letto" : " letti");
     return std::to_string(room.correct) + " / " + std::to_string(room.exercises) + " giusti";
 }
 

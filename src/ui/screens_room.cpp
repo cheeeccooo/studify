@@ -49,6 +49,7 @@ std::string room_title(const Room& room) {
     std::string big = room.size == RoomSize::Big ? " · GRANDE" : "";
     if (room.kind == RoomKind::Lives) return "ESERCIZI A VITE" + big;
     if (room.kind == RoomKind::Exercises) return "ESERCIZI A TEMPO" + big;
+    if (room.kind == RoomKind::Reading) return "LETTURA ESERCIZI" + big;
     return "TEORIA" + big;
 }
 
@@ -151,8 +152,8 @@ void submit_exercise_room(double now) {
     save_all();
 }
 
-// Stanza di teoria finita: i premi dal core, il riepilogo e la fanfara
-static void clear_current_room(double now) {
+// Stanza di teoria o di lettura esercizi finita: i premi dal core, il riepilogo e la fanfara
+void clear_current_room(double now) {
     app->last_clear = clear_room(app->game, now);
     app->overlay = Overlay::Clear;
     app->overlay_t0 = now;
@@ -551,6 +552,8 @@ void draw_room(double now) {
         draw_session_reading(now);
     } else if (r.room.kind == RoomKind::Theory) {
         if (!draw_room_reader(now)) draw_theory_paper(now);
+    } else if (r.room.kind == RoomKind::Reading) {
+        draw_reading_room(now);
     } else if (r.final_boss) {
         draw_final_room(now);
     } else if (room_is_quiz()) {

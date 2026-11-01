@@ -34,7 +34,9 @@ enum class NodeType { Enemy, Break, Boss, Shop, Treasure, Event, Gamble, Devil }
 enum class RoomSize { Normal, Big };
 enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoint, Correction, SessionEnd };
 // Il tipo si scopre entrando: i nodi nemico non lo dicono (§4.3)
-enum class RoomKind { Theory, Exercises, Lives }; // Lives: esercizi a vite (senza tempo, ogni errore costa cuori)
+// Lives: esercizi a vite (senza tempo, ogni errore costa cuori). Reading: esercizi da leggere con la soluzione, senza
+// autocorrezione e senza toccare il loro stato (lo switch della run)
+enum class RoomKind { Theory, Exercises, Lives, Reading };
 enum class BreakKind { Token, Megatoken, Meal };
 // Minigioco della sala giochi a metà (la giocata resta salvata con la run)
 enum class MiniGame { None, Chicken, Aviator, Roulette };
@@ -159,6 +161,7 @@ struct Run {
     bool challenge = false;            // il Test del Padrone da Sfida il Padrone: superato vale il diamante
     bool final_floor = false;          // partita rapida: finito il materiale, il piano con il solo Enigmista
     bool debug = false;                // giocata in modalità debug: alla fine si sceglie se salvarla
+    bool read_exercises = false;       // lo switch: le stanze di esercizi (non i boss) sono da leggere
     RoomCard session_card;             // finita la stanza, in attesa della distrazione
     std::string final_dir;
     int final_target = 18;

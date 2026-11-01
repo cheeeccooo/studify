@@ -306,6 +306,15 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
             lr.corr_alpha = p.ex_rooms <= kCalibrationRooms ? 0.6 : 0.3;
         }
         set_room_rate_weight(p, lr.room, c.weight);
+    } else if (c.kind == kCardReading) {
+        p.exercises_read.insert(c.read.begin(), c.read.end());
+        double minutes = c.seconds / 60.0;
+        if (c.est_raw > 0 && minutes > 0) {
+            double ratio = std::clamp(minutes / (c.est_raw * p.read_speed), 0.25, 4.0);
+            double alpha = p.read_rooms < kCalibrationRooms ? 0.6 : 0.3;
+            p.read_speed = std::clamp(p.read_speed * (1 + alpha * std::clamp(c.weight, 0.0, 1.0) * (ratio - 1)), 0.3, 4.0);
+        }
+        p.read_rooms++;
     } else if (c.kind == kCardFinal) {
         if (c.won) p.demiurge_defeated = true;
     }

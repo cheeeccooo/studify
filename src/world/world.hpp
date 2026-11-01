@@ -177,6 +177,10 @@ struct WorldProgress {
     std::map<std::string, bool> exercises;
     // Fatti giusti almeno una volta: contano per le barre e il platino, che non scendono se poi si sbagliano
     std::set<std::string> solved;
+    // Lettura esercizi: quelli letti con la soluzione (non è un esito: non conta per barre e platino) e la velocità
+    std::set<std::string> exercises_read;
+    double read_speed = 1.0; // minuti reali / minuti stimati, come ex_speed
+    int read_rooms = 0;
     double ex_speed = 1.0; // come speed, per gli esercizi
     int ex_rooms = 0;      // stanze di esercizi completate (le prime sono di calibrazione)
     // Autocorrezione: tempo usato davvero / tempo largo concesso (exercise_correction_minutes). Parte da 0,5:
@@ -216,6 +220,7 @@ struct WorldProgress {
 inline constexpr const char* kCardTheory = "teoria";
 inline constexpr const char* kCardExercises = "esercizi";
 inline constexpr const char* kCardLives = "vite";
+inline constexpr const char* kCardReading = "lettura_esercizi"; // esercizi letti con la soluzione: il loro stato non cambia
 inline constexpr const char* kCardFinal = "finale";
 struct RoomCard {
     std::string id;      // "seed_stanza"
@@ -233,6 +238,7 @@ struct RoomCard {
     std::map<std::string, double> topics; // argomento -> quota della stanza
     // Esercizi: id ed esito
     std::vector<std::pair<std::string, bool>> exercises;
+    std::vector<std::string> read; // lettura esercizi: quelli letti
     // Sfida finale
     bool won = false;
     // Test del Padrone: won è averlo superato
@@ -254,6 +260,8 @@ struct RoomCard {
 };
 
 constexpr int kCalibrationRooms = 3;
+// Leggere esercizio e soluzione, rispetto ai minuti per farlo: la stima di partenza, poi la corregge read_speed
+constexpr double kReadFraction = 0.25;
 
 // Carica <dir>/world.json. Accetta sia "pages" sia "page_ranges" (comodo da scrivere a mano).
 World load_world(const std::string& dir);

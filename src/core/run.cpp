@@ -686,6 +686,7 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Ru
         r.max_hearts = carry->max_hearts;
         r.hearts = carry->max_hearts;
         r.study_seconds = carry->study_seconds; // il cronometro della run continua nei victory lap
+        r.read_exercises = carry->read_exercises;
     }
     if (!carry) r.keys = r.bombs = 1; // per avere subito un'occasione di usarle
     r.seed = seed;
@@ -1139,6 +1140,7 @@ double exercise_priority(const World& w, const WorldProgress& p, const Exercise&
         double gap = gaps[std::min(3, std::max(0, streak - 1))] * kDay;
         status = now - last >= gap ? 0.9 : 0.05;
     }
+    if (p.exercises_read.count(e.id)) status *= 0.6; // già letto con la soluzione: prima gli altri
     // Capacità: quanto escono all'esame e quanto sono deboli
     double weight = 0, weak = 0;
     for (const auto& c : e.capabilities) weight += exam_weight(w, c), weak += 1 - mastery_of(p, c);
@@ -1184,7 +1186,7 @@ namespace {
 
 // Tipo della stanza di un nodo, dato il materiale disponibile adesso. boss = false se il boss non ha niente
 // da proporre (allora diventa una stanza grande di teoria).
-RoomKind decide_kind(const Game& g, const Node& n, bool& boss) {
+RoomKind decide_exercises_or_theory(const Game& g, const Node& n, bool& boss) {
     bool any = !room_exercises(g).empty();
     bool theory = theory_left(g);
     double roll = n.roll;
@@ -1203,6 +1205,12 @@ RoomKind decide_kind(const Game& g, const Node& n, bool& boss) {
     // Esercizi a tempo e a vite sono ugualmente probabili
     if (!theory) return roll < 0.5 ? RoomKind::Lives : RoomKind::Exercises;
     return roll < 0.5 ? RoomKind::Theory : roll < 0.75 ? RoomKind::Exercises : RoomKind::Lives;
+}
+
+// Con lo switch della run le stanze di esercizi sono da leggere; i boss restano la prova del piano
+RoomKind decide_kind(const Game& g, const Node& n, bool& boss) {
+    RoomKind kind = decide_exercises_or_theory(g, n, boss);
+    return g.run.read_exercises && !boss && kind != RoomKind::Theory ? RoomKind::Reading : kind;
 }
 
 // Contenuto della stanza (obiettivo di teoria o esercizi), tempo nascosto compreso.
@@ -1238,6 +1246,19 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
         calibration = g.progress->rooms_cleared < kCalibrationRooms;
         // Se resta poca teoria la stanza non può essere "grande": diventa normale (e paga come tale)
         if (room.size == RoomSize::Big && !room.boss && est < 22) room.size = RoomSize::Normal;
+    } else if (room.kind == RoomKind::Reading) {
+        // Si leggono testo e soluzione: quelli con il testo trascritto, se ce ne sono. La stanza si riempie con i minuti di lettura
+        double target = (room.size == RoomSize::Big ? rng.range(30, 45) : rng.range(15, 25)) * lap_scale;
+        double per_minute = kReadFraction * g.progress->read_speed;
+        std::vector<int> pool;
+        for (int i : any)
+            if (g.world->exercises[size_t(i)].transcribed()) pool.push_back(i);
+        for (int i : pick_exercises(*g.world, *g.progress, pool.empty() ? any : pool, target / per_minute, rng.next(), now)) {
+            room.exercises.push_back(g.world->exercises[size_t(i)].id);
+            est += g.world->exercises[size_t(i)].est_minutes * per_minute;
+        }
+        if (topic_run) r.topic_used.insert(r.topic_used.end(), room.exercises.begin(), room.exercises.end());
+        calibration = g.progress->read_rooms < kCalibrationRooms;
     } else {
         double target = (room.boss ? rng.range(45, 60) : room.size == RoomSize::Big ? rng.range(30, 45) : rng.range(15, 25)) * lap_scale;
         // Il boss usa i quesiti d'esame; le altre stanze gli esercizi. Se un tipo manca si usa l'altro.
@@ -1429,6 +1450,24 @@ RoomResult clear_room(Game& g, double now) {
     res.kind = room.kind;
     res.boss = room.boss;
 
+    if (room.kind == RoomKind::Reading) { // niente autocorrezione: gli esercizi restano come sono
+        res.score_gain = res.actual_seconds / 60.0;
+        res.room = room_id(r);
+        res.rate_weight = room.rate_weight;
+        res.measured = true;
+        res.card.kind = kCardReading;
+        res.card.id = res.room;
+        res.card.run = r.seed;
+        res.card.t = now;
+        res.card.seconds = res.actual_seconds;
+        res.card.weight = room.rate_weight;
+        res.card.read = room.exercises;
+        for (const auto& id : room.exercises)
+            if (const Exercise* e = g.world->exercise(id)) res.card.est_raw += e->est_minutes * kReadFraction;
+        apply_room_card(*g.world, *g.progress, res.card);
+        finish_room(g, now, res);
+        return res;
+    }
     if (room.kind != RoomKind::Theory) {
         r.phase = Phase::Correction;
         room.correction_start = now;

@@ -673,6 +673,63 @@ static void test_knowledge_review() {
     CHECK(f.progress.mastery.count("c1") == 0); // dopo il ripasso si riparte da capo
 }
 
+// Lo switch della run: le stanze di esercizi si leggono soltanto. Lo stato degli esercizi non cambia, il tempo conta come
+// studio, la velocità è la sua; i boss restano veri
+static void test_reading_rooms() {
+    Fixture f;
+    add_exercises(f.world);
+    read_until(f.world, f.progress, int(f.world.pages.size()));
+    for (auto& e : f.world.exercises) e.core = true;
+    std::vector<RoomCard> cards;
+    f.g.card = [&](const RoomCard& c) { cards.push_back(c); };
+    double ex_speed = f.progress.ex_speed, correction = f.progress.correction_speed, theory = theory_speed(f.progress);
+    TopicBars before = topic_bars(f.world, f.progress, "t1");
+
+    start_run(f.g, 21, 0, f.t);
+    f.g.run.read_exercises = true;
+    Node normal{NodeType::Enemy, RoomSize::Normal, 0, 0, {}, 0.9f}, boss{NodeType::Boss, RoomSize::Big, 0, 0, {}, 0.9f};
+    CHECK(predict_kind(f.g, normal) == RoomKind::Reading);
+    CHECK(predict_kind(f.g, boss) != RoomKind::Reading); // il boss resta la prova del piano
+    CHECK(f.enter());
+    Room room = f.g.run.room;
+    CHECK(room.kind == RoomKind::Reading && !room.exercises.empty() && !room.boss);
+    double est = 0;
+    for (const auto& id : room.exercises) est += f.world.exercise(id)->est_minutes * kReadFraction;
+    CHECK(near(room.est_minutes, est));
+
+    f.tick(est * 60 * 2); // il doppio della stima
+    double score = f.g.run.score();
+    RoomResult res = clear_room(f.g, f.t);
+    CHECK(!res.needs_correction && f.g.run.phase != Phase::Correction);
+    CHECK(f.g.run.score() > score); // il tempo conta come studio
+    CHECK(f.progress.exercises.empty() && f.progress.solved.empty() && f.progress.ex_stats.empty()); // stato invariato
+    CHECK(f.progress.exercises_read.size() == room.exercises.size());
+    TopicBars after = topic_bars(f.world, f.progress, "t1");
+    CHECK(after.core_done == before.core_done && after.core_total == before.core_total);
+    // Solo la sua velocità: 60% verso il doppio nelle prime stanze
+    CHECK(near(f.progress.read_speed, 1.6, 0.05) && f.progress.read_rooms == 1);
+    CHECK(near(f.progress.ex_speed, ex_speed) && near(f.progress.correction_speed, correction) && near(theory_speed(f.progress), theory));
+
+    // Le schede rifanno tutto, e su NO la velocità non si muove
+    CHECK(cards.size() == 1 && cards[0].kind == kCardReading && cards[0].read.size() == room.exercises.size());
+    WorldProgress again;
+    replay_progress(f.world, again, cards);
+    CHECK(again.exercises_read == f.progress.exercises_read && near(again.read_speed, f.progress.read_speed) && again.exercises.empty());
+    cards[0].weight = kRateNone;
+    replay_progress(f.world, again, cards);
+    CHECK(near(again.read_speed, 1));
+
+    // Lo switch resta nei salvataggi e nel victory lap
+    std::string file = temp_path("studify-test-reading.json");
+    save_run(file, f.g.run);
+    auto loaded = load_run(file);
+    CHECK(loaded && loaded->read_exercises);
+    std::remove(file.c_str());
+    Run old = f.g.run;
+    start_run(f.g, 22, 1, f.t, false, &old);
+    CHECK(f.g.run.read_exercises);
+}
+
 static void test_knowledge_pick() {
     Fixture f;
     add_exercises(f.world);
@@ -2928,6 +2985,7 @@ int main() {
     test_pick_prefers_new_then_wrong();
     test_knowledge_marks();
     test_knowledge_review();
+    test_reading_rooms();
     test_knowledge_pick();
     test_auto_gaps();
     test_exercise_room_correction();
