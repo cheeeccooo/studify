@@ -89,8 +89,8 @@ static float draw_topic_bars(const std::string& id, const TopicBars& b, float x,
         if (total == 0) ui::text_right("-", x + w, y, 16, col::dim);
         else {
             ui::progress_bar({x + 110, y + 5, w - 250, 10}, f, f >= 1 ? col::green : col::purple);
-            std::string right = std::to_string(done) + " / " + std::to_string(total);
-            if (percent) right = std::to_string(int(f * 100)) + "%   " + right;
+            // Teoria ed esercizi: quanti su quanti; Tutto: solo la percentuale
+            std::string right = percent ? std::to_string(int(f * 100)) + "%" : std::to_string(done) + " / " + std::to_string(total);
             ui::text_right(right, x + w, y, 16, percent ? col::text : col::dim, percent);
         }
         y += 28;
