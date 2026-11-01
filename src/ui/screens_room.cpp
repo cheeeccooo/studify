@@ -41,7 +41,7 @@ bool room_has_reader(const Room& room) {
 }
 
 std::string room_title(const Room& room) {
-    if (app->game.run.final_boss) return "IL DEMIURGO";
+    if (app->game.run.final_boss) return app->game.run.real_exam.empty() ? "IL DEMIURGO" : "PROVA REALE";
     if (app->game.run.master) return "IL PADRONE";
     if (app->game.run.session) return app->game.run.session_review ? "RIPASSO" : "ESERCIZIO";
     if (room.exam) return "L'ENIGMISTA"; // simulazione d'esame: per forza a tempo

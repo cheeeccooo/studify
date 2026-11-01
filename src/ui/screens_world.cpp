@@ -466,51 +466,131 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, bool qui
     }
     if (unlocked && !this_run && app->floors_for != dir) { // nascosto mentre si scelgono i piani
         Rectangle fb{W / 2 - 170, by, 340, 64};
-        std::string who = "IL DEMIURGO";
         bool forging = app->forge && app->forge->world_dir() == dir && app->forge->status().running;
         auto ready = detail_files(dir, now).boss;
+        bool can = !other_run && !session, claude = !app->claude_version.empty();
+        // Le prove reali di questo world cambiano solo se cambia il world
+        static std::string real_key;
+        static bool any_real = false;
+        if (std::string key = dir + "#" + std::to_string(w.exercises.size()); key != real_key) real_key = key, any_real = !real_exams(w).empty();
+        bool open = (can && (ready || any_real)) || (claude && !forging && !ready);
+        bool pressed = btn(fb, forging ? "     SCRIVE LA PROVA..." : "     SFIDA IL DEMIURGO", open, forging ? col::purple : col::gold, 22);
+        boss_icon(fb, !open);
+        if (pressed) {
+            std::set<std::string> done;
+            for (const auto& e : load_history(dir, kHistoryExams))
+                if (std::string real = e.data.value("real_exam", std::string()); !real.empty()) done.insert(real);
+            std::vector<RealExam> all = real_exams(w);
+            const RealExam* next = next_real_exam(all, done);
+            app->challenge_exam = next ? std::optional<RealExam>(*next) : std::nullopt;
+            app->challenge_real_all = int(all.size());
+            app->challenge_real_left = int(std::count_if(all.begin(), all.end(), [&](const RealExam& x) { return !done.count(x.path); }));
+            app->challenge_for = dir;
+            app->challenge_t0 = now;
+        }
+        std::string hint;
         if (forging) {
             ai::ForgeStatus fs_ = app->forge->status();
-            btn(fb, "     SCRIVE LA PROVA...", false, col::purple, 22);
-            boss_icon(fb, true);
-            std::string step = fs_.waiting_until > 0 ? "limite di Claude: riprende " + fmt_when(fs_.waiting_until) : fs_.step;
-            ui::text_center(step, fb.x + fb.width / 2, by - 26, 16, col::purple);
+            hint = fs_.waiting_until > 0 ? "limite di Claude: riprende " + fmt_when(fs_.waiting_until) : fs_.step;
+        } else if (app->forge && app->forge->world_dir() == dir && app->forge->status().failed) {
+            hint = "Errore: " + app->forge->status().error;
         } else if (ready) {
-            bool can = !other_run && !session;
-            bool go_now = btn(fb, "     SFIDA " + who, can, col::gold, 22);
-            boss_icon(fb, !can);
-            if (go_now) {
-                FinalBoss boss = *ready;
-                boss.target_grade = w.exam.target_grade >= 18 ? w.exam.target_grade : 18;
-                start_final_boss(app->game, app->rng() % 1000000000ull, now, boss);
-                app->game.run.debug = app->settings.debug; // in modalità debug alla fine si sceglie se salvarla
-                remember_run_start();
-                app->has_run = true;
-                go(Screen::Run);
-                save_all();
-                return true;
-            }
-            ui::text_center(ready->title + "  ·  " + ui::fmt_num(ready->minutes, 0) + " min", fb.x + fb.width / 2, by - 26, 16,
-                            col::purple);
+            hint = ready->title + " pronta, o una prova reale";
         } else {
-            bool claude = !app->claude_version.empty();
-            bool evoke = btn(fb, "     SFIDA " + who, claude, col::gold, 22);
-            boss_icon(fb, !claude);
-            if (evoke) { // prima il Demiurgo scrive la sua prova
-                if (!app->forge || !app->forge->status().running) {
-                    app->forge = std::make_unique<ai::BossForge>(app->root, dir, app->settings, ai::ForgeMode::Demiurge);
-                    app->forge->start();
-                }
-            }
-            std::string hint = app->forge && app->forge->world_dir() == dir && app->forge->status().failed
-                                   ? "Errore: " + app->forge->status().error
-                                   : "Prima il Demiurgo scrive la sua prova d'esame, poi si comincia";
-            ui::clip_begin(int(fb.x - 200), int(by - 30), int(fb.width + 400), 24);
-            ui::text_center(hint, fb.x + fb.width / 2, by - 26, 16, col::purple);
-            ui::clip_end();
+            hint = "La prova la scrive il Demiurgo, o è una reale";
         }
+        ui::clip_begin(int(fb.x - 200), int(by - 30), int(fb.width + 400), 24);
+        ui::text_center(hint, fb.x + fb.width / 2, by - 26, 16, col::purple);
+        ui::clip_end();
     }
     return false;
+}
+
+FinalBoss real_exam_challenge(const World& w, const RealExam& exam) {
+    FinalBoss boss = real_exam_boss(w, exam);
+    // I punti veri, se tutti i quesiti li riportano nel testo: l'intestazione non deve contraddire le parti
+    std::vector<int> written;
+    for (const auto& id : exam.exercises) {
+        const Exercise* e = w.exercise(id);
+        if (!e) break;
+        std::string text = e->intro >= 0 ? exercise_block(*e, e->intro, false) : "";
+        for (const auto& p : e->parts) text += " " + exercise_block(*e, p.q, false);
+        if (int n = points_in_text(text)) written.push_back(n);
+        else break;
+    }
+    if (written.size() == exam.exercises.size()) boss.points = written;
+    return boss;
+}
+
+// La sfida comincia: una stanza sola, fuori dalle run
+static void begin_challenge(FinalBoss boss, const World& w, double now) {
+    boss.target_grade = w.exam.target_grade >= 18 ? w.exam.target_grade : 18;
+    start_final_boss(app->game, app->rng() % 1000000000ull, now, boss);
+    app->game.run.debug = app->settings.debug; // in modalità debug alla fine si sceglie se salvarla
+    remember_run_start();
+    app->has_run = true;
+    go(Screen::Run);
+    save_all();
+}
+
+// Sfida il Demiurgo: la prova la scrive lui (se è già pronta si comincia subito) o è una reale, dalla più recente
+void draw_challenge_choice(double now) {
+    const std::string dir = app->challenge_for;
+    if (!app->has_world || app->world.dir != dir) {
+        app->challenge_for.clear();
+        return;
+    }
+    const World& w = app->world;
+    float W = app_width(), H = float(GetScreenHeight()), cx = W / 2;
+    DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.65f));
+    ui::set_input_enabled(now - app->challenge_t0 > 0.15); // il clic che ha aperto la scelta non conta
+    Rectangle a{cx - 400, H / 2 - 180, 800, 360};
+    ui::panel(a);
+    ui::text_center("SFIDA IL DEMIURGO", cx, a.y + 28, 34, col::gold, true);
+    int target = w.exam.target_grade >= 18 ? w.exam.target_grade : 18;
+    ui::text_center("Stesse regole e stesso premio: voto minimo " + std::to_string(target) + "/30, e vincere vale il platino", cx, a.y + 76, 18, col::dim);
+
+    bool can = !(run_active() && app->game.run.world_dir != dir) && !app->profile.active_session;
+    float cw = 360, cy = a.y + 122, lx = a.x + 28, rx = a.x + a.width - 28 - cw;
+    // A sinistra la prova del Demiurgo
+    bool forging = app->forge && app->forge->world_dir() == dir && app->forge->status().running;
+    auto ready = detail_files(dir, now).boss;
+    bool claude = !app->claude_version.empty();
+    bool demiurge_ok = !forging && (ready ? can : claude);
+    if (btn({lx, cy, cw, 72}, ready ? "PROVA DEL DEMIURGO" : "FALLA SCRIVERE", demiurge_ok, col::purple, 22)) {
+        if (ready) {
+            begin_challenge(*ready, w, now);
+            return;
+        }
+        if (!app->forge || !app->forge->status().running) {
+            app->forge = std::make_unique<ai::BossForge>(app->root, dir, app->settings, ai::ForgeMode::Demiurge);
+            app->forge->start();
+        }
+        app->challenge_for.clear();
+        return;
+    }
+    std::string left = forging ? "Il Demiurgo la sta già scrivendo: quando è pronta la trovi qui."
+                     : ready ? ready->title + ", " + ui::fmt_num(ready->minutes, 0) + " min. È già pronta: si comincia subito."
+                     : claude ? "Il Demiurgo scrive una prova nuova per te: ci vuole qualche minuto, poi si comincia."
+                              : "Serve Claude Code per farla scrivere al Demiurgo.";
+    ui::text_wrapped(left, lx + 4, cy + 86, cw - 8, 17, col::text, 5);
+    // A destra quella reale
+    const auto& exam = app->challenge_exam;
+    if (btn({rx, cy, cw, 72}, "PROVA REALE", exam && can, col::blue, 22)) {
+        begin_challenge(real_exam_challenge(w, *exam), w, now);
+        return;
+    }
+    std::string right;
+    if (exam) {
+        right = exam->label + ": " + std::to_string(exam->exercises.size()) + " esercizi, " + ui::fmt_num(exam->minutes, 0) + " min. ";
+        right += app->challenge_real_left == 0 ? "Le hai fatte tutte: si riparte dalla più recente."
+                 : "Da fare " + std::to_string(app->challenge_real_left) + " su " + std::to_string(app->challenge_real_all) + ", dalla più recente.";
+    } else {
+        right = "In questo world non c'è una prova d'esame intera con i testi e le soluzioni.";
+    }
+    ui::text_wrapped(right, rx + 4, cy + 86, cw - 8, 17, col::text, 5);
+
+    if (btn({cx - 100, a.y + a.height - 70, 200, 50}, "ANNULLA", true, col::panel_hi, 18) || back_pressed()) app->challenge_for.clear();
 }
 
 void draw_world_detail(double now) {

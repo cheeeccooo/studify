@@ -76,6 +76,15 @@ struct LibraryFile {
     std::string label; // il nome breve per ritrovarla: "Esonero 1 - 15/11/2016 - Lanzara", "Scheda 4 - Montefusco"
 };
 
+// Una prova d'esame vera della libreria, proponibile come sfida: i suoi quesiti, nell'ordine del compito
+struct RealExam {
+    std::string path;   // relativo al world, come Exercise::source: è anche il suo identificatore
+    std::string label;
+    std::string date;   // AAAA-MM-GG; vuota se non si ricava
+    std::vector<std::string> exercises;
+    double minutes = 0; // la somma delle stime, a 5 minuti: la durata vera nei file non c'è
+};
+
 // Il nome breve di una fonte; per i world costruiti prima che il Demiurgo lo scrivesse, ricavato dal percorso
 std::string library_label(const LibraryFile& f);
 
@@ -284,6 +293,14 @@ struct CardStudy {
 CardStudy card_study(const RoomCard& c);
 // Il tempo perso a distrarsi in una stanza
 double card_distracted_seconds(const RoomCard& c);
+
+// Le prove reali, dalla più recente: solo gli scritti interi (un esonero copre una parte del programma), con ogni quesito
+// trascritto e con la soluzione, senza buchi nella numerazione degli esercizi
+std::vector<RealExam> real_exams(const World& w);
+// I punti scritti in un testo, "(2 punti)", sommati; 0 se non ce ne sono
+int points_in_text(const std::string& text);
+// La prossima da proporre: la più recente tra quelle non ancora fatte; fatte tutte, si ricomincia dalla più recente
+const RealExam* next_real_exam(const std::vector<RealExam>& exams, const std::set<std::string>& done);
 
 constexpr int kCalibrationRooms = 3;
 // Leggere esercizio e soluzione, rispetto ai minuti per farlo: la stima di partenza, poi la corregge read_speed

@@ -1029,6 +1029,38 @@ void close_session(Game& g, double /*now*/) {
     r.phase = Phase::Completed;
 }
 
+std::vector<int> thirty_points(const std::vector<double>& minutes) {
+    double sum = 0;
+    for (double m : minutes) sum += std::max(1.0, m);
+    std::vector<int> points(minutes.size(), 0);
+    std::vector<std::pair<double, size_t>> rest;
+    int given = 0;
+    for (size_t i = 0; i < minutes.size(); ++i) {
+        double exact = 30 * std::max(1.0, minutes[i]) / sum;
+        points[i] = int(std::floor(exact));
+        given += points[i];
+        rest.push_back({exact - points[i], i});
+    }
+    std::sort(rest.begin(), rest.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (size_t k = 0; k < rest.size() && given < 30; ++k, ++given) points[rest[k].second]++;
+    return points;
+}
+
+FinalBoss real_exam_boss(const World& w, const RealExam& exam) {
+    FinalBoss fb;
+    fb.title = exam.label;
+    fb.minutes = exam.minutes;
+    fb.labels = exam.exercises;
+    fb.real_exam = exam.path;
+    std::vector<double> est;
+    for (const auto& id : exam.exercises) {
+        const Exercise* e = w.exercise(id);
+        est.push_back(e ? e->est_minutes : 1.0);
+    }
+    fb.points = thirty_points(est);
+    return fb;
+}
+
 void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb) {
     Run r;
     r.seed = seed;
@@ -1036,6 +1068,7 @@ void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb) {
     r.started_at = now;
     r.final_boss = true;
     r.final_dir = fb.dir;
+    r.real_exam = fb.real_exam;
     r.final_target = fb.target_grade;
     r.floors = {{Node{NodeType::Boss, RoomSize::Big, 0, 1.5f, {}, 0}}};
     r.node = 0;
@@ -1054,7 +1087,7 @@ void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb) {
     r.in_room = true;
     r.phase = Phase::Room;
     g.run = r;
-    g.log("final_boss_started", {{"world", r.world_dir}, {"title", fb.title}, {"minutes", fb.minutes}});
+    g.log("final_boss_started", {{"world", r.world_dir}, {"title", fb.title}, {"minutes", fb.minutes}, {"real_exam", fb.real_exam}});
 }
 
 void resume_checkpoint(Game& g, double now) {
@@ -1402,25 +1435,12 @@ bool enter_room(Game& g, double now) {
     build_room(g, room, rng, now);
     if (room.exam) {
         room.hidden_seconds = std::max(15.0, std::ceil(room.hidden_seconds / 300) * 5) * 60; // come un esame: a 5 minuti
-        // 30 punti, divisi tra i quesiti in proporzione al tempo stimato (interi, ai resti più grandi)
         std::vector<double> est;
-        double sum = 0;
         for (const auto& id : room.exercises) {
             const Exercise* e = g.world->exercise(id);
-            est.push_back(std::max(1.0, e ? e->est_minutes : 1.0));
-            sum += est.back();
+            est.push_back(e ? e->est_minutes : 1.0);
         }
-        room.points.assign(est.size(), 0);
-        std::vector<std::pair<double, size_t>> rest;
-        int given = 0;
-        for (size_t i = 0; i < est.size(); ++i) {
-            double exact = 30 * est[i] / sum;
-            room.points[i] = int(std::floor(exact));
-            given += room.points[i];
-            rest.push_back({exact - room.points[i], i});
-        }
-        std::sort(rest.begin(), rest.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-        for (size_t k = 0; k < rest.size() && given < 30; ++k, ++given) room.points[rest[k].second]++;
+        room.points = thirty_points(est);
     }
     double est = room.est_minutes;
     bool calibration = room.calibration;

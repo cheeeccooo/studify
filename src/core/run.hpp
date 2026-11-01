@@ -101,6 +101,7 @@ struct FinalBoss {
     std::vector<std::string> labels;
     std::vector<int> points;
     int target_grade = 18;     // voto (in trentesimi) da raggiungere per vincere
+    std::string real_exam;     // una prova vera della libreria: il suo file; dir è vuota e labels sono i suoi esercizi
 };
 
 // Un patto col diavolo: un item in cambio di token, cuori (danno) o slot di cuore (§10.4)
@@ -165,6 +166,7 @@ struct Run {
     bool master = false;               // la sessione è il Test del Padrone: niente distrazione, un voto in trentesimi
     bool challenge = false;            // il Test del Padrone da Sfida il Padrone: superato vale il diamante
     bool final_floor = false;          // partita rapida: finito il materiale, il piano con il solo Enigmista
+    std::string real_exam;             // la sfida è una prova vera della libreria: il suo file
     bool debug = false;                // giocata in modalità debug: alla fine si sceglie se salvarla
     bool rapid = false;                // run rapida: un percorso dritto di poche stanze, senza boss, che finisce con l'ultima
     // Gli switch della run, l'uno esclude l'altro. Il tipo di una stanza si decide entrandoci, quindi valgono da subito per
@@ -298,7 +300,11 @@ bool start_topic_run(Game& g, uint64_t seed, double now, const std::string& topi
 // Le pagine non lette e gli esercizi essenziali non ancora giusti dell'argomento
 bool topic_has_material(const World& w, const WorldProgress& p, const std::string& topic);
 void resume_checkpoint(Game& g, double now); // partita rapida: riparte dal checkpoint
-// Sfida al boss finale: una run di una sola stanza, la prova generata. Vincere vale il platino.
+// 30 punti, divisi in proporzione ai minuti stimati (interi, ai resti più grandi)
+std::vector<int> thirty_points(const std::vector<double>& minutes);
+// Una prova reale come sfida: i punti divisi come per l'Enigmista (chi ha i testi li sostituisce con quelli veri, se ci sono)
+FinalBoss real_exam_boss(const World& w, const RealExam& exam);
+// Sfida al boss finale: una run di una sola stanza, la prova generata o una reale. Vincere vale il platino.
 void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb);
 // Le sessioni di studio su un argomento (DESIGN.md §3.6), fuori dalle run: niente cuori, token, coins o drop. Ignorano i
 // prerequisiti. Lo score: i minuti reali, al più il doppio della stima, con il bonus se non ci si è distratti

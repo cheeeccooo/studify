@@ -5,6 +5,7 @@
 #include <map>
 #include <future>
 #include <memory>
+#include <optional>
 #include <random>
 #include <functional>
 #include <set>
@@ -283,6 +284,11 @@ struct App {
     int floors_pick = 2;      // piani scelti (1 facile ... 4 estremo)
     double floors_pick_t = 0; // quando è cambiata la scelta (il colore arriva sfumando)
     bool floors_rapid = false; // al posto dei piani si scelgono le stanze della run rapida
+    // Sfida il Demiurgo: il world per cui si sceglie la prova, e la prova reale da proporre
+    std::string challenge_for;
+    double challenge_t0 = 0;
+    std::optional<RealExam> challenge_exam;
+    int challenge_real_left = 0, challenge_real_all = 0;
     int rapid_rooms = 3;
     std::string material_checked; // il form: cartella già contata
     int material_files = -1;
@@ -421,6 +427,8 @@ void draw_world_edit(double now);
 void draw_history(double now);      // screens_history.cpp
 void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bars, int mode); // screens_knowledge.cpp
 void draw_topic_panel(double now);
+void draw_challenge_choice(double now); // Sfida il Demiurgo: la sua prova o una reale
+FinalBoss real_exam_challenge(const World& w, const RealExam& exam);
 void draw_crown(Vector2 c, float r, Color color);       // l'icona del Padrone
 void draw_topic_badge(Vector2 c, float r, int badge);   // le stelline (1-3, a triangolo) o il diamante di un argomento
 void draw_debug(double now);        // screens_debug.cpp

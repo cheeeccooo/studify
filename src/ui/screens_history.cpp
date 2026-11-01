@@ -102,7 +102,10 @@ void load_rooms(std::vector<HistoryItem>& out, const char* kind) {
             it.status_color = col::green;
         } else if (d.value("final", false)) {
             double grade = d.value("grade", 0.0);
-            it.title = "Prova del Demiurgo, " + when(e.t);
+            std::string real = d.value("real_exam", std::string()), name;
+            for (const auto& f : app->world.library)
+                if (f.path == real) name = library_label(f);
+            it.title = (real.empty() ? "Prova del Demiurgo, " : "Prova reale (" + (name.empty() ? real : name) + "), ") + when(e.t);
             it.subtitle = std::to_string(n) + " esercizi, " + minutes(d.value("seconds", 0.0));
             char g[16];
             std::snprintf(g, sizeof g, "%.0f/30", grade);
@@ -515,6 +518,8 @@ float draw_room(const HistoryItem& it, float x, float y, float w) {
         bool any = false;
         for (const char* f : {"prova.pdf", "soluzioni.pdf"}) {
             std::string p = history_attachment(it.entry, f);
+            // Una prova reale è nella libreria, testo e soluzioni in un file solo
+            if (std::string real = d.value("real_exam", std::string()); !real.empty() && std::string(f) == "prova.pdf") p = app->world.resolve(real);
             if (!fs::exists(p)) continue;
             any = true;
             float bx = x + (std::string(f) == "prova.pdf" ? 0 : 210);

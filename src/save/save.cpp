@@ -402,6 +402,7 @@ void save_run(const std::string& path, const Run& r) {
         {"session_card", card_to_json(r.session_card)},
         {"final_boss", r.final_boss},
         {"final_dir", r.final_dir},
+        {"real_exam", r.real_exam},
         {"final_target", r.final_target},
         {"rooms_generated", r.rooms_generated},
         {"phase", int(r.phase)},
@@ -501,6 +502,7 @@ std::optional<Run> load_run(const std::string& path) {
     if (j.contains("session_card")) card_from_json(j["session_card"], r.session_card);
     r.final_boss = j.value("final_boss", false);
     r.final_dir = j.value("final_dir", "");
+    r.real_exam = j.value("real_exam", "");
     r.final_target = j.value("final_target", 18);
     r.rooms_generated = j.value("rooms_generated", 0);
     r.phase = Phase(j.value("phase", 0));

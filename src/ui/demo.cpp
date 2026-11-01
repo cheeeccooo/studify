@@ -133,7 +133,13 @@ void apply_demo(const std::string& d, double now) {
         demo_map(d, now);
     } else if (d.rfind("final:", 0) == 0) {
         open_world(app->root + "/worlds/" + d.substr(6));
-        if (auto fb = ai::load_final_boss(app->world.dir)) {
+        // STUDIFY_REAL: la prova reale più recente, al posto di quella del Demiurgo
+        auto fb = ai::load_final_boss(app->world.dir);
+        if (std::getenv("STUDIFY_REAL")) {
+            std::vector<RealExam> all = real_exams(app->world);
+            fb = all.empty() ? std::nullopt : std::optional<FinalBoss>(real_exam_challenge(app->world, all.front()));
+        }
+        if (fb) {
             start_final_boss(app->game, 42, now - 1500, *fb);
             app->has_run = true;
             app->screen = Screen::Run;
@@ -270,6 +276,14 @@ void apply_demo(const std::string& d, double now) {
             app->floors_for = app->detail_dir, app->floors_pick = std::clamp(std::atoi(f), 1, 4);
         // STUDIFY_RAPID=<1-10>: la scelta delle stanze della run rapida
         if (const char* f = std::getenv("STUDIFY_RAPID")) app->floors_for = app->detail_dir, app->floors_rapid = true, app->rapid_rooms = std::clamp(std::atoi(f), 1, 10);
+        // STUDIFY_CHALLENGE: la scelta della prova di Sfida il Demiurgo
+        if (std::getenv("STUDIFY_CHALLENGE")) {
+            open_world(app->detail_dir);
+            std::vector<RealExam> all = real_exams(app->world);
+            if (!all.empty()) app->challenge_exam = all.front();
+            app->challenge_real_all = app->challenge_real_left = int(all.size());
+            app->challenge_for = app->detail_dir;
+        }
         if (const char* t = std::getenv("STUDIFY_TOPIC")) open_world(app->detail_dir), app->topic_panel = t;
     } else if (d.rfind("chat", 0) == 0) {
         // chat, chathistory, chatcapture, con [:<world>] per aprirli sulla scheda del world

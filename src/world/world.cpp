@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -608,6 +609,81 @@ std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p
         if (n) tp.mastery = sum / n;
     }
     return out;
+}
+
+namespace {
+
+// "2026-02-13_scritto.pdf" o "Esame - 13/02/2026 - Montefusco": la data in AAAA-MM-GG
+std::string exam_date(const LibraryFile& f) {
+    std::string name = std::filesystem::path(f.path).filename().string();
+    int y, m, d;
+    if (std::sscanf(name.c_str(), "%4d-%2d-%2d", &y, &m, &d) == 3) return name.substr(0, 10);
+    for (size_t i = 0; i + 10 <= f.label.size(); ++i)
+        if (std::sscanf(f.label.c_str() + i, "%2d/%2d/%4d", &d, &m, &y) == 3 && f.label[i + 2] == '/' && f.label[i + 5] == '/') {
+            char out[16];
+            std::snprintf(out, sizeof out, "%04d-%02d-%02d", y, m, d);
+            return out;
+        }
+    return "";
+}
+
+// Il numero di "Esercizio 3" o "Scritto 24/01/2022 - Esercizio 3"; 0 se non è numerato così
+int exercise_number(const std::string& label) {
+    size_t at = label.rfind("sercizio ");
+    return at == std::string::npos ? 0 : std::atoi(label.c_str() + at + 9);
+}
+
+} // namespace
+
+std::vector<RealExam> real_exams(const World& w) {
+    std::map<std::string, std::vector<const Exercise*>> by_source;
+    for (const auto& e : w.exercises)
+        if (e.kind == "quesito_esame" && !e.generated) by_source[e.source].push_back(&e);
+    std::vector<RealExam> out;
+    for (const auto& f : w.library) {
+        if (f.role != "esame") continue;
+        std::string name = f.path + " " + f.label;
+        for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (name.find("esonero") != std::string::npos) continue;
+        auto it = by_source.find(f.path);
+        if (it == by_source.end()) continue;
+        RealExam x;
+        x.path = f.path;
+        x.label = library_label(f);
+        x.date = exam_date(f);
+        std::set<int> numbers;
+        bool ok = true;
+        for (const Exercise* e : it->second) {
+            ok = ok && e->transcribed() && !e->solution_source.empty();
+            if (int n = exercise_number(e->label)) numbers.insert(n);
+            x.exercises.push_back(e->id);
+            x.minutes += e->est_minutes;
+        }
+        // Un compito con un esercizio che manca non è più quel compito
+        if (!numbers.empty() && *numbers.rbegin() != int(numbers.size())) ok = false;
+        if (!ok) continue;
+        x.minutes = std::max(15.0, std::ceil(x.minutes / 5 - 1e-9) * 5);
+        out.push_back(std::move(x));
+    }
+    std::stable_sort(out.begin(), out.end(), [](const RealExam& a, const RealExam& b) { return a.date > b.date; });
+    return out;
+}
+
+int points_in_text(const std::string& text) {
+    int sum = 0;
+    for (size_t at = text.find(" punti)"); at != std::string::npos; at = text.find(" punti)", at + 1)) {
+        size_t open = text.rfind('(', at);
+        if (open == std::string::npos) continue;
+        std::string n = text.substr(open + 1, at - open - 1);
+        if (!n.empty() && std::all_of(n.begin(), n.end(), [](unsigned char c) { return std::isdigit(c); })) sum += std::atoi(n.c_str());
+    }
+    return sum;
+}
+
+const RealExam* next_real_exam(const std::vector<RealExam>& exams, const std::set<std::string>& done) {
+    for (const auto& x : exams)
+        if (!done.count(x.path)) return &x;
+    return exams.empty() ? nullptr : &exams.front();
 }
 
 std::string library_label(const LibraryFile& f) {

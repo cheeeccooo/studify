@@ -1544,6 +1544,72 @@ static void test_run_timer_survives_lap() {
 }
 
 // La stima del tempo al platino usa la velocità misurata, non le stime grezze
+static void test_real_exams() {
+    World w;
+    auto file = [&](const std::string& path, const std::string& role, const std::string& label) {
+        LibraryFile f;
+        f.path = path, f.role = role, f.label = label;
+        w.library.push_back(f);
+    };
+    int next_id = 0;
+    auto quesito = [&](const std::string& source, const std::string& label, double minutes, bool with_solution = true) {
+        Exercise e;
+        e.id = "x" + std::to_string(next_id++);
+        e.kind = "quesito_esame";
+        e.source = source, e.label = label, e.est_minutes = minutes;
+        if (with_solution) e.solution_source = source;
+        e.parts.resize(1);
+        w.exercises.push_back(e);
+    };
+    file("library/esami/2024-06-01_scritto.pdf", "esame", "Esame - 01/06/2024");
+    quesito("library/esami/2024-06-01_scritto.pdf", "Esercizio 1", 40);
+    quesito("library/esami/2024-06-01_scritto.pdf", "Esercizio 2", 21);
+    file("library/esami/2026-02-13_scritto.pdf", "esame", "Esame - 13/02/2026");
+    quesito("library/esami/2026-02-13_scritto.pdf", "Esercizio 1", 30);
+    quesito("library/esami/2026-02-13_scritto.pdf", "Esercizio 2", 30);
+    file("library/esami/2025-12-03_esonero_3.pdf", "esame", "Esonero 3 - 03/12/2025"); // un esonero non è una prova intera
+    quesito("library/esami/2025-12-03_esonero_3.pdf", "Esercizio 1", 30);
+    file("library/esami/2025-01-27_scritto.pdf", "esame", "Esame - 27/01/2025"); // manca l'esercizio 2
+    quesito("library/esami/2025-01-27_scritto.pdf", "Esercizio 1", 30);
+    quesito("library/esami/2025-01-27_scritto.pdf", "Esercizio 3", 30);
+    file("library/esami/2023-01-01_scritto.pdf", "esame", "Esame - 01/01/2023"); // senza soluzione
+    quesito("library/esami/2023-01-01_scritto.pdf", "Esercizio 1", 30, false);
+    file("x/vecchio.pdf", "esame", "Scritto - 05/03/2022"); // la data dall'etichetta
+    quesito("x/vecchio.pdf", "Scritto 05/03/2022 - Esercizio 1", 30);
+    file("library/esercizi/scheda.pdf", "esercizi", "Scheda 1");
+    quesito("library/esercizi/scheda.pdf", "Esercizio 1", 30);
+
+    std::vector<RealExam> all = real_exams(w);
+    CHECK(all.size() == 3);
+    CHECK(all[0].date == "2026-02-13" && all[1].date == "2024-06-01" && all[2].date == "2022-03-05");
+    CHECK(near(all[0].minutes, 60) && near(all[1].minutes, 65) && all[1].exercises.size() == 2); // a 5 minuti
+    // Dalla più recente; fatte tutte si ricomincia
+    CHECK(next_real_exam(all, {})->date == "2026-02-13");
+    CHECK(next_real_exam(all, {all[0].path})->date == "2024-06-01");
+    CHECK(next_real_exam(all, {all[0].path, all[1].path, all[2].path})->date == "2026-02-13");
+    CHECK(next_real_exam({}, {}) == nullptr);
+    CHECK(points_in_text("(a) (2 punti) Si dica. (b) (3 punti) Si provi (nei punti) che") == 5);
+    CHECK(points_in_text("Si trovino i punti critici") == 0 && points_in_text("(6.5 punti) Sia") == 0);
+    // Come sfida: 30 punti, niente cartella; i quesiti sono esercizi veri, e il loro stato non cambia
+    FinalBoss fb = real_exam_boss(w, all[1]);
+    CHECK(fb.dir.empty() && fb.real_exam == all[1].path && near(fb.minutes, 65) && fb.labels == all[1].exercises);
+    CHECK(fb.points[0] + fb.points[1] == 30 && fb.points[0] > fb.points[1]);
+    CHECK((thirty_points({1, 1, 1}) == std::vector<int>{10, 10, 10}));
+    Fixture f;
+    f.world = w;
+    start_final_boss(f.g, 61, f.t, fb);
+    Run& r = f.g.run;
+    CHECK(r.final_boss && r.real_exam == all[1].path && r.final_dir.empty() && r.room.exercises == all[1].exercises);
+    CHECK(near(r.room.hidden_seconds, 65 * 60));
+    f.tick(600);
+    clear_room(f.g, f.t);
+    CHECK(r.phase == Phase::Correction);
+    std::vector<double> credit{1, 1};
+    submit_correction(f.g, f.t, {true, true}, nullptr, &credit);
+    CHECK(f.progress.demiurge_defeated); // vale il platino come quella del Demiurgo
+    CHECK(!exercise_solved(f.progress, fb.labels[0]));
+}
+
 static void test_rapid_run() {
     auto types = [](const Run& r) {
         std::string s;
@@ -3133,6 +3199,7 @@ int main() {
     test_map_paths_differ();
     test_big_room_is_elite();
     test_run_timer_survives_lap();
+    test_real_exams();
     test_rapid_run();
     test_distraction();
     test_platinum_eta_is_adaptive();

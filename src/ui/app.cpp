@@ -61,7 +61,9 @@ void record_room_history(double now, const std::vector<bool>& ok, const nlohmann
         const std::string& id = room.exercises[i];
         nlohmann::json x = {{"id", id}, {"ok", i < ok.size() && ok[i]}};
         if (r.final_boss) {
-            x["label"] = id; // nella prova finale gli "esercizi" sono le etichette dei quesiti
+            // Nella prova del Demiurgo gli "esercizi" sono le etichette dei quesiti; in quella reale, esercizi veri
+            const Exercise* e = app->world.exercise(id);
+            x["label"] = e ? e->label : id;
             if (i < room.points.size()) x["points"] = room.points[i];
         }
         if (quiz) {
@@ -106,6 +108,7 @@ static void save_room_card(const RoomCard& c) {
     if (!rec.contains("lives")) rec["lives"] = c.kind == kCardLives;
     if (!rec.contains("hardcore")) rec["hardcore"] = r.room.hardcore;
     if (r.debug) rec["debug_run"] = r.seed; // modalità debug: si toglie se non la si salva
+    if (!r.real_exam.empty()) rec["real_exam"] = r.real_exam;
     // Gli esami: i boss con gli esercizi (quelli di teoria o di lettura, con gli switch della run, sono stanze come le altre)
     bool exam = (c.boss && (c.kind == kCardExercises || c.kind == kCardLives)) || c.kind == kCardFinal || c.master;
     std::string stamp = save_card(app->world.dir, exam ? kHistoryExams : kHistoryRooms, c, rec);
@@ -292,6 +295,7 @@ void go(Screen s) {
     app->confirm_until = 0;
     app->floors_for.clear(); // uscendo dal world la scelta dei piani o delle stanze si chiude
     app->floors_rapid = false;
+    app->challenge_for.clear();
     if (s == Screen::Worlds || s == Screen::DebugRates || s == Screen::DebugRuns || s == Screen::DebugProgress) refresh_worlds(true);
     if (s == Screen::Shop || s == Screen::Start || s == Screen::DebugRates || s == Screen::Stats) refresh_inflation();
 }
@@ -1058,8 +1062,9 @@ static void draw_frame(double now, float dt) {
     BeginDrawing();
     ClearBackground(col::bg);
     bool topic_modal = app->screen == Screen::WorldDetail && !app->topic_panel.empty();
+    bool challenge_modal = app->screen == Screen::WorldDetail && !app->challenge_for.empty();
     bool chat_blocks = chat_blocks_app() || app->debug_ask; // la domanda della modalità debug blocca tutto il resto
-    ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty() && !topic_modal && !chat_blocks);
+    ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty() && !topic_modal && !challenge_modal && !chat_blocks);
     // L'overlay consuma Invio prima delle schermate sotto
     if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
     if (math_demo_active()) draw_math_demo();
@@ -1088,6 +1093,7 @@ static void draw_frame(double now, float dt) {
         ui::set_input_enabled(!chat_blocks);
         draw_topic_panel(now);
     }
+    if (challenge_modal) draw_challenge_choice(now);
     draw_hurt_flash(now);
     ui::set_input_enabled(!chat_blocks);
     draw_figure_window();
