@@ -1,6 +1,8 @@
-// Le run di un world (Debug > Gestisci run): tutte quelle che il log ricorda, con il loro esito e le loro stanze. Si
-// eliminano stanze o run intere, con tutto ciò che ne è conseguito; nel cestino si recuperano o si tolgono per sempre.
+// Le run di un world (Debug > Gestisci run): tutte quelle che il log ricorda, con il loro esito e le loro stanze, in schede
+// per tipo (run, run rapide, partite rapide, sfide, sessioni, ripassi, Padrone). Si eliminano stanze o run intere, con
+// tutto ciò che ne è conseguito; nel cestino si recuperano o si tolgono per sempre.
 #include <algorithm>
+#include <cstdlib>
 #include <ctime>
 #include <set>
 
@@ -11,7 +13,12 @@ namespace sapp {
 
 namespace {
 
+// Le schede: le run per tipo; le sessioni (una voce sola nel log) divise in studio, ripassi e Test del Padrone
+enum RunKind { kKindRuns, kKindTopic, kKindQuick, kKindChallenges, kKindSessions, kKindReviews, kKindMaster, kKindCount };
+const char* kKindNames[kKindCount] = {"RUN", "RUN RAPIDE", "PARTITE RAPIDE", "SFIDE", "SESSIONI", "RIPASSI", "PADRONE"};
+
 struct RunsState {
+    int kind = std::getenv("STUDIFY_KIND") ? std::clamp(std::atoi(std::getenv("STUDIFY_KIND")), 0, kKindCount - 1) : kKindRuns; // la scheda (le demo la scelgono)
     std::string for_dir;
     double loaded_at = 0;
     std::vector<RunRecord> records;
@@ -78,12 +85,18 @@ void state_of(const RunRecord& r, std::string& label, Color& c) {
 
 const char* room_name(const RunRoom& room) {
     if (room.master) return "Test del Padrone";
+    if (room.review) return room.kind == 0 ? "Ripassa teoria" : "Ripassa esercizi";
+    if (!room.topic.empty()) return room.kind == 0 ? "Studia argomento" : "Esercitati";
     if (room.boss) return "Boss";
     return room.kind == 0 ? "Teoria" : room.kind == 1 ? "Esercizi a tempo" : room.kind == 2 ? "Esercizi a vite" : "Stanza";
 }
 
 std::string room_what(const RunRoom& room) {
     if (room.interrupted) return "non completata";
+    if (!room.topic.empty()) { // le sessioni: l'argomento
+        const Topic* tp = app->world.topic(room.topic);
+        return tp ? ui::plain_math(tp->title) : room.topic;
+    }
     if (room.master) return "voto " + ui::fmt_num(room.grade, 0) + "/30";
     if (room.kind == 0) return "pagine " + std::to_string(room.from_page + 1) + "-" + std::to_string(room.to_page);
     return std::to_string(room.correct) + " / " + std::to_string(room.exercises) + " giusti";
@@ -96,7 +109,9 @@ int live_rooms(const RunRecord& r) {
 }
 
 std::string run_summary(const RunRecord& r) {
-    std::string kind = r.sessions ? "Sessioni di studio" : r.exam ? "Sfida" : r.topic_run ? "Run rapida" : r.quick ? "Partita rapida" : r.lap > 0 ? "Victory lap " + std::to_string(r.lap) : "Run";
+    int k = rs().kind;
+    std::string kind = r.sessions ? (k == kKindReviews ? "Ripassi" : k == kKindMaster ? "Test del Padrone" : "Sessioni di studio")
+                     : r.exam ? "Sfida" : r.topic_run ? "Run rapida" : r.quick ? "Partita rapida" : r.lap > 0 ? "Victory lap " + std::to_string(r.lap) : "Run";
     int n = live_rooms(r);
     return kind + "  ·  " + std::to_string(n) + (n == 1 ? " stanza" : " stanze") + "  ·  " + ui::fmt_time(r.study_seconds);
 }
@@ -121,7 +136,7 @@ void draw_run_list(Rectangle r, const std::vector<const RunRecord*>& runs) {
     Rectangle area{r.x + 12, r.y + 10, r.width - 24, r.height - 20};
     ui::scroll_begin(area, app->detail_scroll[0], content_h);
     float x = r.x + 16, y = r.y + 16 - app->detail_scroll[0], y0 = y, w = r.width - 32;
-    if (runs.empty()) ui::text("Nessuna run su questo world.", x, y, 17, col::dim);
+    if (runs.empty()) ui::text("Niente di questo tipo su questo world.", x, y, 17, col::dim);
     for (const RunRecord* run : runs) {
         Rectangle row{x - 4, y - 6, w + 8, 56};
         bool hover = ui::input_enabled() && ui::mouse_in_clip() && CheckCollisionPointRec(GetMousePosition(), row);
@@ -330,9 +345,38 @@ void draw_debug_runs(double now) {
         draw_trash({40, top, W - 80, ph}, now);
         return;
     }
+    // Le schede per tipo, con quante voci (per le sessioni, quante stanze)
+    static std::vector<RunRecord> by_kind[kKindCount];
+    for (auto& v : by_kind) v.clear();
+    for (const auto& r : s.records) {
+        if (r.deleted) continue;
+        if (!r.sessions) {
+            by_kind[r.exam ? kKindChallenges : r.topic_run ? kKindTopic : r.quick ? kKindQuick : kKindRuns].push_back(r);
+            continue;
+        }
+        RunRecord parts[3] = {r, r, r};
+        for (auto& p : parts) p.rooms.clear(), p.study_seconds = 0;
+        for (const auto& room : r.rooms) {
+            RunRecord& p = parts[room.master ? 2 : room.review ? 1 : 0];
+            p.rooms.push_back(room);
+            if (!room.deleted) p.study_seconds += room.seconds;
+        }
+        for (int i = 0; i < 3; ++i)
+            if (live_rooms(parts[i]) > 0) by_kind[kKindSessions + i].push_back(parts[i]); // le sessioni eliminate stanno solo nel cestino
+    }
+    float tx = 40;
+    for (int k = 0; k < kKindCount; ++k) {
+        size_t n = by_kind[k].size();
+        if (k >= kKindSessions && n) n = size_t(live_rooms(by_kind[k][0]));
+        std::string label = std::string(kKindNames[k]) + "  " + std::to_string(n);
+        float tw = ui::measure(label, 15, true).x + 32;
+        if (btn({tx, top, tw, 42}, label, true, s.kind == k ? col::purple : col::panel_hi, 15) && s.kind != k)
+            s.kind = k, s.selected = 0, s.rooms.clear(), app->detail_scroll[0] = app->detail_scroll[1] = 0;
+        tx += tw + 10;
+    }
+    top += 54, ph -= 54;
     std::vector<const RunRecord*> runs;
-    for (const auto& r : s.records)
-        if (!r.deleted && (!r.sessions || live_rooms(r) > 0)) runs.push_back(&r); // le sessioni eliminate stanno solo nel cestino
+    for (const auto& r : by_kind[s.kind]) runs.push_back(&r);
     auto it = std::find_if(runs.begin(), runs.end(), [&](const RunRecord* r) { return r->seed == s.selected; });
     if (it == runs.end() && !runs.empty()) it = runs.begin(), s.selected = (*it)->seed, s.rooms.clear();
     draw_run_list({40, top, W * 0.4f - 52, ph}, runs);

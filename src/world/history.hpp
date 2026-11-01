@@ -41,6 +41,8 @@ struct RunRoom {
     int from_page = 0, to_page = 0;
     int exercises = 0, correct = 0;
     bool master = false;  // il Test del Padrone
+    bool review = false;  // sessioni: un ripasso
+    std::string topic;    // sessioni: l'argomento
     double grade = 0;
     double seconds = 0, score = 0;
 };
