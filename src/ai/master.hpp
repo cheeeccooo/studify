@@ -32,8 +32,10 @@ void set_master_step(const std::string& world_dir, const std::string& topic, int
 std::vector<std::string> master_kinds(const World& w, const std::string& topic);
 // Il tipo (o la capacità, senza tipi) per cui un esercizio vale nell'argomento; vuoto se non ne copre nessuno
 std::string master_kind(const World& w, const Exercise& e, const std::string& topic);
-// Gli esercizi da mostrare con la soluzione: uno per tipo, quelli scelti dal Padrone e per i tipi che mancano il migliore
-// (di preferenza non essenziale, così quelli essenziali restano per il test)
+// Gli esercizi da mostrare con la soluzione: uno per tipo e, se i tipi sono meno di kMinExamples, un secondo per tipo
+// finché non se ne hanno kMinExamples. Prima quelli scelti dal Padrone, poi i migliori (di preferenza non essenziali, così
+// quelli essenziali restano per il test)
+inline constexpr size_t kMinExamples = 4;
 std::vector<std::string> master_examples(const World& w, const WorldProgress& p, const std::string& topic, const std::vector<std::string>& picks = {});
 // Il test dagli esercizi scelti: solo quelli che esistono, e per ogni tipo che manca il candidato preferito. Nessun limite
 // di durata. I minuti a 5 a 5, i punti ai resti più grandi

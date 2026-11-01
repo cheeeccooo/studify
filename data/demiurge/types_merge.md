@@ -14,6 +14,8 @@ Sei {{AGENT}}. Ecco i tipi di esercizio usciti su un argomento del corso, con qu
 
 - Un tipo è un metodo o una domanda ricorrente: uno studente che sa fare un esercizio di quel tipo sa fare gli altri.
 - Tieni separati i tipi con un metodo davvero diverso; riunisci quelli che differiscono solo per i dettagli.
+- Un tipo con un solo esercizio va nel tipo più vicino, a meno che non sia un metodo davvero diverso che all'esame si ritrova: ogni tipo sarà nel test con un esercizio, e un caso isolato lo renderebbe fuori tema.
+- Sotto ogni tipo c'è il testo di un suo esercizio ("esempio"): giudica da quello che cosa chiede davvero.
 - `name`: da 2 a 6 parole in italiano, senza formule né simboli.
 - `members`: i nomi originali che il tipo riunisce, scritti esattamente come sopra, senza il numero di esercizi. Ogni nome originale sta in un tipo solo, e ci stanno tutti.
 

@@ -121,22 +121,35 @@ std::vector<std::string> master_examples(const World& w, const WorldProgress& p,
         auto rank = [&](const Exercise& e) { return std::make_tuple(e.transcribed(), !e.core, !e.generated, !solved(e), -e.est_minutes); };
         return rank(a) > rank(b);
     };
-    std::map<std::string, const Exercise*> best;
-    for (const auto& id : picks) // quelli scelti dal Padrone, il primo per tipo
+    std::vector<std::string> kinds = master_kinds(w, topic);
+    // Con pochi tipi due esempi per tipo, finché non se ne hanno kMinExamples
+    size_t per_kind = kinds.size() < kMinExamples ? 2 : 1;
+    std::map<std::string, std::vector<const Exercise*>> chosen;
+    std::set<std::string> taken;
+    for (const auto& id : picks) // quelli scelti dal Padrone, nel suo ordine
         if (const Exercise* e = w.exercise(id)) {
             std::string k = master_kind(w, *e, topic);
-            if (!k.empty() && !best.count(k)) best[k] = e;
+            if (!k.empty() && chosen[k].size() < per_kind && taken.insert(e->id).second) chosen[k].push_back(e);
         }
-    std::map<std::string, const Exercise*> fallback;
-    for (const auto& e : w.exercises) {
-        std::string k = master_kind(w, e, topic);
-        if (k.empty() || best.count(k)) continue;
-        if (!fallback.count(k) || better(e, *fallback[k])) fallback[k] = &e;
+    auto best_left = [&](const std::string& k) {
+        const Exercise* best = nullptr;
+        for (const auto& e : w.exercises)
+            if (master_kind(w, e, topic) == k && !taken.count(e.id) && (!best || better(e, *best))) best = &e;
+        return best;
+    };
+    size_t total = 0;
+    for (const auto& k : kinds) { // almeno uno per tipo
+        if (chosen[k].empty())
+            if (const Exercise* e = best_left(k)) chosen[k].push_back(e), taken.insert(e->id);
+        total += chosen[k].size();
+    }
+    for (const auto& k : kinds) { // e un secondo, se sono pochi
+        if (total >= kMinExamples || chosen[k].size() >= per_kind) continue;
+        if (const Exercise* e = best_left(k)) chosen[k].push_back(e), taken.insert(e->id), total++;
     }
     std::vector<std::string> out;
-    for (const auto& k : master_kinds(w, topic))
-        if (best.count(k)) out.push_back(best[k]->id);
-        else if (fallback.count(k)) out.push_back(fallback[k]->id);
+    for (const auto& k : kinds)
+        for (const Exercise* e : chosen[k]) out.push_back(e->id);
     return out;
 }
 
@@ -253,7 +266,8 @@ MasterResult prepare_master(const std::string& root, const std::string& world_di
             call.tag = "test";
             call.prompt = prompt_text(root, "master_test", {{"IDENTITY", prompt_text(root, "identity_padrone", {{"SUBJECT", w.name}})},
                                                             {"TOPIC", title}, {"TYPES", types.empty() ? "(nessuno)" : types}, {"CAPABILITIES", caps.empty() ? "(nessuna)" : caps},
-                                                            {"CANDIDATES", rows.empty() ? "(nessuno)" : rows}});
+                                                            {"CANDIDATES", rows.empty() ? "(nessuno)" : rows},
+                                                            {"MIN_EXAMPLES", std::to_string(kMinExamples)}});
             call.schema = schemas.at("master_test");
             call.model = settings.model_think;
             call.work_dir = dir.string();

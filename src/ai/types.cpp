@@ -104,11 +104,13 @@ json merge_map(const json& output, const std::set<std::string>& names) {
     json map = json::object();
     for (const auto& g : output.value("groups", json::array()))
         for (std::string m : g.value("members", std::vector<std::string>{})) {
-            // Il conteggio accanto al nome a volte viene ricopiato: "Lavoro lungo una curva (3)"
+            // Il conteggio accanto al nome a volte viene ricopiato: "Lavoro lungo una curva (3)", "... : 3 esercizi"
             if (!names.count(m)) {
                 size_t par = m.rfind(" (");
                 if (par != std::string::npos && !m.empty() && m.back() == ')') m.resize(par);
             }
+            if (!names.count(m))
+                if (size_t colon = m.rfind(": "); colon != std::string::npos) m.resize(colon);
             if (names.count(m)) map[m] = g.value("name", m);
         }
     return map;
@@ -241,7 +243,9 @@ TypesResult assign_exercise_types(const std::string& root, const std::string& wo
         json merged = json::object();
         const json done_before = work.value("merged", json::object());
         for (const auto& [topic, count] : names) {
-            if (int(count.size()) <= kMergeAbove) continue;
+            // Troppi nomi, o un tipo con un esercizio solo: si riuniscono
+            bool lonely = std::any_of(count.begin(), count.end(), [](const auto& c) { return c.second == 1; });
+            if (int(count.size()) <= 1 || (int(count.size()) <= kMergeAbove && !lonely)) continue;
             // Già riuniti, se li conosce tutti: non si rifà
             bool known = done_before.contains(topic);
             for (const auto& [name, n] : count) known = known && done_before[topic].contains(name);
@@ -255,7 +259,15 @@ TypesResult assign_exercise_types(const std::string& root, const std::string& wo
                 if (t.value("id", std::string()) == topic) title = t.value("title", topic);
             std::set<std::string> originals;
             for (const auto& [name, n] : names[topic]) {
+                // Con il testo di un suo esercizio, per giudicare che cosa chiede davvero
+                std::string sample;
+                for (const auto& [id, a] : work["assign"].items())
+                    if (a.value("topic", std::string()) == topic && a.value("type", std::string()) == name)
+                        for (const auto& e : (*world)["exercises"])
+                            if (e.value("id", std::string()) == id && sample.empty()) sample = e.value("statement", std::string());
+                if (sample.size() > 200) sample.resize(200);
                 rows += "- " + name + ": " + std::to_string(n) + (n == 1 ? " esercizio\n" : " esercizi\n");
+                if (!sample.empty()) rows += "  esempio: " + sample + "\n";
                 originals.insert(name);
             }
             AgentCall call;

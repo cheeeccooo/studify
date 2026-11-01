@@ -2259,16 +2259,16 @@ static void test_master() {
     f.g.log = [&](const std::string& type, const nlohmann::json& data) { append_log(log, f.t, type, data); };
     f.g.card = [&](const RoomCard& c) { save_card(f.world.dir, kHistoryExams, c); };
 
-    // Un esempio per tipo, di preferenza non essenziale; non conta come fatto
+    // Un esempio per tipo, di preferenza non essenziale; con meno di 4 tipi un secondo per tipo, se c'è. Non conta come fatto
     auto examples = ai::master_examples(f.world, f.progress, "t1");
-    CHECK(examples.size() == 2 && std::count(examples.begin(), examples.end(), "a2") == 1 && std::count(examples.begin(), examples.end(), "b1") == 1);
+    CHECK(examples.size() == 3 && examples[0] == "a2" && examples[1] == "a3" && examples[2] == "b1");
     CHECK(f.progress.exercises.empty());
     CHECK(ai::master_level(f.progress, *f.world.exercise("a1"), examples) == 1);
     CHECK(ai::master_level(f.progress, *f.world.exercise("a2"), examples) == 4);
 
     // Gli esempi scelti dal Padrone valgono, il primo per tipo; per i tipi che mancano il migliore
     auto picked = ai::master_examples(f.world, f.progress, "t1", {"a3", "a1", "z1"});
-    CHECK(picked.size() == 2 && picked[0] == "a3" && picked[1] == "b1");
+    CHECK(picked.size() == 3 && picked[0] == "a3" && picked[1] == "a1" && picked[2] == "b1");
 
     // Il test: almeno un esercizio per tipo (per quelli che mancano, il candidato preferito), senza limite di durata
     ai::MasterTest test = ai::fit_master_test(f.world, f.progress, "t1", {"a1"}, examples);
