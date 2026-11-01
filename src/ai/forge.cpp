@@ -1,6 +1,6 @@
 // I lavori singoli di Claude fuori dalla costruzione del world: vedi forge.hpp. In testa TeX (dove sta, come si
-// compila) e la prova del boss finale; poi i lotti di esercizi per le lacune, le trascrizioni 1:1, le figure, le
-// valutazioni delle conoscenze e la correzione dell'elaborato.
+// compila) e la prova del boss finale; poi i lotti di esercizi per le lacune, le trascrizioni 1:1, le figure e la
+// correzione dell'elaborato.
 #include "ai/forge.hpp"
 
 #include <algorithm>

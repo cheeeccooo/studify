@@ -13,14 +13,13 @@
 // Le schede eliminate restano nel cestino, ignorate, finché non si eliminano definitivamente.
 namespace st {
 
-inline constexpr const char* kHistoryEvaluations = "valutazioni";
 
 nlohmann::json card_to_json(const RoomCard& c);
 bool card_from_json(const nlohmann::json& j, RoomCard& c); // false: non è una scheda (salvataggio vecchio)
 
 // Salva la scheda; record: quello che sa solo chi la salva (le risposte date, il voto). Ritorna lo stamp
 std::string save_card(const std::string& world_dir, const std::string& kind, const RoomCard& c, nlohmann::json record = nlohmann::json::object());
-// Le schede vive del world (anche di stanze, esami e valutazioni), dalla più vecchia
+// Le schede vive del world (stanze, sessioni ed esami), dalla più vecchia
 std::vector<RoomCard> load_cards(const std::string& world_dir);
 // Rifà il progresso dalle schede
 void replay_from_disk(const World& w, WorldProgress& p);

@@ -308,9 +308,6 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
         set_room_rate_weight(p, lr.room, c.weight);
     } else if (c.kind == kCardFinal) {
         if (c.won) p.demiurge_defeated = true;
-    } else if (c.kind == kCardEvaluation) {
-        for (const auto& [id, ok] : c.capabilities) record_capability(p, id, ok, c.t);
-        record_evaluation(w, p, c.topic, c.fraction, c.t);
     }
     return flagged;
 }

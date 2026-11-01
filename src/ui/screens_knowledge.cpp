@@ -38,7 +38,7 @@ static void draw_star(Vector2 c, float r) {
 }
 
 // Icona di un argomento: da 1 a 3 stelline piccole, a triangolo, o il diamante
-void draw_eval_badge(Vector2 c, float r, int badge) {
+void draw_topic_badge(Vector2 c, float r, int badge) {
     if (badge >= 1 && badge <= 3) {
         float s = r * 0.55f;
         Vector2 at[3][3] = {{{c.x, c.y}}, {{c.x - s, c.y}, {c.x + s, c.y}}, {{c.x, c.y - s * 0.9f}, {c.x - s, c.y + s * 0.8f}, {c.x + s, c.y + s * 0.8f}}};
@@ -65,7 +65,7 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bar
     float t = mode == kTopicBarTheory ? bars.theory() : mode == kTopicBarExercises ? bars.exercises() : bars.all();
     bool none = mode == kTopicBarTheory ? bars.pages_total == 0 : mode == kTopicBarExercises ? bars.core_total == 0 : bars.pages_total + bars.core_total == 0;
     Color tc = tp.review ? col::orange : !none && t >= 1 ? col::green : col::text;
-    if (tp.badge != kBadgeNone) draw_eval_badge({row.x + 8, row.y + 10}, 8, tp.badge);
+    if (tp.badge != kBadgeNone) draw_topic_badge({row.x + 8, row.y + 10}, 8, tp.badge);
     float tx = row.x + 22 + (bars.crown && tp.badge != kBadgeNone ? 20 : 0);
     std::string right = tp.review ? "ripasso" : none ? "-" : std::to_string(int(t * 100)) + "%";
     float room_w = bx - tx - 80;
@@ -234,7 +234,7 @@ void draw_topic_panel(double now) {
     float x = a.x + 28, w = a.width - 56, y = a.y + 22;
     TopicBars bars = topic_bars(app->world, p, id);
     int badge = bars.badge();
-    if (badge != kBadgeNone) draw_eval_badge({a.x + a.width - 44, a.y + 38}, 16, badge);
+    if (badge != kBadgeNone) draw_topic_badge({a.x + a.width - 44, a.y + 38}, 16, badge);
     if (bars.crown) draw_crown({a.x + a.width - 84, a.y + 38}, 13, col::gold);
     float icons = (badge ? 40 : 0) + (bars.crown ? 40 : 0);
     if (ui::has_latex(topic_title(id))) y += ui::rich_text(topic_title(id), x, y, w - icons, 24, col::text, 2) + 12;

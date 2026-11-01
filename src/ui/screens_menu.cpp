@@ -558,8 +558,8 @@ static float draw_medals_panel(float x, float y, float w, double now) {
     ui::panel(r);
     float half = (w - 40) / 2;
     auto cell = [&](float cx, bool diamond, int have) {
-        if (diamond) draw_eval_badge({cx + 18, r.y + 32}, 14, kBadgeDiamond);
-        else draw_eval_badge({cx + 18, r.y + 32}, 16, 3);
+        if (diamond) draw_topic_badge({cx + 18, r.y + 32}, 14, kBadgeDiamond);
+        else draw_topic_badge({cx + 18, r.y + 32}, 16, 3);
         ui::text(std::to_string(have) + (diamond ? (have == 1 ? " diamante" : " diamanti") : have == 1 ? " stellina" : " stelline"), cx + 44, r.y + 10, 22, col::text, true);
         ui::text(diamond ? "3 = 1 megatoken" : "3 = 1 token", cx + 44, r.y + 38, 15, col::dim);
         if (!btn({cx + half - 150, r.y + 10, 140, 44}, "VENDI 3", have >= 3, col::green, 17)) return;

@@ -27,7 +27,7 @@ struct Pressure {
 constexpr double kBaseExchangeRate = 1.0, kMinExchangeRate = 0.5, kMaxExchangeRate = 10.0;
 constexpr double kRateExponent = 0.7;
 
-// Il ritmo di studio di un world: minuti al giorno (dal log: stanze, anche interrotte, autocorrezione, valutazioni) negli
+// Il ritmo di studio di un world: minuti al giorno (dal log: stanze, anche interrotte, sessioni, autocorrezione) negli
 // ultimi 5 giorni, o da quando lo si è iniziato, pesati con continuità: un minuto studiato adesso pesa 5, uno di 5 giorni
 // fa 0, in mezzo in proporzione. Così una giornata buona si sente subito e il ritmo (e il tasso) cambia piano, ora dopo
 // ora, invece che a scatti.
@@ -46,7 +46,7 @@ Pressure world_pressure(const World& w, const WorldProgress& p, double actual_pe
 // Quanto manca al platino (DESIGN.md §3.7) e a che data ci si arriva continuando al ritmo attuale (days = -1 se il
 // ritmo non basta per una stima). Teoria con la velocità misurata per difficoltà; esercizi del set essenziale con la
 // velocità sugli esercizi e i tentativi attesi dalla padronanza, più la loro autocorrezione alla velocità di
-// correzione; valutazione degli argomenti già studiati; la durata della prova del boss finale.
+// correzione; la durata della prova del boss finale.
 struct PlatinumEta {
     double minutes = 0;
     double theory = 0, exercises = 0, correction = 0, boss = 0; // le parti di minutes

@@ -16,7 +16,7 @@ using nlohmann::json;
 
 namespace {
 
-constexpr const char* kCardKinds[] = {kHistoryRooms, kHistoryExams, kHistoryEvaluations};
+constexpr const char* kCardKinds[] = {kHistoryRooms, kHistoryExams};
 
 std::vector<HistoryEntry> all_entries(const std::string& world_dir) {
     std::vector<HistoryEntry> out;
@@ -89,9 +89,8 @@ void give_back(Profile& profile, const json& gone, int sign) {
 } // namespace
 
 json card_to_json(const RoomCard& c) {
-    json ex = json::array(), caps = json::array();
+    json ex = json::array();
     for (const auto& [id, ok] : c.exercises) ex.push_back({{"id", id}, {"ok", ok}});
-    for (const auto& [id, ok] : c.capabilities) caps.push_back({{"id", id}, {"ok", ok}});
     return {{"id", c.id},
             {"seed", c.run},
             {"t", c.t},
@@ -111,8 +110,6 @@ json card_to_json(const RoomCard& c) {
             {"exercises", ex},
             {"won", c.won},
             {"topic", c.topic},
-            {"fraction", c.fraction},
-            {"capabilities", caps},
             {"score", c.score},
             {"tokens", c.tokens},
             {"megatoken", c.megatoken},
@@ -146,8 +143,6 @@ bool card_from_json(const json& j, RoomCard& c) {
     for (const auto& x : j.value("exercises", json::array())) c.exercises.emplace_back(x.value("id", std::string()), x.value("ok", false));
     c.won = j.value("won", false);
     c.topic = j.value("topic", std::string());
-    c.fraction = j.value("fraction", 0.0);
-    for (const auto& x : j.value("capabilities", json::array())) c.capabilities.emplace_back(x.value("id", std::string()), x.value("ok", false));
     c.score = j.value("score", 0.0);
     c.tokens = j.value("tokens", 0);
     c.megatoken = j.value("megatoken", false);
@@ -370,18 +365,7 @@ bool migrate_progress(const World& w, const std::string& log_path) {
                 double t = j.value("t", 0.0);
                 if (type == "final_boss_started" && d.value("world", w.dir) == w.dir) final_runs.insert(d.value("run", uint64_t(0)));
                 if (d.value("world", std::string()) != w.dir || d.value("deleted", false)) continue;
-                if (type == "placement_test") {
-                    RoomCard c;
-                    c.kind = kCardEvaluation;
-                    c.id = "valutazione_" + std::to_string(int64_t(t));
-                    c.t = t;
-                    c.topic = d.value("topic", std::string());
-                    c.seconds = d.value("seconds", 0.0);
-                    int n = d.value("questions", 0);
-                    c.fraction = n ? double(d.value("right", 0)) / n : 0;
-                    kinds[c.id] = kHistoryEvaluations;
-                    cards.push_back(std::move(c));
-                } else if (type == "room_cleared" && d.contains("room")) {
+                if (type == "room_cleared" && d.contains("room")) {
                     RoomCard c;
                     uint64_t run = d.value("run", uint64_t(0));
                     int kind = d.value("kind", 0);

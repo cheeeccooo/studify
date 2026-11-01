@@ -158,7 +158,6 @@ struct LastRate {
 
 // L'icona di un argomento: da 1 a 3 stelline (TopicBars::stars), o il diamante
 enum TopicBadge { kBadgeNone = 0, kBadgeDiamond = 4 };
-constexpr double kEvalPass = 0.6;
 
 // Il punto di partenza del ricalcolo: ciò che viene da prima delle schede (salvataggi vecchi senza registro completo)
 struct ProgressBase {
@@ -218,10 +217,9 @@ inline constexpr const char* kCardTheory = "teoria";
 inline constexpr const char* kCardExercises = "esercizi";
 inline constexpr const char* kCardLives = "vite";
 inline constexpr const char* kCardFinal = "finale";
-inline constexpr const char* kCardEvaluation = "valutazione";
 struct RoomCard {
     std::string id;      // "seed_stanza"
-    uint64_t run = 0;    // il seed; 0 per le valutazioni, che non sono di una run
+    uint64_t run = 0;    // il seed; 0 per le sessioni, che non sono di una run
     double t = 0;
     std::string kind;
     bool boss = false;
@@ -244,10 +242,8 @@ struct RoomCard {
     double grade = 0;
     // Sessioni: un ripasso (Ripassa teoria o Ripassa esercizi), sull'argomento topic
     bool review = false;
-    // Valutazione (non si fanno più: restano quelle fatte, per le pagine che hanno dato) e Test del Padrone
+    // Test del Padrone e sessioni: l'argomento
     std::string topic;
-    double fraction = 0;
-    std::vector<std::pair<std::string, bool>> capabilities;
     // Premi
     double score = 0;
     int tokens = 0;
@@ -357,13 +353,10 @@ double exam_weight(const World& w, const std::string& capability);
 // Registra l'esito di un esercizio: progresso, storico, padronanza delle capacità e rete di sicurezza (un
 // argomento che va male diventa da ripassare). Ritorna gli argomenti appena diventati da ripassare.
 std::vector<std::string> record_exercise(const World& w, WorldProgress& p, const Exercise& e, bool ok, double now);
-// Esito di una domanda della valutazione delle conoscenze (solo padronanza)
+// Esito su una capacità (da un esercizio): la sua padronanza
 void record_capability(WorldProgress& p, const std::string& capability, bool ok, double now);
 // Le pagine dell'argomento sono tutte lette
 bool topic_read(const World& w, const WorldProgress& p, const std::string& topic);
-// Esito di una valutazione delle conoscenze già fatta: dal 60% le pagine dell'argomento contano come lette; sotto, su un
-// argomento letto, si propone il ripasso
-void record_evaluation(const World& w, WorldProgress& p, const std::string& topic, double fraction, double now);
 // Pagine da rileggere per un argomento da ripassare: quelle delle sue capacità deboli, o tutte
 std::vector<int> review_pages(const World& w, const WorldProgress& p, const std::string& topic);
 // Argomenti studiati (con pagine di teoria) su cui non c'è nessun esercizio che si possa fare adesso, e per cui non si

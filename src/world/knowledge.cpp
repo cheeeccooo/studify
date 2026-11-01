@@ -58,16 +58,6 @@ bool topic_read(const World& w, const WorldProgress& p, const std::string& topic
     return any;
 }
 
-void record_evaluation(const World& w, WorldProgress& p, const std::string& topic, double fraction, double now) {
-    if (fraction >= kEvalPass - 1e-9) {
-        for (const auto& pg : w.pages)
-            if (pg.topic == topic) p.pages_read.insert(page_key(pg));
-        p.review.erase(topic);
-    } else if (topic_read(w, p, topic)) {
-        p.review[topic] = now;
-    }
-}
-
 std::vector<std::string> topics_without_exercises(const World& w, const WorldProgress& p) {
     std::set<std::string> covered;
     for (int i : available_exercises(w, p))

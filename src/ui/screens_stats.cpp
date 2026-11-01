@@ -22,7 +22,7 @@ struct GlossaryEntry {
 const GlossaryEntry kGlossary[] = {
     {"Platino", "(pagine lette + esercizi essenziali giusti + sfida vinta) / (pagine + esercizi essenziali + 1), contando solo gli argomenti che escono nelle run.",
      "All'80% si sblocca la sfida al Demiurgo; vincerla dà il platino."},
-    {"Lezioni", "Le pagine di teoria lette, in una stanza, in una sessione o con una valutazione superata. Nel platino solo quelle degli argomenti nelle run, nel Dead God tutte.",
+    {"Lezioni", "Le pagine di teoria lette, in una stanza o in una sessione. Nel platino solo quelle degli argomenti nelle run, nel Dead God tutte.",
      "Fanno salire le barre Teoria e Tutto dei loro argomenti."},
     {"Set essenziale", "Gli esercizi scelti dal Demiurgo, completati dall'app con almeno uno per tipo e uno per capacità, fatti giusti almeno una volta: sbagliarli dopo non toglie niente.",
      "Fanno salire la barra Esercizi del loro argomento e il platino."},
@@ -52,7 +52,7 @@ const GlossaryEntry kGlossary[] = {
      "Il tempo di autocorrezione che conta come studio e la sua parte di quanto manca."},
     {"Quanto conta una stanza", "CONTA, POCO (15%) o NO: si sceglie nella stanza, nel riepilogo, nei Rates e nello Storico. I ripassi partono da NO.",
      "Quanto quella stanza sposta le velocità; il tempo studiato conta sempre."},
-    {"Tempo studiato", "La somma, dal registro, di stanze, autocorrezioni, sessioni di studio, Test del Padrone, valutazioni e stanze interrotte da una morte.",
+    {"Tempo studiato", "La somma, dal registro, di stanze, autocorrezioni, sessioni di studio, Test del Padrone e stanze interrotte da una morte.",
      "Il riquadro Progressi del world."},
     {"Studio al giorno", "I minuti di studio sul world negli ultimi 5 giorni, ognuno pesato da 5 (adesso) a 0 (5 giorni fa), divisi 12,5 (meno, se si è iniziato da poco).",
      "Il ritardo e la data a cui si arriva al platino."},

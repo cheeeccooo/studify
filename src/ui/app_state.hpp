@@ -111,7 +111,6 @@ struct HistoryState {
     bool scroll_to_selected = false;   // esercizi: l'elenco scorre fino all'esercizio scelto
 };
 
-// La valutazione delle conoscenze in corso (screens_knowledge.cpp)
 // Il form di un world o una partita rapida nuovi (screens_world_forms.cpp)
 struct NewWorldForm {
     ui::TextField name, material, exam_date, target_grade, cfu;
@@ -241,7 +240,7 @@ struct App {
     bool rate_switch_in_hud = false;   // la finestra è stretta: lo switch delle velocità sta nella barra in alto
     bool correction_full_told = false; // l'avviso "tempo stimato per correggere finito" è già stato dato
     std::map<std::string, bool> sol_source;    // esercizio#parte -> la fonte (pagine del PDF) aperta sotto lo svolgimento
-    std::map<std::string, bool> sol_collapsed; // esercizio#parte (o domanda di una valutazione) -> la soluzione chiusa
+    std::map<std::string, bool> sol_collapsed; // esercizio#parte -> la soluzione chiusa
     bool sol_fold_all = true;                  // le soluzioni partono chiuse; APRI TUTTE / CHIUDI TUTTE lo cambia
     // Il capitolo di teoria aperto accanto agli esercizi (argomento; vuoto = chiuso), o a tutto schermo
     std::string theory_topic, theory_key;
@@ -406,7 +405,7 @@ void draw_history(double now);      // screens_history.cpp
 void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bars, int mode); // screens_knowledge.cpp
 void draw_topic_panel(double now);
 void draw_crown(Vector2 c, float r, Color color);       // l'icona del Padrone
-void draw_eval_badge(Vector2 c, float r, int badge);   // le stelline (1-3, a triangolo) o il diamante di un argomento
+void draw_topic_badge(Vector2 c, float r, int badge);   // le stelline (1-3, a triangolo) o il diamante di un argomento
 void draw_debug(double now);        // screens_debug.cpp
 void draw_debug_rooms(double now);
 void draw_debug_rates(double now);  // screens_rates.cpp
@@ -510,7 +509,7 @@ bool* sol_fold(const std::string& key);
 void fold_all_button(Rectangle r); // APRI TUTTE / CHIUDI TUTTE
 // Alla consegna: le aperte dette "non la so" (o senza risposta) sono sbagliate e non si cambiano; si riparte dal primo
 void quiz_on_submitted();
-// Sotto una domanda aperta (stanze e valutazioni), durante la prova: LA SO / NON LA SO (know -1, 0, 1) e l'appunto
+// Sotto una domanda aperta delle stanze, durante la prova: LA SO / NON LA SO (know -1, 0, 1) e l'appunto
 // (note_on 0/1, il testo in note). Tasti larghi 150/170/200, o in proporzione se lo spazio è stretto. Ritorna l'altezza
 float draw_example_exercise(const std::string& id, float x, float y, float w); // screens_history.cpp
 // Elenchi per giornata (Storico, Gestisci run, Rates): la giornata ("sabato 1 novembre 2026"), una chiave per ordinarle

@@ -206,8 +206,6 @@ Contributions& contributions(double now, bool force) {
             if (type == "room_cleared" || type == "study_session") {
                 seconds = d.value("actual_seconds", 0.0) + (d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0));
                 what = type == "study_session" ? (d.value("master", false) ? "Test del Padrone" : "Sessione di studio") : d.value("kind", 0) == 0 ? "Stanza di teoria" : "Stanza di esercizi";
-            } else if (type == "placement_test") {
-                what = "Valutazione";
             } else if (type == "room_interrupted") {
                 what = "Stanza interrotta da una morte";
             } else {

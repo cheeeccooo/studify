@@ -573,9 +573,6 @@ static void test_knowledge_marks() {
     CHECK(available_exercises(f.world, f.progress).empty()); // i suoi esercizi non escono più
     CHECK(unlocked_topics(f.world, f.progress).count("t1"));
     CHECK(platinum(f.world, f.progress).pages_done == 0);
-    // Valutazione superata: le sue pagine contano come lette, anche per il platino
-    record_evaluation(f.world, f.progress, "t1", 0.8, f.t);
-    CHECK(platinum(f.world, f.progress).pages_done == half);
     // Le stanze di teoria partono dal primo argomento non studiato
     start_run(f.g, 3, 0, f.t);
     bool theory = false;
@@ -1200,22 +1197,8 @@ static void test_platinum_and_dead_god() {
     for (const auto& e : f.world.exercises)
         if (!e.generated) f.progress.exercises[e.id] = true, f.progress.solved.insert(e.id);
     pl = platinum(f.world, f.progress);
-    CHECK(pl.dead_god); // i diamanti vengono dalle barre: non servono altre valutazioni
+    CHECK(pl.dead_god); // tutto il materiale giusto e la sfida vinta
     CHECK(near(pl.total(), 1));
-}
-
-// Le valutazioni già fatte restano nelle schede: dal 60% le pagine contano come lette; il ripasso se va male
-static void test_evaluation_outcomes() {
-    Fixture f;
-    double now = 1e9;
-    WorldProgress& p = f.progress;
-    record_evaluation(f.world, p, "t1", 0.7, now);
-    CHECK(topic_read(f.world, p, "t1"));
-    record_evaluation(f.world, p, "t1", 0.3, now);
-    CHECK(p.review.count("t1"));
-    WorldProgress q;
-    record_evaluation(f.world, q, "t1", 0.3, now); // non letto: niente
-    CHECK(q.review.empty() && q.pages_read.empty());
 }
 
 // Mette il giocatore su un nodo costruito a mano, scelto subito dall'ingresso del piano
@@ -1512,14 +1495,13 @@ static void test_weighted_pace_and_cap() {
     // (si studia da 9 giorni): il peso dei 5 giorni è 5·5 - 5²/2 = 12,5
     double pace = (4.5 * 100 + 0.5 * 100) / 12.5;
     CHECK(near(world_study_rate(log, "a", now).per_day, pace));
-    // Contano anche le valutazioni e le stanze interrotte
+    // Contano anche le stanze interrotte
     {
         std::ofstream out(log, std::ios::app);
-        for (const char* type : {"placement_test", "room_interrupted"})
-            out << nlohmann::json{{"t", now - 86400}, {"type", type}, {"data", {{"world", "a"}, {"seconds", 60 * 60}}}}.dump() << "\n";
+        out << nlohmann::json{{"t", now - 86400}, {"type", "room_interrupted"}, {"data", {{"world", "a"}, {"seconds", 60 * 60}}}}.dump() << "\n";
         out << nlohmann::json{{"t", now - 86400}, {"type", "gain"}, {"data", {{"world", "a"}, {"seconds", 60 * 60}}}}.dump() << "\n"; // questo no
     }
-    pace += 4 * 120 / 12.5;
+    pace += 4 * 60 / 12.5;
     CHECK(near(world_study_rate(log, "a", now).per_day, pace));
     std::remove(log.c_str());
     // Chi abbandona conta solo le stanze completate: quella in corso non è studio
@@ -1994,15 +1976,14 @@ static void test_migrate_progress() {
     append_log(log, 110, "room_cleared", {{"kind", 0}, {"from_page", 0}, {"to_page", 3}, {"actual_seconds", 900}, {"score", 15}, {"tokens", 1}});
     append_log(log, 120, "room_cleared", {{"world", w.dir}, {"kind", 1}, {"exercises", {"e1"}}, {"actual_seconds", 1200}, {"correction_seconds", 300}, {"score", 10}});
     append_log(log, 130, "run_lost", {{"reason", "Run abbandonata"}});
-    append_log(log, 140, "placement_test", {{"world", w.dir}, {"topic", "t2"}, {"right", 5}, {"questions", 6}, {"seconds", 600}});
     {
-        // t2 verificato con la valutazione, t3 dichiarato; e1 giusto; e2 viene da prima del log
+        // t2 segnato come verificato, t3 dichiarato; e1 giusto; e2 viene da prima del log
         std::ofstream out(fs::path(w.dir) / "progress.json");
         // velocità: la stanza di esercizi era su POCO
         double ex_speed = 1 + 0.6 * kRateLow, corr = 0.5 + 0.6 * kRateLow * (300.0 / (5 * 60 + 12 * 60) - 0.5);
         out << R"({"next_page": 5, "rooms_cleared": 1, "ex_rooms": 1, "exercises": {"e1": true, "e2": false}, "ex_speed": )" << ex_speed
             << R"(, "correction_speed": )" << corr << R"(,
-                   "topic_marks": {"t2": 2, "t3": 1}, "eval_badges": {"t2": 2},
+                   "topic_marks": {"t2": 2, "t3": 1},
                    "theory_samples": [{"ratio": 1.0, "minutes": 15.0, "topics": {"t1": 1.0}, "weight": 0.15, "room": "log_110"}]})";
     }
     // Prima dello spostamento del world nel log: la riga senza world si attribuisce dopo averla etichettata
@@ -2016,7 +1997,7 @@ static void test_migrate_progress() {
     CHECK(migrate_progress(w, log));
     CHECK(!migrate_progress(w, log)); // una volta sola
     WorldProgress p = load_progress(w.dir);
-    // Lette: le prime 3 dalla stanza, t2 dalla valutazione, la quarta dal vecchio segnalibro come ritocco
+    // Lette: le prime 3 dalla stanza; la quarta dal vecchio segnalibro e t2 dal segno di verificato, come ritocchi
     CHECK(p.pages_read.count("a.pdf#1") && p.pages_read.count("a.pdf#3"));
     CHECK(p.pages_read.count("a.pdf#4") && p.manual_pages.count("a.pdf#4"));
     for (int i = 5; i <= 8; ++i) CHECK(p.pages_read.count("a.pdf#" + std::to_string(i)));
@@ -2025,7 +2006,7 @@ static void test_migrate_progress() {
     CHECK(p.theory_samples.size() == 1 && near(p.theory_samples[0].weight, 0.15)); // il peso resta
     CHECK(p.rooms_cleared == 1 && p.ex_rooms == 1);
     CHECK(near(p.ex_speed, 1 + 0.6 * kRateLow, 1e-4)); // le velocità restano: i pesi si ritrovano
-    CHECK(load_cards(w.dir).size() == 3);
+    CHECK(load_cards(w.dir).size() == 2);
     auto runs = load_run_records(log, w.dir);
     CHECK(runs.size() == 1 && runs[0].rooms.size() == 2 && runs[0].rooms[0].id == "5_1" && runs[0].state == RunState::Abandoned);
     // Rifare il registro non cambia niente
@@ -2857,7 +2838,6 @@ int main() {
     test_weighted_pace_and_cap();
     test_theory_speed_adapts();
     test_room_on_no();
-    test_evaluation_outcomes();
     test_progress_roundtrip();
     test_transcription_blocks_paths();
     test_run_roundtrip();
