@@ -290,6 +290,8 @@ void go(Screen s) {
     app->scroll = 0;
     app->detail_scroll[0] = app->detail_scroll[1] = 0;
     app->confirm_until = 0;
+    app->floors_for.clear(); // uscendo dal world la scelta dei piani o delle stanze si chiude
+    app->floors_rapid = false;
     if (s == Screen::Worlds || s == Screen::DebugRates || s == Screen::DebugRuns || s == Screen::DebugProgress) refresh_worlds(true);
     if (s == Screen::Shop || s == Screen::Start || s == Screen::DebugRates || s == Screen::Stats) refresh_inflation();
 }
@@ -394,7 +396,6 @@ void start_new_run(int lap, bool quick, const Run* carry, int floors) {
     if (carry && carry->debug) mark_debug(true); // il victory lap di una run di debug
     else if (app->settings.debug) mark_debug();
     else remember_run_start();
-    app->floors_for.clear();
     app->has_run = true;
     go(Screen::Run);
     save_all();
@@ -427,7 +428,6 @@ void start_new_rapid_run(int rooms) {
     if (app->settings.debug) mark_debug();
     else remember_run_start();
     app->has_run = true;
-    app->floors_for.clear();
     go(Screen::Run);
     save_all();
 }
@@ -441,7 +441,6 @@ void start_quick_topic_run(const std::string& topic) {
     if (app->settings.debug) mark_debug();
     else remember_run_start();
     app->has_run = true;
-    app->floors_for.clear();
     app->topic_panel.clear();
     go(Screen::Run);
     save_all();
