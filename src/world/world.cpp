@@ -229,7 +229,7 @@ void add_theory_sample(WorldProgress& p, double raw, const std::map<std::string,
 } // namespace
 
 void update_speed(const World& w, WorldProgress& p, int from, int to, double actual_minutes, double weight, const std::string& room) {
-    RoomCard c = theory_card(w, from, to, "");
+    RoomCard c = theory_card(w, from, to);
     add_theory_sample(p, c.est_raw, c.topics, actual_minutes, weight, room);
 }
 
@@ -254,11 +254,10 @@ RoomCard theory_card_of(const World& w, const std::vector<int>& pages, bool mark
     return c;
 }
 
-RoomCard theory_card(const World& w, int from, int to, const std::string& review_topic) {
+RoomCard theory_card(const World& w, int from, int to) {
     std::vector<int> pages;
     for (int i = std::max(0, from); i < to && i < int(w.pages.size()); ++i) pages.push_back(i);
-    RoomCard c = theory_card_of(w, pages, review_topic.empty());
-    c.review_topic = review_topic;
+    RoomCard c = theory_card_of(w, pages, true);
     c.from_page = from;
     c.to_page = to;
     return c;
@@ -272,8 +271,7 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
             if (p.pages_read.insert(k).second) p.done_at[k] = c.t;
             if (c.review) p.page_reviews[k]++, p.page_reviewed_at[k] = c.t;
         }
-        if (!c.review_topic.empty()) review_done(w, p, c.review_topic);          // le stanze di ripasso di una volta
-        else if (c.review && !c.topic.empty()) review_done(w, p, c.topic);       // Ripassa teoria
+        if (c.review && !c.topic.empty()) review_done(w, p, c.topic); // Ripassa teoria
         p.rooms_cleared++;
     } else if (c.kind == kCardExercises || c.kind == kCardLives) {
         bool all_right = !c.exercises.empty();

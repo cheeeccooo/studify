@@ -49,7 +49,6 @@ std::string room_title(const Room& room) {
     std::string big = room.size == RoomSize::Big ? " · GRANDE" : "";
     if (room.kind == RoomKind::Lives) return "ESERCIZI A VITE" + big;
     if (room.kind == RoomKind::Exercises) return "ESERCIZI A TEMPO" + big;
-    if (!room.review_topic.empty()) return "RIPASSO";
     return "TEORIA" + big;
 }
 

@@ -79,7 +79,6 @@ struct Room {
     int damage = 0;        // mezzi cuori persi davvero (l'angel room richiede zero nel boss)
     bool hardcore = false; // meno tempo (o un cuore intero per errore), più premi
     std::vector<int> points; // boss finale: punti di ogni quesito
-    std::string review_topic;      // teoria: stanza di ripasso di questo argomento (non sposta il segno di lettura)
     double rate_weight = 1;        // quanto conta per le velocità personali (kRateFull/Low/None); il ripasso parte da 0
     double correction_start = 0;   // inizio dell'autocorrezione (orario assoluto; si sposta in avanti dopo una pausa)
     double correction_paused = 0;  // >0: autocorrezione in pausa (emergenza, megatoken, pasto) da quest'istante

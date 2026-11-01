@@ -288,7 +288,7 @@ json room_to_json(const Room& room) {
         {"est_minutes", room.est_minutes}, {"hidden_seconds", room.hidden_seconds},
         {"calibration", room.calibration}, {"clock", timer_to_json(room.clock)},
         {"halves_lost", room.halves_lost}, {"revealed", room.revealed}, {"exam", room.exam}, {"damage", room.damage},
-        {"points", room.points}, {"hardcore", room.hardcore}, {"review_topic", room.review_topic}, {"rate_weight", room.rate_weight},
+        {"points", room.points}, {"hardcore", room.hardcore}, {"rate_weight", room.rate_weight},
         {"correction_start", room.correction_start}, {"correction_seconds", room.correction_seconds},
         {"correction_paused", room.correction_paused}, {"correction_study", room.correction_study},
     };
@@ -314,7 +314,6 @@ Room room_from_json(const json& room) {
     r.damage = room.value("damage", 0);
     r.points = room.value("points", std::vector<int>{});
     r.hardcore = room.value("hardcore", false);
-    r.review_topic = room.value("review_topic", std::string());
     r.rate_weight = room.value("rate_weight", 1.0);
     r.correction_start = room.value("correction_start", 0.0);
     r.correction_paused = room.value("correction_paused", 0.0);

@@ -88,10 +88,9 @@ void load_rooms(std::vector<HistoryItem>& out, const char* kind) {
             it.status = g;
             it.status_color = d.value("won", false) ? col::green : col::red;
         } else if (d.value("kind", std::string()) == kCardTheory) {
-            std::string review = d.value("review_topic", std::string());
             it.title = when(e.t);
             bool session = d.value("id", std::string()).rfind("sessione_", 0) == 0;
-            it.subtitle = std::string(session ? "Sessione, teoria" : review.empty() ? "Teoria" : "Ripasso") + ", pagine " + std::to_string(d.value("from_page", 0) + 1) + "-" +
+            it.subtitle = std::string(!session ? "Teoria" : d.value("review", false) ? "Ripassa teoria" : "Studia argomento") + ", pagine " + std::to_string(d.value("from_page", 0) + 1) + "-" +
                           std::to_string(d.value("to_page", 0)) + ", " + minutes(d.value("seconds", 0.0));
             it.status = "LETTA";
             it.status_color = col::green;
@@ -225,7 +224,7 @@ void load_theory(std::vector<HistoryItem>& out) {
         double est = d.value("est_minutes", 0.0);
         if (est <= 0) est = d.value("est_raw", 0.0) * (d.value("speed_before", 0.0) > 0 ? d.value("speed_before", 0.0) : 1.0);
         double real = d.value("seconds", 0.0) / 60;
-        if (!d.value("review_topic", std::string()).empty()) {
+        if (d.value("review", false)) { // Ripassa teoria
             it.status = "RIPASSO";
             it.status_color = col::dim;
         } else if (est > 0) {
@@ -251,7 +250,7 @@ void group_room(HistoryItem& it, int order) {
     std::map<std::string, int> topic_score;
     std::map<std::string, std::string> topic_name;
     std::map<std::string, int> sources;
-    std::string topic = !d.value("topic", std::string()).empty() ? d.value("topic", std::string()) : d.value("review_topic", std::string());
+    std::string topic = d.value("topic", std::string());
     if (it.pending || d.value("final", false)) {
         it.group = order == 1 ? "Tutti gli argomenti" : "Prova scritta per l'esame";
         it.group_key = "~";
@@ -534,7 +533,7 @@ float draw_theory_card(const HistoryItem& it, float x, float y, float w) {
     double est = d.value("est_minutes", 0.0), before = d.value("speed_before", 0.0), after = d.value("speed_after", 0.0);
     if (est <= 0) est = d.value("est_raw", 0.0) * (before > 0 ? before : 1.0);
     double real = d.value("seconds", 0.0) / 60;
-    bool review = !d.value("review_topic", std::string()).empty();
+    bool review = d.value("review", false);
     row("Pagine", std::to_string(d.value("from_page", 0) + 1) + "-" + std::to_string(d.value("to_page", 0)) +
                       (review ? "  (ripasso)" : "  (" + std::to_string(d.value("pages", json::array()).size()) + " lette)"));
     row("Tempo reale", ui::fmt_time(real * 60));

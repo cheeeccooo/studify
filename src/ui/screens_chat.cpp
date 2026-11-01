@@ -153,7 +153,7 @@ std::string situation() {
     if (r.phase == Phase::Break) return "In pausa tra una stanza e l'altra.";
     if (!r.in_room) return "Sulla mappa del piano, " + floor() + ", sta scegliendo la prossima stanza.";
     std::string s = "In una stanza di ";
-    if (r.room.kind == RoomKind::Theory) s += r.room.review_topic.empty() ? "teoria (sta leggendo le pagine indicate)" : "ripasso dell'argomento " + r.room.review_topic;
+    if (r.room.kind == RoomKind::Theory) s += r.session_review ? "ripasso dell'argomento " + r.session_topic : "teoria (sta leggendo le pagine indicate)";
     else s += r.room.kind == RoomKind::Lives ? "esercizi a vite" : "esercizi a tempo";
     if (r.room.boss) s += ", il boss di fine piano";
     s += ", " + floor() + ".";

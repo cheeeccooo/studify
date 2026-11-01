@@ -2118,7 +2118,6 @@ static void test_topic_run() {
         }
         if (room.kind == RoomKind::Theory) {
             for (int i = room.from_page; i < room.to_page; ++i) CHECK(f.world.pages[size_t(i)].topic == "t1");
-            CHECK(room.review_topic.empty());
         }
         if (room.boss) {
             CHECK(!room.exam && !room.exercises.empty()); // un boss normale, non l'Enigmista

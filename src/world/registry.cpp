@@ -102,7 +102,6 @@ json card_to_json(const RoomCard& c) {
             {"correction_study", c.correction_study},
             {"correction_allowed", c.correction_allowed},
             {"pages", c.pages},
-            {"review_topic", c.review_topic},
             {"from_page", c.from_page},
             {"to_page", c.to_page},
             {"est_raw", c.est_raw},
@@ -135,7 +134,6 @@ bool card_from_json(const json& j, RoomCard& c) {
     c.correction_study = j.value("correction_study", 0.0);
     c.correction_allowed = j.value("correction_allowed", 0.0);
     c.pages = j.value("pages", std::vector<std::string>{});
-    c.review_topic = j.value("review_topic", std::string());
     c.from_page = j.value("from_page", 0);
     c.to_page = j.value("to_page", 0);
     c.est_raw = j.value("est_raw", 0.0);
@@ -374,10 +372,9 @@ bool migrate_progress(const World& w, const std::string& log_path) {
                         c.kind = kCardFinal;
                         c.won = old.demiurge_defeated;
                     } else if (kind == int(0)) {
-                        // Una stanza che torna su pagine già passate è un ripasso: non ha spostato il segno
+                        // Una stanza che tornava su pagine già passate era un ripasso: non spostava il segno né le velocità
                         bool review = from < read_up_to && to > from;
-                        std::string topic = review && from < int(w.pages.size()) ? w.pages[size_t(from)].topic : "";
-                        c = theory_card(w, from, to, topic);
+                        c = theory_card(w, from, to);
                         if (!review) read_up_to = std::max(read_up_to, to);
                         c.weight = review ? kRateNone : kRateFull;
                         theory_rooms++;

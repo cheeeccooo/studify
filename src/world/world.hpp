@@ -228,7 +228,6 @@ struct RoomCard {
     double correction_seconds = 0, correction_study = 0, correction_allowed = 0;
     // Teoria
     std::vector<std::string> pages; // lette (vuote in un ripasso)
-    std::string review_topic;
     int from_page = 0, to_page = 0;
     double est_raw = 0;  // minuti stimati dal Demiurgo, senza velocità personali (teoria ed esercizi)
     std::map<std::string, double> topics; // argomento -> quota della stanza
@@ -270,8 +269,8 @@ double adjusted_minutes(const World& w, const WorldProgress& p, int from, int to
 std::string page_key(const Page& page);
 // L'esercizio è stato fatto giusto almeno una volta (o segnato giusto a mano): vale per barre e platino
 inline bool exercise_solved(const WorldProgress& p, const std::string& id) { return p.solved.count(id) > 0; }
-// Scheda di una stanza di teoria appena finita: le pagine [from, to), o un ripasso di un argomento se review_topic c'è
-RoomCard theory_card(const World& w, int from, int to, const std::string& review_topic);
+// Scheda di una stanza di teoria appena finita: le pagine [from, to)
+RoomCard theory_card(const World& w, int from, int to);
 // La stessa, per pagine scelte una per una (una sessione di studio)
 RoomCard theory_card_of(const World& w, const std::vector<int>& pages, bool mark_read);
 // Applica una scheda al progresso: la stessa cosa dal vivo e rifacendo il registro. Ritorna gli argomenti diventati da

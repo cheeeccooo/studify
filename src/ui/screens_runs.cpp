@@ -51,13 +51,6 @@ void refresh_records(const std::string& dir, double now) {
     s.for_dir = dir;
     s.loaded_at = now;
     s.records = load_run_records(app->log_path, dir);
-    // Le stanze di ripasso delle run: lo dicono le schede (le righe vecchie del log non lo scrivevano)
-    std::map<std::string, std::string> reviews;
-    for (const auto& c : load_cards(dir))
-        if (!c.review_topic.empty()) reviews[c.id] = c.review_topic;
-    for (auto& r : s.records)
-        for (auto& room : r.rooms)
-            if (auto it = reviews.find(room.id); it != reviews.end()) room.review = true, room.topic = it->second;
     s.parked = 0;
     if (auto parked = load_run(parked_run_path(dir))) s.parked = parked->seed;
 }
@@ -97,9 +90,7 @@ bool session_room(const RunRoom& room) { return room.id.rfind("sessione_", 0) ==
 
 const char* room_name(const RunRoom& room) {
     if (room.master) return "Test del Padrone";
-    if (!session_room(room)) {
-        if (room.review) return "Ripasso"; // una stanza di ripasso nella run
-    } else {
+    if (session_room(room)) {
         if (room.review) return room.kind == 0 ? "Ripassa teoria" : "Ripassa esercizi";
         return room.kind == 0 ? "Studia argomento" : "Esercitati";
     }

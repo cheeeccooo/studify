@@ -272,7 +272,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
     res.card.tokens = res.tokens;
     res.card.megatoken = res.megatoken;
     g.card(res.card);
-    g.log("room_cleared", {{"world", r.world_dir}, {"room", res.card.id}, {"kind", int(room.kind)}, {"boss", room.boss}, {"review_topic", room.review_topic}, {"from_page", room.from_page},
+    g.log("room_cleared", {{"world", r.world_dir}, {"room", res.card.id}, {"kind", int(room.kind)}, {"boss", room.boss}, {"from_page", room.from_page},
                            {"to_page", room.to_page}, {"exercises", room.exercises}, {"correct", res.correct},
                            {"actual_seconds", res.actual_seconds}, {"correction_seconds", res.correction_seconds}, {"correction_study_seconds", res.correction_study},
                            {"hidden_seconds", room.hidden_seconds},
@@ -1214,7 +1214,6 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
             return page_read(w, *g.progress, i) || page_skipped(w, *g.progress, i);
         };
         // Mai pagine già lette (per rileggerle c'è Ripassa teoria) né di un argomento già studiato: la stanza si ferma lì
-        room.review_topic.clear();
         while (to < total && est < target && !page_done(to)) {
             est += adjusted_minutes(w, *g.progress, to, to + 1);
             to++;
@@ -1431,7 +1430,7 @@ RoomResult clear_room(Game& g, double now) {
     res.room = room_id(r);
     res.rate_weight = room.rate_weight;
     res.measured = true;
-    res.card = theory_card(*g.world, room.from_page, room.to_page, room.review_topic);
+    res.card = theory_card(*g.world, room.from_page, room.to_page);
     res.card.id = res.room;
     res.card.run = r.seed;
     res.card.t = now;

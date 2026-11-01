@@ -43,7 +43,7 @@ bool rate_switch(float x, float y, double& weight, bool always) {
 // Lo switch durante la stanza, con la sua etichetta sopra; lo cambia nella stanza in corso
 void room_rate_switch(float x, float y) {
     Room& room = app->game.run.room;
-    ui::text(room.review_topic.empty() ? "CONTA PER LE VELOCITÀ" : "RIPASSO: CONTA PER LE VELOCITÀ?", x, y - 2, 13, col::dim, true);
+    ui::text("CONTA PER LE VELOCITÀ", x, y - 2, 13, col::dim, true);
     if (rate_switch(x, y + 16, room.rate_weight)) save_all();
 }
 
