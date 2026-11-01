@@ -164,8 +164,11 @@ static void draw_progress_summary(Rectangle r, const World& w, const Platinum& p
             lx += 18 + ui::measure(t, 16).x + 24;
         }
     }
-    // Sotto il platino: quanto si è studiato
-    ui::text("Studiato " + ui::fmt_duration(c.studied / 60), x, y + 60, 16, col::text, true);
+    // Sotto il platino: quanto si è studiato e, a destra, la prossima pagina da leggere
+    std::string studied = "Studiato " + ui::fmt_duration(c.studied / 60);
+    ui::text(studied, x, y + 60, 16, col::text, true);
+    if (std::string next = next_page_text(w, app->progress); !next.empty())
+        ui::text_right(ui::ellipsize(next, cw - ui::measure(studied, 16, true).x - 24, 16), x + cw, y + 60, 16, col::dim);
 }
 
 // Il world non si legge (world.json rotto): l'errore e il tasto per eliminarlo

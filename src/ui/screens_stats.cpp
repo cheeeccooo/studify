@@ -163,6 +163,14 @@ float draw_eta_details(const World& w, double now, float x, float y, float cw) {
 
 } // namespace
 
+std::string next_page_text(const World& w, const WorldProgress& p) {
+    int next = next_theory_page(w, p);
+    if (next >= int(w.pages.size())) return "";
+    const Page& pg = w.pages[size_t(next)];
+    std::string where = pg.source.rfind("cartaceo:", 0) == 0 ? "«" + pg.source.substr(9) + "» (sul libro)" : std::filesystem::path(pg.source).stem().string();
+    return "Prossima pagina: p. " + std::to_string(pg.page) + " di " + where;
+}
+
 void draw_stats(double now) {
     float W = app_width(), H = float(GetScreenHeight());
     if (!app->has_world) {
@@ -193,11 +201,8 @@ void draw_stats(double now) {
                   {{"Lezioni", pl.pages_done, pl.pages_total}, {"Esercizi", pl.exercises_done, pl.exercises_total}, {"Prove d'esame", pl.exams_done, pl.exams_total}},
                   x, y, cw);
     y = draw_eta_details(w, now, x, y, cw);
-    int next = next_theory_page(w, app->progress), total = int(w.pages.size());
-    if (next < total) {
-        const Page& pg = w.pages[size_t(next)];
-        std::string where = pg.source.rfind("cartaceo:", 0) == 0 ? "«" + pg.source.substr(9) + "» (sul libro)" : std::filesystem::path(pg.source).stem().string();
-        ui::text(ui::ellipsize("Prossima pagina: p. " + std::to_string(pg.page) + " di " + where, cw, 16), x, y, 16, col::dim);
+    if (std::string next = next_page_text(w, app->progress); !next.empty()) {
+        ui::text(ui::ellipsize(next, cw, 16), x, y, 16, col::dim);
         y += 26;
     }
     content_h = y - y0 + 26;

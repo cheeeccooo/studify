@@ -427,6 +427,7 @@ void draw_master_end(double now);
 void open_master(const std::string& topic, int view, bool challenge, bool consult = false);  // Completa ora (dallo step salvato), Sfida il Padrone o CONSULTA SUNTO
 void pump_master();                    // il lavoro in sottofondo: quando finisce, ricarica il world se è cambiato
 void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta); // screens_rates.cpp
+std::string next_page_text(const World& w, const WorldProgress& p); // "Prossima pagina: p. 36 di ..."; vuota se sono finite (screens_stats.cpp)
 void draw_sandbox_banner(double now);
 void sandbox_end();                   // fine del test: tornano profilo, progresso e run veri
 void debug_test(const std::string& what, double now); // avvia un test (per gli screenshot)
