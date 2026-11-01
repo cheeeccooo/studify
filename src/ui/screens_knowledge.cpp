@@ -124,23 +124,33 @@ static float draw_topic_bars(const std::string& id, const TopicBars& b, float x,
 // Da ripassare. Ritorna l'altezza
 static float draw_topic_state(const std::string& id, float x, float y, float w) {
     float y0 = y;
-    if (app->progress.review.count(id)) y += ui::text_wrapped("Da ripassare: la prossima stanza di teoria ripassa le pagine dove sei più debole.", x, y, w, 16, col::orange, 2) + 4;
+    if (app->progress.review.count(id)) y += ui::text_wrapped("Da ripassare: gli esercizi vanno male. Rileggi la teoria con Ripassa teoria.", x, y, w, 16, col::orange, 2) + 4;
     return y - y0 + (y > y0 ? 6 : 0);
 }
 
-// I due tasti delle sessioni: studia e fai esercizi, o ripassa a barra piena
+// I tasti delle sessioni: STUDIA ARGOMENTO finché ci sono pagine da leggere, RIPASSA TEORIA sempre (le pagine già
+// lette), ESERCITATI o, a set essenziale finito, RIPASSA ESERCIZI
 static float draw_session_buttons(const std::string& id, const TopicBars& b, float x, float y, float w, double now) {
     bool free = !run_active() && !app->profile.active_session;
-    float bw = (w - 12) / 2;
-    bool theory_full = b.pages_total && b.pages_read == b.pages_total;
-    if (btn({x, y, bw, 56}, theory_full ? "RIPASSA TEORIA" : "STUDIA ARGOMENTO", free && b.pages_total, col::blue, 18)) {
-        start_topic_session(id, false, theory_full);
+    bool study = b.pages_read < b.pages_total;
+    int n = study ? 3 : 2;
+    float bw = (w - 12 * float(n - 1)) / float(n), bx = x;
+    if (study) {
+        if (btn({bx, y, bw, 56}, "STUDIA ARGOMENTO", free, col::blue, 17)) {
+            start_topic_session(id, false, false);
+            return 68;
+        }
+        bx += bw + 12;
+    }
+    if (btn({bx, y, bw, 56}, "RIPASSA TEORIA", free && b.pages_read > 0, col::blue, 17)) {
+        start_topic_session(id, false, true);
         return 68;
     }
+    bx += bw + 12;
     // Il set essenziale finito (o assente): si ripassa con il resto, e quando è finito il Demiurgo ne scrive altri
     bool review = b.core_total == 0 || b.core_done == b.core_total;
     bool forging = app->forge && app->forge->status().running;
-    if (btn({x + bw + 12, y, bw, 56}, review ? "RIPASSA ESERCIZI" : "ESERCITATI", free, col::blue, 18)) {
+    if (btn({bx, y, bw, 56}, review ? "RIPASSA ESERCIZI" : "ESERCITATI", free, col::blue, 17)) {
         if (!next_session_exercise(app->world, app->progress, id, review, now).empty()) {
             start_topic_session(id, true, review);
             return 68;

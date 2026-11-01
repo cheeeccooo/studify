@@ -357,8 +357,6 @@ std::vector<std::string> record_exercise(const World& w, WorldProgress& p, const
 void record_capability(WorldProgress& p, const std::string& capability, bool ok, double now);
 // Le pagine dell'argomento sono tutte lette
 bool topic_read(const World& w, const WorldProgress& p, const std::string& topic);
-// Pagine da rileggere per un argomento da ripassare: quelle delle sue capacità deboli, o tutte
-std::vector<int> review_pages(const World& w, const WorldProgress& p, const std::string& topic);
 // Argomenti studiati (con pagine di teoria) su cui non c'è nessun esercizio che si possa fare adesso, e per cui non si
 // sono ancora chiesti al Demiurgo: appena studiato un argomento, gli esercizi devono poter uscire nelle run.
 std::vector<std::string> topics_without_exercises(const World& w, const WorldProgress& p);

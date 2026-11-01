@@ -36,7 +36,7 @@ int next_theory_page(const World& w, const WorldProgress& p) {
 }
 
 bool theory_left(const World& w, const WorldProgress& p) {
-    return next_theory_page(w, p) < int(w.pages.size()) || !p.review.empty();
+    return next_theory_page(w, p) < int(w.pages.size());
 }
 
 std::vector<std::string> exercise_topics(const World& w, const Exercise& e) {
@@ -123,23 +123,6 @@ std::vector<std::string> record_exercise(const World& w, WorldProgress& p, const
         }
     }
     return flagged;
-}
-
-std::vector<int> review_pages(const World& w, const WorldProgress& p, const std::string& topic) {
-    std::vector<int> all, weak;
-    for (int i = 0; i < int(w.pages.size()); ++i) {
-        const Page& pg = w.pages[size_t(i)];
-        if (pg.topic != topic) continue;
-        all.push_back(i);
-        for (const auto& c : pg.capabilities) {
-            auto m = p.mastery.find(c);
-            if (m != p.mastery.end() && m->second.attempts > 0 && m->second.score < 0.5) {
-                weak.push_back(i);
-                break;
-            }
-        }
-    }
-    return weak.empty() ? all : weak;
 }
 
 std::vector<std::string> weak_exam_capabilities(const World& w, const WorldProgress& p) {

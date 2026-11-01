@@ -272,7 +272,8 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
             if (p.pages_read.insert(k).second) p.done_at[k] = c.t;
             if (c.review) p.page_reviews[k]++, p.page_reviewed_at[k] = c.t;
         }
-        if (!c.review_topic.empty()) review_done(w, p, c.review_topic);
+        if (!c.review_topic.empty()) review_done(w, p, c.review_topic);          // le stanze di ripasso di una volta
+        else if (c.review && !c.topic.empty()) review_done(w, p, c.topic);       // Ripassa teoria
         p.rooms_cleared++;
     } else if (c.kind == kCardExercises || c.kind == kCardLives) {
         bool all_right = !c.exercises.empty();

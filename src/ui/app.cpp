@@ -344,7 +344,7 @@ void announce_review(const RoomResult& res) {
         const Topic* tp = app->world.topic(t);
         names += (names.empty() ? "" : ", ") + (tp ? tp->title : t);
     }
-    show_toast("Da ripassare: " + names + ". Torna presto in una stanza di teoria, più corta.", 7);
+    show_toast("Da ripassare: " + names + ". Rileggilo con Ripassa teoria, dal pannello dell'argomento.", 7);
 }
 
 void show_toast(const std::string& s, double seconds) {

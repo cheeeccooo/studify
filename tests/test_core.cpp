@@ -605,28 +605,28 @@ static void test_knowledge_review() {
     CHECK(flagged.size() == 1 && flagged[0] == "t1");
     CHECK(f.progress.review.count("t1") == 1);
     CHECK(f.progress.ex_stats[e.id].attempts == 1);
-    CHECK(theory_left(f.world, f.progress));
-    // La prossima stanza di teoria è un ripasso di t1, e non sposta il segno di lettura
+    // Le run non rileggono niente: con tutto letto non c'è più teoria, nemmeno da ripassare
     read_until(f.world, f.progress, int(f.world.pages.size()));
-    bool review = false;
-    for (uint64_t seed = 5; seed < 30 && !review; ++seed) { // il tipo delle stanze dipende dal seed
+    CHECK(!theory_left(f.world, f.progress));
+    for (uint64_t seed = 5; seed < 15; ++seed) {
         start_run(f.g, seed, 0, f.t);
-        for (int k = 0; k < 12 && !review; ++k) {
+        for (int k = 0; k < 6; ++k) {
             if (!f.enter()) break;
-            if (f.g.run.room.kind == RoomKind::Theory) {
-                review = true;
-                CHECK(f.g.run.room.review_topic == "t1");
-                CHECK(f.g.run.room.to_page <= half);
-                clear_room(f.g, f.t + 20 * 60);
-            } else {
-                clear_room(f.g, f.t + 600);
-                submit_correction(f.g, f.t + 600, std::vector<bool>(f.g.run.room.exercises.size(), true));
-            }
+            CHECK(f.g.run.room.kind != RoomKind::Theory);
+            clear_room(f.g, f.t + 600);
+            submit_correction(f.g, f.t + 600, std::vector<bool>(f.g.run.room.exercises.size(), true));
         }
     }
-    CHECK(review);
+    CHECK(f.progress.review.count("t1"));
+    // Si ripassa con Ripassa teoria: solo le pagine lette; finito, t1 non è più da ripassare e le capacità ripartono
+    f.progress.pages_read.erase(page_key(f.world.pages[1]));
+    CHECK(start_theory_session(f.g, 40, f.t, "t1", true));
+    CHECK(std::find(f.g.run.room.pages.begin(), f.g.run.room.pages.end(), 1) == f.g.run.room.pages.end() && f.g.run.room.pages.front() == 0);
+    f.tick(60);
+    toggle_session_page(f.g.run, 0);
+    finish_theory_session(f.g, f.t);
+    close_session(f.g, f.t, 0);
     CHECK(f.progress.review.empty());
-    CHECK(next_theory_page(f.world, f.progress) == int(f.world.pages.size()));
     CHECK(f.progress.mastery.count("c1") == 0); // dopo il ripasso si riparte da capo
 }
 

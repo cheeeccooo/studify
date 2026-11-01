@@ -820,7 +820,7 @@ bool start_theory_session(Game& g, uint64_t seed, double now, const std::string&
     room.kind = RoomKind::Theory;
     room.rate_weight = review ? kRateNone : kRateFull;
     for (int i = 0; i < int(w.pages.size()); ++i)
-        if (w.pages[size_t(i)].topic == topic && (review || !page_read(w, *g.progress, i))) room.pages.push_back(i);
+        if (w.pages[size_t(i)].topic == topic && review == page_read(w, *g.progress, i)) room.pages.push_back(i); // il ripasso: le lette
     if (room.pages.empty()) return false;
     room.from_page = room.pages.front();
     room.to_page = room.pages.back() + 1;
@@ -1213,24 +1213,9 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
             if (topic_run) return page_read(w, *g.progress, i) || w.pages[size_t(i)].topic != r.run_topic;
             return page_read(w, *g.progress, i) || page_skipped(w, *g.progress, i);
         };
+        // Mai pagine già lette (per rileggerle c'è Ripassa teoria) né di un argomento già studiato: la stanza si ferma lì
         room.review_topic.clear();
-        if (!topic_run && !g.progress->review.empty()) {
-            // Prima il ripasso: l'argomento segnalato da più tempo, dalle pagine delle sue capacità deboli
-            auto oldest = std::min_element(g.progress->review.begin(), g.progress->review.end(),
-                                           [](const auto& a, const auto& b) { return a.second < b.second; });
-            auto pages = review_pages(w, *g.progress, oldest->first);
-            if (pages.empty()) {
-                g.progress->review.erase(oldest);
-            } else {
-                room.review_topic = oldest->first;
-                room.rate_weight = kRateNone; // un ripasso si legge di corsa: non misura la velocità
-                from = to = pages.front();
-                total = pages.back() + 1;
-                target *= 0.7; // il ripasso è più corto
-            }
-        }
-        // Le pagine già lette o di un argomento già studiato non si leggono: la stanza si ferma lì
-        while (to < total && est < target && (!room.review_topic.empty() || !page_done(to))) {
+        while (to < total && est < target && !page_done(to)) {
             est += adjusted_minutes(w, *g.progress, to, to + 1);
             to++;
         }
