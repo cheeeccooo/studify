@@ -154,13 +154,17 @@ void submit_exercise_room(double now) {
 
 // Stanza di teoria o di lettura esercizi finita: i premi dal core, il riepilogo e la fanfara
 void clear_current_room(double now) {
-    app->last_clear = clear_room(app->game, now);
-    app->overlay = Overlay::Clear;
-    app->overlay_t0 = now;
-    PlaySound(app->snd.fanfare);
-    if (app->last_clear.megatoken) PlaySound(app->snd.coin);
-    spawn_confetti(app->last_clear.beaten ? 180 : 70);
-    save_all();
+    ask_distraction(now, [](double at) {
+        app->last_clear = clear_room(app->game, at);
+        app->overlay = Overlay::Clear;
+        app->overlay_t0 = at;
+        if (!app->last_clear.not_studied) {
+            PlaySound(app->snd.fanfare);
+            if (app->last_clear.megatoken) PlaySound(app->snd.coin);
+            spawn_confetti(app->last_clear.beaten ? 180 : 70);
+        }
+        save_all();
+    });
 }
 
 // Stanza con il PDF nell'app: colonna a sinistra, documento a destra.

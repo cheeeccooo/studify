@@ -52,11 +52,12 @@ void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta) {
     static double rate_at = 0;
     static StudyRate rate;
     if (rate_dir != w.dir || now - rate_at > 15) rate_dir = w.dir, rate_at = now, rate = world_study_rate(app->log_path, w.dir, now);
-    PlatinumEta eta = platinum_eta(w, p, rate);
+    PlatinumEta eta = platinum_eta(w, p, rate, now);
 
     if (with_eta) {
         ui::text("QUANTO MANCA", x, y + 2, 18, col::purple, true);
         ui::text_right(p.demiurge_defeated ? "ottenuto" : ui::fmt_duration(eta.minutes), x + bw, y - 2, 24, col::purple, true);
+        if (!p.demiurge_defeated) ui::text_right(with_distraction(eta.diluted, now), x + bw - ui::measure(ui::fmt_duration(eta.minutes), 24, true).x - 12, y + 4, 15, col::dim);
         y += 30;
         if (!p.demiurge_defeated) {
             ui::text(ui::ellipsize("teoria " + ui::fmt_duration(eta.theory) + "  ·  esercizi " + ui::fmt_duration(eta.exercises) + "  ·  correzione " +
@@ -69,21 +70,27 @@ void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta) {
     }
 
     ui::text("VELOCITÀ", x, y, 18, col::gold, true);
-    ui::text("minuti reali per minuto stimato", x + 112, y + 3, 15, col::dim);
+    ui::text("minuti di studio effettivo per minuto stimato", x + 112, y + 3, 15, col::dim);
     y += 34;
     ui::text("Lettura", x, y + 2, 19, col::text, true);
-    ui::text("reale / stimato nelle stanze di teoria", x, y + 26, 14, col::dim);
+    ui::text("studio effettivo / stimato nelle stanze di teoria", x, y + 26, 14, col::dim);
     ui::text_right(ui::fmt_num(theory_speed(p), 2), x + bw - 44, y + 7, 24, col::text, true);
+    double dilation = distraction_dilation(p, now);
+    auto real_speed = [&](double value) { // con la distrazione media: il tempo vero
+        if (dilation > 1.001) ui::text_right("con distrazione " + ui::fmt_num(value * dilation, 2), x + bw - 44, y + 34, 14, col::dim);
+    };
+    real_speed(theory_speed(p));
     y += 58;
     auto speed = [&](const char* label, const char* hint, double value) {
         ui::text(label, x, y + 2, 19, col::text, true);
         ui::text(hint, x, y + 26, 14, col::dim);
         ui::text_right(ui::fmt_num(value, 2), x + bw - 44, y + 7, 24, col::text, true);
+        real_speed(value);
         y += 58;
     };
-    speed("Esercizi", "reale / stimato nelle stanze di esercizi", p.ex_speed);
-    speed("Autocorrezione", "tempo usato / tempo concesso", p.correction_speed);
-    speed("Lettura esercizi", "reale / stimato nelle stanze in sola lettura", p.read_speed);
+    speed("Esercizi", "studio effettivo / stimato nelle stanze di esercizi", p.ex_speed);
+    speed("Autocorrezione", "tempo effettivo / tempo concesso", p.correction_speed);
+    speed("Lettura esercizi", "studio effettivo / stimato nelle stanze in sola lettura", p.read_speed);
     y += 8;
 
     ui::text("RITMO E INFLAZIONE", x, y, 18, col::gold, true);
@@ -94,11 +101,13 @@ void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta) {
         ui::text_right(value, x + bw, y + 8, 20, col::text, true);
         y += 54;
     };
-    computed("Tempo studiato", "su questo world, in tutto", ui::fmt_time(world_studied_seconds(app->log_path, w.dir)));
+    computed("Tempo nel world", "stanze, sessioni e autocorrezione, in tutto", ui::fmt_time(world_studied_seconds(app->log_path, w.dir)));
+    computed("Tempo a distrarsi", "dai pallini dichiarati, stanza per stanza", ui::fmt_time(world_distracted_seconds(p)));
+    computed("Distrazione media", "sul tempo delle stanze, ultimi 5 giorni", distraction_dots(distraction_average(p, now)));
     computed("Studio al giorno", "su questo world, ultimi 5 giorni",
              (rate.per_day < 60 ? ui::fmt_num(rate.per_day, 0) + " min" : ui::fmt_duration(rate.per_day)) + " al giorno");
     int days = days_until_date(w.exam.date, now);
-    computed("Ritmo necessario", "quello che manca a questo world / giorni all'esame", days < 0 ? "nessuna data d'esame" : ui::fmt_duration(eta.minutes / days) + " al giorno");
+    computed("Ritmo necessario", "quello che manca a questo world / giorni all'esame", days < 0 ? "nessuna data d'esame" : ui::fmt_duration(eta.diluted / days) + " al giorno");
     const auto& rows = app->inflation.worlds;
     auto row = std::find_if(rows.begin(), rows.end(), [&](const Pressure& e) { return e.world == w.name; });
     if (row != rows.end()) {
@@ -168,6 +177,21 @@ bool weight_switch(float x, float y, const nlohmann::json& d) {
     return true;
 }
 
+// Quanto ci si è distratti, da qui: - e + di mezzo pallino; le velocità si rifanno. Le stanze di prima valgono 0
+constexpr float kDistractionControlW = 124;
+bool distraction_control(float x, float y, const nlohmann::json& d) {
+    int h = std::max(0, d.value("distraction", 0));
+    ui::text_center(ui::fmt_num(h / 2.0, 1) + "/5", x + kDistractionControlW / 2, y + 6, 15, col::text, true);
+    int next = h;
+    if (btn({x, y, 30, 28}, "-", h > 0, col::panel_hi, 16)) next = h - 1;
+    if (btn({x + kDistractionControlW - 30, y, 30, 28}, "+", h < kDistractionHalves, col::panel_hi, 16)) next = h + 1;
+    if (next == h) return false;
+    set_card_distraction(app->world, app->progress, d.value("id", std::string()), next);
+    rates_changed();
+    contributions_stale = true;
+    return true;
+}
+
 struct Contributions {
     std::string dir;
     double at = 0;
@@ -212,7 +236,7 @@ Contributions& contributions(double now, bool force) {
             std::string what;
             if (type == "room_cleared" || type == "study_session") {
                 seconds = d.value("actual_seconds", 0.0) + (d.contains("correction_study_seconds") ? d.value("correction_study_seconds", 0.0) : d.value("correction_seconds", 0.0));
-                what = type == "study_session" ? (d.value("master", false) ? "Test del Padrone" : "Sessione di studio") : d.value("kind", 0) == 0 ? "Stanza di teoria" : d.value("kind", 0) == 3 ? "Lettura esercizi" : "Stanza di esercizi";
+                what = d.value("not_studied", false) ? "Non studiata: tutta distrazione" : type == "study_session" ? (d.value("master", false) ? "Test del Padrone" : "Sessione di studio") : d.value("kind", 0) == 0 ? "Stanza di teoria" : d.value("kind", 0) == 3 ? "Lettura esercizi" : "Stanza di esercizi";
             } else if (type == "room_interrupted") {
                 what = "Stanza interrotta da una morte";
             } else {
@@ -272,16 +296,16 @@ void draw_contributions(Rectangle r, double now) {
         return day_open;
     };
     if (tab == 0) {
-        note("Velocità di lettura: le stanze di teoria e le sessioni, dalla più recente, con il tempo reale rispetto alla stima del Demiurgo. Su NO una stanza non conta.");
+        note("Velocità di lettura: le stanze di teoria e le sessioni, dalla più recente, con il tempo reale rispetto alla stima del Demiurgo. Il tempo che conta è al netto della distrazione, che qui si può correggere. Su NO una stanza non conta.");
         for (const auto& e : c.theory) {
             if (!in_day(e.t)) continue;
             const auto& d = e.data;
-            double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0), q = raw > 0 ? real / raw : 0;
+            double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0), q = raw > 0 ? real * (1 - distraction_share(d.value("distraction", 0))) / raw : 0;
             ui::text(room_label(d), x, y, 17, col::text, true);
             if (raw > 0) ui::text_right("x " + ui::fmt_num(q, 2), x + bw, y, 17, ratio_color(q), true);
             y += 26;
-            ui::text(when(e.t) + "  ·  reale " + ui::fmt_time(real * 60) + "  ·  stima " + ui::fmt_duration(raw), x, y + 6, 15, col::dim);
-            if (weight_switch(x + bw - kRateSwitchW, y, d)) break;
+            ui::text(ui::ellipsize(when(e.t) + "  ·  reale " + ui::fmt_time(real * 60) + "  ·  stima " + ui::fmt_duration(raw), bw - kRateSwitchW - kDistractionControlW - 28, 15), x, y + 6, 15, col::dim);
+            if (distraction_control(x + bw - kRateSwitchW - kDistractionControlW - 12, y, d) || weight_switch(x + bw - kRateSwitchW, y, d)) break;
             y += 44;
         }
         for (const auto& s : app->progress.base.theory_samples) {
@@ -297,15 +321,15 @@ void draw_contributions(Rectangle r, double now) {
         for (const auto& e : c.exercises) {
             if (!in_day(e.t)) continue;
             const auto& d = e.data;
-            double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0), q = raw > 0 ? real / raw : 0;
+            double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0), q = raw > 0 ? real * (1 - distraction_share(d.value("distraction", 0))) / raw : 0;
             double used = d.value("correction_seconds", 0.0) / 60, allowed = d.value("correction_allowed", 0.0) / 60;
             ui::text(room_label(d), x, y, 17, col::text, true);
             if (raw > 0) ui::text_right("x " + ui::fmt_num(q, 2), x + bw, y, 17, ratio_color(q), true);
             y += 26;
             std::string line = when(e.t) + "  ·  reale " + ui::fmt_time(real * 60) + "  ·  stima " + ui::fmt_duration(raw);
             if (allowed > 0) line += "  ·  correzione " + ui::fmt_time(used * 60) + " su " + ui::fmt_duration(allowed);
-            ui::text(ui::ellipsize(line, bw - kRateSwitchW - 16, 15), x, y + 6, 15, col::dim);
-            if (weight_switch(x + bw - kRateSwitchW, y, d)) break;
+            ui::text(ui::ellipsize(line, bw - kRateSwitchW - kDistractionControlW - 28, 15), x, y + 6, 15, col::dim);
+            if (distraction_control(x + bw - kRateSwitchW - kDistractionControlW - 12, y, d) || weight_switch(x + bw - kRateSwitchW, y, d)) break;
             y += 44;
         }
         if (app->progress.base.ex_rooms > 0) {
@@ -318,12 +342,12 @@ void draw_contributions(Rectangle r, double now) {
         for (const auto& e : c.reading) {
             if (!in_day(e.t)) continue;
             const auto& d = e.data;
-            double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0), q = raw > 0 ? real / raw : 0;
+            double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0), q = raw > 0 ? real * (1 - distraction_share(d.value("distraction", 0))) / raw : 0;
             ui::text(room_label(d), x, y, 17, col::text, true);
             if (raw > 0) ui::text_right("x " + ui::fmt_num(q, 2), x + bw, y, 17, ratio_color(q), true);
             y += 26;
-            ui::text(when(e.t) + "  ·  reale " + ui::fmt_time(real * 60) + "  ·  stima " + ui::fmt_duration(raw), x, y + 6, 15, col::dim);
-            if (weight_switch(x + bw - kRateSwitchW, y, d)) break;
+            ui::text(ui::ellipsize(when(e.t) + "  ·  reale " + ui::fmt_time(real * 60) + "  ·  stima " + ui::fmt_duration(raw), bw - kRateSwitchW - kDistractionControlW - 28, 15), x, y + 6, 15, col::dim);
+            if (distraction_control(x + bw - kRateSwitchW - kDistractionControlW - 12, y, d) || weight_switch(x + bw - kRateSwitchW, y, d)) break;
             y += 44;
         }
         if (c.reading.empty()) ui::text("Nessuna stanza in sola lettura: la velocità è quella iniziale.", x, y, 17, col::dim);

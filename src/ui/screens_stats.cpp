@@ -28,6 +28,8 @@ const GlossaryEntry kGlossary[] = {
      "Fanno salire la barra Esercizi del loro argomento e il platino."},
     {"Capacità allenate", "Nei world senza set essenziale: le capacità con almeno un esercizio giusto; senza esercizi, basta aver letto tutta la teoria.",
      "Prendono il posto del set essenziale nel platino."},
+    {"Distrazione", "I pallini scelti alla fine di ogni stanza: ogni mezzo pallino è il 9% del tempo. La media è pesata sui minuti degli ultimi 5 giorni.",
+     "Le velocità sono al netto della distrazione. Ogni previsione mostra il tempo effettivo e quello mantenendo la media. A 0 pallini +20% di score, a mezzo +10%; nessuna penalità."},
     {"Lettura esercizi", "Con lo switch sulla mappa le stanze di esercizi si leggono con la soluzione, e i boss sono di teoria. La stima è un quarto dei minuti dell'esercizio per la velocità di lettura esercizi: reale / stimato, come le altre.",
      "Non cambia lo stato degli esercizi, né barre o platino; il tempo conta come studio. Non tocca le altre velocità."},
     {"Stelline", "Una per barra al 100% (teoria o esercizi), due con Tutto al 100%; la terza, passate 24 ore dalla seconda, completando un ripasso di teoria (RIPASSATA su ogni pagina) e superando un ripasso di esercizi.",
@@ -108,13 +110,15 @@ float draw_goal(const char* name, double progress, bool done, Color c, std::init
 // Quanto manca: la barra con le parti, poi quando ci si arriva, cosa serve per l'esame e quanti piani
 float draw_eta_details(const World& w, double now, float x, float y, float cw) {
     StudyRate rate = world_study_rate(app->log_path, w.dir, now);
-    PlatinumEta eta = platinum_eta(w, app->progress, rate);
+    PlatinumEta eta = platinum_eta(w, app->progress, rate, now);
     ui::text("QUANTO MANCA", x, y + 2, 20, col::purple, true);
     if (eta.minutes <= 0) {
         ui::text_right("niente", x + cw, y, 22, col::green, true);
         return y + 44;
     }
-    ui::text_right("~" + ui::fmt_duration(eta.minutes), x + cw, y, 22, col::purple, true);
+    std::string big = "~" + ui::fmt_duration(eta.minutes), diluted = with_distraction(eta.diluted, now);
+    ui::text_right(big, x + cw, y, 22, col::purple, true);
+    if (!diluted.empty()) ui::text_right(diluted, x + cw - ui::measure(big, 22, true).x - 12, y + 5, 15, col::dim);
     y += 32;
     struct Part { const char* name; double minutes; Color color; };
     const Part parts[] = {{"teoria", eta.theory, col::purple}, {"esercizi", eta.exercises, col::blue}, {"autocorrezione", eta.correction, Color{90, 160, 230, 255}}, {"prova", eta.boss, col::gold}};
@@ -157,13 +161,49 @@ float draw_eta_details(const World& w, double now, float x, float y, float cw) {
     if (left > 0) {
         double per_day = eta.minutes / left, floors_day = eta.floor_minutes > 0 ? per_day / eta.floor_minutes : 0;
         row("Per arrivarci prima dell'esame", "~" + ui::fmt_duration(per_day) + " al giorno, " + fmt_floors(floors_day) + (floors_day < 1.05 ? " piano" : " piani"), col::text);
+        if (eta.diluted > eta.minutes + 0.5) row("Mantenendo la distrazione media", "~" + ui::fmt_duration(eta.diluted / left) + " al giorno", col::dim);
     }
     row("Piani che mancano", eta.floors >= 0.5 ? "~" + fmt_floors(eta.floors) + " da " + ui::fmt_duration(eta.floor_minutes) : "meno di uno", col::text);
     if (!eta.calibrated) y += ui::text_wrapped("Stima ancora grezza: la tua velocità si misura nelle prime stanze.", x, y, cw, 15, col::orange) + 4;
     return y + 16;
 }
 
+// Il tempo nel world: quanto se n'è passato, quanto è studio e quanto è andato in distrazioni, stanza per stanza
+float draw_time_split(const World& w, double now, float x, float y, float cw) {
+    double total = world_studied_seconds(app->log_path, w.dir), lost = std::min(total, world_distracted_seconds(app->progress));
+    ui::text("TEMPO NEL WORLD", x, y + 2, 20, col::purple, true);
+    ui::text_right(ui::fmt_duration(total / 60), x + cw, y, 22, col::purple, true);
+    y += 32;
+    float studied_w = total > 0 ? cw * float((total - lost) / total) : 0;
+    DrawRectangleRounded({x, y, cw, 13}, 0.5f, 6, col::panel_hi);
+    if (studied_w > 0.5f) DrawRectangleRec({x, y, studied_w, 13}, col::green);
+    if (cw - studied_w > 0.5f && total > 0) DrawRectangleRec({x + studied_w, y, cw - studied_w, 13}, col::orange);
+    y += 22;
+    float lx = x;
+    auto part = [&](const std::string& t, Color c) {
+        DrawRectangleRounded({lx, y + 3, 11, 11}, 0.3f, 4, c);
+        ui::text(t, lx + 17, y, 15, col::dim);
+        lx += 17 + ui::measure(t, 15).x + 22;
+    };
+    part("studio effettivo " + ui::fmt_duration((total - lost) / 60), col::green);
+    part("a distrarsi " + ui::fmt_duration(lost / 60), col::orange);
+    y += 28;
+    // L'andamento: la media di adesso rispetto a quella di 5 giorni fa
+    double average = distraction_average(app->progress, now), before = distraction_average(app->progress, now - kPaceDays * 86400.0);
+    std::string trend = average > before + 0.01 ? "  ·  in aumento" : average < before - 0.01 ? "  ·  in calo" : "";
+    ui::text("Distrazione media", x + 4, y, 16, col::dim);
+    ui::text_right(distraction_dots(average) + trend, x + cw, y, 16, col::text, true);
+    return y + 42;
+}
+
 } // namespace
+
+std::string with_distraction(double minutes, double now) {
+    double dilation = distraction_dilation(app->progress, now);
+    return dilation > 1.001 ? "~" + ui::fmt_duration(minutes * dilation) + " con distrazione" : "";
+}
+
+std::string distraction_dots(double share) { return ui::fmt_num(share / kDistractionPerHalf / 2, 1) + "/5"; }
 
 std::string next_page_text(const World& w, const WorldProgress& p) {
     int next = next_theory_page(w, p);
@@ -203,6 +243,7 @@ void draw_stats(double now) {
                   {{"Lezioni", pl.pages_done, pl.pages_total}, {"Esercizi", pl.exercises_done, pl.exercises_total}, {"Prove d'esame", pl.exams_done, pl.exams_total}},
                   x, y, cw);
     y = draw_eta_details(w, now, x, y, cw);
+    y = draw_time_split(w, now, x, y, cw);
     if (std::string next = next_page_text(w, app->progress); !next.empty()) {
         ui::text(ui::ellipsize(next, cw, 16), x, y, 16, col::dim);
         y += 26;

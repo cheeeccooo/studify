@@ -76,6 +76,7 @@ std::string minutes(double seconds) { return std::to_string(std::max(1, int(std:
 
 void load_rooms(std::vector<HistoryItem>& out, const char* kind) {
     for (auto& e : load_history(app->world.dir, kind)) {
+        if (e.data.value("kind", std::string()) == kCardNotStudied) continue; // non salvata: conta solo il suo tempo
         HistoryItem it;
         it.t = e.t;
         it.data = e.data;

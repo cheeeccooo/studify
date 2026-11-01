@@ -131,7 +131,7 @@ static void draw_progress_summary(Rectangle r, const World& w, const Platinum& p
     static std::map<std::string, Cached> cache;
     Cached& c = cache[dir];
     if (c.at == 0 || now - c.at > 15) c = {now, world_study_rate(app->log_path, dir, now), world_studied_seconds(app->log_path, dir)};
-    PlatinumEta eta = platinum_eta(w, app->progress, c.rate);
+    PlatinumEta eta = platinum_eta(w, app->progress, c.rate, now);
     float tx = x + cw + 40;
     ui::text("QUANTO MANCA", tx, y + 4, 18, col::purple, true);
     // Quando ci si arriva al ritmo di adesso, in rosso se dopo l'esame
@@ -144,7 +144,9 @@ static void draw_progress_summary(Rectangle r, const World& w, const Platinum& p
                  left > 0 ? (days <= left ? col::green : col::red) : col::dim, true);
     }
     if (eta.minutes > 0) {
-        ui::text_right("~" + ui::fmt_duration(eta.minutes), tx + cw, y - 2, 30, col::purple, true);
+        std::string big = "~" + ui::fmt_duration(eta.minutes), diluted = with_distraction(eta.diluted, now);
+        ui::text_right(big, tx + cw, y - 2, 30, col::purple, true);
+        if (!diluted.empty()) ui::text_right(diluted, tx + cw - ui::measure(big, 30, true).x - 14, y + 8, 15, col::dim);
         // Una barra sola, un colore per parte; l'autocorrezione sta negli esercizi
         struct Part { const char* name; double minutes; Color color; };
         const Part parts[] = {{"teoria", eta.theory, col::purple}, {"esercizi", eta.exercises + eta.correction, col::blue}, {"prova", eta.boss, col::gold}};
@@ -166,6 +168,7 @@ static void draw_progress_summary(Rectangle r, const World& w, const Platinum& p
     }
     // Sotto il platino: quanto si è studiato e, a destra, la prossima pagina da leggere
     std::string studied = "Studiato " + ui::fmt_duration(c.studied / 60);
+    if (double average = distraction_average(app->progress, now); average > 0) studied += "  ·  distrazione media " + distraction_dots(average);
     ui::text(studied, x, y + 60, 16, col::text, true);
     if (std::string next = next_page_text(w, app->progress); !next.empty())
         ui::text_right(ui::ellipsize(next, cw - ui::measure(studied, 16, true).x - 24, 16), x + cw, y + 60, 16, col::dim);

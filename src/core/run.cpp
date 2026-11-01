@@ -11,6 +11,7 @@
 #include <set>
 #include <tuple>
 
+#include "core/inflation.hpp"
 #include "core/rng.hpp"
 
 namespace st {
@@ -202,18 +203,22 @@ void finish_room(Game& g, double now, RoomResult& res) {
     res.kind = room.kind;
     res.boss = room.boss;
     res.hidden_seconds = room.hidden_seconds;
+    res.not_studied = room.not_studied;
+    // Non essersi distratti vale un bonus sullo score della stanza, che si somma agli altri (bocciati niente premi)
+    if (!(res.exam && res.grade < kPassGrade - 1e-9)) res.focus_bonus = res.score_gain * focus_bonus(room.distraction);
     // Hardcore e Patto di sangue: più score
     if (room.hardcore) res.bonus += res.score_gain * kHardcoreScoreBonus, res.score_gain *= 1 + kHardcoreScoreBonus;
     if (r.has("patto_sangue")) res.bonus += res.score_gain * kBloodPactBonus, res.score_gain *= 1 + kBloodPactBonus;
+    res.score_gain += res.focus_bonus;
     // Token dal tempo di studio vero (non più di due volte la stima), più uno per il boss
-    double studied = res.actual_seconds / 60.0;
+    double studied = res.not_studied ? 0 : res.actual_seconds / 60.0;
     if (room.est_minutes > 0) studied = std::min(studied, room.est_minutes * 2);
     r.token_bank += studied;
     res.tokens = int(r.token_bank / kMinutesPerToken);
     r.token_bank -= res.tokens * kMinutesPerToken;
     if (room.boss) res.tokens += r.has("zoccolo") ? 3 : 1;
     if (room.hardcore) res.tokens++;
-    bool elite = room.size == RoomSize::Big && !room.boss; // la stanza grande è un'élite: un token e una cassa in più
+    bool elite = !res.not_studied && room.size == RoomSize::Big && !room.boss; // la stanza grande è un'élite: un token e una cassa in più
     if (elite) res.tokens++;
     if (r.final_boss) res.tokens = res.final_won ? 5 : 0; // la sfida al Demiurgo: 5 token e il megatoken se si vince
     // L'Enigmista: bocciati niente premi (restano i minuti di studio); promossi, premi a salire col voto (18: metà,
@@ -227,6 +232,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
         if (pass) res.tokens += int(std::lround(boss_tokens * (1 + 2 * (res.grade - kPassGrade) / (30 - kPassGrade)))) + (room.hardcore ? 1 : 0);
         if (!pass) r.token_bank += res.tokens * kMinutesPerToken, res.tokens = 0; // i minuti restano per i prossimi token
     }
+    if (res.not_studied) reward = 0, res.tokens = 0;
     Rng drop(r.seed, kSaltDrop + uint64_t(r.rooms_cleared));
     res.megatoken = drop.chance((room.boss ? kMegatokenChanceBoss : room.size == RoomSize::Big ? kMegatokenChanceBig : kMegatokenChance) * reward);
 
@@ -259,14 +265,16 @@ void finish_room(Game& g, double now, RoomResult& res) {
     r.tokens_earned += res.tokens;
     if (res.megatoken) r.megatokens_earned++;
     r.rooms_cleared++;
-    if (r.has("salvadanaio") && r.rooms_cleared % 4 == 0) r.tokens_earned++, res.tokens++;
-    if (r.has("aureola") && r.hearts < r.max_hearts) r.hearts++;
-    if (!r.active.empty()) r.charge = std::min(active_max_charge(r), r.charge + 1);
+    if (!res.not_studied) {
+        if (r.has("salvadanaio") && r.rooms_cleared % 4 == 0) r.tokens_earned++, res.tokens++;
+        if (r.has("aureola") && r.hearts < r.max_hearts) r.hearts++;
+        if (!r.active.empty()) r.charge = std::min(active_max_charge(r), r.charge + 1);
+        g.profile->total_study_seconds += res.actual_seconds + res.correction_study;
+        r.study_seconds += res.actual_seconds + res.correction_study;
+        g.profile->rooms_cleared++;
+    }
     r.emergency_streak = 0;
     r.in_room = false;
-    g.profile->total_study_seconds += res.actual_seconds + res.correction_study;
-    r.study_seconds += res.actual_seconds + res.correction_study;
-    g.profile->rooms_cleared++;
 
     res.card.score = res.score_gain;
     res.card.tokens = res.tokens;
@@ -278,7 +286,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
                            {"hidden_seconds", room.hidden_seconds},
                            {"est_minutes", room.est_minutes}, {"beaten", res.beaten}, {"halves_lost", room.halves_lost},
                            {"score", res.score_gain}, {"tokens", res.tokens}, {"megatoken", res.megatoken},
-                           {"coins", res.coins}, {"loot", res.loot.size()}});
+                           {"coins", res.coins}, {"loot", res.loot.size()}, {"not_studied", res.not_studied}});
 
     int floor_before = r.floor;
     if (!r.run_topic.empty() && !material_over(g)) plan_topic_map(g); // la mappa segue il materiale che resta
@@ -938,13 +946,27 @@ void finish_theory_session(Game& g, double now) {
     const World& w = *g.world;
     r.room.est_minutes = 0;
     for (int i : r.room.pages_read) r.room.est_minutes += adjusted_minutes(w, *g.progress, i, i + 1);
+    double end = r.room.closed_at > 0 ? r.room.closed_at : now;
+    if (r.room.not_studied) {
+        RoomCard c;
+        c.kind = kCardNotStudied;
+        c.t = now;
+        c.id = "sessione_" + std::to_string(int64_t(now));
+        c.seconds = r.room.clock.elapsed(end);
+        apply_room_card(w, *g.progress, c);
+        r.session_card = c;
+        r.phase = Phase::SessionEnd;
+        return;
+    }
     RoomCard c = theory_card_of(w, r.room.pages_read, true);
     c.t = now;
     c.review = r.session_review;
     c.topic = r.session_topic;
     c.id = "sessione_" + std::to_string(int64_t(now));
-    c.seconds = r.room.clock.elapsed(now);
+    c.seconds = r.room.clock.elapsed(end);
     c.weight = r.room.rate_weight;
+    c.distraction = r.room.distraction;
+    c.est_net = r.room.est_minutes;
     c.speed_before = theory_speed(*g.progress);
     apply_room_card(w, *g.progress, c);
     clear_manual(*g.progress, c);
@@ -953,29 +975,32 @@ void finish_theory_session(Game& g, double now) {
     r.phase = Phase::SessionEnd;
 }
 
-double session_score(const Run& r, int distraction) {
+double session_score(const Run& r) {
+    const RoomCard& c = r.session_card;
+    if (c.kind == kCardNotStudied) return 0;
+    double focus = focus_bonus(c.distraction);
     if (r.master) {
-        double m = r.session_card.seconds / 60.0, g = r.session_card.grade;
-        return g < kPassGrade ? m : m * (1 + 0.25 + 0.75 * (g - kPassGrade) / (30 - kPassGrade));
+        double m = c.seconds / 60.0, g = c.grade;
+        return g < kPassGrade ? m * (1 + focus) : m * (1 + focus + 0.25 + 0.75 * (g - kPassGrade) / (30 - kPassGrade));
     }
-    double minutes = std::min(r.session_card.seconds / 60.0, r.room.est_minutes * kSessionTimeCap);
-    return minutes * (1 - 0.1 * std::clamp(distraction, 0, kDistractionHalves));
+    return std::min(c.seconds / 60.0, r.room.est_minutes * kSessionTimeCap) * (1 + focus);
 }
 
-void close_session(Game& g, double /*now*/, int distraction) {
+void close_session(Game& g, double /*now*/) {
     Run& r = g.run;
     if (!r.session || r.phase != Phase::SessionEnd) return;
     RoomCard& c = r.session_card;
-    c.distraction = std::clamp(distraction, 0, kDistractionHalves);
-    c.score = session_score(r, c.distraction);
+    c.score = session_score(r);
     g.profile->score += c.score;
-    g.profile->total_study_seconds += c.seconds + c.correction_study;
-    g.profile->rooms_cleared++;
+    if (c.kind != kCardNotStudied) {
+        g.profile->total_study_seconds += c.seconds + c.correction_study;
+        g.profile->rooms_cleared++;
+    }
     g.card(c);
     g.log("study_session", {{"world", r.world_dir}, {"room", c.id}, {"kind", int(r.room.kind)}, {"topic", r.session_topic}, {"review", r.session_review},
                             {"master", r.master}, {"grade", c.grade}, {"from_page", c.from_page}, {"to_page", c.to_page}, {"exercises", r.room.exercises}, {"correct", int(std::count_if(c.exercises.begin(), c.exercises.end(), [](const auto& x) { return x.second; }))},
                             {"actual_seconds", c.seconds}, {"correction_seconds", c.correction_seconds}, {"correction_study_seconds", c.correction_study},
-                            {"est_minutes", r.room.est_minutes}, {"score", c.score}, {"distraction", c.distraction}});
+                            {"est_minutes", r.room.est_minutes}, {"score", c.score}, {"distraction", c.distraction}, {"not_studied", c.kind == kCardNotStudied}});
     r.phase = Phase::Completed;
 }
 
@@ -1310,7 +1335,11 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
     room.calibration = calibration;
     // A vite non c'è tempo: si paga sbagliando. Hardcore: il 30% di tempo in meno; l'Occhio del diavolo ne dà di più
     room.hidden_seconds = room.kind == RoomKind::Lives ? 0 : est * 60.0 * (calibration ? kCalibrationFactor : random_factor);
-    if (room.hardcore) room.hidden_seconds *= kHardcoreTime;
+    // Il tempo da battere segue la stima con la distrazione media: distrarsi non costa cuori in più. L'hardcore chiede di
+    // concentrarsi: il più stretto tra la stima effettiva e quella con la distrazione, con il suo 30% in meno. Le prove
+    // d'esame sono un tempo concesso
+    double dilation = room.exam ? 1 : distraction_dilation(*g.progress, now);
+    room.hidden_seconds *= room.hardcore ? std::min(room.exam ? kHardcoreTime : 1.0, kHardcoreTime * dilation) : dilation;
     if (r.has("occhio_diavolo")) room.hidden_seconds *= kDevilEyeTime;
     // A secondi interi: il conto alla rovescia del prossimo mezzo cuore scatta insieme al cronometro della stanza
     room.hidden_seconds = std::round(room.hidden_seconds);
@@ -1468,19 +1497,53 @@ double correction_factor(const Run& r, double now) {
     return std::max(0.75, 1 - 0.25 * over / (2 * budget));
 }
 
+// «Non ho studiato davvero»: pagine ed esercizi restano com'erano, nessun premio e nessuna velocità. Resta il tempo, tutto
+// distratto. Gli esercizi tornano disponibili anche nella run su argomento
+static RoomResult not_studied_room(Game& g, double now, RoomResult res) {
+    Run& r = g.run;
+    Room& room = r.room;
+    res.room = room_id(r);
+    res.not_studied = true;
+    res.needs_correction = false;
+    res.card = RoomCard{};
+    res.card.kind = kCardNotStudied;
+    res.card.id = res.room;
+    res.card.run = r.seed;
+    res.card.t = now;
+    res.card.seconds = res.actual_seconds;
+    res.card.correction_study = res.correction_study;
+    apply_room_card(*g.world, *g.progress, res.card);
+    auto& used = r.topic_used;
+    for (const auto& id : room.exercises) used.erase(std::remove(used.begin(), used.end(), id), used.end());
+    if (r.session) {
+        res.card.id = "sessione_" + std::to_string(int64_t(now));
+        res.card.run = 0;
+        r.session_card = res.card;
+        r.in_room = false;
+        r.phase = Phase::SessionEnd;
+        return res;
+    }
+    res.score_gain = 0;
+    finish_room(g, now, res);
+    return res;
+}
+
 RoomResult clear_room(Game& g, double now) {
     RoomResult res;
     Run& r = g.run;
     if (r.phase != Phase::Room) return res;
-    update(g, now); // cuori persi fino a questo istante
-
     Room& room = r.room;
-    room.clock.stop(now);
-    res.actual_seconds = room.clock.elapsed(now);
+    double end = room.closed_at > 0 ? room.closed_at : now; // mentre si risponde sulla distrazione il tempo è fermo
+    update(g, end); // cuori persi fino a questo istante
+
+    room.clock.stop(end);
+    res.actual_seconds = room.clock.elapsed(end);
     res.hidden_seconds = room.hidden_seconds;
     res.beaten = room.kind == RoomKind::Lives || res.actual_seconds <= room.hidden_seconds;
     res.kind = room.kind;
     res.boss = room.boss;
+
+    if (room.not_studied) return not_studied_room(g, now, res);
 
     if (room.kind == RoomKind::Reading) { // niente autocorrezione: gli esercizi restano come sono
         res.score_gain = res.actual_seconds / 60.0;
@@ -1493,6 +1556,8 @@ RoomResult clear_room(Game& g, double now) {
         res.card.t = now;
         res.card.seconds = res.actual_seconds;
         res.card.weight = room.rate_weight;
+        res.card.distraction = room.distraction;
+        res.card.est_net = room.est_minutes;
         res.card.boss = room.boss;
         res.card.read = room.exercises;
         for (const auto& id : room.exercises)
@@ -1523,6 +1588,8 @@ RoomResult clear_room(Game& g, double now) {
     res.card.t = now;
     res.card.seconds = res.actual_seconds;
     res.card.weight = room.rate_weight;
+    res.card.distraction = room.distraction;
+    res.card.est_net = room.est_minutes;
     res.card.boss = room.boss;
     res.card.speed_before = theory_speed(*g.progress);
     apply_room_card(*g.world, *g.progress, res.card);
@@ -1558,6 +1625,12 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
         part.push_back(credit && i < credit->size() ? std::clamp((*credit)[i], 0.0, 1.0) : i < correct.size() && correct[i] ? 1.0 : 0.0);
     if (r.final_boss) // autocorrezione (senza Claude): il voto in trentesimi, sui punti di ogni quesito e le sue parti
         return submit_final_grade(g, now, exam_grade(room, part), events);
+    double end = room.closed_at > 0 ? room.closed_at : now; // mentre si risponde sulla distrazione il tempo è fermo
+    if (room.correction_seconds > 0) {
+        res.correction_seconds = std::clamp(end - room.correction_start, 0.0, 3 * room.correction_seconds);
+        res.correction_study = correction_study_elapsed(r, end);
+    }
+    if (room.not_studied) return not_studied_room(g, now, res);
     res.card.id = res.room = room_id(r);
     res.card.run = r.seed;
     res.card.t = now;
@@ -1565,6 +1638,8 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     res.card.boss = room.boss;
     res.card.weight = res.rate_weight = room.rate_weight;
     res.card.seconds = res.actual_seconds;
+    res.card.distraction = room.distraction;
+    res.card.est_net = room.est_minutes;
     for (size_t i = 0; i < room.exercises.size(); ++i) {
         bool ok = i < correct.size() && correct[i];
         res.correct += ok;
@@ -1573,8 +1648,6 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     }
     // Velocità di correzione: un'assenza lunga non conta
     if (room.correction_seconds > 0) {
-        res.correction_seconds = std::clamp(now - room.correction_start, 0.0, 3 * room.correction_seconds);
-        res.correction_study = correction_study_elapsed(r, now);
         res.card.correction_seconds = res.correction_seconds;
         res.card.correction_study = res.correction_study;
         res.card.correction_allowed = room.correction_seconds;
@@ -1636,7 +1709,7 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     res.score_gain += res.bonus;
 
     // Oltre il tempo ragionevole per correggere, lo score della stanza cala
-    res.correction_factor = correction_factor(r, now);
+    res.correction_factor = correction_factor(r, end);
     res.score_gain *= res.correction_factor;
     res.bonus *= res.correction_factor;
     g.log("correction_submitted", {{"correct", res.correct}, {"questions", res.questions}, {"bonus", res.bonus},

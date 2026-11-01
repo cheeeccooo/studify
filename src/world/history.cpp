@@ -111,6 +111,7 @@ std::vector<RunRecord> load_run_records(const std::string& log_path, const std::
             r.ended = t;
             if (type == "run_topic") {
                 r.topic_run = true;
+            } else if (d.value("not_studied", false)) { // «Non ho studiato davvero»: non è una stanza fatta
             } else if (type == "room_cleared" || type == "room_interrupted" || type == "study_session") {
                 RunRoom room;
                 room.t = t;

@@ -39,7 +39,7 @@ struct Segment {
 };
 std::vector<Segment> room_segments(const Room& room); // le pagine della stanza, per tratti di file
 enum { kTopicBarAll = 0, kTopicBarTheory = 1, kTopicBarExercises = 2 }; // quale barra mostrano gli argomenti
-enum class Overlay { None, Clear, Death }; // il riepilogo di fine stanza e la morte, sopra tutto
+enum class Overlay { None, Distraction, Clear, Death }; // la domanda sulla distrazione, il riepilogo di fine stanza e la morte, sopra tutto
 
 // ---------------------------------------------------------------- pezzi di stato con un nome
 
@@ -292,6 +292,13 @@ struct App {
 
     // Sopra tutto: riepilogo di fine stanza, morte, avvisi, coriandoli
     Overlay overlay = Overlay::None;
+    // Alla fine di ogni stanza, prima dei premi: quanto ci si è distratti. close chiude davvero la stanza, con la risposta
+    struct {
+        std::function<void(double)> close;
+        bool can_skip = false;       // «Non ho studiato davvero»: non per le prove con un voto
+        int chosen = -1, predicted = 0;
+        double seconds = 0, est_seconds = 0;
+    } distraction_ask;
     double overlay_t0 = 0;
     RoomResult last_clear;
     double death_lost = 0;
@@ -438,6 +445,12 @@ void debug_test(const std::string& what, double now); // avvia un test (per gli 
 void draw_run(double now);
 void draw_secondary_actions(double now, float y, bool allow_megatoken, float x = -1, float w = 0); // emergenza, megatoken, pasto
 void draw_overlay(double now);
+// Ferma il tempo e chiede la distrazione; poi close(now) chiude la stanza. La sfida al Demiurgo non lo chiede
+void ask_distraction(double now, std::function<void(double)> close);
+void answer_distraction(double now, int halves, bool not_studied);
+// "~1h 30m con distrazione", vuoto se non cambia niente (distrazione media a zero)
+std::string with_distraction(double minutes, double now);
+std::string distraction_dots(double share);
 void update_particles(float dt);
 void draw_hurt_flash(double now);
 void draw_toast(double now);

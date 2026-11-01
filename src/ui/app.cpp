@@ -1147,7 +1147,7 @@ int main() {
         if (pdf_check.valid() && pdf_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             app->pdf_problem = pdf_check.get();
         watch_absence(now);
-        if (run_active()) handle_events(update(app->game, now));
+        if (run_active() && app->overlay != Overlay::Distraction) handle_events(update(app->game, now)); // alla domanda il tempo è fermo
         reload_forged_exercises();
         // Il ritmo cambia con il passare del tempo: dove si vedono i prezzi, il tasso si ricalcola ogni tanto
         static double inflation_at = 0;

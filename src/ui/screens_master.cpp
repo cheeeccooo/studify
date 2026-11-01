@@ -190,11 +190,11 @@ void draw_master_end(double now) {
     y += 60;
     ui::text_center(!c.won ? "Serviva 18: il Padrone ti aspetta con un test nuovo." : c.challenge ? "Bravo: le tre stelline diventano un diamante." : "Bravo: ora sei padrone di questo argomento.", cx, y, 22, col::text);
     y += 40;
-    ui::text_center("Score: +" + ui::fmt_num(session_score(r, 0), 1), cx, y, 24, col::gold, true);
+    ui::text_center("Score: +" + ui::fmt_num(session_score(r), 1), cx, y, 24, col::gold, true);
     if (btn({cx - 170, a.y + a.height - 86, 340, 64}, "CONTINUA", true, col::green, 26) || enter_pressed()) {
         std::string topic = r.session_topic, dir = app->world.dir;
         bool won = c.won, challenge = c.challenge;
-        close_session(app->game, now, 0);
+        close_session(app->game, now);
         // Il test è usato: la prossima volta uno nuovo; la sfida non tocca il punto di Completa ora. In modalità debug solo
         // se si salva
         auto used = [dir, topic, won, challenge] {

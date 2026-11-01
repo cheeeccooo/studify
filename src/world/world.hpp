@@ -2,6 +2,7 @@
 // Il world (DESIGN.md §3): il materiale di un corso come lo ha indicizzato il Demiurgo (pagine, argomenti, capacità,
 // esercizi, libreria) e il progresso dello studente su di esso. world.cpp carica il world e misura le velocità
 // personali; knowledge.cpp è il modello delle conoscenze (argomenti studiati, padronanza, ripassi).
+#include <algorithm>
 #include <array>
 #include <map>
 #include <set>
@@ -168,7 +169,13 @@ struct ProgressBase {
 
 // Progresso del giocatore su un world. Quasi tutto viene dalle schede delle stanze (replay_progress): pagine lette,
 // esiti, padronanza, velocità. Si salva per non rifare il conto a ogni apertura.
+// Il tempo di una stanza e quanto ne è andato in distrazioni: fa la distrazione media
+struct FocusSample {
+    double t = 0, seconds = 0, distracted = 0;
+};
+
 struct WorldProgress {
+    std::vector<FocusSample> focus; // dalle schede, dalla più vecchia
     std::set<std::string> pages_read; // "file#pagina": resta valido se il Demiurgo aggiunge teoria
     int rooms_cleared = 0;
     // Teoria: le ultime stanze (le più recenti in fondo). Da qui viene la velocità di lettura (theory_speed).
@@ -222,6 +229,7 @@ inline constexpr const char* kCardExercises = "esercizi";
 inline constexpr const char* kCardLives = "vite";
 inline constexpr const char* kCardReading = "lettura_esercizi"; // esercizi letti con la soluzione: il loro stato non cambia
 inline constexpr const char* kCardFinal = "finale";
+inline constexpr const char* kCardNotStudied = "non_studiata"; // «Non ho studiato davvero»: della stanza resta solo il tempo, tutto distratto
 struct RoomCard {
     std::string id;      // "seed_stanza"
     uint64_t run = 0;    // il seed; 0 per le sessioni, che non sono di una run
@@ -235,6 +243,7 @@ struct RoomCard {
     std::vector<std::string> pages; // lette (vuote in un ripasso)
     int from_page = 0, to_page = 0;
     double est_raw = 0;  // minuti stimati dal Demiurgo, senza velocità personali (teoria ed esercizi)
+    double est_net = 0;  // la stima effettiva quando si è entrati: serve al tempo minimo di studio
     std::map<std::string, double> topics; // argomento -> quota della stanza
     // Esercizi: id ed esito
     std::vector<std::pair<std::string, bool>> exercises;
@@ -256,8 +265,25 @@ struct RoomCard {
     bool megatoken = false;
     // Per lo storico della teoria e delle sessioni: non servono al ricalcolo
     double speed_before = 0, speed_after = 0; // la velocità di lettura prima e dopo la stanza
-    int distraction = -1;                     // sessioni: quanto ci si è distratti, in mezzi pallini (0-10)
+    int distraction = -1;                     // quanto ci si è distratti, in mezzi pallini (0-10); -1: stanza di prima, vale 0
 };
+
+// La distrazione: da 0 a 5 pallini, a mezzi. Ogni mezzo pallino è il 9% del tempo, quindi 5 pallini sono "quasi sempre"
+// e lo studio non arriva mai a zero: a coprire il caso del 100% c'è «Non ho studiato davvero» (kCardNotStudied)
+inline constexpr int kDistractionHalves = 10;
+inline constexpr double kDistractionPerHalf = 0.09;
+// Una stanza completata ha richiesto almeno metà della stima effettiva, per quanto ci si dica distratti
+inline constexpr double kMinStudyOfEstimate = 0.5;
+inline double distraction_share(int halves) { return std::clamp(halves, 0, kDistractionHalves) * kDistractionPerHalf; }
+// Quanto ha studiato davvero una stanza e quanto conta per le velocità (zero se è scattato il tempo minimo: misura inaffidabile)
+struct CardStudy {
+    double seconds = 0;           // nella stanza, al netto della distrazione
+    double correction_share = 1;  // la parte dell'autocorrezione che resta
+    double weight = 1;
+};
+CardStudy card_study(const RoomCard& c);
+// Il tempo perso a distrarsi in una stanza
+double card_distracted_seconds(const RoomCard& c);
 
 constexpr int kCalibrationRooms = 3;
 // Leggere esercizio e soluzione, rispetto ai minuti per farlo: la stima di partenza, poi la corregge read_speed

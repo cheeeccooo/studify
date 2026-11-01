@@ -126,6 +126,12 @@ Settings load_settings(const std::string& path) {
     return s;
 }
 
+static nlohmann::json focus_json(const std::vector<FocusSample>& focus) {
+    nlohmann::json out = nlohmann::json::array();
+    for (const auto& f : focus) out.push_back({f.t, f.seconds, f.distracted});
+    return out;
+}
+
 static json samples_json(const std::vector<TheorySample>& samples) {
     json a = json::array();
     for (const auto& s : samples)
@@ -153,6 +159,7 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"exercises", p.exercises},
                   {"solved", p.solved},
                   {"exercises_read", p.exercises_read},
+                  {"focus", focus_json(p.focus)},
                   {"read_speed", p.read_speed},
                   {"read_rooms", p.read_rooms},
                   {"ex_speed", p.ex_speed},
@@ -204,6 +211,8 @@ WorldProgress load_progress(const std::string& world_dir) {
     }
     p.exercises = j->value("exercises", std::map<std::string, bool>{});
     p.exercises_read = j->value("exercises_read", std::set<std::string>{});
+    for (const auto& f : j->value("focus", nlohmann::json::array()))
+        if (f.is_array() && f.size() == 3) p.focus.push_back({f[0].get<double>(), f[1].get<double>(), f[2].get<double>()});
     p.read_speed = j->value("read_speed", 1.0);
     p.read_rooms = j->value("read_rooms", 0);
     if (j->contains("solved")) p.solved = j->value("solved", std::set<std::string>{});

@@ -263,10 +263,29 @@ RoomCard theory_card(const World& w, int from, int to) {
     return c;
 }
 
+CardStudy card_study(const RoomCard& c) {
+    CardStudy s;
+    double keep = 1 - distraction_share(c.distraction);
+    s.seconds = c.seconds * keep;
+    s.correction_share = keep;
+    s.weight = c.weight * keep;
+    double least = std::min(c.seconds, c.est_net * 60 * kMinStudyOfEstimate);
+    if (s.seconds < least) s.seconds = least, s.weight = 0;
+    return s;
+}
+
+double card_distracted_seconds(const RoomCard& c) {
+    if (c.kind == kCardNotStudied) return c.seconds + c.correction_study;
+    CardStudy s = card_study(c);
+    return c.seconds - s.seconds + c.correction_study * (1 - s.correction_share);
+}
+
 std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const RoomCard& c) {
     std::vector<std::string> flagged;
+    if (c.kind != kCardFinal) p.focus.push_back({c.t, c.seconds + c.correction_study, card_distracted_seconds(c)});
+    CardStudy study = card_study(c);
     if (c.kind == kCardTheory) {
-        add_theory_sample(p, c.est_raw, c.topics, c.seconds / 60.0, c.weight, c.id);
+        add_theory_sample(p, c.est_raw, c.topics, study.seconds / 60.0, study.weight, c.id);
         for (const auto& k : c.pages) {
             if (p.pages_read.insert(k).second) p.done_at[k] = c.t;
             if (c.review) p.page_reviews[k]++, p.page_reviewed_at[k] = c.t;
@@ -290,7 +309,7 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
         LastRate& lr = p.last_rate;
         lr = LastRate{};
         lr.room = c.id;
-        double minutes = c.seconds / 60.0;
+        double minutes = study.seconds / 60.0;
         if (c.est_raw > 0 && minutes > 0) {
             lr.ex = true;
             lr.ex_before = p.ex_speed;
@@ -302,17 +321,17 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
         if (c.correction_allowed > 0) {
             lr.corr = true;
             lr.corr_before = p.correction_speed;
-            lr.corr_ratio = std::clamp(c.correction_seconds / c.correction_allowed, 0.05, 3.0);
+            lr.corr_ratio = std::clamp(c.correction_seconds * study.correction_share / c.correction_allowed, 0.05, 3.0);
             lr.corr_alpha = p.ex_rooms <= kCalibrationRooms ? 0.6 : 0.3;
         }
-        set_room_rate_weight(p, lr.room, c.weight);
+        set_room_rate_weight(p, lr.room, study.weight);
     } else if (c.kind == kCardReading) {
         p.exercises_read.insert(c.read.begin(), c.read.end());
-        double minutes = c.seconds / 60.0;
+        double minutes = study.seconds / 60.0;
         if (c.est_raw > 0 && minutes > 0) {
             double ratio = std::clamp(minutes / (c.est_raw * p.read_speed), 0.25, 4.0);
             double alpha = p.read_rooms < kCalibrationRooms ? 0.6 : 0.3;
-            p.read_speed = std::clamp(p.read_speed * (1 + alpha * std::clamp(c.weight, 0.0, 1.0) * (ratio - 1)), 0.3, 4.0);
+            p.read_speed = std::clamp(p.read_speed * (1 + alpha * std::clamp(study.weight, 0.0, 1.0) * (ratio - 1)), 0.3, 4.0);
         }
         p.read_rooms++;
     } else if (c.kind == kCardFinal) {

@@ -73,7 +73,8 @@ void draw_session_reading(double now) {
         y += (ui::has_latex(tp->title) ? ui::rich_text(tp->title, x, y, w, 17, col::text, 2) : ui::text_wrapped(tp->title, x, y, w, 17, col::text, 2)) + 8;
     ui::clock(ui::fmt_time(room.clock.elapsed(now)), x, y, 56, col::text);
     y += 70;
-    ui::text("stima " + ui::fmt_duration(room.est_minutes), x, y, 15, col::dim);
+    std::string diluted = with_distraction(room.est_minutes, now);
+    ui::text("stima " + ui::fmt_duration(room.est_minutes) + (diluted.empty() ? "" : "  ·  " + diluted), x, y, 15, col::dim);
     y += 26;
 
     // Le pagine: si legge, si segna LETTA (RIPASSATA nel ripasso), si passa alla prossima
@@ -124,64 +125,28 @@ void draw_session_reading(double now) {
 
     bool any = !room.pages_read.empty();
     if (btn({x, H - 116 - 84, w, 72}, any ? "FINE" : "ESCI", true, any ? col::green : col::panel_hi, 26)) {
-        finish_theory_session(app->game, now);
-        if (r.phase == Phase::Completed) end_topic_session();
-        else save_all();
+        auto finish = [](double at) {
+            finish_theory_session(app->game, at);
+            if (app->game.run.phase == Phase::Completed) end_topic_session();
+            else save_all();
+        };
+        if (any) ask_distraction(now, finish);
+        else finish(now);
     }
 }
 
-// Cinque pallini: la metà sinistra di ognuno vale mezzo
+// La sessione è finita e la distrazione si è già chiesta: si incassa
 void draw_session_end(double now) {
     Run& r = app->game.run;
     if (r.master) {
         draw_master_end(now);
         return;
     }
-    static uint64_t for_seed = 0;
-    static int chosen = 0;
-    if (for_seed != r.seed) for_seed = r.seed, chosen = 0;
-    float W = app_width(), H = float(GetScreenHeight()), cx = W / 2;
-    Rectangle a{cx - 330, H / 2 - 220, 660, 440};
-    ui::panel(a);
-    float y = a.y + 30;
-    ui::text_center("QUANTO TI SEI DISTRATTO?", cx, y, 34, col::gold, true);
-    y += 56;
+    close_session(app->game, now);
     const RoomCard& c = r.session_card;
-    ui::text_center("Tempo " + ui::fmt_time(c.seconds) + "   ·   stima " + ui::fmt_duration(r.room.est_minutes), cx, y, 20, col::dim);
-    y += 56;
-    constexpr float kR = 30, kGap = 84;
-    float x0 = cx - 2 * kGap;
-    Vector2 mouse = GetMousePosition();
-    int hovered = -1;
-    for (int i = 0; i < 5; ++i) {
-        Vector2 o{x0 + float(i) * kGap, y + kR};
-        if (ui::input_enabled() && CheckCollisionPointCircle(mouse, o, kR + 4)) hovered = 2 * i + (mouse.x < o.x ? 1 : 2);
-    }
-    int shown = hovered >= 0 ? hovered : chosen;
-    for (int i = 0; i < 5; ++i) {
-        Vector2 o{x0 + float(i) * kGap, y + kR};
-        DrawCircleV(o, kR, col::panel_hi);
-        int fill = std::clamp(shown - 2 * i, 0, 2);
-        Color dot = shown >= 7 ? col::red : shown >= 4 ? col::orange : col::gold;
-        if (fill == 2) DrawCircleV(o, kR, dot);
-        else if (fill == 1) DrawCircleSector(o, kR, 90, 270, 32, dot);
-        DrawCircleLinesV(o, kR, col::line);
-    }
-    if (hovered >= 0) {
-        ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
-        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) chosen = hovered, PlaySound(app->snd.click);
-    }
-    y += 2 * kR + 20;
-    if (btn({cx - 110, y, 220, 40}, "NIENTE DISTRAZIONI", chosen != 0, col::panel_hi, 15)) chosen = 0;
-    y += 62;
-    ui::text_center("Score: +" + ui::fmt_num(session_score(r, shown), 1), cx, y, 30, col::gold, true);
-    y += 54;
-    if (btn({cx - 170, y, 340, 64}, "CONFERMA", true, col::green, 26) || enter_pressed()) {
-        close_session(app->game, now_s(), chosen);
-        PlaySound(app->snd.coin);
-        if (!r.debug) show_toast("Sessione salvata: +" + ui::fmt_num(c.score, 1) + " score", 4); // in debug lo si sceglie dopo
-        end_topic_session();
-    }
+    PlaySound(app->snd.coin);
+    if (!r.debug) show_toast(c.kind == kCardNotStudied ? "Non salvata: il tempo conta come distrazione" : "Sessione salvata: +" + ui::fmt_num(c.score, 1) + " score", 4); // in debug lo si sceglie dopo
+    end_topic_session();
 }
 
 } // namespace sapp

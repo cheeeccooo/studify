@@ -213,24 +213,109 @@ void timer_sounds(double now) {
 }
 
 void finish_correction(double now, const std::vector<bool>& ok, const std::vector<double>* credit, const nlohmann::json& extra) {
-    record_room_history(now, ok, extra);
-    std::vector<Event> events;
-    app->last_clear = submit_correction(app->game, now, ok, &events, credit);
-    if (app->game.run.session) { // niente riepilogo: si passa alla distrazione
+    std::vector<double> points = credit ? *credit : std::vector<double>{};
+    bool with_points = credit != nullptr;
+    ask_distraction(now, [ok, points, with_points, extra](double at) {
+        // «Non ho studiato davvero»: delle risposte non resta traccia
+        if (!app->game.run.room.not_studied) record_room_history(at, ok, extra);
+        std::vector<Event> events;
+        app->last_clear = submit_correction(app->game, at, ok, &events, with_points ? &points : nullptr);
         announce_review(app->last_clear);
         app->room_view.path.clear();
+        if (app->game.run.session) { // niente riepilogo
+            save_all();
+            return;
+        }
+        handle_events(events);
+        if (app->overlay != Overlay::Death) {
+            app->overlay = Overlay::Clear;
+            app->overlay_t0 = at;
+        }
+        if (!app->last_clear.not_studied) play_clear_sound();
         save_all();
+    });
+}
+
+void ask_distraction(double now, std::function<void(double)> close) {
+    Run& r = app->game.run;
+    if (r.final_boss) {
+        close(now);
         return;
     }
-    announce_review(app->last_clear);
-    handle_events(events);
-    if (app->overlay != Overlay::Death) {
-        app->overlay = Overlay::Clear;
-        app->overlay_t0 = now;
+    Room& room = r.room;
+    room.closed_at = now;
+    auto& a = app->distraction_ask;
+    a = {};
+    a.close = std::move(close);
+    a.can_skip = !room.exam && !r.master;
+    a.seconds = room.clock.elapsed(now) + (r.phase == Phase::Correction && room.correction_seconds > 0 ? std::clamp(now - room.correction_start, 0.0, 3 * room.correction_seconds) : 0);
+    a.est_seconds = room.est_minutes * 60 + room.correction_study;
+    a.predicted = predicted_distraction(app->progress, a.seconds, a.est_seconds, now);
+    app->overlay = Overlay::Distraction;
+    app->overlay_t0 = now;
+}
+
+void answer_distraction(double now, int halves, bool not_studied) {
+    auto& a = app->distraction_ask;
+    Room& room = app->game.run.room;
+    room.distraction = halves;
+    room.not_studied = not_studied;
+    auto done = std::move(a.close);
+    a.close = nullptr;
+    app->overlay = Overlay::None;
+    done(now);
+}
+
+// Cinque pallini: la metà sinistra di ognuno vale mezzo. Quelli sbiaditi sono la previsione: non vale finché non si
+// conferma con un clic (Invio non basta)
+static void draw_distraction_ask(double now) {
+    auto& a = app->distraction_ask;
+    float W = app_width(), H = float(GetScreenHeight()), cx = W / 2;
+    ui::set_input_enabled(now - app->overlay_t0 > 0.15); // il clic che ha chiuso la stanza non conta
+    Rectangle box{cx - 340, H / 2 - 270, 680, 540};
+    ui::panel(box);
+    float y = box.y + 30;
+    ui::text_center("QUANTO TI SEI DISTRATTO?", cx, y, 34, col::gold, true);
+    y += 54;
+    ui::text_center("Tempo " + ui::fmt_time(a.seconds) + "   ·   stima effettiva " + ui::fmt_duration(a.est_seconds / 60), cx, y, 20, col::dim);
+    y += 50;
+    constexpr float kR = 30, kGap = 84;
+    float x0 = cx - 2 * kGap;
+    Vector2 mouse = GetMousePosition();
+    int hovered = -1;
+    for (int i = 0; i < 5; ++i) {
+        Vector2 o{x0 + float(i) * kGap, y + kR};
+        if (ui::input_enabled() && CheckCollisionPointCircle(mouse, o, kR + 4)) hovered = 2 * i + (mouse.x < o.x ? 1 : 2);
     }
-    play_clear_sound();
-    app->room_view.path.clear();
-    save_all();
+    bool predicted = hovered < 0 && a.chosen < 0;
+    int shown = hovered >= 0 ? hovered : a.chosen >= 0 ? a.chosen : a.predicted;
+    for (int i = 0; i < 5; ++i) {
+        Vector2 o{x0 + float(i) * kGap, y + kR};
+        DrawCircleV(o, kR, col::panel_hi);
+        int fill = std::clamp(shown - 2 * i, 0, 2);
+        Color dot = shown >= 7 ? col::red : shown >= 4 ? col::orange : col::gold;
+        if (predicted) dot = Fade(dot, 0.35f);
+        if (fill == 2) DrawCircleV(o, kR, dot);
+        else if (fill == 1) DrawCircleSector(o, kR, 90, 270, 32, dot);
+        DrawCircleLinesV(o, kR, col::line);
+    }
+    if (hovered >= 0) {
+        ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) a.chosen = hovered, PlaySound(app->snd.click);
+    }
+    y += 2 * kR + 12;
+    if (predicted) ui::text_center("Sbiaditi: la previsione. Clicca per cambiarla, o conferma.", cx, y, 16, col::dim);
+    else ui::text_center(ui::fmt_num(shown / 2.0, 1) + " su 5: circa il " + ui::fmt_num(distraction_share(shown) * 100, 0) + "% del tempo", cx, y, 16, col::dim);
+    y += 32;
+    if (btn({cx - 110, y, 220, 40}, "NIENTE DISTRAZIONI", a.chosen != 0, col::panel_hi, 15)) a.chosen = 0;
+    y += 54;
+    if (focus_bonus(shown) > 0) ui::text_center("Bonus concentrazione: +" + ui::fmt_num(focus_bonus(shown) * 100, 0) + "% di score", cx, y, 22, col::gold, true);
+    y += 40;
+    if (btn({cx - 170, y, 340, 60}, "CONFERMA", true, col::green, 26)) {
+        answer_distraction(now, a.chosen >= 0 ? a.chosen : a.predicted, false);
+    } else if (a.can_skip && shown >= kDistractionHalves && btn({cx - 170, y + 70, 340, 44}, "NON HO STUDIATO DAVVERO", true, col::red, 18)) {
+        answer_distraction(now, kDistractionHalves, true);
+    }
 }
 
 // ---------------------------------------------------------------- le fasi che non sono stanze
@@ -455,9 +540,13 @@ void draw_overlay(double now) {
     if (app->overlay == Overlay::None) return;
     float t = float(now - app->overlay_t0);
     DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, std::min(0.75f, t * 3)));
+    if (app->overlay == Overlay::Distraction) {
+        draw_distraction_ask(now);
+        return;
+    }
     const RoomResult& lc = app->last_clear;
     float extra = app->overlay == Overlay::Clear
-                      ? 38.f * float(lc.megatoken + lc.checkpoint + (lc.questions > 0) + (lc.bonus > 0) + (lc.coins > 0) +
+                      ? 38.f * float(lc.megatoken + lc.checkpoint + (lc.questions > 0) + (lc.bonus > 0) + (lc.focus_bonus > 0) + (lc.coins > 0) +
                                      (lc.kind == RoomKind::Lives ? -1 : 0)) +
                             (lc.loot.empty() ? 0.f : 30.f * float(std::min<size_t>(3, 1 + lc.loot.size() / 4)) + 8) +
                             (lc.measured && !lc.room.empty() ? 50.f : 0.f)
@@ -473,6 +562,7 @@ void draw_overlay(double now) {
         std::string title = res.boss ? "BOSS SCONFITTO!" : res.flawless ? "PERFETTO!" : "ROOM CLEARED!";
         if (res.exam) title = res.grade >= kPassGrade ? (res.grade >= 30 ? "30 E LODE!" : "PROMOSSO!") : "BOCCIATO";
         if (app->game.run.final_boss) title = res.final_won ? "HAI VINTO!" : "HAI PERSO!";
+        if (res.not_studied) title = "NON SALVATA";
         ui::text_center(title, cx, box.y + 58, 54 * pop, res.exam && res.grade < kPassGrade ? col::orange : res.boss ? col::purple : col::gold,
                         true);
         float y = box.y + 140;
@@ -501,6 +591,7 @@ void draw_overlay(double now) {
                  res.correct == res.questions ? col::green : col::text);
         float count = std::min(1.f, std::max(0.f, (t - 0.4f) / 1.0f));
         if (res.bonus > 0) line(res.flawless ? "Bonus senza errori" : "Bonus", "+" + ui::fmt_num(res.bonus * count, 1), col::gold);
+        if (res.focus_bonus > 0) line("Bonus concentrazione", "+" + ui::fmt_num(res.focus_bonus * count, 1), col::gold);
         line(res.correction_factor < 1 ? "Score (correzione lenta: " + std::to_string(int(std::lround(res.correction_factor * 100))) + "%)"
                                        : "Score",
              "+" + ui::fmt_num(res.score_gain * count, 1), col::gold);

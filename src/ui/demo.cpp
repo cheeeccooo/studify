@@ -164,13 +164,25 @@ void apply_demo(const std::string& d, double now) {
         open_world(app->root + "/worlds/" + world);
         app->detail_dir = app->world.dir;
         start_topic_session(topic, what == "esercizi", what == "ripasso");
-        if ((what == "fine" || what == "chiudi" || what == "scarta" || what == "tieni") && app->has_run && app->game.run.session) {
+        if ((what == "fine" || what == "domanda" || what == "chiudi" || what == "scarta" || what == "tieni") && app->has_run && app->game.run.session) {
             Run& r = app->game.run;
             r.room.clock.accumulated += 600;
             for (size_t i = 0; i < r.room.pages.size() && i < 2; ++i) toggle_session_page(r, r.room.pages[i]);
+            if (what == "domanda") { // la domanda sulla distrazione; STUDIFY_DOTS: i mezzi pallini scelti
+                app->game.run.room.clock.accumulated += 1800;
+                ask_distraction(now, [](double at) { finish_theory_session(app->game, at); });
+                if (const char* dots = std::getenv("STUDIFY_DOTS")) app->distraction_ask.chosen = std::atoi(dots);
+                if (const char* answer = std::getenv("STUDIFY_ANSWER")) { // i mezzi pallini; 11: «Non ho studiato davvero»
+                    int h = std::atoi(answer);
+                    answer_distraction(now, std::min(h, kDistractionHalves), h > kDistractionHalves);
+                    draw_session_end(now);
+                    save_all();
+                }
+            } else {
             finish_theory_session(app->game, now);
-            if (what != "fine") { // chiudi: la domanda della modalità debug; scarta: NON SALVARE
-                close_session(app->game, now, 0);
+            }
+            if (what != "fine" && what != "domanda") { // chiudi: la domanda della modalità debug; scarta: NON SALVARE
+                close_session(app->game, now);
                 end_topic_session();
                 if (what != "chiudi" && app->debug_ask) debug_answer(what == "tieni");
             }

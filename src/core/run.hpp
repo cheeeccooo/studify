@@ -63,6 +63,11 @@ struct PausableTimer {
 };
 
 struct Room {
+    // La chiusura, mentre si chiede la distrazione (non si salva: uscendo dall'app la stanza riparte da com'era). Il tempo
+    // si è fermato a closed_at; distraction < 0: nessuna risposta (la sfida al Demiurgo)
+    double closed_at = 0;
+    int distraction = -1;
+    bool not_studied = false; // «Non ho studiato davvero»: niente si salva, il tempo è tutto distrazione
     RoomKind kind = RoomKind::Theory;
     bool boss = false;
     int from_page = 0;  // teoria: indici nel world, [from, to)
@@ -229,6 +234,8 @@ struct RoomResult {
     bool needs_correction = false; // esercizi: prima dei premi c'è l'autocorrezione
     int questions = 0, correct = 0;
     double bonus = 0;              // score in più per le risposte giuste o per l'hardcore senza errori
+    double focus_bonus = 0;        // score in più per non essersi distratti
+    bool not_studied = false;      // «Non ho studiato davvero»: nessun premio
     double correction_factor = 1;  // autocorrezione oltre il tempo: lo score della stanza cala (fino a 0,5)
     double correction_seconds = 0; // tempo passato a correggere (per il ritmo di studio e la velocità di correzione)
     double correction_study = 0;   // la parte che conta come studio (al più la stima)
@@ -290,9 +297,7 @@ void resume_checkpoint(Game& g, double now); // partita rapida: riparte dal chec
 // Sfida al boss finale: una run di una sola stanza, la prova generata. Vincere vale il platino.
 void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb);
 // Le sessioni di studio su un argomento (DESIGN.md §3.6), fuori dalle run: niente cuori, token, coins o drop. Ignorano i
-// prerequisiti. Finita la stanza si chiede la distrazione, poi lo score: i minuti reali, al più il doppio della stima, per
-// il 100% a 0 pallini e il 10% in meno ogni mezzo pallino
-inline constexpr int kDistractionHalves = 10;
+// prerequisiti. Lo score: i minuti reali, al più il doppio della stima, con il bonus se non ci si è distratti
 inline constexpr double kSessionTimeCap = 2.0;
 // Le pagine: quelle da leggere, o tutte se è un ripasso. Ritorna false se non ce ne sono
 bool start_theory_session(Game& g, uint64_t seed, double now, const std::string& topic, bool review);
@@ -307,8 +312,8 @@ void start_master_test(Game& g, uint64_t seed, double now, const std::string& to
 bool session_page_can_toggle(const Room& room, int page);
 bool toggle_session_page(Run& r, int page); // false: non si può ancora
 void finish_theory_session(Game& g, double now); // la lettura è finita: si passa alla distrazione (senza pagine lette, si chiude e basta)
-double session_score(const Run& r, int distraction);
-void close_session(Game& g, double now, int distraction);
+double session_score(const Run& r);
+void close_session(Game& g, double now);
 std::vector<Event> update(Game& g, double now);
 
 // Sceglie un nodo raggiungibile. Una stanza nemico o un boss si aprono subito; shop, tesoro e break room

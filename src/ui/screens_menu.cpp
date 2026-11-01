@@ -432,7 +432,7 @@ static float draw_inflation_breakdown(const Inflation& inf, double rate, Color r
                (free > 0 ? "restano " + pace(free) + " di tempo libero." : "non resta tempo libero."));
     std::string exponent = ui::fmt_num(kRateExponent, 1);
     std::string verdict = inf.pressure > 1.02 ? " Sei indietro." : inf.pressure < 0.98 ? " Sei avanti." : " Sei in pari.";
-    std::string floor = " Lo studio conta gli ultimi 5 giorni, i più recenti di più; sotto i 20 min al giorno conta come 20.";
+    std::string floor = " Lo studio conta gli ultimi 5 giorni, i più recenti di più; sotto i 20 min al giorno conta come 20. Quanto serve tiene conto della distrazione media.";
     factor("Ritardo", "x " + ui::fmt_num(inf.pressure, 2), col::text,
            inf.worlds.size() == 1
                ? "Quanto serve / quanto studi, elevato a " + exponent + ": (" + ui::fmt_num(inf.needed_per_day, 0) + " min / " +
@@ -456,7 +456,7 @@ static float draw_inflation_breakdown(const Inflation& inf, double rate, Color r
     for (const auto& e : inf.worlds) {
         ui::text(ui::ellipsize(e.world, w * 0.28f, 18, true), x, y, 18, col::text, true);
         ui::text(std::to_string(e.days_left) + (e.days_left == 1 ? " giorno" : " giorni"), c1, y, 18, col::text);
-        ui::text(ui::fmt_duration(e.remaining_minutes), c2, y, 18, col::text);
+        ui::text(ui::fmt_duration(e.effective_minutes) + (e.remaining_minutes > e.effective_minutes + 0.5 ? "  ·  " + ui::fmt_duration(e.remaining_minutes) + " con distrazione" : ""), c2, y, 18, col::text);
         ui::text_right(ui::fmt_duration(e.needed_per_day), c3, y, 18, col::text);
         ui::text_right(pace(e.actual_per_day), c4, y, 18, col::text, true);
         ui::text_right("x " + ui::fmt_num(e.pressure, 2), c5, y, 18, col::text);

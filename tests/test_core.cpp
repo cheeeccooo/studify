@@ -668,7 +668,7 @@ static void test_knowledge_review() {
     f.tick(60);
     toggle_session_page(f.g.run, 0);
     finish_theory_session(f.g, f.t);
-    close_session(f.g, f.t, 0);
+    close_session(f.g, f.t);
     CHECK(f.progress.review.empty());
     CHECK(f.progress.mastery.count("c1") == 0); // dopo il ripasso si riparte da capo
 }
@@ -1544,6 +1544,128 @@ static void test_run_timer_survives_lap() {
 }
 
 // La stima del tempo al platino usa la velocità misurata, non le stime grezze
+static void test_distraction() {
+    // Il tempo netto: ogni mezzo pallino il 9%; il massimo è il 90%; mai sotto metà della stima effettiva
+    RoomCard c;
+    c.kind = kCardTheory;
+    c.seconds = 3600;
+    c.est_net = 20;
+    c.distraction = 3;
+    CHECK(near(card_study(c).seconds, 3600 * 0.73) && near(card_study(c).weight, 0.73) && near(card_distracted_seconds(c), 3600 * 0.27));
+    c.distraction = 10; // il 90% lascerebbe 6 minuti: il minimo è 10, e la misura non conta
+    CHECK(near(card_study(c).seconds, 600) && near(card_study(c).weight, 0) && near(card_distracted_seconds(c), 3000));
+    c.distraction = -1; // le stanze di prima valgono zero pallini
+    CHECK(near(card_study(c).seconds, 3600) && near(card_study(c).weight, 1) && near(card_distracted_seconds(c), 0));
+    c.est_net = 200; // il tempo minimo non supera il tempo reale
+    c.distraction = 10;
+    CHECK(near(card_study(c).seconds, 3600));
+    CHECK(near(focus_bonus(0), 0.2) && near(focus_bonus(1), 0.1) && near(focus_bonus(2), 0) && near(focus_bonus(-1), 0));
+
+    // La media: pesata sui minuti, e diventa il moltiplicatore delle stime
+    WorldProgress p;
+    double now = 1000000;
+    CHECK(near(distraction_average(p, now), 0) && near(distraction_dilation(p, now), 1));
+    p.focus = {{now - 3600, 1800, 0}, {now - 1800, 1800, 900}};
+    CHECK(near(distraction_average(p, now), 0.25, 0.01) && near(distraction_dilation(p, now), 1 / 0.75, 0.02));
+    // Senza stanze negli ultimi giorni, conta tutto quello che c'è
+    CHECK(distraction_average(p, now + 30 * 86400.0) > 0.2);
+    // La previsione: con meno di 3 risposte solo la media; poi a metà con il tempo rispetto alla stima
+    CHECK(predicted_distraction(p, 7200, 3600, now) == 3);
+    p.focus.push_back({now - 900, 1800, 900});
+    double avg = distraction_average(p, now) / kDistractionPerHalf, from_time = 0.5 / kDistractionPerHalf;
+    CHECK(predicted_distraction(p, 7200, 3600, now) == int(std::lround((avg + from_time) / 2)));
+    p.focus.clear();
+    CHECK(predicted_distraction(p, 7200, 3600, now) == 0); // senza niente i pallini partono vuoti
+
+    // In una stanza: il bonus per non essersi distratti, e il tempo fermo mentre si risponde
+    {
+        Fixture f;
+        start_run(f.g, 41, 0, f.t);
+        CHECK(f.enter());
+        f.g.run.room.kind = RoomKind::Theory;
+        f.tick(600);
+        Room& room = f.g.run.room;
+        room.closed_at = f.t;
+        room.distraction = 0;
+        f.tick(500); // si pensa a cosa rispondere: non conta
+        RoomResult res = clear_room(f.g, f.t);
+        CHECK(near(res.actual_seconds, 600) && near(res.focus_bonus, 2) && near(res.score_gain, 12));
+        CHECK(near(f.progress.focus.back().seconds, 600) && near(f.progress.focus.back().distracted, 0));
+    }
+    // «Non ho studiato davvero»: la teoria resta da leggere, nessun premio, il tempo è tutto distrazione
+    {
+        Fixture f;
+        start_run(f.g, 42, 0, f.t);
+        CHECK(f.enter());
+        f.g.run.room.kind = RoomKind::Theory;
+        f.tick(600);
+        int from = f.g.run.room.from_page;
+        f.g.run.room.distraction = 10;
+        f.g.run.room.not_studied = true;
+        size_t samples = f.progress.theory_samples.size();
+        RoomResult res = clear_room(f.g, f.t);
+        CHECK(res.not_studied && near(res.score_gain, 0) && res.tokens == 0 && res.coins == 0 && !res.megatoken);
+        CHECK(!page_read(f.world, f.progress, from) && f.progress.theory_samples.size() == samples);
+        CHECK(near(world_distracted_seconds(f.progress), 600) && f.g.run.phase != Phase::Room);
+    }
+    // ...e negli esercizi: svolti e corretti, ma il loro stato non cambia
+    {
+        Fixture f;
+        add_exercises(f.world);
+        read_until(f.world, f.progress, int(f.world.pages.size()));
+        start_run(f.g, 43, 0, f.t);
+        CHECK(f.enter());
+        int hearts = f.g.run.hearts;
+        f.tick(60);
+        CHECK(f.g.run.room.kind != RoomKind::Theory && !f.g.run.room.exercises.empty());
+        std::string id = f.g.run.room.exercises[0];
+        clear_room(f.g, f.t);
+        CHECK(f.g.run.phase == Phase::Correction);
+        f.g.run.room.distraction = 10;
+        f.g.run.room.not_studied = true;
+        std::vector<bool> ok(f.g.run.room.exercises.size(), true);
+        RoomResult res = submit_correction(f.g, f.t, ok);
+        CHECK(res.not_studied && !res.needs_correction && near(res.score_gain, 0));
+        CHECK(!exercise_solved(f.progress, id) && !f.progress.exercises.count(id) && f.g.run.hearts >= hearts);
+    }
+    // Il tempo da battere segue la distrazione media; l'hardcore no: il più stretto tra effettiva e distratta -30%
+    {
+        Fixture a, b;
+        double t = a.t;
+        b.t = t;
+        b.progress.focus = {{t - 100, 1000, 500}}; // media 50%: il doppio
+        for (Fixture* f : {&a, &b}) start_run(f->g, 44, 0, f->t);
+        CHECK(a.enter() && b.enter());
+        CHECK(a.g.run.room.hardcore == b.g.run.room.hardcore);
+        if (!a.g.run.room.hardcore) CHECK(near(b.g.run.room.hidden_seconds / a.g.run.room.hidden_seconds, 2, 0.02));
+    }
+    // La data e l'inflazione usano il tempo con la distrazione; la prova finale resta com'è
+    {
+        World w;
+        w.quick = true;
+        Page pg;
+        pg.source = "a.pdf", pg.page = 1, pg.topic = "t", pg.est_minutes = 100;
+        w.pages.push_back(pg);
+        WorldProgress q;
+        q.focus = {{now - 100, 1000, 500}};
+        PlatinumEta e = platinum_eta(w, q, StudyRate{60}, now);
+        CHECK(near(e.minutes, 160) && near(e.diluted, 260) && near(e.days, 260.0 / 60));
+    }
+    // La distrazione di una stanza rifà le velocità
+    {
+        World w;
+        WorldProgress q;
+        RoomCard r;
+        r.kind = kCardTheory, r.id = "a", r.t = 10, r.seconds = 1200, r.est_raw = 10, r.topics["t"] = 1;
+        q.focus.clear();
+        replay_progress(w, q, {r});
+        CHECK(near(q.theory_samples[0].ratio, 2));
+        r.distraction = 10;
+        replay_progress(w, q, {r});
+        CHECK(near(q.theory_samples[0].ratio, 0.25) && near(q.focus[0].distracted, 1080)); // 2 minuti su 10, al minimo del rapporto
+    }
+}
+
 static void test_platinum_eta_is_adaptive() {
     World w;
     w.name = "x";
@@ -2385,8 +2507,8 @@ static void test_master() {
     f.tick(60);
     submit_correction(f.g, f.t, {false, false}, nullptr);
     CHECK(f.g.run.phase == Phase::SessionEnd && f.g.run.session_card.grade < 18 && !f.progress.mastered.count("t1"));
-    CHECK(near(session_score(f.g.run, 0), 10));
-    close_session(f.g, f.t, 0);
+    CHECK(near(session_score(f.g.run), 10));
+    close_session(f.g, f.t);
     CHECK(near(f.profile.score, 10) && f.profile.tokens == 0);
 
     // Promosso: Padrone, con lo switch spento: fuori dalle run e dal platino
@@ -2397,8 +2519,8 @@ static void test_master() {
     f.tick(60);
     submit_correction(f.g, f.t, {true, true}, nullptr);
     CHECK(near(f.g.run.session_card.grade, 30) && f.g.run.session_card.won);
-    CHECK(near(session_score(f.g.run, 0), 20)); // voto pieno: il doppio dei minuti
-    close_session(f.g, f.t, 0);
+    CHECK(near(session_score(f.g.run), 20)); // voto pieno: il doppio dei minuti
+    close_session(f.g, f.t);
     CHECK(f.progress.mastered.count("t1") && !f.progress.mastered["t1"]);
     CHECK(f.progress.exercises["a1"] && f.progress.exercises["b2"]); // i giusti contano per le barre
     CHECK(topic_out_of_runs(f.progress, "t1") && next_theory_page(f.world, f.progress) == 4);
@@ -2461,18 +2583,17 @@ static void test_study_sessions() {
     CHECK(toggle_session_page(f.g.run, 2));
     CHECK(toggle_session_page(f.g.run, 2)); // tolta
     CHECK(f.g.run.room.pages_read.size() == 2);
+    f.g.run.room.distraction = 3; // un pallino e mezzo: il 27% del tempo; niente bonus, niente penalità
     finish_theory_session(f.g, f.t);
     CHECK(f.g.run.phase == Phase::SessionEnd && f.g.run.hearts == hearts);
-    CHECK(near(session_score(f.g.run, 0), 20));
-    CHECK(near(session_score(f.g.run, 3), 14)); // un pallino e mezzo: -30%
-    CHECK(near(session_score(f.g.run, 10), 0));
-    close_session(f.g, f.t, 3);
+    CHECK(near(session_score(f.g.run), 20));
+    close_session(f.g, f.t);
     CHECK(f.g.run.phase == Phase::Completed);
-    CHECK(near(f.profile.score, 14) && near(f.profile.total_study_seconds, 1200));
+    CHECK(near(f.profile.score, 20) && near(f.profile.total_study_seconds, 1200));
     CHECK(f.profile.tokens == 0 && f.g.run.coins == 0);
     CHECK(page_read(f.world, f.progress, 0) && page_read(f.world, f.progress, 1) && !page_read(f.world, f.progress, 2));
-    // La velocità conta per intero, qualunque sia la distrazione: 20 minuti su 10 stimati
-    CHECK(f.progress.theory_samples.size() == 1 && near(f.progress.theory_samples[0].weight, 1) && near(f.progress.theory_samples[0].ratio, 2));
+    // La velocità è al netto della distrazione, e la stanza pesa di meno: 14,6 minuti su 10 stimati
+    CHECK(f.progress.theory_samples.size() == 1 && near(f.progress.theory_samples[0].weight, 0.73) && near(f.progress.theory_samples[0].ratio, 1.46));
     CHECK(next_theory_page(f.world, f.progress) == 2); // le run riprendono dalla prima non letta
     CHECK(world_studied_seconds(log, f.world.dir) > 1199);
 
@@ -2487,9 +2608,9 @@ static void test_study_sessions() {
     f.tick(120);
     submit_correction(f.g, f.t, {true});
     CHECK(f.g.run.phase == Phase::SessionEnd && f.progress.exercises[next]);
-    close_session(f.g, f.t, 0);
+    close_session(f.g, f.t);
     CHECK(f.progress.ex_rooms == 1 && !near(f.progress.ex_speed, 1));
-    CHECK(near(f.profile.score, 14 + 5) && f.g.run.coins == 0 && f.g.run.tokens_earned == 0);
+    CHECK(near(f.profile.score, 20 + 5) && f.g.run.coins == 0 && f.g.run.tokens_earned == 0);
 
     // Il set finito: si ripassa con i non essenziali, e le barre non cambiano
     std::string other = next == "e0" ? "e1" : "e0";
@@ -2506,7 +2627,7 @@ static void test_study_sessions() {
     f.tick(60);
     toggle_session_page(f.g.run, 0);
     finish_theory_session(f.g, f.t);
-    close_session(f.g, f.t, 0);
+    close_session(f.g, f.t);
     CHECK(near(theory_speed(f.progress), speed));
     CHECK(f.progress.page_reviews[page_key(f.world.pages[0])] == 1 && !f.progress.page_reviews.count(page_key(f.world.pages[1]))); // RIPASSATA 1
     for (int i = 1; i < 5; ++i) f.progress.pages_read.erase(page_key(f.world.pages[size_t(i)]));
@@ -2529,7 +2650,7 @@ static void test_study_sessions() {
     CHECK(runs.size() == 1 && runs[0].sessions && runs[0].rooms.size() == 3);
     std::string first = runs[0].rooms[0].id;
     trash_rooms(log, f.world, f.progress, f.profile, 0, {first}, f.t);
-    CHECK(near(f.profile.score, score - 14) && !f.progress.pages_read.count(page_key(f.world.pages[1])));
+    CHECK(near(f.profile.score, score - 20) && !f.progress.pages_read.count(page_key(f.world.pages[1])));
     runs = load_run_records(log, f.world.dir);
     CHECK(runs[0].rooms[0].deleted && !runs[0].deleted);
     restore_room(log, f.world, f.progress, f.profile, 0, first);
@@ -2971,6 +3092,7 @@ int main() {
     test_map_paths_differ();
     test_big_room_is_elite();
     test_run_timer_survives_lap();
+    test_distraction();
     test_platinum_eta_is_adaptive();
     test_correction_speed_is_measured();
     test_weighted_pace_and_cap();

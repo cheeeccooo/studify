@@ -64,17 +64,23 @@ void draw_topic_row(Rectangle row, const TopicProgress& tp, const TopicBars& bar
     }
     float t = mode == kTopicBarTheory ? bars.theory() : mode == kTopicBarExercises ? bars.exercises() : bars.all();
     bool none = mode == kTopicBarTheory ? bars.pages_total == 0 : mode == kTopicBarExercises ? bars.core_total == 0 : bars.pages_total + bars.core_total == 0;
-    Color tc = tp.review ? col::orange : !none && t >= 1 ? col::green : col::text;
+    Color tc = !none && t >= 1 ? col::green : col::text;
     if (tp.badge != kBadgeNone) draw_topic_badge({row.x + 8, row.y + 10}, 8, tp.badge);
     float tx = row.x + 22 + (bars.crown && tp.badge != kBadgeNone ? 20 : 0);
-    std::string right = tp.review ? "ripasso" : none ? "-" : std::to_string(int(t * 100)) + "%";
+    std::string right = none ? "-" : std::to_string(int(t * 100)) + "%";
     float room_w = bx - tx - 80;
     bool fits = (ui::has_latex(tp.title) ? ui::rich_width(tp.title, 18) : ui::measure(tp.title, 18).x) <= room_w;
     if (ui::has_latex(tp.title)) ui::rich_text(tp.title, tx, row.y, room_w, 18, tc, 1);
     else ui::text(ui::ellipsize(tp.title, room_w, 18), tx, row.y, 18, tc);
     if (hover && !fits) ui::tooltip(tp.title, row.x, row.y + row.height, tc);
+    if (tp.review) { // da ripassare: una R subito a destra del titolo
+        float title_w = ui::has_latex(tp.title) ? ui::rich_width(tp.title, 18) : ui::measure(tp.title, 18).x;
+        Rectangle mark{tx + std::min(title_w, room_w) + 8, row.y, 16, 20};
+        ui::text("R", mark.x + 2, row.y, 18, col::gold, true);
+        if (hover && CheckCollisionPointRec(GetMousePosition(), mark)) ui::tooltip("Da ripassare", mark.x, mark.y + mark.height, col::gold);
+    }
     ui::progress_bar({bx, row.y + 5, bw, 10}, none ? 0 : t, !none && t >= 1 ? col::green : col::purple);
-    ui::text_right(right, bx - 10, row.y, 16, tp.review ? col::orange : col::dim);
+    ui::text_right(right, bx - 10, row.y, 16, col::dim);
     if (bars.crown) draw_crown({row.x + (tp.badge != kBadgeNone ? 26 : 8), row.y + 10}, 7, col::gold);
 }
 
@@ -112,12 +118,28 @@ static float draw_topic_bars(const std::string& id, const TopicBars& b, float x,
         exercises++, ex_min += e.est_minutes;
         if (!exercise_solved(p, e.id)) core_left += e.est_minutes;
     }
+    // La tabella dei tempi: effettivi e, se ci si distrae, mantenendo la distrazione media
     auto mins = [](double m) { return std::to_string(std::max(1, int(std::lround(m)))) + " min"; };
-    std::string rates;
-    if (pages > 0) rates = mins(page_min / pages * speed) + " a pagina";
-    if (exercises > 0) rates += (rates.empty() ? "" : "  ·  ") + mins(ex_min / exercises * p.ex_speed) + " a esercizio";
-    if (theory_left + core_left > 0) rates += (rates.empty() ? "" : "  ·  ") + std::string("mancano ~") + ui::fmt_duration(theory_left * speed + core_left * p.ex_speed);
-    if (!rates.empty()) ui::text(ui::ellipsize(rates, w, 15), x, y, 15, col::dim), y += 24;
+    double left = theory_left * speed + core_left * p.ex_speed, dilation = distraction_dilation(p, now_s());
+    bool diluted = dilation > 1.001;
+    if (pages > 0 || exercises > 0 || left > 0) {
+        float c0 = x + w * 0.46f, c1 = x + w * 0.72f, c2 = x + w;
+        y += 6;
+        ui::text_right("A pagina", c0, y, 14, col::dim);
+        ui::text_right("A esercizio", c1, y, 14, col::dim);
+        ui::text_right("Mancano", c2, y, 14, col::dim);
+        y += 22;
+        auto line = [&](const char* name, double factor, bool strong) {
+            Color c = strong ? col::text : col::dim;
+            ui::text(name, x, y, 16, c, strong);
+            ui::text_right(pages > 0 ? mins(page_min / pages * speed * factor) : "-", c0, y, 16, c, strong);
+            ui::text_right(exercises > 0 ? mins(ex_min / exercises * p.ex_speed * factor) : "-", c1, y, 16, c, strong);
+            ui::text_right(left > 0 ? "~" + ui::fmt_duration(left * factor) : "-", c2, y, 16, c, strong);
+            y += 24;
+        };
+        line("Effettivo", 1, true);
+        if (diluted) line("Con distrazione", dilation, false);
+    }
     return y - y0 + 6;
 }
 

@@ -25,6 +25,8 @@ std::vector<RoomCard> load_cards(const std::string& world_dir);
 void replay_from_disk(const World& w, WorldProgress& p);
 // Cambia quanto conta una stanza per le velocità
 void set_card_weight(const World& w, WorldProgress& p, const std::string& id, double weight);
+// La distrazione di una stanza si può correggere: le velocità si rifanno, il premio già preso resta
+void set_card_distraction(const World& w, WorldProgress& p, const std::string& id, int halves);
 
 // Il cestino. Tutte rifanno il progresso e aggiornano profilo e log; lo score può andare sotto zero
 void trash_rooms(const std::string& log_path, const World& w, WorldProgress& p, Profile& profile, uint64_t run, const std::vector<std::string>& ids, double now);

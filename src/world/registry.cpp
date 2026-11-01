@@ -105,6 +105,7 @@ json card_to_json(const RoomCard& c) {
             {"from_page", c.from_page},
             {"to_page", c.to_page},
             {"est_raw", c.est_raw},
+            {"est_net", c.est_net},
             {"topics", c.topics},
             {"exercises", ex},
             {"read", c.read},
@@ -139,6 +140,7 @@ bool card_from_json(const json& j, RoomCard& c) {
     c.from_page = j.value("from_page", 0);
     c.to_page = j.value("to_page", 0);
     c.est_raw = j.value("est_raw", 0.0);
+    c.est_net = j.value("est_net", 0.0);
     c.topics = j.value("topics", std::map<std::string, double>{});
     for (const auto& x : j.value("exercises", json::array())) c.exercises.emplace_back(x.value("id", std::string()), x.value("ok", false));
     c.read = j.value("read", std::vector<std::string>{});
@@ -183,6 +185,15 @@ void set_card_weight(const World& w, WorldProgress& p, const std::string& id, do
     for (auto& e : all_entries(w.dir))
         if (e.data.value("id", std::string()) == id) {
             e.data["weight"] = weight;
+            write_entry(e);
+        }
+    replay_from_disk(w, p);
+}
+
+void set_card_distraction(const World& w, WorldProgress& p, const std::string& id, int halves) {
+    for (auto& e : all_entries(w.dir))
+        if (e.data.value("id", std::string()) == id) {
+            e.data["distraction"] = std::clamp(halves, 0, kDistractionHalves);
             write_entry(e);
         }
     replay_from_disk(w, p);

@@ -52,6 +52,34 @@ double weighted_pace(double sum, double first, double now) {
 
 } // namespace
 
+double distraction_average(const WorldProgress& p, double now) {
+    double seconds = 0, distracted = 0, all = 0, all_distracted = 0;
+    for (const auto& f : p.focus) {
+        double age = (now - f.t) / 86400.0;
+        if (age < 0) continue;
+        all += f.seconds, all_distracted += f.distracted;
+        if (age >= kPaceDays) continue;
+        seconds += (kPaceDays - age) * f.seconds, distracted += (kPaceDays - age) * f.distracted;
+    }
+    if (seconds <= 0) seconds = all, distracted = all_distracted;
+    return seconds > 0 ? std::clamp(distracted / seconds, 0.0, 0.9) : 0;
+}
+
+double distraction_dilation(const WorldProgress& p, double now) { return 1 / (1 - distraction_average(p, now)); }
+
+int predicted_distraction(const WorldProgress& p, double seconds, double est_seconds, double now) {
+    double average = distraction_average(p, now) / kDistractionPerHalf;
+    if (p.focus.size() < 3) return std::clamp(int(std::lround(average)), 0, kDistractionHalves);
+    double from_time = est_seconds > 0 && seconds > est_seconds ? (1 - est_seconds / seconds) / kDistractionPerHalf : 0;
+    return std::clamp(int(std::lround((average + from_time) / 2)), 0, kDistractionHalves);
+}
+
+double world_distracted_seconds(const WorldProgress& p) {
+    double sum = 0;
+    for (const auto& f : p.focus) sum += f.distracted;
+    return sum;
+}
+
 double world_studied_seconds(const std::string& log_path, const std::string& world_dir) {
     double sum = 0;
     std::ifstream in(log_path);
@@ -96,7 +124,9 @@ Pressure world_pressure(const World& w, const WorldProgress& p, double actual_pe
     pr.world = w.name;
     pr.days_left = days_until_date(w.exam.date, now);
     // Quello che manca è lo stesso conto di quanto manca al platino: velocità misurate, tentativi attesi, autocorrezione
-    pr.remaining_minutes = platinum_eta(w, p, StudyRate{}).minutes;
+    PlatinumEta eta = platinum_eta(w, p, StudyRate{}, now);
+    pr.remaining_minutes = eta.diluted;
+    pr.effective_minutes = eta.minutes;
     pr.actual_per_day = actual_per_day;
     if (pr.days_left < 0) return pr; // senza data d'esame la pressione è neutra
     pr.needed_per_day = pr.remaining_minutes / pr.days_left;
@@ -104,7 +134,7 @@ Pressure world_pressure(const World& w, const WorldProgress& p, double actual_pe
     return pr;
 }
 
-PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate& rate) {
+PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate& rate, double now) {
     PlatinumEta eta;
     eta.rate = rate;
     if (p.demiurge_defeated) return eta;
@@ -160,12 +190,13 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
         }
     }
     eta.minutes = eta.theory + eta.exercises + eta.correction + eta.boss;
+    eta.diluted = (eta.minutes - eta.boss) * distraction_dilation(p, now) + eta.boss;
     double work = eta.theory + eta.exercises;
     eta.floors = work / kFloorRoomMinutes;
     eta.floor_minutes = kFloorRoomMinutes * (1 + (work > 0 ? eta.correction / work : 0));
     // Le prime stanze di teoria e di esercizi servono a misurare la velocità: prima la stima è ancora grezza
     eta.calibrated = p.rooms_cleared >= kCalibrationRooms && (eta.exercises <= 0 || p.ex_rooms >= kCalibrationRooms);
-    if (rate.per_day >= 5) eta.days = eta.minutes / rate.per_day;
+    if (rate.per_day >= 5) eta.days = eta.diluted / rate.per_day; // il calendario è fatto di tempo vero, distrazioni comprese
     return eta;
 }
 
