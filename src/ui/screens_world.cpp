@@ -379,7 +379,6 @@ static void draw_floors_picker(float by, double now) {
     }
     if (btn({40 + 4 * 120 + 10, by, 150, 64}, "START", true, col::text, 26) || enter_pressed())
         start_new_run(0, false, nullptr, pick);
-    if (back_pressed()) app->floors_for.clear();
 }
 
 // Le stanze della run rapida, da 1 a 10, con uno slider
@@ -395,7 +394,6 @@ static void draw_rapid_picker(float by) {
     std::string note = "~" + ui::fmt_duration(rooms * 20.0) + (breaks ? "  ·  " + std::to_string(breaks) + " break room" : "");
     ui::text(note, 48, by + 48, 15, col::dim);
     if (btn({530, by, 150, 64}, "START", true, col::text, 26) || enter_pressed()) start_new_rapid_run(rooms);
-    if (back_pressed()) app->floors_for.clear(), app->floors_rapid = false;
 }
 
 // In basso a sinistra: riprendere la run in corso o cominciarne una (nella partita rapida GIOCA, o RIPRENDI quella
@@ -519,7 +517,10 @@ void draw_world_detail(double now) {
     float W = app_width(), H = float(GetScreenHeight());
     const std::string& dir = app->detail_dir;
     bool quick = is_quick_dir(dir);
-    if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
+    // Esc chiude prima la scelta dei piani o delle stanze, se è aperta; solo dopo si esce dal world
+    bool esc = back_pressed();
+    if (esc && app->floors_for == dir) app->floors_for.clear(), app->floors_rapid = false, esc = false;
+    if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || esc) {
         go(quick ? Screen::QuickPlay : Screen::Worlds);
         return;
     }
