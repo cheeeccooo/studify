@@ -344,6 +344,10 @@ void draw_map(double now) {
 
 std::string price_label(int price) { return std::to_string(price) + " coins"; }
 
+// Dalla break room si può guardare la mappa prima di scegliere: vale per quella break room soltanto
+static std::string break_peek;
+static std::string break_key(const Run& r) { return std::to_string(r.seed) + ":" + std::to_string(r.floor) + ":" + std::to_string(r.node); }
+
 void draw_break_panel(double now, Rectangle a) {
     Run& r = app->game.run;
     ui::panel(a, col::panel);
@@ -380,7 +384,10 @@ void draw_break_panel(double now, Rectangle a) {
     if (btn({bx, y, bw, 56}, "PROSEGUI SENZA BREAK", true, col::panel_hi, 20)) {
         skip_break_room(app->game);
         save_all();
+        return;
     }
+    y += 68;
+    if (btn({bx, y, bw, 56}, "GUARDA LA MAPPA", true, col::panel_hi, 20)) break_peek = break_key(r); // e poi si torna qui
     if (tk == 0) ui::text_center("Nessun token disponibile", cx, y + 70, 17, col::dim);
 }
 
@@ -688,7 +695,10 @@ void draw_map_screen(double now) {
     Rectangle a = map_area();
     const Node* n = r.current_node();
     if (r.angel) draw_angel_panel(a);
-    else if (n && n->type == NodeType::Break) draw_break_panel(now, a);
+    else if (n && n->type == NodeType::Break && break_peek == break_key(r)) { // la mappa, solo da guardare
+        draw_map(now);
+        if (btn({a.x + a.width / 2 - 180, a.y + a.height - 76, 360, 56}, "TORNA ALLA BREAK ROOM", true, col::blue, 20) || back_pressed()) break_peek.clear();
+    } else if (n && n->type == NodeType::Break) draw_break_panel(now, a);
     else if (n && n->type == NodeType::Event) draw_event_panel(a);
     else if (n && n->type == NodeType::Gamble) draw_gamble_panel(a, now);
     else if (n && n->type == NodeType::Devil) draw_devil_panel(a);
