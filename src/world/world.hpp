@@ -195,6 +195,7 @@ struct WorldProgress {
     // esercizi sono diventati fatti (letti o giusti), quando si è superato un ripasso di esercizi, i Test del Padrone
     // superati da Sfida il Padrone
     std::map<std::string, int> page_reviews;                    // "file#pagina" -> volte
+    std::map<std::string, double> page_reviewed_at;             // "file#pagina" -> ultimo ripasso
     std::map<std::string, double> done_at;                      // "file#pagina" o esercizio -> da quando
     std::map<std::string, std::vector<double>> exercise_reviews; // argomento -> ripassi di esercizi superati
     std::set<std::string> diamonds;
@@ -304,16 +305,17 @@ struct TopicBars {
     float exercises() const { return core_total ? float(core_done) / float(core_total) : 0; }
     float all() const { return pages_total + core_total ? float(pages_read + core_done) / float(pages_total + core_total) : 0; }
     bool full() const { return pages_total + core_total > 0 && pages_read + core_done == pages_total + core_total; }
-    int pages_reviewed = 0;     // pagine ripassate almeno una volta in Ripassa teoria
-    bool exercise_review = false; // un ripasso di esercizi superato almeno 24 ore dopo il 100%
+    double second_star_at = 0;  // da quando Tutto è al 100% (0: non lo è, o non si sa da quando)
+    int pages_reviewed = 0;     // pagine ripassate in Ripassa teoria almeno 24 ore dopo la seconda stellina
+    bool exercise_review = false; // un ripasso di esercizi superato almeno 24 ore dopo la seconda stellina
     bool diamond = false;       // il Test del Padrone superato da Sfida il Padrone
     bool crown = false;         // Padrone senza diamante: da Completa ora, o a mano
     // Una stellina per barra al 100% (un argomento senza esercizi o senza pagine ne ha due quando l'altra è piena), la
-    // terza con tutta la teoria ripassata e un ripasso di esercizi superato almeno 24 ore dopo il 100%
+    // terza con tutta la teoria ripassata e un ripasso di esercizi superato, entrambi almeno 24 ore dopo la seconda
     int stars() const;
     int badge() const { return diamond ? int(kBadgeDiamond) : stars(); }
 };
-// Dopo quanto dal 100% un ripasso di esercizi vale la terza stellina
+// Dopo quanto dalla seconda stellina i ripassi valgono la terza
 constexpr double kStarReviewDelay = 24 * 3600;
 TopicBars topic_bars(const World& w, const WorldProgress& p, const std::string& topic);
 // Le barre di tutti gli argomenti in una volta, per chi le disegna a ogni frame

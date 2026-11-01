@@ -270,7 +270,7 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
         add_theory_sample(p, c.est_raw, c.topics, c.seconds / 60.0, c.weight, c.id);
         for (const auto& k : c.pages) {
             if (p.pages_read.insert(k).second) p.done_at[k] = c.t;
-            if (c.review) p.page_reviews[k]++;
+            if (c.review) p.page_reviews[k]++, p.page_reviewed_at[k] = c.t;
         }
         if (!c.review_topic.empty()) review_done(w, p, c.review_topic);
         p.rooms_cleared++;
@@ -384,8 +384,6 @@ std::map<std::string, TopicBars> all_topic_bars(const World& w, const WorldProgr
         TopicBars& b = out[pg.topic];
         b.pages_total++;
         b.pages_read += page_read(w, p, i);
-        auto r = p.page_reviews.find(page_key(pg));
-        b.pages_reviewed += r != p.page_reviews.end() && r->second > 0;
         full_at[pg.topic] = std::max(full_at[pg.topic], done_at(page_key(pg)));
     }
     std::map<std::string, std::string> topic_of_type;
@@ -400,9 +398,17 @@ std::map<std::string, TopicBars> all_topic_bars(const World& w, const WorldProgr
         std::string topic = type != topic_of_type.end() ? type->second : exercise_topic(w, e);
         full_at[topic] = std::max(full_at[topic], done_at(e.id));
     }
+    // I ripassi valgono la terza stellina solo almeno 24 ore dopo la seconda
+    for (auto& [topic, b] : out)
+        if (b.full()) b.second_star_at = full_at[topic];
+    for (const auto& pg : w.pages) {
+        TopicBars& b = out[pg.topic];
+        auto r = p.page_reviewed_at.find(page_key(pg));
+        b.pages_reviewed += b.full() && r != p.page_reviewed_at.end() && r->second >= b.second_star_at + kStarReviewDelay;
+    }
     for (auto& [topic, b] : out) {
         if (auto r = p.exercise_reviews.find(topic); b.full() && r != p.exercise_reviews.end())
-            for (double t : r->second) b.exercise_review = b.exercise_review || t >= full_at[topic] + kStarReviewDelay;
+            for (double t : r->second) b.exercise_review = b.exercise_review || t >= b.second_star_at + kStarReviewDelay;
         b.diamond = p.diamonds.count(topic) > 0;
         b.crown = p.mastered.count(topic) && !b.diamond;
     }

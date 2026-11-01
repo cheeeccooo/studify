@@ -166,6 +166,7 @@ void save_progress(const std::string& world_dir, const WorldProgress& p) {
                   {"ex_stats", stats},
                   {"auto_gaps_at", p.auto_gaps_at},
                   {"page_reviews", p.page_reviews},
+                  {"page_reviewed_at", p.page_reviewed_at},
                   {"done_at", p.done_at},
                   {"exercise_reviews", p.exercise_reviews},
                   {"diamonds", p.diamonds},
@@ -217,6 +218,7 @@ WorldProgress load_progress(const std::string& world_dir) {
     for (const auto& [id, m] : mastery.items()) p.mastery[id] = {m.value("score", 0.5), m.value("attempts", 0), m.value("last", 0.0)};
     p.auto_gaps_at = j->value("auto_gaps_at", 0.0);
     p.page_reviews = j->value("page_reviews", std::map<std::string, int>{});
+    p.page_reviewed_at = j->value("page_reviewed_at", std::map<std::string, double>{});
     p.done_at = j->value("done_at", std::map<std::string, double>{});
     p.exercise_reviews = j->value("exercise_reviews", std::map<std::string, std::vector<double>>{});
     p.diamonds = j->value("diamonds", std::set<std::string>{});

@@ -1,6 +1,7 @@
 // Il modello delle conoscenze nell'interfaccia (DESIGN.md §3.6): gli argomenti nel dettaglio del world e il pannello di
 // un argomento, con le sessioni di studio, Completa ora e il Test del Padrone.
 #include <algorithm>
+#include <ctime>
 #include <cmath>
 #include <filesystem>
 
@@ -189,10 +190,16 @@ static float draw_master_buttons(const std::string& id, const TopicBars& b, floa
     draw_crown({challenge.x + 30, challenge.y + 26}, 12, can ? col::bg : col::dim);
     y += 60;
     if (!can) {
+        // I ripassi valgono solo 24 ore dopo la seconda stellina: fino ad allora si dice da quando
+        double from = b.second_star_at + kStarReviewDelay;
+        char at[32] = "";
+        std::time_t ft = std::time_t(from);
+        std::strftime(at, sizeof at, "%d/%m alle %H:%M", std::localtime(&ft));
         std::string why = b.diamond ? "Superato: hai il diamante"
                         : b.stars() < 2 ? "Si sblocca con la terza stellina: prima il 100% su teoria ed esercizi"
+                        : double(std::time(nullptr)) < from ? std::string("Terza stellina: i ripassi contano dal ") + at + ", 24 ore dopo la seconda"
                         : b.pages_reviewed < b.pages_total ? "Terza stellina: ripassa tutta la teoria (" + std::to_string(b.pages_reviewed) + "/" + std::to_string(b.pages_total) + " pagine)"
-                                                           : "Terza stellina: supera un ripasso di esercizi, almeno 24 ore dopo il 100%";
+                                                           : "Terza stellina: supera un ripasso di esercizi";
         ui::text(why, x, y, 15, b.diamond ? col::green : col::dim);
         y += 28;
     }

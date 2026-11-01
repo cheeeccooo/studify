@@ -28,7 +28,7 @@ const GlossaryEntry kGlossary[] = {
      "Fanno salire la barra Esercizi del loro argomento e il platino."},
     {"Capacità allenate", "Nei world senza set essenziale: le capacità con almeno un esercizio giusto; senza esercizi, basta aver letto tutta la teoria.",
      "Prendono il posto del set essenziale nel platino."},
-    {"Stelline", "Una per barra al 100% (teoria o esercizi), due con Tutto al 100%; la terza con tutta la teoria ripassata (RIPASSATA su ogni pagina) e un ripasso di esercizi superato almeno 24 ore dopo il 100%.",
+    {"Stelline", "Una per barra al 100% (teoria o esercizi), due con Tutto al 100%; la terza con tutta la teoria ripassata (RIPASSATA su ogni pagina) e un ripasso di esercizi superato, entrambi almeno 24 ore dopo la seconda.",
      "Con tre stelline si sblocca Sfida il Padrone. Al supermarket 3 stelline valgono un token."},
     {"Diamanti", "Gli argomenti in cui si è superato il Test del Padrone da Sfida il Padrone, con tre stelline. Superarlo da Completa ora dà la corona.",
      "Il diamante prende il posto delle stelline e della corona. Al supermarket 3 diamanti valgono un megatoken."},

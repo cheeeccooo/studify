@@ -1641,6 +1641,7 @@ static void test_progress_roundtrip() {
     p.base.ex_rooms = 4;
     p.theory_samples.push_back({1.5, 30, {{"t1", 1.0}}, 0.15, "7_3"});
     p.page_reviews["a.pdf#3"] = 2;
+    p.page_reviewed_at["a.pdf#3"] = 77;
     p.done_at["e1"] = 55;
     p.exercise_reviews["t1"] = {100, 200};
     p.diamonds.insert("t1");
@@ -1652,7 +1653,7 @@ static void test_progress_roundtrip() {
     CHECK(q.manual_untried.count("e9") && q.manual_demiurge == 1 && q.base.ex_rooms == 4);
     CHECK(q.theory_samples.size() == 1 && near(q.theory_samples[0].ratio, 1.5) && near(q.theory_samples[0].topics["t1"], 1));
     CHECK(near(q.theory_samples[0].weight, 0.15) && q.theory_samples[0].room == "7_3");
-    CHECK(q.page_reviews["a.pdf#3"] == 2 && near(q.done_at["e1"], 55) && q.exercise_reviews["t1"].size() == 2 && q.diamonds.count("t1"));
+    CHECK(q.page_reviews["a.pdf#3"] == 2 && near(q.page_reviewed_at["a.pdf#3"], 77) && near(q.done_at["e1"], 55) && q.exercise_reviews["t1"].size() == 2 && q.diamonds.count("t1"));
     Profile pr;
     pr.stars_sold = 6, pr.diamonds_sold = 3;
     save_profile(dir + "/profile.json", pr);
@@ -2410,7 +2411,8 @@ static void test_study_sessions() {
 }
 
 // Ciò che si elimina sparisce: righe del log, cartelle vuote, conversazioni di Claude Code; e le run si rileggono dal log
-// Le stelline: una per barra piena, la terza con la teoria ripassata e un ripasso di esercizi 24 ore dopo il 100%; il
+// Le stelline: una per barra piena, la terza con la teoria ripassata e un ripasso di esercizi, entrambi almeno 24 ore
+// dopo la seconda; il
 // Padrone da Sfida il Padrone vale il diamante, da Completa ora la corona
 static void test_stars() {
     World w;
@@ -2433,9 +2435,9 @@ static void test_stars() {
     TopicBars b = topic_bars(w, p, "t1");
     CHECK(b.full() && b.badge() == 2 && b.pages_reviewed == 0);
     RoomCard rev = th;
-    rev.t = 300, rev.review = true, rev.topic = "t1";
+    rev.t = 300, rev.review = true, rev.topic = "t1"; // troppo presto: RIPASSATA conta, la stellina no
     apply(rev);
-    CHECK(topic_bars(w, p, "t1").pages_reviewed == 2 && topic_bars(w, p, "t1").badge() == 2);
+    CHECK(p.page_reviews[page_key(w.pages[0])] == 1 && topic_bars(w, p, "t1").pages_reviewed == 0 && topic_bars(w, p, "t1").badge() == 2);
     RoomCard exrev = ex;
     exrev.review = true, exrev.topic = "t1", exrev.t = 200 + 3600; // troppo presto
     apply(exrev);
@@ -2449,7 +2451,11 @@ static void test_stars() {
     CHECK(topic_bars(w, p, "t1").badge() == 2);
     exrev.t += kStarReviewDelay;
     apply(exrev);
-    CHECK(topic_bars(w, p, "t1").stars() == 3 && !topic_bars(w, p, "t1").crown);
+    b = topic_bars(w, p, "t1");
+    CHECK(b.exercise_review && b.pages_reviewed == 0 && b.stars() == 2); // manca la teoria ripassata dopo le 24 ore
+    rev.t = exrev.t + 50;
+    apply(rev);
+    CHECK(topic_bars(w, p, "t1").stars() == 3 && !topic_bars(w, p, "t1").crown && p.page_reviews[page_key(w.pages[0])] == 2);
     RoomCard master = ex;
     master.t = exrev.t + 100, master.master = true, master.won = true, master.topic = "t1";
     apply(master);
@@ -2462,7 +2468,7 @@ static void test_stars() {
     // Rifacendo il registro torna tutto uguale
     WorldProgress again;
     replay_progress(w, again, cards);
-    CHECK(topic_bars(w, again, "t1").badge() == kBadgeDiamond && again.page_reviews == p.page_reviews && again.exercise_reviews == p.exercise_reviews);
+    CHECK(topic_bars(w, again, "t1").badge() == kBadgeDiamond && again.page_reviews == p.page_reviews && again.page_reviewed_at == p.page_reviewed_at && again.exercise_reviews == p.exercise_reviews);
     // Una pagina nuova: la teoria non è più piena, il diamante resta
     w.pages.push_back({"libro.pdf", 3, "t1", 3, 5.0, {}, ""});
     CHECK(topic_bars(w, p, "t1").stars() == 1 && topic_bars(w, p, "t1").badge() == kBadgeDiamond);
