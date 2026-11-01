@@ -202,6 +202,7 @@ struct App {
     int master_view = 0;                            // a che schermata: il sunto, gli esercizi, il test
     bool master_challenge = false;                  // Sfida il Padrone: solo il test, e superato vale il diamante
     bool master_consult = false;                    // CONSULTA SUNTO: Completa ora superato, sunto ed esercizi da rileggere
+    bool debug_demiurge = false;                    // modalità debug: la sfida al Demiurgo sbloccata a qualsiasi percentuale
     std::future<ai::FigureResult> figure_job;
     std::string figure_job_ex;
     std::map<std::string, ai::FigureResult> figures;

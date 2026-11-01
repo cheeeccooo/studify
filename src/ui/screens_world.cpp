@@ -423,6 +423,13 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, bool qui
                                 bool other_run, bool session, float by, double now) {
     if (quick) return false; // la partita rapida è una run sola: l'Enigmista è il suo boss finale, non una sfida a parte
     float W = app_width();
+    // Modalità debug: un interruttore accanto al tasto sblocca la sfida a qualsiasi percentuale del platino
+    if (app->settings.debug && !this_run && app->floors_for != dir) {
+        Rectangle sw{W / 2 + 184, by + 26, 52, 28};
+        ui::text("DEBUG: SEMPRE", sw.x, by + 4, 13, col::orange, true);
+        ui::toggle(sw, app->debug_demiurge);
+        unlocked = unlocked || app->debug_demiurge;
+    }
     auto boss_icon = [&](Rectangle b, bool dim) {
         Vector2 c{b.x + 34, b.y + b.height / 2};
         draw_demiurgo(c, 22, dim);
