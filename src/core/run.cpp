@@ -167,7 +167,7 @@ void lose_half(Game& g, std::vector<Event>& events) {
     g.log("half_heart_lost", {{"hearts", r.hearts}});
     if (r.hearts <= 0 && r.final_boss) {
         // Contro il boss finale non si risorge: la sfida è persa (si può ritentare)
-        lose(g, r.final_enigmista ? "L'Enigmista ti ha sconfitto" : "Il Demiurgo ti ha sconfitto", 0, &events);
+        lose(g, "Il Demiurgo ti ha sconfitto", 0, &events);
         return;
     }
     if (r.hearts <= 0) die(g, events);
@@ -282,7 +282,17 @@ void finish_room(Game& g, double now, RoomResult& res) {
 
     int floor_before = r.floor;
     if (!r.run_topic.empty() && !material_over(g)) plan_topic_map(g); // la mappa segue il materiale che resta
-    if (!advance(r) || material_over(g)) {
+    // La partita rapida: finito il materiale, l'ultima sfida è l'Enigmista, su un piano tutto suo (se c'è da chiedergli)
+    if (r.quick && r.run_topic.empty() && !r.final_floor && material_over(g) && !available_exercises(*g.world, *g.progress).empty()) {
+        r.node_done = true;
+        r.floors.push_back({Node{NodeType::Boss, RoomSize::Big, 0, 1.5f, {}, 0.f}});
+        r.floor = int(r.floors.size()) - 1;
+        r.node = -1;
+        r.final_floor = true;
+        r.shop.clear();
+        r.treasure.clear();
+        checkpoint(g, res);
+    } else if (!advance(r) || material_over(g) || r.final_floor) { // dopo l'Enigmista la partita rapida è finita
         complete(g, now);
         res.run_completed = true;
     } else if (r.quick && r.floor != floor_before) {
@@ -684,6 +694,11 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Ru
     r.world_dir = g.world->dir;
     r.started_at = now;
     r.floors = generate_floors(seed, quick ? 1 : floors);
+    // Una partita rapida con il materiale già finito ma senza platino: si va dritti dall'Enigmista
+    if (quick && !carry && world_exhausted(*g.world, *g.progress) && !available_exercises(*g.world, *g.progress).empty()) {
+        r.floors = {{Node{NodeType::Boss, RoomSize::Big, 0, 1.5f, {}, 0.f}}};
+        r.final_floor = true;
+    }
     r.phase = Phase::Intermezzo;
     r.between.start(now);
     g.run = r;
@@ -787,6 +802,7 @@ bool start_topic_run(Game& g, uint64_t seed, double now, const std::string& topi
     start_run(g, seed, 0, now, true);
     Run& r = g.run;
     r.run_topic = topic;
+    r.final_floor = false; // la run su argomento non ha l'Enigmista
     plan_topic_map(g);
     g.log("run_topic", {{"topic", topic}, {"world", r.world_dir}});
     return true;
@@ -961,7 +977,6 @@ void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb) {
     r.final_boss = true;
     r.final_dir = fb.dir;
     r.final_target = fb.target_grade;
-    r.final_enigmista = fb.enigmista;
     r.floors = {{Node{NodeType::Boss, RoomSize::Big, 0, 1.5f, {}, 0}}};
     r.node = 0;
     r.node_done = false;
@@ -979,7 +994,7 @@ void start_final_boss(Game& g, uint64_t seed, double now, const FinalBoss& fb) {
     r.in_room = true;
     r.phase = Phase::Room;
     g.run = r;
-    g.log("final_boss_started", {{"world", r.world_dir}, {"title", fb.title}, {"minutes", fb.minutes}, {"enigmista", fb.enigmista}});
+    g.log("final_boss_started", {{"world", r.world_dir}, {"title", fb.title}, {"minutes", fb.minutes}});
 }
 
 void resume_checkpoint(Game& g, double now) {
@@ -1283,7 +1298,7 @@ bool enter_room(Game& g, double now) {
     room.kind = decide_kind(g, *n, room.boss);
     if (n->type == NodeType::Boss && !room.boss) room.size = RoomSize::Big;
     // L'Enigmista: il tempo si vede ed è quello della consegna; allo scadere non si risponde più
-    room.exam = room.boss && last_floor(r);
+    room.exam = room.boss && (last_floor(r) || r.final_floor);
     room.revealed = room.revealed || room.exam;
     build_room(g, room, rng, now);
     if (room.exam) {
@@ -1366,7 +1381,7 @@ RoomResult submit_final_grade(Game& g, double now, double grade, std::vector<Eve
     res.grade = std::clamp(grade, 0.0, 30.0);
     // Una simulazione d'esame, non una run: niente cuori né oggetti, solo score, token e megatoken
     (void)events;
-    g.log("final_boss", {{"grade", res.grade}, {"enigmista", r.final_enigmista}});
+    g.log("final_boss", {{"grade", res.grade}});
     res.final_won = res.grade >= r.final_target - 1e-9;
     double minutes = res.actual_seconds / 60.0;
     res.score_gain = minutes;
@@ -1503,6 +1518,10 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
         res.card.topic = r.session_topic;
     }
     if (r.session && !r.master) res.card.review = r.session_review, res.card.topic = r.session_topic;
+    if (room.exam && r.final_floor) { // l'Enigmista di fine partita rapida: superato vale il platino
+        res.card.grade = exam_grade(room, part);
+        res.card.won = res.card.platinum = res.card.grade >= kPassGrade - 1e-9;
+    }
     res.review = apply_room_card(*g.world, *g.progress, res.card);
     clear_manual(*g.progress, res.card);
     if (r.session) {

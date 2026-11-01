@@ -177,7 +177,7 @@ void draw_debug_progress(double /*now*/) {
     if (locked) ui::text("C'è una run in corso su questo world: si può solo guardare.", W * 0.4f, 96, 16, col::orange);
     // La sfida
     bool won = p.demiurge_defeated;
-    ui::text(w.quick ? "Sfida all'Enigmista vinta" : "Sfida al Demiurgo vinta", W * 0.4f, top + 4, 18, col::text, true);
+    ui::text(w.quick ? "Enigmista finale battuto" : "Sfida al Demiurgo vinta", W * 0.4f, top + 4, 18, col::text, true);
     if (!locked && ui::toggle({W * 0.4f + 260, top, 56, 30}, won)) {
         p.manual_demiurge = won ? 1 : 0;
         touched();

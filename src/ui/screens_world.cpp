@@ -385,14 +385,15 @@ static void draw_run_actions(const std::string& dir, const World& w, bool quick,
     if (this_run) {
         if (btn({40, by, 300, 64}, app->game.run.session ? "RIPRENDI SESSIONE" : "RIPRENDI RUN", true, col::red, 24) || enter_pressed()) go(Screen::Run);
     } else if (quick) {
-        bool ok = !other_run && !session && (parked || pages_left);
+        // Si gioca finché c'è materiale, e poi finché l'Enigmista, il boss finale, non è battuto
+        bool ok = !other_run && !session && (parked || pages_left || !world_exhausted(w, app->progress) || !app->progress.demiurge_defeated);
         if (btn({40, by, 300, 64}, parked ? "RIPRENDI" : "GIOCA", ok, col::orange, 28) || (ok && enter_pressed())) {
             if (parked) resume_parked(dir);
             else start_new_run(0, true);
         }
         std::string why = other_run ? "C'è già una run in corso"
                         : session  ? "Termina prima la sessione di svago"
-                        : !pages_left && !parked ? "Platinata: l'Enigmista è stato sconfitto"
+                        : !ok && !parked ? "Platinata: l'Enigmista è stato sconfitto"
                                                  : "";
         if (!why.empty()) ui::text(why, 44, by - 26, 16, col::dim);
     } else {
@@ -415,18 +416,18 @@ static void draw_run_actions(const std::string& dir, const World& w, bool quick,
     }
 }
 
-// Al centro in basso: la sfida al Demiurgo (o, nella partita rapida, all'Enigmista), una simulazione d'esame fuori
-// dalle run con la consegna dell'elaborato. Si sblocca a una certa percentuale del platino; prima il Demiurgo scrive la
+// Al centro in basso: la sfida al Demiurgo, una simulazione d'esame fuori dalle run con la consegna dell'elaborato (la
+// partita rapida non ce l'ha: è una run sola e l'Enigmista è il suo boss finale). Si sblocca a una certa percentuale del platino; prima il Demiurgo scrive la
 // prova, poi si affronta. Ritorna true se la sfida è appena cominciata
 static bool draw_boss_challenge(const std::string& dir, const World& w, bool quick, bool unlocked, bool this_run,
                                 bool other_run, bool session, float by, double now) {
+    if (quick) return false; // la partita rapida è una run sola: l'Enigmista è il suo boss finale, non una sfida a parte
     float W = app_width();
     auto boss_icon = [&](Rectangle b, bool dim) {
         Vector2 c{b.x + 34, b.y + b.height / 2};
-        if (quick) draw_enigmista({c.x, c.y + 2}, 20, dim);
-        else draw_demiurgo(c, 22, dim);
+        draw_demiurgo(c, 22, dim);
     };
-    if (!unlocked && !quick && !this_run && app->floors_for != dir) {
+    if (!unlocked && !this_run && app->floors_for != dir) {
         Rectangle fb{W / 2 - 170, by, 340, 64};
         btn(fb, "     SFIDA IL DEMIURGO", false, col::purple, 22);
         boss_icon(fb, true);
@@ -435,7 +436,7 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, bool qui
     }
     if (unlocked && !this_run && app->floors_for != dir) { // nascosto mentre si scelgono i piani
         Rectangle fb{W / 2 - 170, by, 340, 64};
-        std::string who = quick ? "L'ENIGMISTA" : "IL DEMIURGO";
+        std::string who = "IL DEMIURGO";
         bool forging = app->forge && app->forge->world_dir() == dir && app->forge->status().running;
         auto ready = detail_files(dir, now).boss;
         if (forging) {
@@ -446,7 +447,7 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, bool qui
             ui::text_center(step, fb.x + fb.width / 2, by - 26, 16, col::purple);
         } else if (ready) {
             bool can = !other_run && !session;
-            bool go_now = btn(fb, "     SFIDA " + who, can, quick ? col::green : col::gold, 22);
+            bool go_now = btn(fb, "     SFIDA " + who, can, col::gold, 22);
             boss_icon(fb, !can);
             if (go_now) {
                 FinalBoss boss = *ready;
@@ -463,19 +464,17 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, bool qui
                             col::purple);
         } else {
             bool claude = !app->claude_version.empty();
-            bool evoke = btn(fb, "     SFIDA " + who, claude, quick ? col::green : col::gold, 22);
+            bool evoke = btn(fb, "     SFIDA " + who, claude, col::gold, 22);
             boss_icon(fb, !claude);
             if (evoke) { // prima il Demiurgo scrive la sua prova
                 if (!app->forge || !app->forge->status().running) {
-                    app->forge = std::make_unique<ai::BossForge>(app->root, dir, app->settings,
-                                                                 quick ? ai::ForgeMode::Enigmista : ai::ForgeMode::Demiurge);
+                    app->forge = std::make_unique<ai::BossForge>(app->root, dir, app->settings, ai::ForgeMode::Demiurge);
                     app->forge->start();
                 }
             }
             std::string hint = app->forge && app->forge->world_dir() == dir && app->forge->status().failed
                                    ? "Errore: " + app->forge->status().error
-                                   : quick ? "Prima l'Enigmista scrive i suoi enigmi, poi si comincia"
-                                                 : "Prima il Demiurgo scrive la sua prova d'esame, poi si comincia";
+                                   : "Prima il Demiurgo scrive la sua prova d'esame, poi si comincia";
             ui::clip_begin(int(fb.x - 200), int(by - 30), int(fb.width + 400), 24);
             ui::text_center(hint, fb.x + fb.width / 2, by - 26, 16, col::purple);
             ui::clip_end();
@@ -512,7 +511,7 @@ void draw_world_detail(double now) {
     draw_title(w.name, sub);
 
     Platinum pl = platinum(w, app->progress);
-    bool unlocked = pl.demiurge_unlocked || (quick && world_exhausted(w, app->progress));
+    bool unlocked = pl.demiurge_unlocked;
     // In alto i progressi; sotto gli argomenti e il Demiurgo, che scorrono con la rotella; in fondo i tasti delle azioni
     constexpr float kProgressH = 108, kTop = 132;
     draw_progress_summary({40, kTop, W - 80, kProgressH}, w, pl, dir, now);

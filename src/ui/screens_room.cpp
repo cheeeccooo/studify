@@ -41,7 +41,7 @@ bool room_has_reader(const Room& room) {
 }
 
 std::string room_title(const Room& room) {
-    if (app->game.run.final_boss) return app->game.run.final_enigmista ? "L'ENIGMISTA" : "IL DEMIURGO";
+    if (app->game.run.final_boss) return "IL DEMIURGO";
     if (app->game.run.master) return "IL PADRONE";
     if (app->game.run.session) return app->game.run.session_review ? "RIPASSO" : "ESERCIZIO";
     if (room.exam) return "L'ENIGMISTA"; // simulazione d'esame: per forza a tempo
@@ -74,7 +74,7 @@ float draw_room_banner(float x, float w, const std::string& title_in) {
     std::string title = title_in.empty() ? room_title(room) : title_in;
     Color c = r.final_boss || room.boss ? col::purple : room.hardcore ? Color{235, 70, 60, 255} : col::gold;
     // Il Demiurgo (oro che scintilla) e l'Enigmista (verde): accanto al titolo il loro simbolo, non gli orologi
-    bool master = r.master, demiurgo = r.final_boss && !r.final_enigmista, enigmista = (room.exam && !master) || (r.final_boss && r.final_enigmista);
+    bool master = r.master, demiurgo = r.final_boss, enigmista = room.exam && !master;
     float t = float(GetTime());
     if (enigmista) c = col::green;
     if (master) c = col::gold;

@@ -15,7 +15,7 @@ namespace sapp {
 namespace {
 
 // Le schede: le run per tipo; le sessioni (una voce sola nel log) divise in studio, ripassi e Test del Padrone
-// Le run (con le partite rapide e la sfida all'Enigmista delle partite rapide), le run su argomento, le sessioni per tipo
+// Le run (con le partite rapide, che finiscono con l'Enigmista), le run su argomento, le sessioni per tipo
 // (una voce sola nel log), il Test del Padrone e la sfida al Demiurgo
 enum RunKind { kKindRuns, kKindTopic, kKindStudy, kKindReviewTheory, kKindExercise, kKindReviewExercises, kKindMaster, kKindDemiurge, kKindCount };
 const char* kKindNames[kKindCount] = {"RUN", "RUN SU ARGOMENTO", "STUDIA ARGOMENTO", "RIPASSO TEORIA", "ESERCITATI", "RIPASSO ESERCIZI", "PADRONE", "DEMIURGO"};
@@ -121,7 +121,7 @@ int live_rooms(const RunRecord& r) {
 
 std::string run_summary(const RunRecord& r) {
     std::string kind = r.sessions ? kKindLabels[rs().kind]
-                     : r.exam ? (r.quick || app->world.quick ? "Sfida all'Enigmista" : "Sfida al Demiurgo") : r.topic_run ? "Run su argomento"
+                     : r.exam ? "Sfida al Demiurgo" : r.topic_run ? "Run su argomento"
                      : r.quick ? "Partita rapida" : r.lap > 0 ? "Victory lap " + std::to_string(r.lap) : "Run";
     int n = live_rooms(r);
     return kind + "  ·  " + std::to_string(n) + (n == 1 ? " stanza" : " stanze") + "  ·  " + ui::fmt_time(r.study_seconds);
@@ -401,8 +401,8 @@ void draw_debug_runs(double now) {
     for (auto& v : by_kind) v.clear();
     for (const auto& r : s.records) {
         if (r.deleted) continue;
-        if (!r.sessions) { // la sfida all'Enigmista di una partita rapida sta con le sue run
-            by_kind[r.exam && !app->world.quick ? kKindDemiurge : r.topic_run ? kKindTopic : kKindRuns].push_back(r);
+        if (!r.sessions) {
+            by_kind[r.exam ? kKindDemiurge : r.topic_run ? kKindTopic : kKindRuns].push_back(r);
             continue;
         }
         RunRecord parts[kKindCount];

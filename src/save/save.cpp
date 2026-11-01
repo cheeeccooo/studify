@@ -379,11 +379,11 @@ void save_run(const std::string& path, const Run& r) {
         {"session_review", r.session_review},
         {"master", r.master},
         {"challenge", r.challenge},
+        {"final_floor", r.final_floor},
         {"session_card", card_to_json(r.session_card)},
         {"final_boss", r.final_boss},
         {"final_dir", r.final_dir},
         {"final_target", r.final_target},
-        {"final_enigmista", r.final_enigmista},
         {"rooms_generated", r.rooms_generated},
         {"phase", int(r.phase)},
         {"hearts", r.hearts},
@@ -474,11 +474,11 @@ std::optional<Run> load_run(const std::string& path) {
     r.session_review = j.value("session_review", false);
     r.master = j.value("master", false);
     r.challenge = j.value("challenge", false);
+    r.final_floor = j.value("final_floor", false);
     if (j.contains("session_card")) card_from_json(j["session_card"], r.session_card);
     r.final_boss = j.value("final_boss", false);
     r.final_dir = j.value("final_dir", "");
     r.final_target = j.value("final_target", 18);
-    r.final_enigmista = j.value("final_enigmista", false);
     r.rooms_generated = j.value("rooms_generated", 0);
     r.phase = Phase(j.value("phase", 0));
     r.hearts = j.value("hearts", kStartHalves);

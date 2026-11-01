@@ -58,6 +58,11 @@ namespace {
 
 HistoryState& hs() { return app->history; }
 
+// Una prova dell'Enigmista (fine run o fine partita rapida): la stanza lo dice; le schede di prima, dal voto
+bool enigmista_record(const json& d) {
+    return !d.value("final", false) && !d.value("master", false) && (d.value("exam", false) || d.value("grade", 0.0) > 0);
+}
+
 std::string when(double t) {
     std::time_t s = std::time_t(t);
     char buf[32];
@@ -96,7 +101,7 @@ void load_rooms(std::vector<HistoryItem>& out, const char* kind) {
             it.status_color = col::green;
         } else if (d.value("final", false)) {
             double grade = d.value("grade", 0.0);
-            it.title = std::string(d.value("enigmista", false) ? "Prova dell'Enigmista" : "Prova del Demiurgo") + ", " + when(e.t);
+            it.title = "Prova del Demiurgo, " + when(e.t);
             it.subtitle = std::to_string(n) + " esercizi, " + minutes(d.value("seconds", 0.0));
             char g[16];
             std::snprintf(g, sizeof g, "%.0f/30", grade);
@@ -104,13 +109,13 @@ void load_rooms(std::vector<HistoryItem>& out, const char* kind) {
             it.status_color = grade >= 18 ? col::green : col::red;
         } else {
             it.title = when(e.t);
-            std::string what = d.contains("grade") ? "l'Enigmista, piano " : d.value("boss", false) ? "boss del piano " : "piano ";
+            std::string what = enigmista_record(d) ? "l'Enigmista, piano " : d.value("boss", false) ? "boss del piano " : "piano ";
             bool session = d.value("id", std::string()).rfind("sessione_", 0) == 0;
             it.subtitle = std::to_string(n) + (d.value("boss", false) ? " quesiti d'esame, " : n == 1 ? " esercizio, " : " esercizi, ") + minutes(d.value("seconds", 0.0)) +
                           ", " + (session ? std::string("sessione di studio") : what + std::to_string(d.value("floor", 1))) + (d.value("lives", false) ? ", a vite" : "");
             it.status = std::to_string(right) + "/" + std::to_string(n);
             it.status_color = right == n ? col::green : right * 2 >= n ? col::orange : col::red;
-            if (d.contains("grade")) { // l'Enigmista: il voto
+            if (enigmista_record(d)) { // l'Enigmista: il voto
                 char g[16];
                 std::snprintf(g, sizeof g, "%.0f/30", d.value("grade", 0.0));
                 it.status = g;
@@ -317,7 +322,7 @@ void load_items() {
         HistoryItem it;
         it.pending = true;
         it.path = fb->dir;
-        it.title = std::string(fb->enigmista ? "Prova dell'Enigmista" : "Prova del Demiurgo") + ": pronta";
+        it.title = "Prova del Demiurgo: pronta";
         it.subtitle = std::to_string(fb->labels.size()) + " esercizi, " + std::to_string(int(fb->minutes)) + " min";
         it.status = "DA FARE";
         it.status_color = col::orange;
@@ -325,12 +330,11 @@ void load_items() {
         h.items[kListExams].push_back(std::move(it));
     }
     load_rooms(h.items[kListExams], kHistoryExams);
-    // Gli esami divisi: boss di fine piano, l'Enigmista (fine run e partita rapida), il Demiurgo (la sfida), il Padrone
+    // Gli esami divisi: boss di fine piano, l'Enigmista (fine run e fine partita rapida), il Demiurgo (la sfida), il Padrone
     for (const HistoryItem& it : h.items[kListExams]) {
         const json& d = it.data;
-        bool enig = it.pending ? it.title.rfind("Prova dell'Enigmista", 0) == 0
-                               : d.value("final", false) ? d.value("enigmista", false) : d.contains("grade") && !d.value("master", false);
-        bool demi = (it.pending || d.value("final", false)) && !enig;
+        bool demi = it.pending || d.value("final", false);
+        bool enig = !demi && enigmista_record(d);
         bool padrone = d.value("master", false);
         h.items[padrone ? kListExamsPadrone : demi ? kListExamsDemiurge : enig ? kListExamsEnigmista : kListExamsBoss].push_back(it);
     }
@@ -488,11 +492,11 @@ float draw_room(const HistoryItem& it, float x, float y, float w) {
     }
     std::string info = "Durata " + minutes(d.value("seconds", 0.0));
     if (!d.value("final", false) && d.value("hidden_seconds", 0.0) > 0 && !d.value("lives", false))
-        info += (d.contains("grade") ? ", tempo della prova " : ", tempo da battere ") + minutes(d.value("hidden_seconds", 0.0));
+        info += (enigmista_record(d) ? ", tempo della prova " : ", tempo da battere ") + minutes(d.value("hidden_seconds", 0.0));
     if (d.value("hardcore", false)) info += ", hardcore";
     ui::text(info, x, y, 16, col::dim);
     y += 28;
-    if (!d.value("final", false) && d.contains("grade")) { // l'Enigmista: il voto
+    if (enigmista_record(d)) { // l'Enigmista: il voto
         double g = d.value("grade", 0.0);
         ui::text("Voto " + ui::fmt_num(g, 0) + "/30" + (g >= kPassGrade ? "" : ": bocciato, niente premi"), x, y, 19,
                  g >= kPassGrade ? col::gold : col::orange, true);
@@ -501,7 +505,7 @@ float draw_room(const HistoryItem& it, float x, float y, float w) {
     if (d.value("final", false)) {
         char g[96];
         std::snprintf(g, sizeof g, "Voto %.1f/30 (obiettivo %d), corretta %s", d.value("grade", 0.0), d.value("target", 0),
-                      d.value("graded_by", "") == "studente" ? "da te" : d.value("graded_by", "") == "enigmista" ? "dall'Enigmista" : "dal Demiurgo");
+                      d.value("graded_by", "") == "studente" ? "da te" : "dal Demiurgo");
         ui::text(g, x, y, 19, col::gold, true);
         y += 32;
         std::string fb = d.value("feedback", "");
@@ -689,7 +693,7 @@ static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& i
         const char* empty[3] = {"Nessuna stanza di teoria ancora.", "Nessun esercizio.", ""};
         const char* empty_exam[4] = {"Nessun boss di fine piano ancora.",
                                      "Nessun Test del Padrone ancora: si affronta dal pannello di un argomento.",
-                                     "Nessuna prova dell'Enigmista ancora: lo si incontra alla fine delle run da due piani in su.",
+                                     "Nessuna prova dell'Enigmista ancora: lo si incontra alla fine delle run da due piani in su e alla fine della partita rapida.",
                                      "Nessuna sfida al Demiurgo ancora: si sblocca dal dettaglio del world."};
         y += ui::text_wrapped(h.tab == HistoryTab::Exams ? empty_exam[h.exam_kind] : empty[int(h.tab)], lx, y + 8, lw, 16, col::dim, 4) + 16;
     }

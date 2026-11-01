@@ -83,7 +83,6 @@ std::optional<FinalBoss> load_final_boss(const std::string& world_dir) {
         fb.dir = dir.string();
         fb.title = j.value("title", "La prova");
         fb.minutes = j.value("minutes", 120.0);
-        fb.enigmista = j.value("enigmista", false);
         for (const auto& q : j.at("questions")) {
             fb.labels.push_back(q.value("label", "Esercizio"));
             fb.points.push_back(q.value("points", 1));
@@ -101,8 +100,7 @@ void discard_final_boss(const std::string& world_dir) {
 }
 
 BossForge::BossForge(std::string root, std::string world_dir, Settings settings, ForgeMode mode)
-    : root_(std::move(root)), world_dir_(std::move(world_dir)), settings_(std::move(settings)), mode_(mode),
-      enigmista_(mode == ForgeMode::Enigmista) {
+    : root_(std::move(root)), world_dir_(std::move(world_dir)), settings_(std::move(settings)), mode_(mode) {
     dir_ = (fs::path(world_dir_) / (mode == ForgeMode::Gaps ? "generated" : "boss")).string();
 }
 
@@ -222,17 +220,16 @@ void BossForge::run() {
             if (l.role == "esame" && n_exams++ < 14) exams += "- `" + w.resolve(l.path) + "` (" + l.title + ")\n";
         if (exams.empty()) exams = "(nessuna prova d'esame originale: ispirati agli esercizi della libreria)\n";
 
-        int minutes = enigmista_ ? 90 : 150;
+        int minutes = 150;
         std::vector<std::pair<std::string, std::string>> vars = {
-            {"IDENTITY", agent_identity(root_, enigmista_, w.name)},
-            {"BOSS", enigmista_ ? "l'Enigmista" : "il Demiurgo di " + w.name},
-            {"WHO", enigmista_ ? "il guardiano enigmatico che chiude la partita rapida"
-                               : "l'AI orchestratrice che ha costruito questo world e conosce tutto il materiale del corso"},
-            {"SCOPE", enigmista_ ? "il materiale di questa partita rapida" : "l'intero programma di " + w.name},
+            {"IDENTITY", agent_identity(root_, false, w.name)},
+            {"BOSS", "il Demiurgo di " + w.name},
+            {"WHO", "l'AI orchestratrice che ha costruito questo world e conosce tutto il materiale del corso"},
+            {"SCOPE", "l'intero programma di " + w.name},
             {"TOPICS", topics},
             {"CAPABILITIES", caps.empty() ? "(non elencate)\n" : caps},
             {"EXAMS", exams},
-            {"N", enigmista_ ? "4" : "5"},
+            {"N", "5"},
             {"MINUTES", std::to_string(minutes)}};
 
         AgentCall call;
@@ -244,7 +241,7 @@ void BossForge::run() {
         call.work_dir = dir_;
         call.timeout_seconds = 30 * 60;
 
-        set_step(enigmista_ ? "L'Enigmista scrive i suoi enigmi" : "Il Demiurgo scrive la sua prova");
+        set_step("Il Demiurgo scrive la sua prova");
         auto out = ask(call);
         if (!out) {
             if (!cancel_ && !status().failed) fail("Claude non ha prodotto la prova");
@@ -263,7 +260,7 @@ void BossForge::run() {
             else if (!compile("soluzioni", &log)) broken = "soluzioni";
             if (broken.empty()) {
                 json meta = {{"title", j.value("title", "La prova")}, {"minutes", j.value("minutes", minutes)},
-                             {"questions", j.value("questions", json::array())}, {"enigmista", enigmista_},
+                             {"questions", j.value("questions", json::array())},
                              {"created", now_s()}};
                 write_text(fs::path(dir_) / "boss.json", meta.dump(1));
                 // File di servizio di LaTeX: restano solo .tex, .pdf e .log
@@ -614,7 +611,7 @@ FigureResult generate_figure(const std::string& root, const std::string& world_d
 }
 
 
-GradeResult grade_exam(const std::string& root, const std::string& world_dir, const Settings& settings, bool quick,
+GradeResult grade_exam(const std::string& root, const std::string& world_dir, const Settings& settings,
                        const std::string& prova_pdf, const std::string& soluzioni_pdf, const std::vector<std::string>& labels,
                        const std::vector<int>& points, const std::vector<std::string>& files) {
     GradeResult res;
@@ -647,9 +644,9 @@ GradeResult grade_exam(const std::string& root, const std::string& world_dir, co
         AgentCall call;
         call.tag = std::string("correzione_") + stamp;
         call.prompt = prompt_text(root, "grade",
-                           {{"IDENTITY", agent_identity(root, quick, subject)},
-                            {"AGENT", quick ? "l'Enigmista" : "il Demiurgo"}, {"PROVA", prova_pdf}, {"SOLUZIONI", soluzioni_pdf},
-                            {"FEEDBACK", quick ? "cosa ripassare di questo materiale." : "cosa ripassare prima del vero esame."},
+                           {{"IDENTITY", agent_identity(root, false, subject)},
+                            {"AGENT", "il Demiurgo"}, {"PROVA", prova_pdf}, {"SOLUZIONI", soluzioni_pdf},
+                            {"FEEDBACK", "cosa ripassare prima del vero esame."},
                             {"POINTS", pts}, {"FILES", list}});
         call.schema = schemas.at("grade");
         call.model = settings.model_think;

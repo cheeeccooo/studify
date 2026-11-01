@@ -238,6 +238,7 @@ struct RoomCard {
     // Test del Padrone: won è averlo superato
     bool master = false;
     bool challenge = false; // da Sfida il Padrone, con tre stelline: superato vale il diamante (da Completa ora la corona)
+    bool platinum = false;  // l'Enigmista di fine partita rapida superato: vale il platino
     double grade = 0;
     // Sessioni: un ripasso (Ripassa teoria o Ripassa esercizi), sull'argomento topic
     bool review = false;

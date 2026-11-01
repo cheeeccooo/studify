@@ -284,6 +284,7 @@ std::vector<std::string> apply_room_card(const World& w, WorldProgress& p, const
         }
         if (c.master && c.won && !p.mastered.count(c.topic)) p.mastered[c.topic] = false; // Padrone: lo switch parte spento
         if (c.master && c.won && c.challenge) p.diamonds.insert(c.topic);
+        if (c.platinum) p.demiurge_defeated = true; // la partita rapida: l'Enigmista è il suo boss finale
         if (c.review && !c.master && all_right && !c.topic.empty()) p.exercise_reviews[c.topic].push_back(c.t); // superato
         // Si tengono le velocità di prima e le misure: dal riepilogo si può cambiare quanto conta la stanza
         LastRate& lr = p.last_rate;
@@ -479,10 +480,8 @@ std::vector<int> available_exercises(const World& w, const WorldProgress& p, con
 
 bool world_exhausted(const World& w, const WorldProgress& p) {
     if (theory_left(w, p)) return false;
-    for (int i : available_exercises(w, p)) {
-        auto it = p.exercises.find(w.exercises[size_t(i)].id);
-        if (it == p.exercises.end() || !it->second) return false;
-    }
+    for (int i : available_exercises(w, p))
+        if (!exercise_solved(p, w.exercises[size_t(i)].id)) return false; // fatti giusti almeno una volta, come per le barre
     return true;
 }
 
@@ -529,14 +528,9 @@ Platinum platinum(const World& w, const WorldProgress& p) {
         pl.caps_total++;
         pl.caps_trained += trained;
     }
-    // La sfida al Demiurgo (la simulazione d'esame, fuori dalle run) si sblocca a una certa percentuale del platino.
-    // Nella partita rapida la sfida è all'Enigmista e si sblocca finendo il materiale: teoria e set essenziale (senza
-    // set essenziale, ogni capacità allenata)
-    if (w.quick)
-        pl.demiurge_unlocked = pl.plat_pages_done == pl.plat_pages_total &&
-                               (pl.core_total > 0 ? pl.core_done == pl.core_total : pl.caps_trained == pl.caps_total);
-    else
-        pl.demiurge_unlocked = pl.platinum_progress() >= kDemiurgeUnlock - 1e-9;
+    // La sfida al Demiurgo (la simulazione d'esame, fuori dalle run) si sblocca a una certa percentuale del platino. La
+    // partita rapida non ce l'ha: il platino è battere l'Enigmista, il boss finale della sua run
+    pl.demiurge_unlocked = !w.quick && pl.platinum_progress() >= kDemiurgeUnlock - 1e-9;
     auto bars = all_topic_bars(w, p);
     for (const auto& t : w.topics) pl.topics_total++, pl.diamonds += bars[t.id].diamond;
     pl.platinum = p.demiurge_defeated;

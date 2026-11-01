@@ -228,7 +228,7 @@ static void poll_grade_job() {
     PlaySound(app->grade->ok ? app->snd.fanfare : app->snd.click);
 }
 
-static std::string grader_name() { return app->game.run.final_enigmista ? "L'Enigmista" : "Il Demiurgo"; }
+static std::string grader_name() { return "Il Demiurgo"; }
 
 // Manda l'elaborato a Claude con la prova e le soluzioni (per la prova finta il LaTeX dei soli quesiti usati, leggibile
 // anche senza PDF), le etichette e i punti dei quesiti
@@ -247,9 +247,9 @@ static void start_grading() {
         prova = (dir / "prova_finta.tex").string(), sol = (dir / "soluzioni_finte.tex").string();
     }
     app->grade_job = std::async(std::launch::async,
-                                [root = app->root, world = app->world.dir, settings = app->settings, quick = r.final_enigmista, prova, sol,
+                                [root = app->root, world = app->world.dir, settings = app->settings, prova, sol,
                                  labels, points = room.points, files = app->exam_files] {
-                                    return ai::grade_exam(root, world, settings, quick, prova, sol, labels, points, files);
+                                    return ai::grade_exam(root, world, settings, prova, sol, labels, points, files);
                                 });
     save_all();
 }
@@ -271,7 +271,7 @@ static bool draw_grade_verdict(const ai::GradeResult& g, float x, float y, float
         record_room_history(now, ok,
                             {{"grade", g.grade},
                              {"target", r.final_target},
-                             {"graded_by", r.final_enigmista ? "enigmista" : "demiurgo"},
+                             {"graded_by", "demiurgo"},
                              {"feedback", g.feedback},
                              {"comments", g.exercises}});
         std::vector<Event> events;

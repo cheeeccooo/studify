@@ -163,7 +163,6 @@ std::optional<bool> test_node(const std::string& what, double now) {
 std::optional<FinalBoss> fake_final_boss() {
     FinalBoss fake;
     fake.title = "Prova di prova";
-    fake.enigmista = is_quick_dir(app->world.dir);
     fake.minutes = 0;
     for (const auto& e : app->world.exercises) {
         if (e.kind != "quesito_esame") continue;

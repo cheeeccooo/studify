@@ -71,13 +71,13 @@ struct GradeResult {
     std::string error;
     bool limited = false;       // limite di utilizzo di Claude raggiunto
 };
-GradeResult grade_exam(const std::string& root, const std::string& world_dir, const Settings& settings, bool quick,
+GradeResult grade_exam(const std::string& root, const std::string& world_dir, const Settings& settings,
                        const std::string& prova_pdf, const std::string& soluzioni_pdf, const std::vector<std::string>& labels,
                        const std::vector<int>& points, const std::vector<std::string>& files);
 
-// Cosa forgiare: la prova del Demiurgo, quella dell'Enigmista, o un lotto di esercizi AGGIUNTI
+// Cosa forgiare: la prova del Demiurgo o un lotto di esercizi AGGIUNTI
 // per le lacune del world (in <world>/generated/, aggiunti a world.json).
-enum class ForgeMode { Demiurge, Enigmista, Gaps };
+enum class ForgeMode { Demiurge, Gaps };
 
 class BossForge {
 public:
@@ -112,7 +112,6 @@ private:
     std::string root_, world_dir_, dir_;
     Settings settings_;
     ForgeMode mode_;
-    bool enigmista_;
     std::vector<std::string> focus_;
     bool focus_new_ = false;
     std::vector<std::string> allowed_;

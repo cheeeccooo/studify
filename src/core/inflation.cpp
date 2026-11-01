@@ -149,12 +149,15 @@ PlatinumEta platinum_eta(const World& w, const WorldProgress& p, const StudyRate
             if (!trained && best) eta.exercises += cost(*best);
         }
     }
-    // Il boss finale: la durata della prova, se è già stata scritta (boss/boss.json), se no quella prevista
-    eta.boss = w.quick ? 90 : 150;
-    std::ifstream boss(std::filesystem::path(w.dir) / "boss" / "boss.json");
-    try {
-        if (boss) eta.boss = nlohmann::json::parse(boss).value("minutes", eta.boss);
-    } catch (const nlohmann::json::exception&) {
+    // Il boss finale: la sfida al Demiurgo, quanto dura la prova se è già scritta (boss/boss.json); nella partita rapida
+    // l'Enigmista, un boss della run
+    eta.boss = w.quick ? 60 : 150;
+    if (!w.quick) {
+        std::ifstream boss(std::filesystem::path(w.dir) / "boss" / "boss.json");
+        try {
+            if (boss) eta.boss = nlohmann::json::parse(boss).value("minutes", eta.boss);
+        } catch (const nlohmann::json::exception&) {
+        }
     }
     eta.minutes = eta.theory + eta.exercises + eta.correction + eta.boss;
     double work = eta.theory + eta.exercises;

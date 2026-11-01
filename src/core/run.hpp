@@ -94,7 +94,6 @@ struct FinalBoss {
     std::vector<std::string> labels;
     std::vector<int> points;
     int target_grade = 18;     // voto (in trentesimi) da raggiungere per vincere
-    bool enigmista = false;
 };
 
 // Un patto col diavolo: un item in cambio di token, cuori (danno) o slot di cuore (§10.4)
@@ -158,10 +157,10 @@ struct Run {
     bool session_review = false;       // ripasso: non conta per la velocità di lettura e non cambia le barre
     bool master = false;               // la sessione è il Test del Padrone: niente distrazione, un voto in trentesimi
     bool challenge = false;            // il Test del Padrone da Sfida il Padrone: superato vale il diamante
+    bool final_floor = false;          // partita rapida: finito il materiale, il piano con il solo Enigmista
     RoomCard session_card;             // finita la stanza, in attesa della distrazione
     std::string final_dir;
     int final_target = 18;
-    bool final_enigmista = false;
 
     Phase phase = Phase::Intermezzo;
     int hearts = kStartHalves; // in mezzi cuori

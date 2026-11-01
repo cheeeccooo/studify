@@ -3,7 +3,7 @@
 //   studify_demiurge new <cartella_materiale> "<Nome materia>" [AAAA-MM-GG]
 //   studify_demiurge quick <cartella_materiale> "<Nome>"   partita rapida, preparata dall'Enigmista
 //   studify_demiurge run <cartella_world>
-//   studify_demiurge boss <cartella_world> [enigmista|lacune]   prova del boss finale, o esercizi per le lacune
+//   studify_demiurge boss <cartella_world> [lacune]   prova della sfida al Demiurgo, o esercizi per le lacune
 //   studify_demiurge grade <cartella_world> <foto o pdf>...   corregge un elaborato della prova del boss finale
 //   studify_demiurge test <cartella_world> <argomento>   prepara il test d'ingresso di un argomento
 #include <algorithm>
@@ -71,8 +71,7 @@ int main(int argc, char** argv) {
     }
     if (argc >= 3 && std::string(argv[1]) == "run") return run(fs::absolute(argv[2]).string());
     if (argc >= 3 && std::string(argv[1]) == "boss") {
-        ai::ForgeMode mode = argc >= 4 ? (std::string(argv[3]) == "lacune" ? ai::ForgeMode::Gaps : ai::ForgeMode::Enigmista)
-                                       : ai::ForgeMode::Demiurge;
+        ai::ForgeMode mode = argc >= 4 && std::string(argv[3]) == "lacune" ? ai::ForgeMode::Gaps : ai::ForgeMode::Demiurge;
         ai::BossForge forge(STUDIFY_ROOT, fs::absolute(argv[2]).string(), Settings{}, mode);
         forge.start();
         std::string last;
@@ -113,7 +112,7 @@ int main(int argc, char** argv) {
         }
         std::vector<std::string> files;
         for (int i = 3; i < argc; ++i) files.push_back(fs::absolute(argv[i]).string());
-        auto g = ai::grade_exam(STUDIFY_ROOT, world, Settings{}, fb->enigmista, (fs::path(fb->dir) / "prova.pdf").string(),
+        auto g = ai::grade_exam(STUDIFY_ROOT, world, Settings{}, (fs::path(fb->dir) / "prova.pdf").string(),
                                 (fs::path(fb->dir) / "soluzioni.pdf").string(), fb->labels, fb->points, files);
         if (!g.ok) {
             std::fprintf(stderr, "ERRORE: %s\n", g.error.c_str());
@@ -127,7 +126,7 @@ int main(int argc, char** argv) {
     }
     std::fprintf(stderr,
                  "uso:\n  %s new <cartella_materiale> \"<Nome materia>\" [AAAA-MM-GG]\n  %s quick <cartella_materiale> \"<Nome>\"\n"
-                 "  %s run <cartella_world>\n  %s boss <cartella_world> [enigmista|lacune]\n  %s grade <cartella_world> <foto o pdf>...\n"
+                 "  %s run <cartella_world>\n  %s boss <cartella_world> [lacune]\n  %s grade <cartella_world> <foto o pdf>...\n"
                  "  %s test <cartella_world> <argomento>\n",
                  argv[0], argv[0], argv[0], argv[0], argv[0], argv[0]);
     return 2;

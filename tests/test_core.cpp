@@ -491,6 +491,49 @@ static void test_quick_run_goes_on_until_material_ends() {
     CHECK(next_theory_page(f.world, f.progress) == 40);
 }
 
+// La partita rapida finisce con l'Enigmista, su un piano suo, quando il materiale è finito: superato vale il platino;
+// bocciati, la prossima partita va dritta da lui
+static void test_quick_run_final_enigmista() {
+    Fixture f;
+    f.world.quick = true;
+    f.world.pages.resize(4);
+    for (auto& p : f.world.pages) p = {"libro.pdf", 1, "t1", 3, 5.0, {}, ""};
+    f.world.topics = {{"t1", "Uno", {}}};
+    for (int i = 0; i < 3; ++i) {
+        Exercise e;
+        e.id = "q" + std::to_string(i), e.kind = "quesito_esame", e.requires_ = {"t1"}, e.est_minutes = 10;
+        f.world.exercises.push_back(e);
+    }
+    auto play = [&](bool right) {
+        int guard = 0;
+        bool enigmista = false;
+        while (f.g.run.phase != Phase::Completed && guard++ < 60) {
+            if (f.g.run.phase == Phase::Checkpoint) {
+                resume_checkpoint(f.g, f.t);
+                continue;
+            }
+            if (!f.enter()) break;
+            Room& room = f.g.run.room;
+            if (f.g.run.final_floor) {
+                CHECK(room.boss && room.exam);
+                enigmista = true;
+            }
+            f.tick(600);
+            RoomResult res = clear_room(f.g, f.t);
+            if (res.needs_correction) {
+                f.tick(60);
+                submit_correction(f.g, f.t, std::vector<bool>(room.exercises.size(), right || !f.g.run.final_floor));
+            }
+        }
+        return enigmista;
+    };
+    start_run(f.g, 11, 0, f.t, true);
+    CHECK(play(false) && f.g.run.phase == Phase::Completed && !f.progress.demiurge_defeated); // bocciati
+    start_run(f.g, 12, 0, f.t, true);
+    CHECK(f.g.run.final_floor && f.g.run.floors.size() == 1); // dritti dall'Enigmista
+    CHECK(play(true) && f.progress.demiurge_defeated);          // il platino
+}
+
 // World con teoria in due argomenti ed esercizi su entrambi
 static void add_exercises(World& w) {
     w.topics = {{"t1", "Uno", {}}, {"t2", "Due", {"t1"}}};
@@ -2746,11 +2789,9 @@ static void test_core_set_platinum() {
     Platinum pl = platinum(f.world, f.progress);
     CHECK(pl.core_total == 6);
     CHECK(pl.demiurge_unlocked); // oltre l'80% del platino: la sfida al Demiurgo si sblocca
-    f.world.quick = true;        // nella partita rapida l'Enigmista vuole anche il set essenziale
-    CHECK(!platinum(f.world, f.progress).demiurge_unlocked);
+    f.world.quick = true; // la partita rapida non ha la sfida: l'Enigmista è il boss finale della sua run
     for (int i = 0; i < 6; ++i) f.progress.exercises[f.world.exercises[size_t(i)].id] = true, f.progress.solved.insert(f.world.exercises[size_t(i)].id);
-    pl = platinum(f.world, f.progress);
-    CHECK(pl.demiurge_unlocked); // teoria e set essenziale: l'Enigmista si sblocca
+    CHECK(!platinum(f.world, f.progress).demiurge_unlocked);
     f.world.quick = false;
     pl = platinum(f.world, f.progress);
     CHECK(pl.platinum_progress() > pl.total()); // la barra del platino è più avanti di quella del Dead God
@@ -2871,6 +2912,7 @@ int main() {
     test_meta_shop();
     test_quick_run_checkpoints();
     test_quick_run_goes_on_until_material_ends();
+    test_quick_run_final_enigmista();
     test_unlocking();
     test_pick_prefers_new_then_wrong();
     test_knowledge_marks();

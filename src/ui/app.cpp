@@ -84,8 +84,8 @@ void record_room_history(double now, const std::vector<bool>& ok, const nlohmann
                           {"lives", room.kind == RoomKind::Lives},
                           {"hardcore", room.hardcore},
                           {"boss", room.boss},
+                          {"exam", room.exam}, // l'Enigmista
                           {"final", r.final_boss},
-                          {"enigmista", r.final_enigmista},
                           {"seconds", room.clock.elapsed(now)},
                           {"hidden_seconds", room.hidden_seconds},
                           {"est_minutes", room.est_minutes},
@@ -268,7 +268,7 @@ void refresh_inflation() {
     double now = now_s();
     std::vector<Pressure> worlds;
     for (const auto& w : app->worlds) {
-        if (!w.built || w.quick) continue;
+        if (!w.built) continue; // anche le partite rapide: con una data obiettivo pesano come i world
         try {
             // Il world aperto ha i progressi in memoria, più freschi di quelli su disco
             bool open = app->has_world && app->world.dir == w.dir;

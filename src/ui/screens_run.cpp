@@ -285,7 +285,7 @@ static void draw_run_end(float top) {
     float W = app_width(), cx = W / 2;
     if (r.phase == Phase::Completed && r.final_boss) { // la sfida non è una run: hai vinto o hai perso
         bool won = app->last_clear.final_won;
-        std::string who = r.final_enigmista ? "L'Enigmista" : "Il Demiurgo";
+        std::string who = "Il Demiurgo";
         ui::text_center(won ? "HAI VINTO!" : "HAI PERSO!", cx, top + 10, 64, won ? col::gold : col::orange, true);
         ui::text_center("Voto: " + ui::fmt_num(app->last_clear.grade, 0) + "/30", cx, top + 100, 30, col::text, true);
         ui::text_center("Score: +" + ui::fmt_num(r.score(), 1) + "   ·   Token: +" + std::to_string(r.tokens_earned) +
