@@ -4,6 +4,7 @@
 // personali; knowledge.cpp è il modello delle conoscenze (argomenti studiati, padronanza, ripassi).
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <string>
