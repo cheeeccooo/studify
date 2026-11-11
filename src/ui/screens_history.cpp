@@ -763,7 +763,8 @@ static void draw_history_detail(HistoryState& h, const HistoryItem& it, Rectangl
     } else {
         bool confirming = h.confirm == it.path && now < h.confirm_until;
         // Della run in corso non si elimina niente
-        uint64_t seed = it.entry.data.value("seed", uint64_t(0));
+        // (la prova pronta non ha una scheda: i suoi dati sono vuoti, e value() su un json vuoto lancia un'eccezione)
+        uint64_t seed = it.entry.data.is_object() ? it.entry.data.value("seed", uint64_t(0)) : 0;
         bool live = seed && app->has_run && run_active() && seed == app->game.run.seed;
         Rectangle del{det.x + det.width - (confirming ? 250.f : 170.f) - 20, det.y + 16, confirming ? 250.f : 170.f, 42};
         if (btn(del, confirming ? "SICURO? ELIMINA" : "ELIMINA", !live, confirming ? col::red : col::panel_hi, 16)) {

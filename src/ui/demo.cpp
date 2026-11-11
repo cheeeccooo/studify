@@ -276,6 +276,8 @@ void apply_demo(const std::string& d, double now) {
             int tab = std::atoi(rest.c_str() + rest.find(':') + 1);
             app->history.tab = HistoryTab(std::clamp(tab, 0, 2)); // 0 teoria, 1 esercizi, 2 esami
         }
+        if (const char* sel = std::getenv("STUDIFY_SELECT")) app->history.selected = std::atoi(sel); // la voce aperta (0: la prima)
+        if (const char* k = std::getenv("STUDIFY_EXAMS")) app->history.exam_kind = std::clamp(std::atoi(k), 0, 3); // boss, Padrone, Enigmista, Demiurgo
         if (const char* r = std::getenv("STUDIFY_REVEAL")) app->history.reveal = r; // come un clic su un esercizio in una stanza
         if (const char* o = std::getenv("STUDIFY_ORDER")) app->history.order = std::clamp(std::atoi(o), 0, 2); // per data, argomento, fonte
         if (const char* g = std::getenv("STUDIFY_OPEN")) app->history.open_groups.insert(g);                  // un gruppo aperto
