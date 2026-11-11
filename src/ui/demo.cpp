@@ -246,6 +246,10 @@ void apply_demo(const std::string& d, double now) {
         refresh_worlds(true);
         refresh_inflation();
         app->screen = Screen::DebugRates;
+    } else if (d.rfind("summary", 0) == 0) { // summary[:0-4[:indietro]]: giorno, settimana, mese, anno, totale
+        int period = 0, back = 0;
+        std::sscanf(d.c_str(), "summary:%d:%d", &period, &back);
+        summary_demo(period, back);
     } else if (d == "run" && app->has_run) {
         app->screen = Screen::Run;
         open_theory_demo();

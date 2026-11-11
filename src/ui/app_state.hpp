@@ -34,7 +34,7 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Master, History };
+enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Master, History, Summary };
 struct Segment {
     std::string source;
     int first = 0, last = 0; // pagine fisiche del PDF (1 = prima)
@@ -482,6 +482,11 @@ void timer_sounds(double now);
 void play_clear_sound();
 // Fine dell'autocorrezione di una stanza di esercizi: la scheda nello storico, i premi dal core, suoni e riepilogo
 void finish_correction(double now, const std::vector<bool>& ok, const std::vector<double>* credit, const nlohmann::json& extra);
+
+// screens_summary.cpp: il riepilogo dello studio, nel menu (oggi, in piccolo) e nella sua pagina
+void draw_summary_mini(Rectangle r, double now);
+void draw_summary(double now);
+void summary_demo(int period, int back);
 
 // charts.cpp: i grafici (rates, riepilogo)
 struct ChartPoint {

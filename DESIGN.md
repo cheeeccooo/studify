@@ -464,7 +464,7 @@ Se Claude Code non c'è, tutto ciò che il world ha già si gioca lo stesso: man
 
 ### 15.1 Schermate
 
-- **Start**: Riprendi run (se c'è), Worlds, Partita rapida, Supermarket, Settings, Esci; accanto il profilo (cronometro totale, valute, sessione di svago in corso); in basso cosa sta facendo il Demiurgo e se Claude Code manca.
+- **Start**: Riprendi run (se c'è), Worlds, Partita rapida, Supermarket, Settings, Esci; accanto il riquadro **Oggi** (§15.4) e il profilo (cronometro totale, valute, sessione di svago in corso); in basso cosa sta facendo il Demiurgo e se Claude Code manca.
 - **Worlds** e **Partita rapida**: le schede con il platino, *Crea nuovo world* (nome, materiale scelto con la finestra di sistema o trascinato, data d'esame, voto obiettivo, CFU), MODIFICA, x per eliminare (con conferma). Una partita rapida si modifica allo stesso modo, ma ha una **data obiettivo** (entro quando finirla, che non conta per l'inflazione) al posto dell'esame: nome, data obiettivo e materiale da aggiungere, che integra l'Enigmista.
 - **Dettaglio del world**: in alto il riquadro *Progressi* (barra del platino, quanto manca con di cosa è fatto e "tra N giorni, il gg/mm" al ritmo di adesso, tempo studiato e prossima pagina da leggere); sotto *Argomenti*, con lo switch Tutto / Teoria / Esercizi per la barra di ogni riga (clic per aprire l'argomento), e il riquadro del Demiurgo (modifiche, lacune, riepilogo); in fondo *Inizia run* con la scelta dei piani, la sfida al Demiurgo, *Libreria* (tutti i file, leggibili nell'app). In alto *Stats*, *Storico* e *Resetta progressi* (doppio clic: si riparte dalla prima pagina senza ricostruire niente; restano materiale, ciò che il Demiurgo ha scritto e le velocità; le schede delle stanze si tolgono). Se il world è in costruzione: le fasi, il log, *Ferma* e *Riprendi*.
 - **Stats**: dal dettaglio del world, platino e Dead God con le loro voci, quanto manca e quanto studiare al giorno, tutte le velocità e il ritmo; *Glossario* spiega ogni numero: come si calcola e cosa cambia.
@@ -501,6 +501,16 @@ Una linguetta **CHAT** sul bordo destro (in una striscia sua: le schermate si st
 - **Chat e storico**: NUOVA CHAT ne apre una vuota; STORICO elenca quelle salvate (prima domanda, data, messaggi, modello), un clic le riapre ed ELIMINA (con conferma) le toglie con i loro allegati. Ogni chat è un file `save/chat/<data>.json` con i messaggi e la sessione di Claude Code che ne tiene la memoria; se la sessione non si riprende più, la conversazione finora va nel prompt.
 - **Modello**: il tasto in alto passa da **Sonnet 5.5** (default, veloce) a **Opus 5.5** (più forte, più lento) e viceversa, anche a metà chat; la scelta resta con la chat.
 - Mentre il Demiurgo scrive, ANNULLA ferma la risposta. **Invio** invia, **Shift+Invio** va a capo. Mandata una domanda la conversazione scorre in fondo e ci resta finché non si scorre su a mano. Con il mouse sulla finestra la schermata sotto non reagisce; la finestra si chiude con la x o con la linguetta.
+
+### 15.4 Riepilogo
+
+Cosa si è studiato, su tutti i world insieme. Viene dalle schede delle stanze (§3.7: tempo, autocorrezione, distrazione dichiarata, argomenti, esiti) e dal registro (run finite, svago, stanze chiuse da una run persa); una scheda tolta dallo Storico non c'è più nemmeno qui.
+
+- **Nel menu**, sempre aperto, il riquadro **Oggi**: quanto si è studiato, quanto è effettivo e quanto distrazione, la divisione tra teoria, esercizi e correzione, le stanze fatte, e le barre degli ultimi 7 giorni. Un clic apre la pagina.
+- **La pagina**: in alto GIORNO, SETTIMANA, MESE, ANNO, TOTALE, e le frecce (anche da tastiera) per andare ai periodi prima; la settimana comincia di lunedì.
+  - A sinistra i numeri del periodo: studio, effettivo, distrazione (e la sua percentuale), media al giorno; dove è andato il tempo (teoria, esercizi, lettura esercizi, prove, autocorrezione, stanze interrotte, stanze non studiate davvero); stanze e sessioni, pagine lette, esercizi giusti sul totale, score guadagnato, run completate e perse, svago.
+  - A destra i grafici: lo **studio** in barre impilate per voce (ora per ora in una giornata, giorno per giorno in una settimana o in un mese, mese per mese in un anno e da sempre, anno per anno oltre i tre anni) e la **distrazione** allo stesso passo; una stanza a cavallo di due ore o di due giorni si divide in proporzione. Passando con il mouse su una barra si legge il dettaglio.
+  - **Di cosa**: ogni world con il suo tempo e, sotto, i suoi argomenti dal più studiato (la teoria per le quote della stanza, gli esercizi divisi tra i loro argomenti).
 
 ## 16. Punti aperti e valori da tarare
 

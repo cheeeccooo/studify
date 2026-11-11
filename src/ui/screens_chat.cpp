@@ -205,6 +205,7 @@ std::string situation(double now) {
                (app->lib_view.path.empty() ? std::string(".") : ": ha aperto `" + app->lib_view.path + "` a pagina " + std::to_string(app->lib_view.current + 1) + ".");
     case Screen::Stats: return "Nelle statistiche del world: progressi e velocità.";
     case Screen::History: return "Nello storico del world (stanze, esami).";
+    case Screen::Summary: return "Nel riepilogo dello studio (giornata, settimana, mese, anno, da sempre).";
     case Screen::Master:
         return "In Completa ora" + (app->master_topic.empty() ? std::string() : " sull'argomento «" + app->master_topic + "»") + ": " +
                (app->master_view == 0 ? "sta leggendo il sunto." : app->master_view == 1 ? "sta guardando gli esercizi svolti." : "è al Test del Padrone.");

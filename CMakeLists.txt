@@ -107,6 +107,7 @@ add_library(studify_core STATIC
     src/core/items.cpp
     src/core/events.cpp
     src/core/inflation.cpp
+    src/core/summary.cpp
     src/world/world.cpp
     src/world/knowledge.cpp
     src/world/history.cpp
@@ -146,6 +147,7 @@ add_executable(studify
     src/ui/screens_runs.cpp
     src/ui/screens_progress.cpp
     src/ui/screens_stats.cpp
+    src/ui/screens_summary.cpp
     src/ui/screens_session.cpp
     src/ui/screens_master.cpp
     src/ui/screens_knowledge.cpp

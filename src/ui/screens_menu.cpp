@@ -84,6 +84,7 @@ void draw_start(double now) {
     if (btn({x, y, w, h}, "ESCI", true, col::panel_hi, 26)) app->quit = true;
 
     float px = std::max(500.f, W - 480);
+    draw_summary_mini({px, 50, W - px - 40, 150}, now); // la giornata di oggi: un clic apre il riepilogo
     draw_profile_panel({px, 220, W - px - 40, 310}, now);
 
     // Stato del Demiurgo e di Claude Code

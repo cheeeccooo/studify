@@ -12,6 +12,7 @@
 #include "ai/types.hpp"
 #include "core/inflation.hpp"
 #include "core/run.hpp"
+#include "core/summary.hpp"
 #include "save/save.hpp"
 #include "world/registry.hpp"
 #include "world/history.hpp"
@@ -528,6 +529,49 @@ static void test_absence_adds_up() {
     CHECK(absence(m.g, m.t, m.t + 200));
     m.t += 200;
     CHECK(near(between_elapsed(m.g.run, m.t), 60));
+}
+
+// Il riepilogo: le schede diventano voci, i periodi sono quelli del calendario, la somma prende solo ciò che ci cade
+static void test_summary() {
+    std::tm tm{};
+    tm.tm_year = 126, tm.tm_mon = 10, tm.tm_mday = 11, tm.tm_hour = 15; // mercoledì 11 novembre 2026, le 15
+    tm.tm_isdst = -1;
+    double now = double(std::mktime(&tm));
+    Span day = period_span(Period::Day, now, 0);
+    CHECK(day.label == "oggi" && near(day.to - day.from, 86400) && day.from <= now && now < day.to);
+    CHECK(period_span(Period::Day, now, 1).label == "ieri" && near(period_span(Period::Day, now, 1).to, day.from));
+    Span week = period_span(Period::Week, now, 0);
+    CHECK(near(day.from - week.from, 2 * 86400)); // lunedì 9
+    CHECK(period_buckets(Period::Week, week).size() == 7 && period_buckets(Period::Week, week)[0].tick == "lun");
+    Span month = period_span(Period::Month, now, 0);
+    CHECK(month.label == "novembre 2026" && period_buckets(Period::Month, month).size() == 30);
+    CHECK(period_span(Period::Month, now, 11).label == "dicembre 2025");
+    CHECK(period_span(Period::Year, now, 0).label == "2026" && period_buckets(Period::Year, period_span(Period::Year, now, 0)).size() == 12);
+    CHECK(period_buckets(Period::Day, day).size() == 24);
+    Span all = period_span(Period::All, now, 0, now - 40 * 86400.0);
+    CHECK(period_buckets(Period::All, all).size() == 2); // ottobre e novembre
+
+    nlohmann::json theory = {{"t", now - 3600}, {"kind", kCardTheory}, {"seconds", 1200.0}, {"distraction", 2}, {"score", 20.0},
+                             {"pages", {"a#1", "a#2"}}, {"topics", {{"t01", 1.0}}}};
+    nlohmann::json ex = {{"t", now - 1800}, {"kind", kCardLives}, {"seconds", 600.0}, {"correction_study", 300.0}, {"score", 8.0},
+                         {"exercises", {{{"id", "e1"}, {"ok", true}}, {"id", "e2"}}}};
+    ex["exercises"] = nlohmann::json::array({{{"id", "e1"}, {"ok", true}}, {{"id", "e2"}, {"ok", false}}});
+    nlohmann::json old = {{"t", now - 2 * 86400.0}, {"kind", kCardNotStudied}, {"seconds", 500.0}};
+    std::vector<StudyItem> items = {study_item("w", theory), study_item("w", ex), study_item("v", old)};
+    CHECK(items[0].kind == StudyKind::Theory && items[0].pages == 2 && near(items[0].distracted, 1200 * distraction_share(2)));
+    CHECK(items[1].questions == 2 && items[1].correct == 1 && items[2].kind == StudyKind::NotStudied);
+    StudyEvents ev;
+    ev.runs_completed = {now - 100};
+    ev.runs_lost = {now - 4 * 86400.0};
+    ev.leisure = {{now - 50, 30.0}};
+    ev.interrupted = {{now - 10, 120.0}};
+    Summary today = summarize(items, ev, day.from, day.to);
+    CHECK(near(today.study, 1200 + 600 + 300 + 120) && near(today.theory, 1200) && near(today.exercises, 600) && near(today.correction, 300));
+    CHECK(near(today.interrupted, 120) && today.rooms == 2 && today.pages == 2 && today.correct == 1 && near(today.score, 28));
+    CHECK(today.runs_completed == 1 && today.runs_lost == 0 && near(today.leisure_minutes, 30) && near(today.worlds["w"], 2100));
+    CHECK(near(today.focused(), today.study - 1200 * distraction_share(2)));
+    Summary w = summarize(items, ev, week.from, week.to);
+    CHECK(w.rooms == 3 && near(w.wasted, 500) && near(w.distracted, 1200 * distraction_share(2) + 500) && w.runs_lost == 0);
 }
 
 static void test_complete_cashes_and_abandon_loses() {
@@ -3364,6 +3408,7 @@ int main() {
     test_megatoken_freezes_room();
     test_emergency_rules();
     test_absence_adds_up();
+    test_summary();
     test_complete_cashes_and_abandon_loses();
     test_meta_shop();
     test_quick_run_checkpoints();

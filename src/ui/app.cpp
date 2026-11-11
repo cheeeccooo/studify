@@ -299,7 +299,7 @@ void go(Screen s) {
     app->floors_for.clear(); // uscendo dal world la scelta dei piani o delle stanze si chiude
     app->floors_rapid = false;
     app->challenge_for.clear();
-    if (s == Screen::Worlds || s == Screen::DebugRates || s == Screen::DebugRuns || s == Screen::DebugProgress) refresh_worlds(true);
+    if (s == Screen::Worlds || s == Screen::Summary || s == Screen::DebugRates || s == Screen::DebugRuns || s == Screen::DebugProgress) refresh_worlds(true);
     if (s == Screen::Shop || s == Screen::Start || s == Screen::DebugRates || s == Screen::Stats) refresh_inflation();
 }
 
@@ -1095,6 +1095,7 @@ static void draw_frame(double now, float dt) {
         case Screen::Stats: draw_stats(now); break;
         case Screen::Master: draw_master(now); break;
         case Screen::History: draw_history(now); break;
+        case Screen::Summary: draw_summary(now); break;
         }
     if (topic_modal) {
         ui::set_input_enabled(!chat_blocks);
