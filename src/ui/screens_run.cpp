@@ -64,25 +64,32 @@ static void draw_hud(double now) {
     float shake = now < app->hurt_until ? std::sin(float(now) * 80) * 4 : 0;
     if (!exam) ui::hearts_row(36 + shake, 28, 34, r.hearts, r.max_hearts);
     if (r.deaths && !exam) ui::text("Morti: " + std::to_string(r.deaths), 38, 70, 18, col::dim);
+    hud_target(Goods::Heart, {36 + float((r.max_hearts + 1) / 2) * 19, 45});
 
+    // Ogni risorsa è la sua icona con il numero accanto; cos'è lo dice passando con il mouse
+    float t = float(GetTime());
     float x = exam ? 40.f : std::max(230.f, 36 + float((r.max_hearts + 1) / 2) * 39 + 24);
-    ui::text(exam ? "SCORE" : "SCORE RUN", x, 22, 16, col::dim, true);
-    ui::text(ui::fmt_num(r.score(), 1), x, 40, 34, col::gold, true);
-    if (r.score_locked > 0) ui::text("bloccati " + ui::fmt_num(r.score_locked, 1), x, 78, 15, col::dim);
-    x += 170;
-    ui::text("TOKEN", x, 22, 16, col::dim, true);
-    ui::text(std::to_string(available_tokens(app->game)), x, 40, 34, col::blue, true);
-    if (run_active() && r.phase != Phase::Checkpoint)
-        ui::text("di cui run " + std::to_string(r.tokens_earned), x, 78, 15, col::dim);
-    x += 140;
-    ui::text("MEGATOKEN", x, 22, 16, col::dim, true);
-    ui::text(std::to_string(available_megatokens(app->game)), x, 40, 34, col::purple, true);
-    x += 140;
+    auto stat = [&](Goods g, const std::string& value, Color c, const std::string& tip, float icon = 40) {
+        Vector2 at{x + icon / 2, 58};
+        draw_goods_icon(Offer{g, "", 1, 0, false}, at, icon, t);
+        hud_target(g, at);
+        ui::text(value, x + icon + 8, 40, 34, c, true);
+        float w = icon + 8 + ui::measure(value, 34, true).x;
+        if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), {x, 30, w, 56})) ui::tooltip(tip, x, 96);
+        x += std::max(96.f, w + 26);
+    };
+    stat(Goods::Score, ui::fmt_num(r.score(), 1), col::gold,
+         std::string(exam ? "Score" : "Score della run") + (r.score_locked > 0 ? ", di cui " + ui::fmt_num(r.score_locked, 1) + " bloccati" : ""));
+    if (r.score_locked > 0) ui::text("bloccati " + ui::fmt_num(r.score_locked, 1), x - 96, 80, 13, col::dim);
+    stat(Goods::Token, std::to_string(available_tokens(app->game)), col::blue,
+         "Token: 10 minuti di break" + (run_active() && r.phase != Phase::Checkpoint ? ", " + std::to_string(r.tokens_earned) + " di questa run" : std::string()));
+    stat(Goods::Megatoken, std::to_string(available_megatokens(app->game)), col::purple, "Megatoken: 30 minuti di break, ovunque");
     if (!exam) {
-        ui::text("COINS", x, 22, 16, col::dim, true);
-        ui::text(std::to_string(r.coins), x, 40, 34, col::gold, true);
-        if (r.keys || r.bombs) ui::text("chiavi " + std::to_string(r.keys) + "  ·  bombe " + std::to_string(r.bombs), x, 78, 15, col::dim);
-        x += 150;
+        stat(Goods::Coins, std::to_string(r.coins), col::gold, "Coins: per shop, eventi e sala giochi");
+        x -= 8;
+        stat(Goods::Key, std::to_string(r.keys), r.keys ? col::text : col::dim, "Chiavi: aprono tesori e lucchetti", 30);
+        x -= 20;
+        stat(Goods::Bomb, std::to_string(r.bombs), r.bombs ? col::text : col::dim, "Bombe: fanno saltare muri e botole", 30);
     }
     // Finestra stretta: lo switch delle velocità non sta accanto al cartellino della stanza, sta qui
     if (app->rate_switch_in_hud && x + kRateSwitchW < W - 300) {
@@ -328,12 +335,10 @@ static void draw_break(double now, float top) {
     if (rem > 0) {
         ui::text_center("BREAK  ·  " + kind, cx, top + 10, 30, col::blue, true);
         ui::clock_center(ui::fmt_left(rem), cx, top + 56, 120, col::blue);
-        ui::text_center("Il tempo della run è fermo. Allo scadere suona l'allarme.", cx, top + 190, 20, col::dim);
     } else {
         bool blink = std::fmod(GetTime(), 1.0) < 0.5;
         ui::text_center("BREAK FINITO!", cx, top + 10, 40, blink ? col::red : col::orange, true);
         ui::text_center("+" + ui::fmt_time(overrun_elapsed(r, now)), cx, top + 64, 104, col::red, true);
-        ui::text_center("Non perdi niente, ma l'allarme non smette finché non torni.", cx, top + 190, 22, col::orange);
     }
     if (btn({cx - 200, top + 250, 400, 80}, "TORNA ALLO STUDIO", true, col::green, 28) || enter_pressed()) {
         end_break(app->game, now);
@@ -348,15 +353,12 @@ static void draw_emergency(double now, float top) {
     ui::text_center("USCITA DI EMERGENZA", cx, top + 10, 34, col::orange, true);
     if (left > 0) {
         ui::clock_center(ui::fmt_left(left), cx, top + 56, 120, col::orange);
-        ui::text_center("Tutto è in pausa. Allo scadere suona l'allarme.", cx, top + 190, 20, col::dim);
     } else {
         ui::text_center("+" + ui::fmt_time(-left), cx, top + 64, 104, col::red, true);
-        ui::text_center("Non perdi niente, ma l'allarme non smette finché non riprendi.", cx, top + 190, 20, col::orange);
     }
-    ui::text_center("Uscite di emergenza rimaste: " + std::to_string(kEmergencyStreakLimit - r.emergency_streak) + "/" +
-                        std::to_string(kEmergencyStreakLimit) + "  ·  chiudere l'app non le usa: fuori dall'app ti rimangono " +
-                        ui::fmt_time(absence_left(r)),
-                    cx, top + 218, 20, col::dim);
+    ui::text_center("Uscite rimaste " + std::to_string(kEmergencyStreakLimit - r.emergency_streak) + "/" + std::to_string(kEmergencyStreakLimit) +
+                        "  ·  fuori dall'app " + ui::fmt_time(absence_left(r)),
+                    cx, top + 208, 18, col::dim);
     if (btn({cx - 200, top + 262, 400, 80}, "RIPRENDI", true, col::green, 30) || enter_pressed()) {
         resume_from_emergency(app->game, now);
         save_all();
@@ -439,7 +441,6 @@ static void draw_checkpoint(float top) {
         save_all();
     }
     if (btn({cx + 10, top + 200, 320, 80}, "SALVA ED ESCI", true, col::panel_hi, 26)) park_run();
-    ui::text_center("Finché sei al checkpoint i tempi sono fermi.", cx, top + 300, 18, col::dim);
 }
 
 void draw_run(double now) {
@@ -550,7 +551,7 @@ void draw_overlay(double now) {
     float extra = app->overlay == Overlay::Clear
                       ? 38.f * float(lc.megatoken + lc.checkpoint + (lc.questions > 0) + (lc.bonus > 0) + (lc.focus_bonus > 0) + (lc.coins > 0) +
                                      (lc.kind == RoomKind::Lives ? -1 : 0)) +
-                            (lc.loot.empty() ? 0.f : 30.f * float(std::min<size_t>(3, 1 + lc.loot.size() / 4)) + 8) +
+                            (lc.loot.empty() ? 0.f : 56.f) +
                             (lc.measured && !lc.room.empty() ? 50.f : 0.f)
                       : 0.f;
     Rectangle box{cx - 330, H / 2 - 210 - extra / 2, 660, 420 + extra};
@@ -597,14 +598,19 @@ void draw_overlay(double now) {
         line(res.correction_factor < 1 ? "Score (correzione lenta: " + std::to_string(int(std::lround(res.correction_factor * 100))) + "%)"
                                        : "Score",
              "+" + ui::fmt_num(res.score_gain * count, 1), col::gold);
-        line("Token", "+" + std::to_string(res.tokens), col::blue);
-        if (res.coins) line("Coins", "+" + std::to_string(res.coins), col::gold);
-        if (res.megatoken) line("MEGATOKEN!", "+1", col::purple);
+        // I premi con la loro icona accanto al numero
+        auto prize = [&](Goods g, const std::string& k, const std::string& v, Color c) {
+            draw_goods_icon(Offer{g, "", 1, 0, false}, {box.x + box.width - 70 - ui::measure(v, 26, true).x - 24, y + 14}, 30, t);
+            line(k, v, c);
+        };
+        prize(Goods::Token, "Token", "+" + std::to_string(res.tokens), col::blue);
+        if (res.coins) prize(Goods::Coins, "Coins", "+" + std::to_string(res.coins), col::gold);
+        if (res.megatoken) prize(Goods::Megatoken, "MEGATOKEN!", "+1", col::purple);
         if (res.checkpoint) line("CHECKPOINT: incassati", ui::fmt_num(res.cashed, 1), col::green);
-        if (!res.loot.empty()) {
+        if (!res.loot.empty()) { // il bottino, in icone che entrano una dopo l'altra
             y += 4;
-            ui::text_wrapped("Trovato: " + loot_text(res.loot), box.x + 70, y, box.width - 140, 19, col::green, 3);
-            y += 30.f * float(std::min<size_t>(3, 1 + res.loot.size() / 4)) + 8;
+            draw_loot_row(res.loot, box.x + 70, y, 44, GetTime() - std::max(0.0, now - app->overlay_t0) + 0.5, box.width - 140);
+            y += 52;
         }
         // Quanto conta la stanza per le velocità: si può ancora cambiare (le velocità si ricalcolano)
         Rectangle rate{box.x + box.width - 70 - kRateSwitchW, y + 6, kRateSwitchW, 28};

@@ -19,6 +19,8 @@ struct SlotAnim {
     float to[3] = {0, 4, 8};
     int outcome = 0;
     std::string text, loot;
+    std::vector<Offer> loot_items; // il bottino, da disegnare in icone
+    double loot_t0 = 0;
     bool announced = true;
 };
 
@@ -71,6 +73,8 @@ struct Casino {
     RouletteAnim roul;
     WheelAnim wheel;
     std::string text, loot; // esito dei mendicanti
+    std::vector<Offer> loot_items;
+    double loot_t0 = 0;
 };
 
 Casino& cas() {
@@ -183,6 +187,7 @@ float ease_out_back(float x) {
 float reel_time(int i) { return 1.1f + 0.5f * float(i); }
 
 void start_spin(int outcome, double now) {
+    cas().slot.loot_t0 = 0;
     SlotAnim& s = cas().slot;
     int target[3];
     if (outcome >= 1) {
@@ -286,6 +291,7 @@ void draw_slot(Rectangle a, double now) {
         int outcome = 0;
         s.text = gamble(app->game, 0, &loot, &events, &outcome);
         s.loot = loot_text(loot);
+        s.loot_items = loot;
         handle_events(events);
         PlaySound(app->snd.click);
         start_spin(outcome, now);
@@ -294,7 +300,11 @@ void draw_slot(Rectangle a, double now) {
     y += 70;
     if (!spinning && s.announced && !s.text.empty()) {
         ui::text_center(s.text, a.x + a.width / 2, y, 24, s.outcome ? col::gold : col::dim, true);
-        if (!s.loot.empty()) ui::text_center("Ottieni: " + s.loot, a.x + a.width / 2, y + 32, 18, col::green);
+        if (!s.loot.empty()) { // il bottino in icone, dal momento dell'annuncio
+            if (s.loot_t0 <= 0) s.loot_t0 = GetTime(), loot_burst(s.loot_items, {a.x + a.width / 2, y + 60});
+            float w = float(s.loot_items.size()) * 56;
+            draw_loot_row(s.loot_items, a.x + a.width / 2 - w / 2, y + 34, 44, s.loot_t0);
+        }
     } else if (!spinning) {
         ui::text_center("Tre simboli uguali: ciliegie 9 coins, campane un sacchetto, chiavi o bombe, 777 una cassa.",
                         a.x + a.width / 2, y, 16, col::dim);
@@ -1009,8 +1019,6 @@ void draw_lobby(Rectangle a) {
     Casino& c = cas();
     Run& r = app->game.run;
     ui::text("SALA GIOCHI", a.x + 24, a.y + 18, 36, kCasino, true);
-    ui::text("Hai " + std::to_string(r.coins) + " coins. Si gioca solo con coins e cuori, mai con lo score.", a.x + 24, a.y + 64, 17,
-             col::dim);
     struct Game { const char* name; const char* desc; };
     Game games[] = {
         {"Slot machine", "Tre simboli uguali vincono. 777 è una cassa."},
@@ -1022,7 +1030,14 @@ void draw_lobby(Rectangle a) {
     float gap = 12, cw = (a.width - 48 - gap * 4) / 5, chh = 200;
     for (int i = 0; i < 5; ++i) {
         Rectangle card{a.x + 24 + float(i) * (cw + gap), a.y + 96, cw, chh};
-        draw_offer_card(card, games[i].name, games[i].desc, kCasino);
+        float t = float(GetTime());
+        draw_offer_card(card, games[i].name, games[i].desc, kCasino, [&](Vector2 p, float z) { // ogni gioco con la sua figura
+            if (i == 0) draw_symbol(5, p, z * 0.8f);
+            else if (i == 1) draw_chicken({p.x, p.y + z * 0.1f + std::fabs(std::sin(t * 4)) * -6}, z * 0.42f, false);
+            else if (i == 2) draw_plane({p.x, p.y + std::sin(t * 2) * 4}, -0.3f, z * 0.5f);
+            else if (i == 3) draw_wheel(p, z * 0.48f, t * 40, 0, 0, false);
+            else draw_revolver({p.x - z * 0.1f, p.y}, z * 0.45f, 0, 0);
+        }, true);
         std::string label = "GIOCA";
         if (btn({card.x + 14, card.y + card.height - 54, card.width - 28, 42}, label, true, col::green, 18)) {
             View views[] = {View::Slot, View::Chicken, View::Aviator, View::Wheel, View::Roulette};
@@ -1036,20 +1051,25 @@ void draw_lobby(Rectangle a) {
     bool here1 = beggar_here(r, 1), here2 = beggar_here(r, 2);
     Beggar beggars[] = {
         {"Mendicante", "Dagli qualche moneta: prima o poi ti regala un item e se ne va.",
-         here1 ? "dona " + std::to_string(kBeggarPrice) + " coins" : "se n'è andato", here1 && r.coins >= kBeggarPrice, col::orange},
+         here1 ? std::to_string(kBeggarPrice) + " coins" : "se n'è andato", here1 && r.coins >= kBeggarPrice, col::orange},
         {"Mendicante del sangue", "Mezzo cuore alla volta, anche l'ultimo: ti può uccidere. Coins o contenitori, poi un item.",
          !here2 ? "se n'è andato" : r.hearts <= 1 ? "mezzo cuore: L'ULTIMO" : "mezzo cuore", here2, col::red},
     };
-    float bw = (a.width - 48 - gap) / 2, bh = 150, by = a.y + 96 + chh + 16;
+    float bw = (a.width - 48 - gap) / 2, bh = 172, by = a.y + 96 + chh + 16;
     for (int i = 0; i < 2; ++i) {
         Rectangle card{a.x + 24 + float(i) * (bw + gap), by, bw, bh};
-        draw_offer_card(card, beggars[i].name, beggars[i].desc, beggars[i].accent);
-        if (!(i == 0 ? here1 : here2)) DrawRectangleRounded(card, 0.08f, 8, Fade(BLACK, 0.5f));
+        bool here = i == 0 ? here1 : here2;
+        draw_offer_card(card, beggars[i].name, beggars[i].desc, beggars[i].accent,
+                        [&](Vector2 p, float z) { draw_beggar_icon(p, z, float(GetTime()), i == 1, !here); }, true);
+        if (!here) DrawRectangleRounded(card, 0.08f, 8, Fade(BLACK, 0.5f));
         if (btn({card.x + 14, card.y + card.height - 54, card.width - 28, 42}, beggars[i].price, beggars[i].ok, col::green, 18)) {
             std::vector<Offer> loot;
             std::vector<Event> events;
             c.text = gamble(app->game, i + 1, &loot, &events);
             c.loot = loot_text(loot);
+            c.loot_items = loot;
+            c.loot_t0 = GetTime();
+            loot_burst(loot, {card.x + card.width / 2, card.y + 40});
             handle_events(events);
             PlaySound(loot.empty() ? app->snd.click : app->snd.coin);
             save_all();
@@ -1058,7 +1078,7 @@ void draw_lobby(Rectangle a) {
     float y = by + bh + 16;
     if (!c.text.empty()) {
         ui::text(c.text, a.x + 24, y, 20, col::gold, true);
-        if (!c.loot.empty()) ui::text("Ottieni: " + c.loot, a.x + 24, y + 30, 17, col::green);
+        if (!c.loot.empty()) draw_loot_row(c.loot_items, a.x + 24, y + 30, 44, c.loot_t0);
     }
     if (btn({a.x + a.width - 244, a.y + 14, 220, 46}, "ESCI", true, col::panel_hi, 18) || back_pressed()) {
         c = Casino{};

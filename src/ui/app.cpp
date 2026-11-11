@@ -1074,6 +1074,7 @@ static void draw_frame(double now, float dt) {
     // L'overlay consuma Invio prima delle schermate sotto
     if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
     if (math_demo_active()) draw_math_demo();
+    else if (icons_demo_active()) draw_icons_demo();
     else
         switch (app->screen) {
         case Screen::Start: draw_start(now); break;
@@ -1107,6 +1108,7 @@ static void draw_frame(double now, float dt) {
     draw_figure_window();
     app->enter_consumed = false;
     draw_overlay(now);
+    draw_loot_bursts(dt);
     update_particles(dt);
     ui::set_input_enabled(true);
     draw_debug_save_prompt();

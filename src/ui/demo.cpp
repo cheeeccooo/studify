@@ -120,6 +120,8 @@ void apply_demo(const std::string& d, double now) {
     app->overlay_t0 = now - 3;
     if (d == "math") {
         g_math_demo = true;
+    } else if (d == "icons") {
+        icons_demo();
     } else if (d == "mathcheck") {
         mathcheck();
     } else if (d == "clear") {
@@ -128,6 +130,9 @@ void apply_demo(const std::string& d, double now) {
         app->last_clear.actual_seconds = 1234;
         app->last_clear.hidden_seconds = 1380;
         app->last_clear.beaten = true;
+        app->last_clear.coins = 6;
+        app->last_clear.loot = {{Goods::Key, "", 1, 0, false}, {Goods::Sack, "", 1, 0, false}, {Goods::Coins, "", 12, 0, false}, {Goods::Heart, "", 1, 0, false},
+                                {Goods::Item, "calamita", 1, 0, false}};
         app->last_clear.score_gain = 20.6;
         app->last_clear.tokens = 2;
         app->last_clear.megatoken = true;

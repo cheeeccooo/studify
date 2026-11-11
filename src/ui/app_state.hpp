@@ -258,6 +258,8 @@ struct App {
     std::string figure_ex; // la finestra "genera grafico": esercizio mostrato (vuoto: chiusa)
     std::string node_text; // esito dell'ultima azione in un evento o in sala giochi
     std::string node_loot;
+    std::vector<Offer> node_loot_items; // lo stesso, da disegnare in icone
+    double node_loot_t0 = 0;
 
     // La sfida al Demiurgo (o all'Enigmista): la prova e la consegna dell'elaborato
     bool exam_pdf = true;            // la prova: nel PDF (true) o nell'interfaccia dell'app
@@ -493,6 +495,22 @@ void draw_streak_box(Rectangle r, double now);
 void draw_streak_party();
 bool streak_party_active();
 
+// icons.cpp: le icone della run (item, pickup, contenitori, eventi, mendicanti), disegnate in un quadrato di lato s
+// centrato in c; t (secondi) le anima
+void draw_item_icon(const std::string& id, Vector2 c, float s, float t);
+void draw_goods_icon(const Offer& o, Vector2 c, float s, float t);
+void draw_event_icon(const std::string& id, Vector2 c, float s, float t);
+void draw_beggar_icon(Vector2 c, float s, float t, bool blood, bool gone);
+std::string goods_tip(const Offer& o); // "Chiave: apre tesori e lucchetti"
+void draw_goods_badge(const Offer& o, Vector2 c, float s, float t, bool tip); // con la quantità e il nome al passaggio del mouse
+float draw_loot_row(const std::vector<Offer>& loot, float x, float y, float size, double t0, float max_w = 0);
+void hud_target(Goods g, Vector2 p);                         // la barra in alto dice dove sta ogni cosa
+void loot_burst(const std::vector<Offer>& loot, Vector2 from); // ciò che si prende vola al suo posto
+void draw_loot_bursts(float dt);
+void icons_demo();
+bool icons_demo_active();
+void draw_icons_demo();
+
 // charts.cpp: i grafici (rates, riepilogo)
 struct ChartPoint {
     double y = 0;
@@ -531,7 +549,11 @@ void alarm_demo_typing(int letters, double now);
 // screens_map.cpp: la mappa del piano e i nodi che non sono stanze
 void draw_map_screen(double now);
 void draw_active_button(Rectangle r, double now);
-void draw_offer_card(Rectangle c, const std::string& title, const std::string& desc, Color accent);
+// Una carta: l'icona in alto, il nome sotto, la descrizione sotto ancora (o, con tip, solo al passaggio del mouse)
+void draw_offer_card(Rectangle c, const std::string& title, const std::string& desc, Color accent,
+                     const std::function<void(Vector2, float)>& icon = nullptr, bool tip = false);
+// Un tasto con un prezzo in coins: il numero e la moneta
+bool price_button(Rectangle r, int price, bool enabled, Color base = ui::col::green);
 std::string loot_text(const std::vector<Offer>& loot);
 void draw_room_symbol(RoomKind kind, Vector2 c, float r); // libro, orologio o cuore
 void draw_enigmista(Vector2 c, float s, bool dim);   // il boss di fine run (e della partita rapida), largo circa 2*s
