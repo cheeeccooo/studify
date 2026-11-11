@@ -167,14 +167,14 @@ Ogni piano ha 10 strati da sinistra a destra: una sola stanza di partenza (di ca
 
 ### 4.5 Tempo tra le stanze e allarme
 
-Tra una stanza e l'altra ci sono **5 minuti** per decidere che percorso prendere, dall'uscita dalla stanza all'ingresso nella successiva o all'inizio di un break.
+Tra una stanza e l'altra ci sono **5 minuti** per decidere che percorso prendere, dall'uscita dalla stanza all'ingresso nella successiva o all'inizio di un break: sulla mappa c'è solo il conto alla rovescia.
 
 Un timer che scade (tra le stanze, break, uscita di emergenza) **non toglie niente**: né score, né cuori, né la run. Fa partire l'**allarme**:
 
 - **Subito**: un suono fortissimo e fastidioso, in loop, al massimo qualunque sia il volume scelto nei Settings. Nel primo minuto c'è solo lui e il gioco si usa: andare avanti (entrare in una stanza, tornare dal break, riprendere dall'emergenza) lo fa tacere.
 - **Volume tolto**: se l'app vede il volume di sistema muto o a zero parte un conto di **5 secondi**, che va avanti finché il volume non torna; a zero la run è persa. Rimesso il volume, la volta dopo riparte da 5.
 - **Dopo 1 minuto** arrivano i **serpenti**: entrano dai bordi, si muovono in diagonale ondeggiando e intrecciandosi, e in pochi secondi coprono tutto lo schermo con un disegno psichedelico luminosissimo. Sotto non si può fare altro. Uno di loro trascina la scritta **«cliccami»**: cliccata, chiede di scrivere *Ho finito il Brainrotting* (maiuscole e minuscole contano); le lettere si accendono man mano, un errore le fa lampeggiare tutte di rosso e si ricomincia. Finita la frase l'allarme è spento.
-- **Dopo un tempo a caso tra 1 e 5 minuti dai serpenti** compare **«sei ancora qui? premi il tasto X»** (una lettera o una cifra a caso): piccola, mimetizzata, appare e scompare con una dissolvenza lenta in punti a caso. Il tasto giusto spegne l'allarme; uno sbagliato la fa vibrare e al **terzo errore la run è persa**; passati **30 secondi** dalla comparsa senza il tasto giusto, anche. Mentre si scrive la frase la scritta aspetta.
+- **Dopo un tempo a caso tra 1 e 5 minuti dai serpenti** compare **«sei ancora qui? premi il tasto X»** (una lettera o una cifra a caso): piccola e bianca, compare piano, resta nitida, scompare piano e ricompare subito in un altro punto, senza pause. Il tasto giusto spegne l'allarme; uno sbagliato la fa vibrare e al **terzo errore la run è persa**; passati **30 secondi** dalla comparsa senza il tasto giusto, anche. Mentre si scrive la frase la scritta aspetta; la frase senza un tasto per 5 secondi sparisce e torna «cliccami».
 - **Spento l'allarme** si torna dov'era, con **1 minuto** per andare avanti (un avviso in alto lo conta): tra le stanze entrare in una stanza, nel break tornare allo studio, nell'emergenza riprendere. Scaduto anche quello, la run è persa.
 
 ### 4.6 Partita rapida

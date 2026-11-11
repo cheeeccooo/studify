@@ -22,9 +22,9 @@ constexpr int kSnakesAtStart = 12, kSnakesMax = 44;
 constexpr float kSnakeEvery = 0.25f;                  // un serpente in più ogni tanto, finché sono tutti
 constexpr float kPatternFrom = 3, kPatternFull = 10;  // secondi dai primi serpenti: il disegno sotto copre tutto
 constexpr float kTrailStep = 7;                       // distanza tra due punti del corpo
-constexpr double kTypingIdle = 15;                    // la frase lasciata lì: si torna ai serpenti
-constexpr double kPromptCycle = 7.5;                  // «sei ancora qui?» compare e scompare in un punto, poi in un altro
-constexpr float kPromptAlpha = 0.6f;
+constexpr double kTypingIdle = 5;                     // la frase senza un tasto per tanto: sparisce e torna «cliccami»
+// «sei ancora qui?» compare piano, resta nitida, scompare piano e ricompare subito in un altro punto: tre volte in 30 secondi
+constexpr double kPromptCycle = 10, kPromptFade = 3;
 
 struct Snake {
     Vector2 pos{};      // dove sarebbe senza ondeggiare
@@ -364,7 +364,7 @@ void draw_alarm_cover(double now, float dt) {
                 PlaySound(app->snd.click);
             }
         }
-        // «sei ancora qui?»: piccola, del colore del disegno, compare e scompare piano in punti a caso
+        // «sei ancora qui?»: piccola e bianca, compare e scompare piano in punti a caso
         if (alarm_prompt_shown(r, now)) {
             for (int ch : typed) {
                 std::vector<Event> events;
@@ -379,13 +379,13 @@ void draw_alarm_cover(double now, float dt) {
             }
             double shown = now - r.alarm_prompt;
             int cycle = int(shown / kPromptCycle);
-            double u = std::fmod(shown, kPromptCycle) / kPromptCycle; // un terzo a comparire, un terzo ferma, un terzo a sparire
-            float alpha = kPromptAlpha * float(std::clamp(std::min(u, 1 - u) * 3, 0.0, 1.0));
+            double u = std::fmod(shown, kPromptCycle);
+            float alpha = float(std::clamp(std::min(u, kPromptCycle - u) / kPromptFade, 0.0, 1.0));
             std::string text = std::string("sei ancora qui? premi il tasto ") + char(r.alarm_key);
             const float size = 18;
             Vector2 p = prompt_spot(r, cycle, W, H, ui::measure(text, size, true).x);
-            if (GetTime() < s.shake_until) p.x += 7 * std::sin(float(GetTime()) * 70), alpha = kPromptAlpha;
-            ui::text_center(text, p.x, p.y, size, Fade(ColorFromHSV(std::fmod(t * 260 + 180, 360.f), 0.25f, 1), alpha), true);
+            if (GetTime() < s.shake_until) p.x += 7 * std::sin(float(GetTime()) * 70), alpha = 1;
+            ui::text_center(text, p.x, p.y, size, Fade(WHITE, alpha), true);
         }
     }
 }

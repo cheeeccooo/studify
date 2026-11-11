@@ -685,10 +685,9 @@ void draw_map_screen(double now) {
     double t = between_elapsed(r, now);
     Color c = t < kChooseGrace - 60 ? col::green : t < kChooseGrace ? col::orange : col::red;
     ui::text("TRA LE STANZE", x, top + 4, 18, col::dim, true);
-    ui::clock(ui::fmt_time(t), x, top + 28, 72, c);
-    std::string info = t < kChooseGrace ? "L'allarme suona tra " + ui::fmt_left(kChooseGrace - t)
-                                        : "Tempo scaduto: non perdi niente, ma entra in una stanza";
-    ui::text_wrapped(info, x, top + 112, w, 18, c, 2);
+    // Solo il conto alla rovescia verso l'allarme; scaduto, da quanto
+    ui::clock(t < kChooseGrace ? ui::fmt_left(kChooseGrace - t) : "+" + ui::fmt_time(t - kChooseGrace), x, top + 28, 72, c);
+    if (t >= kChooseGrace) ui::text_wrapped("Tempo scaduto: non perdi niente, ma entra in una stanza", x, top + 112, w, 18, c, 2);
     draw_secondary_actions(now, top + 170, true, x, w);
     // Gli switch: valgono da subito per tutte le stanze dopo, perché il tipo di una stanza si decide entrandoci
     if (!r.final_boss) {
