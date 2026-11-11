@@ -155,6 +155,7 @@ add_executable(studify
     src/ui/volume.cpp
     src/ui/alarm.cpp
     src/ui/audio.cpp
+    src/ui/charts.cpp
     src/ui/awake.cpp
     src/ui/math.cpp
     src/ui/rich_text.cpp

@@ -483,6 +483,32 @@ void play_clear_sound();
 // Fine dell'autocorrezione di una stanza di esercizi: la scheda nello storico, i premi dal core, suoni e riepilogo
 void finish_correction(double now, const std::vector<bool>& ok, const std::vector<double>* credit, const nlohmann::json& extra);
 
+// charts.cpp: i grafici (rates, riepilogo)
+struct ChartPoint {
+    double y = 0;
+    std::string label; // sotto l'asse, per il primo e l'ultimo punto
+    std::string tip;   // passando con il mouse
+    bool faint = false; // conta poco o niente: sbiadito
+};
+struct ChartRef { // una linea di riferimento orizzontale
+    double value = 0;
+    std::string label;
+    Color color{};
+};
+struct ChartBar {
+    struct Part {
+        double value = 0;
+        Color color{};
+    };
+    std::string label, tip;
+    std::vector<Part> parts; // impilati dal basso
+};
+// Punti in ordine di tempo, uniti da una linea, con i riferimenti tratteggiati; fmt scrive i valori dell'asse
+void draw_points_chart(Rectangle r, const std::vector<ChartPoint>& pts, const std::vector<ChartRef>& refs, Color color,
+                       const std::function<std::string(double)>& fmt);
+void draw_bars_chart(Rectangle r, const std::vector<ChartBar>& bars, const std::function<std::string(double)>& fmt);
+float draw_chart_legend(float x, float y, float w, const std::vector<std::pair<std::string, Color>>& items);
+
 // alarm.cpp: l'allarme di un timer scaduto (DESIGN.md §4.5)
 void alarm_tick(double now);                  // ogni frame: il suono, il volume di sistema, i serpenti che cominciano e finiscono
 bool alarm_covers();                          // i serpenti coprono lo schermo: le schermate non si disegnano

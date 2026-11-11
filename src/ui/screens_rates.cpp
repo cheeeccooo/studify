@@ -295,7 +295,35 @@ void draw_contributions(Rectangle r, double now) {
         }
         return day_open;
     };
+    // In cima a ogni scheda il suo grafico: il rapporto reale / stima stanza per stanza, dalla più vecchia, con la stima
+    // (1) e la velocità di adesso tratteggiate; sbiadite le stanze che contano poco o niente
+    auto ratio_fmt = [](double v) { return "x " + ui::fmt_num(v, 1); };
+    auto chart_title = [&](const std::string& s) { ui::text(s, x, y, 15, col::text, true), y += 24; };
+    auto ratios_chart = [&](const std::vector<HistoryEntry>& rooms, double speed, bool correction) {
+        std::vector<ChartPoint> pts;
+        for (auto it = rooms.rbegin(); it != rooms.rend(); ++it) {
+            const auto& d = it->data;
+            double q = 0;
+            std::string what;
+            if (correction) {
+                double used = d.value("correction_seconds", 0.0), allowed = d.value("correction_allowed", 0.0);
+                if (allowed <= 0) continue;
+                q = used / allowed;
+                what = "correzione " + ui::fmt_time(used) + " su " + ui::fmt_duration(allowed / 60);
+            } else {
+                double real = d.value("seconds", 0.0) / 60, raw = d.value("est_raw", 0.0);
+                if (raw <= 0) continue;
+                q = real * (1 - distraction_share(d.value("distraction", 0))) / raw;
+                what = "reale " + ui::fmt_time(real * 60) + ", stima " + ui::fmt_duration(raw);
+            }
+            pts.push_back({q, day_label(it->t), when(it->t) + "  ·  x " + ui::fmt_num(q, 2) + "  ·  " + what, d.value("weight", 1.0) < 0.5});
+        }
+        draw_points_chart({x, y, bw, 170}, pts, {{1, "stima", col::dim}, {speed, "adesso x " + ui::fmt_num(speed, 2), col::gold}}, col::blue, ratio_fmt);
+        y += 170 + 16;
+    };
     if (tab == 0) {
+        chart_title("Reale / stima, stanza per stanza");
+        ratios_chart(c.theory, theory_speed(app->progress), false);
         note("Velocità di lettura: le stanze di teoria e le sessioni, dalla più recente, con il tempo reale rispetto alla stima del Demiurgo. Il tempo che conta è al netto della distrazione, che qui si può correggere. Su NO una stanza non conta.");
         for (const auto& e : c.theory) {
             if (!in_day(e.t)) continue;
@@ -317,6 +345,10 @@ void draw_contributions(Rectangle r, double now) {
         }
         if (c.theory.empty() && app->progress.base.theory_samples.empty()) ui::text("Nessuna stanza: la velocità è quella iniziale.", x, y, 17, col::dim);
     } else if (tab == 1) {
+        chart_title("Esercizi: reale / stima, stanza per stanza");
+        ratios_chart(c.exercises, app->progress.ex_speed, false);
+        chart_title("Autocorrezione: tempo usato / concesso");
+        ratios_chart(c.exercises, app->progress.correction_speed, true);
         note("Velocità sugli esercizi e di autocorrezione: le stanze di esercizi, dalla più recente. Ognuna sposta le velocità verso il suo rapporto, del 60% nelle prime 3 e poi del 30%, per quanto conta.");
         for (const auto& e : c.exercises) {
             if (!in_day(e.t)) continue;
@@ -338,6 +370,8 @@ void draw_contributions(Rectangle r, double now) {
         }
         if (c.exercises.empty() && app->progress.base.ex_rooms == 0) ui::text("Nessuna stanza di esercizi: le velocità sono quelle iniziali.", x, y, 17, col::dim);
     } else if (tab == 2) {
+        chart_title("Reale / stima, stanza per stanza");
+        ratios_chart(c.reading, app->progress.read_speed, false);
         note("Velocità di lettura degli esercizi: le stanze in sola lettura, dalla più recente. La stima è un quarto dei minuti per fare l'esercizio; non tocca le altre velocità.");
         for (const auto& e : c.reading) {
             if (!in_day(e.t)) continue;
@@ -352,6 +386,18 @@ void draw_contributions(Rectangle r, double now) {
         }
         if (c.reading.empty()) ui::text("Nessuna stanza in sola lettura: la velocità è quella iniziale.", x, y, 17, col::dim);
     } else {
+        // I minuti di ogni giornata, dalla più vecchia
+        chart_title("Minuti di studio, giorno per giorno");
+        std::vector<ChartBar> bars;
+        for (int back = int(kPaceDays) - 1; back >= 0; --back) {
+            std::string label = day_label(now - back * 86400.0);
+            double minutes = 0;
+            for (const auto& s : c.study)
+                if (day_label(s.t) == label) minutes += s.minutes;
+            bars.push_back({label, label + "  ·  " + ui::fmt_duration(minutes), {{minutes, col::blue}}});
+        }
+        draw_bars_chart({x, y, bw, 170}, bars, [](double v) { return ui::fmt_num(v, 0) + "'"; });
+        y += 170 + 16;
         note("Studio al giorno: lo studio degli ultimi 5 giorni. Ognuno pesa da 5 (adesso) a 0 (5 giorni fa); la somma pesata si divide 12,5, o meno se si è iniziato da poco.");
         for (const auto& s : c.study) {
             if (!in_day(s.t)) continue;
