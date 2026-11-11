@@ -125,8 +125,8 @@ static std::string evoke_world(NewWorldForm& f) {
 void draw_new_world(double /*now*/) {
     float W = app_width(), H = float(GetScreenHeight());
     NewWorldForm& f = app->form;
-    if (f.quick) draw_title("NUOVA PARTITA RAPIDA", "L'Enigmista preparerà il materiale per una run unica, con checkpoint.");
-    else draw_title("NUOVO WORLD", "Il Demiurgo leggerà il materiale del corso e costruirà il world.");
+    if (f.quick) draw_title("NUOVA PARTITA RAPIDA");
+    else draw_title("NUOVO WORLD");
     if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
         go(f.quick ? Screen::QuickPlay : Screen::Worlds);
         return;
@@ -157,9 +157,7 @@ void draw_new_world(double /*now*/) {
         ui::text_field({fx + 220, y, 120, 50}, f.cfu, "9");
         y += row + 10;
     }
-    ui::text_wrapped(std::string(f.quick ? "L'Enigmista" : "Il Demiurgo") + " usa Claude Code con il tuo account: per un corso intero (circa 100 PDF) servono "
-                     "20-40 minuti e una parte del tuo piano. Gli originali non vengono toccati: la libreria ordinata "
-                     "è una copia dentro il world.",
+    ui::text_wrapped(std::string(f.quick ? "L'Enigmista" : "Il Demiurgo") + " usa Claude Code con il tuo account: un corso intero prende 20-40 minuti. Gli originali non vengono toccati.",
                      x, y, W - 80, 17, col::dim);
 
     bool ok = !f.name.text.empty() && app->material_files > 0 && !app->claude_version.empty() && app->pdf_problem.empty();
@@ -348,7 +346,7 @@ void draw_world_edit(double now) {
         app->picker = open_picker(false, false, &app->picker_cancel);
     }
     if (picking) ui::text("Scegli nella finestra che si è aperta...", fx + 290, y + 14, 16, col::dim);
-    else if (f.material.empty()) ui::text("libri, dispense, esami, soluzioni, foto di pagine di carta", fx + 290, y + 14, 16, col::dim);
+    else if (f.material.empty()) ui::text("libri, dispense, esami, soluzioni, foto", fx + 290, y + 14, 16, col::dim);
     y += 58;
     y = draw_material_to_add(f, fx, fw, y, H - 210);
 
@@ -357,11 +355,8 @@ void draw_world_edit(double now) {
                 (app->forge && app->forge->status().running); // anche gli esercizi per le lacune scrivono world.json
     float by = H - 100;
     std::string info = pending ? ai::agent_name(quick) + " sta ancora applicando le modifiche precedenti: segui il lavoro nel world."
-                     : quick ? "Nome e data obiettivo valgono subito. Se aggiungi materiale, l'Enigmista lo integra (argomenti, capacità, "
-                               "esercizi) senza toccare ciò che c'è e i tuoi progressi."
-                             : "Nome ed esame valgono subito. Se cambi l'esame o aggiungi materiale, il Demiurgo fa un nuovo controllo "
-                               "generale: integra i file nuovi (argomenti, capacità, esercizi) senza toccare ciò che c'è e i tuoi "
-                               "progressi, poi rifà la verifica del world (set essenziale, lacune, consigli) in base all'esame.";
+                     : quick ? "Il materiale nuovo si integra senza toccare i tuoi progressi."
+                             : "Esame o materiale nuovi: il Demiurgo integra e rifà la verifica, senza toccare i tuoi progressi.";
     ui::text_wrapped(info, 40, by - 74, W - 80, 16, pending ? col::orange : col::dim, 3);
     if (btn({40, by, 380, 64}, "CONFERMA MODIFICHE", !pending, col::purple, 24)) {
         EditValues v = read_edit_values(f, *meta, quick);

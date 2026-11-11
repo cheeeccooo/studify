@@ -87,7 +87,6 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
         ui::text("Limite di utilizzo di Claude raggiunto: " + ai::agent_name(q, false) + " riposa" + (when.empty() ? "" : " e riprende " + when) + ".",
                  x, y, 20, col::orange, true);
         y += 28;
-        ui::text("Il lavoro fatto è salvato. Se hai cambiato account Claude puoi riprovare subito.", x, y, 17, col::dim);
         if (btn({r.x + r.width - 220, y - 30, 196, 40}, "RIPROVA ORA", true, col::purple, 17)) start_demiurge(dir, true);
         y += 32;
     }
@@ -104,7 +103,6 @@ static void draw_demiurge_panel(const std::string& dir, float W, float H) {
     if (s.running) {
         bool mine = app->demiurge && app->demiurge->world_dir() == dir;
         if (mine && btn({40, by, 260, 60}, "FERMA", true, col::orange, 24)) app->demiurge->stop();
-        ui::text("Puoi usare l'app mentre lavora. Se la chiudi, riprende al prossimo avvio.", 320, by + 20, 18, col::dim);
     } else {
         if (btn({40, by, 340, 60}, s.failed ? "RIPROVA" : q ? "RIPRENDI L'ENIGMISTA" : "RIPRENDI IL DEMIURGO",
                 !app->claude_version.empty(), col::purple, 22))
@@ -498,7 +496,7 @@ static bool draw_boss_challenge(const std::string& dir, const World& w, bool qui
         } else if (ready) {
             hint = ready->title + " pronta, o una prova reale";
         } else {
-            hint = "La prova la scrive il Demiurgo, o è una reale";
+            hint.clear();
         }
         ui::clip_begin(int(fb.x - 200), int(by - 30), int(fb.width + 400), 24);
         ui::text_center(hint, fb.x + fb.width / 2, by - 26, 16, col::purple);
@@ -554,10 +552,10 @@ void draw_challenge_choice(double now) {
         app->challenge_for.clear();
         return;
     }
-    std::string left = forging ? "Il Demiurgo la sta già scrivendo: quando è pronta la trovi qui."
-                     : ready ? ready->title + ", " + ui::fmt_num(ready->minutes, 0) + " min. È già pronta: si comincia subito."
-                     : claude ? "Il Demiurgo scrive una prova nuova per te: ci vuole qualche minuto, poi si comincia."
-                              : "Serve Claude Code per farla scrivere al Demiurgo.";
+    std::string left = forging ? "Il Demiurgo la sta scrivendo."
+                     : ready ? ready->title + ", " + ui::fmt_num(ready->minutes, 0) + " min, pronta."
+                     : claude ? "La scrive il Demiurgo: qualche minuto."
+                              : "Serve Claude Code.";
     ui::text_wrapped(left, lx + 4, cy + 86, cw - 8, 17, col::text, 5);
     // A destra quella reale
     const auto& exam = app->challenge_exam;
@@ -568,11 +566,11 @@ void draw_challenge_choice(double now) {
     std::string right;
     if (exam) {
         right = exam->label + ", " + std::to_string(exam->exercises.size()) + " esercizi. ";
-        right += exam->points.empty() ? "Il compito non riporta i punti: stimati dal tempo. " : "Con i punti del compito. ";
-        right += app->challenge_real_left == 0 ? "Le hai fatte tutte: si riparte dalla più recente."
-                 : "Da fare " + std::to_string(app->challenge_real_left) + " su " + std::to_string(app->challenge_real_all) + ", dalla più recente.";
+        right += exam->points.empty() ? "Punti stimati dal tempo. " : "";
+        right += app->challenge_real_left == 0 ? "Fatte tutte: si riparte."
+                 : "Da fare " + std::to_string(app->challenge_real_left) + " su " + std::to_string(app->challenge_real_all) + ".";
     } else {
-        right = "In questo world non c'è una prova d'esame intera con i testi e le soluzioni.";
+        right = "Nessuna prova reale intera in questo world.";
     }
     ui::text_wrapped(right, rx + 4, cy + 86, cw - 8, 17, col::text, 5);
     if (exam) { // quanto dura: nei compiti non c'è, la si sceglie

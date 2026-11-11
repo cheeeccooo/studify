@@ -417,8 +417,7 @@ void draw_conversation(Rectangle area, double now) {
     ui::scroll_begin(area, c.scroll, c.content_h);
     float x = area.x, w = area.width - 10, y = area.y - c.scroll;
     if (c.current.messages.empty()) {
-        ui::text_wrapped("Chiedi al Demiurgo: una pagina che non torna, un esercizio, un dubbio sulla materia.\n\nCon SCREENSHOT "
-                         "ritagli un pezzo dello schermo e lo alleghi alla domanda; puoi allegarne più d'uno.",
+        ui::text_wrapped("Chiedi al Demiurgo. Con SCREENSHOT alleghi un pezzo dello schermo.",
                          x + 8, y + 8, w - 16, 16, col::dim);
     }
     bool full = false;
@@ -486,7 +485,7 @@ float draw_composer(Rectangle p, double now) {
     float area_h = std::clamp(g_composer_h, 64.f, kComposerMax);
     Rectangle field{x, bottom - bh - 10 - area_h, w, 64};
     bool submit = false;
-    g_composer_h = ui::text_area(field, c.composer, "Scrivi al Demiurgo... (Invio manda, Shift+Invio va a capo)", 17, &submit);
+    g_composer_h = ui::text_area(field, c.composer, "Scrivi al Demiurgo...", 17, &submit);
     if (submit && !job_running()) send(now);
     float top = field.y;
     float ah = draw_attachments(x, top - 10 - (c.attachments.empty() ? 0 : 64), w);
@@ -666,7 +665,7 @@ void draw_capture_selecting() {
         DrawLine(int(m.x), 0, int(m.x), int(H), Fade(col::gold, 0.6f));
         DrawLine(0, int(m.y), int(W), int(m.y), Fade(col::gold, 0.6f));
     }
-    ui::text_center("Trascina per scegliere il riquadro da mandare al Demiurgo · Esc annulla", W / 2, 16, 18, col::text, true);
+    ui::text_center("Trascina il riquadro · Esc annulla", W / 2, 16, 18, col::text, true);
     if (IsKeyPressed(KEY_ESCAPE)) c.capture = ChatCapture::None, c.drag_mode = -1, c.open = true;
 }
 
@@ -711,7 +710,7 @@ void draw_capture_placed() {
         if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) c.drag_mode = -1;
     }
     ui::text(std::to_string(int(r.width)) + " × " + std::to_string(int(r.height)), r.x + 4, r.y + r.height + 6, 13, col::gold);
-    ui::text_center("Sposta e ridimensiona il riquadro, poi la spunta lo allega alla chat (Invio) · la croce annulla (Esc)",
+    ui::text_center("Invio allega · Esc annulla",
                     float(GetScreenWidth()) / 2, r.y > 60 ? 16.f : float(GetScreenHeight()) - 34, 17, col::text, true);
 }
 
@@ -748,7 +747,7 @@ void chat_grab_if_pending() {
         if (ExportImage(img, path.c_str())) {
             c.attachments.push_back(path);
             if (g_demo_view) c.viewing = path, g_demo_view = false;
-            show_toast("Riquadro allegato alla chat: scrivi la domanda e INVIA", 3);
+            show_toast("Riquadro allegato", 3);
         } else show_toast("Non sono riuscito a salvare lo screenshot");
         UnloadImage(img);
     } else show_toast("Non sono riuscito a leggere lo schermo");

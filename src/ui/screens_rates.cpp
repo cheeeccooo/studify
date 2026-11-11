@@ -70,10 +70,10 @@ void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta) {
     }
 
     ui::text("VELOCITÀ", x, y, 18, col::gold, true);
-    ui::text("minuti di studio effettivo per minuto stimato", x + 112, y + 3, 15, col::dim);
+    ui::text("reale / stimato", x + 112, y + 3, 15, col::dim);
     y += 34;
     ui::text("Lettura", x, y + 2, 19, col::text, true);
-    ui::text("studio effettivo / stimato nelle stanze di teoria", x, y + 26, 14, col::dim);
+    ui::text("stanze di teoria", x, y + 26, 14, col::dim);
     ui::text_right(ui::fmt_num(theory_speed(p), 2), x + bw - 44, y + 7, 24, col::text, true);
     double dilation = distraction_dilation(p, now);
     auto real_speed = [&](double value) { // con la distrazione media: il tempo vero
@@ -88,9 +88,9 @@ void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta) {
         real_speed(value);
         y += 58;
     };
-    speed("Esercizi", "studio effettivo / stimato nelle stanze di esercizi", p.ex_speed);
-    speed("Autocorrezione", "tempo effettivo / tempo concesso", p.correction_speed);
-    speed("Lettura esercizi", "studio effettivo / stimato nelle stanze in sola lettura", p.read_speed);
+    speed("Esercizi", "stanze di esercizi", p.ex_speed);
+    speed("Autocorrezione", "tempo usato / concesso", p.correction_speed);
+    speed("Lettura esercizi", "stanze in sola lettura", p.read_speed);
     y += 8;
 
     ui::text("RITMO E INFLAZIONE", x, y, 18, col::gold, true);
@@ -267,7 +267,6 @@ void draw_contributions(Rectangle r, double now) {
     ui::scroll_begin(area, app->detail_scroll[1], content_h);
     float x = body.x + 24, y = body.y + 18 - app->detail_scroll[1], y0 = y, bw = body.width - 48;
     Contributions& c = contributions(now, false);
-    auto note = [&](const std::string& s) { y += ui::text_wrapped(s, x, y, bw, 15, col::dim) + 12; };
     auto ratio_color = [](double q) { return q > 1.05 ? col::orange : q < 0.95 ? col::green : col::dim; };
     // Per giornata, dalla più recente: cambiando world o scheda è aperta solo la prima
     static std::set<std::string> open_days[4];
@@ -324,7 +323,6 @@ void draw_contributions(Rectangle r, double now) {
     if (tab == 0) {
         chart_title("Reale / stima, stanza per stanza");
         ratios_chart(c.theory, theory_speed(app->progress), false);
-        note("Velocità di lettura: le stanze di teoria e le sessioni, dalla più recente, con il tempo reale rispetto alla stima del Demiurgo. Il tempo che conta è al netto della distrazione, che qui si può correggere. Su NO una stanza non conta.");
         for (const auto& e : c.theory) {
             if (!in_day(e.t)) continue;
             const auto& d = e.data;
@@ -349,7 +347,6 @@ void draw_contributions(Rectangle r, double now) {
         ratios_chart(c.exercises, app->progress.ex_speed, false);
         chart_title("Autocorrezione: tempo usato / concesso");
         ratios_chart(c.exercises, app->progress.correction_speed, true);
-        note("Velocità sugli esercizi e di autocorrezione: le stanze di esercizi, dalla più recente. Ognuna sposta le velocità verso il suo rapporto, del 60% nelle prime 3 e poi del 30%, per quanto conta.");
         for (const auto& e : c.exercises) {
             if (!in_day(e.t)) continue;
             const auto& d = e.data;
@@ -372,7 +369,6 @@ void draw_contributions(Rectangle r, double now) {
     } else if (tab == 2) {
         chart_title("Reale / stima, stanza per stanza");
         ratios_chart(c.reading, app->progress.read_speed, false);
-        note("Velocità di lettura degli esercizi: le stanze in sola lettura, dalla più recente. La stima è un quarto dei minuti per fare l'esercizio; non tocca le altre velocità.");
         for (const auto& e : c.reading) {
             if (!in_day(e.t)) continue;
             const auto& d = e.data;
@@ -398,7 +394,6 @@ void draw_contributions(Rectangle r, double now) {
         }
         draw_bars_chart({x, y, bw, 170}, bars, [](double v) { return ui::fmt_num(v, 0) + "'"; });
         y += 170 + 16;
-        note("Studio al giorno: lo studio degli ultimi 5 giorni. Ognuno pesa da 5 (adesso) a 0 (5 giorni fa); la somma pesata si divide 12,5, o meno se si è iniziato da poco.");
         for (const auto& s : c.study) {
             if (!in_day(s.t)) continue;
             double weight = std::max(0.0, kPaceDays - (now - s.t) / 86400.0);

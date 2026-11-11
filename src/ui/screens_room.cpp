@@ -462,7 +462,7 @@ float draw_correction_timer(float x, float y, float w, double now) {
         if (full) {
             DrawRectangleRounded({x, y - 3, w, 24}, 0.4f, 6, Fade(col::orange, 0.15f));
             ui::text("Stima finita: cronometri fermi", x + 10, y, 15, col::orange, true);
-            if (!app->correction_full_told) app->correction_full_told = true, show_toast("Tempo stimato per l'autocorrezione finito: i cronometri si fermano", 5);
+            if (!app->correction_full_told) app->correction_full_told = true, show_toast("Stima della correzione finita: cronometri fermi", 5);
             extra = 28;
         } else {
             app->correction_full_told = false;
@@ -484,7 +484,6 @@ float draw_correction_timer(float x, float y, float w, double now) {
         int pct = int(std::lround(correction_factor(app->game.run, now) * 100));
         ui::text("Tempo largo finito, con calma", x, y, 16, col::dim);
         ui::text_right("score " + std::to_string(pct) + "%", x + w, y - 2, 18, col::orange, true);
-        ui::text("Lo score cala piano, al massimo di un quarto.", x, y + 22, 14, col::dim);
     }
     return 44 + extra;
 }

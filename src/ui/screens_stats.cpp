@@ -65,7 +65,7 @@ const GlossaryEntry kGlossary[] = {
     {"Peso sull'inflazione", "Il ritmo necessario del world / quello di tutti i world con una data d'esame.", "Quanto il suo ritardo pesa sul ritardo di tutti i world."},
     {"Ritardo di tutti i world", "La media dei ritardi dei world, pesata sul loro peso.", "Il tasso di cambio."},
     {"Programma", "Ritmo necessario di tutti i world / (ore da sveglio - ritmo necessario), con almeno un'ora libera.", "Il tasso di cambio: con più da studiare lo svago costa di più."},
-    {"Tasso di cambio", "Programma × ritardo di tutti i world, tra 0,5 e 10 (1 senza date d'esame). Si può fissare a mano nei Settings.",
+    {"Tasso di cambio", "Programma × ritardo di tutti i world, tra 0,5 e 10 (1 senza date d'esame). ",
      "Il prezzo dello svago nel supermarket: minuti di studio per un minuto di svago."},
 };
 

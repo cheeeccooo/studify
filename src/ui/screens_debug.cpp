@@ -376,8 +376,7 @@ void draw_debug_rooms(double now) {
     app->scroll = std::clamp(app->scroll - GetMouseWheelMove() * 40, 0.f, std::max(0.f, content_h - (H - top)));
     ui::clip_begin(0, int(top), int(W), int(H - top));
     float x = 40, y = 130 - app->scroll, y0 = y;
-    ui::text_wrapped("Ogni tasto apre un test su una copia dei tuoi dati: profilo, progresso e run non cambiano. "
-                     "Premi FINE TEST in alto per tornare qui.",
+    ui::text_wrapped("I test girano su una copia dei tuoi dati.",
                      x, y, W - 80, 17, col::dim, 2);
     y += 46;
     // Opzioni

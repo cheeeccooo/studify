@@ -123,7 +123,7 @@ void draw_start(double now) {
 // Monitoraggio: i numeri dietro al gioco, world per world
 void draw_monitor(double) {
     float W = app_width();
-    draw_title("MONITORAGGIO", "cosa c'è dietro ai numeri, world per world");
+    draw_title("MONITORAGGIO");
     if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
         go(Screen::Start);
         return;
@@ -133,9 +133,9 @@ void draw_monitor(double) {
         const char* what;
         Screen screen;
     };
-    const Entry entries[] = {{"RATES", "velocità, ritmo e tasso di cambio di ogni world, con i grafici e ciò che li fa", Screen::DebugRates},
-                             {"GESTISCI RUN", "tutte le run di ogni world, le loro stanze, il cestino", Screen::DebugRuns},
-                             {"PROGRESSI", "pagine, esercizi, Padrone e sfida di ogni world, anche a mano", Screen::DebugProgress}};
+    const Entry entries[] = {{"RATES", "velocità, ritmo, tasso di cambio", Screen::DebugRates},
+                             {"GESTISCI RUN", "run, stanze, cestino", Screen::DebugRuns},
+                             {"PROGRESSI", "pagine, esercizi, Padrone, sfida", Screen::DebugProgress}};
     float y = 150;
     for (const Entry& e : entries) {
         Rectangle r{40, y, W - 80, 96};
@@ -244,7 +244,7 @@ static void draw_world_cards(const std::vector<const WorldEntry*>& list, float t
 void draw_worlds(double /*now*/) {
     float W = app_width(), H = float(GetScreenHeight());
     refresh_worlds();
-    draw_title("WORLDS", "Un world per ogni esame. Il boss finale è il Demiurgo della materia.");
+    draw_title("WORLDS");
     draw_back(W);
     if (btn({W - 520, 36, 300, 50}, "+ CREA NUOVO WORLD", true, col::green, 20)) go(Screen::NewWorld);
 
@@ -253,7 +253,7 @@ void draw_worlds(double /*now*/) {
         if (!w.quick) list.push_back(&w);
     if (list.empty()) {
         ui::text_center("Nessun world, per ora.", W / 2, H / 2 - 60, 30, col::text, true);
-        ui::text_center("Creane uno: dai al Demiurgo la cartella con il materiale del corso.", W / 2, H / 2 - 14, 20, col::dim);
+        ui::text_center("Creane uno con il materiale del corso.", W / 2, H / 2 - 14, 20, col::dim);
         return;
     }
 
@@ -263,7 +263,7 @@ void draw_worlds(double /*now*/) {
 void draw_quick_play(double /*now*/) {
     float W = app_width(), H = float(GetScreenHeight());
     refresh_worlds();
-    draw_title("PARTITA RAPIDA", "Poco materiale o un capitolo solo: una run unica, con checkpoint a fine piano.");
+    draw_title("PARTITA RAPIDA");
     draw_back(W);
     if (btn({W - 560, 36, 340, 50}, "+ NUOVA PARTITA RAPIDA", true, col::orange, 20)) {
         app->form = NewWorldForm{};
@@ -274,15 +274,8 @@ void draw_quick_play(double /*now*/) {
     for (const auto& w : app->worlds)
         if (w.quick) list.push_back(&w);
     if (list.empty()) {
-        Rectangle r{40, 140, W - 80, 220};
-        ui::panel(r);
-        float y = r.y + 24;
-        y += ui::text_wrapped("Carichi il materiale e l'Enigmista lo prepara: niente esame e niente "
-                              "world da mantenere. È un'unica grande run che finisce quando hai fatto tutto il materiale.",
-                              r.x + 28, y, r.width - 56, 20, col::text) + 16;
-        ui::text_wrapped("A fine piano c'è un checkpoint: lo score viene incassato e puoi salvare e uscire. "
-                         "Se perdi, perdi solo il piano in corso. Il boss finale è l'Enigmista.",
-                         r.x + 28, y, r.width - 56, 20, col::text);
+        ui::text_center("Nessuna partita rapida, per ora.", W / 2, H / 2 - 60, 30, col::text, true);
+        ui::text_center("Poco materiale o un capitolo solo: una run unica, con checkpoint.", W / 2, H / 2 - 14, 20, col::dim);
         return;
     }
     draw_world_cards(list, 140, W, H);
@@ -370,7 +363,7 @@ static void draw_demiurge_settings(SettingsRows& r, Settings& s) {
 
 static void draw_economy_settings(SettingsRows& r, Settings& s) {
     r.section("Economia", col::gold);
-    r.label("Ore da sveglio", "al giorno: il tempo che lo studio si divide con lo svago");
+    r.label("Ore da sveglio", "al giorno");
     if (r.counter(s.awake_hours, 10, 20, " h")) save_settings_now(), refresh_inflation(), save_all();
     r.y += r.row + 10;
 }
@@ -379,7 +372,7 @@ static void draw_debug_settings(SettingsRows& r) {
     r.section("Debug", col::orange);
     // Lo switch della modalità debug e, accanto, il tasto degli strumenti: spento finché la modalità non è accesa
     Settings& s = app->settings;
-    r.label("Modalità debug", "tasti per saltare le attese e far passare il tempo; a destra i test delle stanze");
+    r.label("Modalità debug");
     if (ui::toggle({r.cx, r.y + 5, 64, 34}, s.debug)) {
         app->game.debug = s.debug;
         save_settings_now();
@@ -391,7 +384,7 @@ static void draw_debug_settings(SettingsRows& r) {
 // Resetta tutto: doppio clic, come l'eliminazione di un world
 static void draw_data_settings(SettingsRows& r, double now) {
     r.section("Dati", col::red);
-    r.label("Resetta tutto", "score, token, statistiche, progressi e storico di ogni world, run");
+    r.label("Resetta tutto");
     bool confirming = app->confirm_dir == "reset:all" && now < app->confirm_until;
     if (btn({r.cx, r.y, confirming ? 360.f : 240.f, 44}, confirming ? "SICURO? SI RIPARTE DA ZERO" : "RESETTA TUTTO", true,
             confirming ? col::red : col::panel_hi, confirming ? 16 : 18)) {
@@ -632,10 +625,10 @@ void draw_shop(double now) {
         ui::panel(row);
         double p = price(app->profile, r);
         ui::text(r.name, row.x + 20, row.y + 10, 24, col::text, true);
-        std::string info = r.kind == "token" ? "10 minuti di break, da spendere nelle break room"
+        std::string info = r.kind == "token" ? "10 minuti di break"
                          : r.fixed           ? "durata fissa: " + ui::fmt_num(r.default_minutes, 0) + " min"
                          : r.min_minutes > 0 ? "durata media " + ui::fmt_num(average_minutes(app->profile, r), 0) +
-                                                   " min (almeno " + ui::fmt_num(r.min_minutes, 0) + ": se va male, ne inizi un'altra)"
+                                                   " min (almeno " + ui::fmt_num(r.min_minutes, 0) + ")"
                                              : "durata media " + ui::fmt_num(average_minutes(app->profile, r), 0) + " min";
         ui::text(info, row.x + 20, row.y + 38, 16, col::dim);
         ui::text_right(ui::fmt_num(p), row.x + row.width - 190, row.y + 16, 30, col::gold, true);
@@ -645,7 +638,7 @@ void draw_shop(double now) {
             PlaySound(app->snd.coin);
             append_log(app->log_path, now, "bought", {{"reward", r.id}, {"price", p}});
             if (r.kind == "session") {
-                show_toast("Buon divertimento! Premi TERMINA quando hai finito.");
+                show_toast("Buon divertimento!");
                 go(Screen::Start);
             }
             save_all();

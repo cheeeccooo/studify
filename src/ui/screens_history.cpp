@@ -567,7 +567,7 @@ float draw_theory_card(const HistoryItem& it, float x, float y, float w) {
         hs().dirty = true;
     }
     y += 44;
-    if (review) y += ui::text_wrapped("Un ripasso non misura la velocità di lettura, se non lo si mette su CONTA.", x, y, w, 15, col::dim, 2) + 6;
+    if (review) y += ui::text_wrapped("Un ripasso conta per la velocità solo su CONTA.", x, y, w, 15, col::dim, 2) + 6;
     return y;
 }
 
@@ -699,9 +699,9 @@ static void draw_history_list(HistoryState& h, const std::vector<HistoryItem>& i
     if (items.empty()) {
         const char* empty[3] = {"Nessuna stanza di teoria ancora.", "Nessun esercizio.", ""};
         const char* empty_exam[4] = {"Nessun boss di fine piano ancora.",
-                                     "Nessun Test del Padrone ancora: si affronta dal pannello di un argomento.",
-                                     "Nessuna prova dell'Enigmista ancora: lo si incontra alla fine delle run da due piani in su e alla fine della partita rapida.",
-                                     "Nessuna sfida al Demiurgo ancora: si sblocca dal dettaglio del world."};
+                                     "Nessun Test del Padrone ancora.",
+                                     "Nessuna prova dell'Enigmista ancora.",
+                                     "Nessuna sfida al Demiurgo ancora."};
         y += ui::text_wrapped(h.tab == HistoryTab::Exams ? empty_exam[h.exam_kind] : empty[int(h.tab)], lx, y + 8, lw, 16, col::dim, 4) + 16;
     }
     std::string group;
@@ -829,7 +829,6 @@ void draw_history(double now) {
     Rectangle det{list.x + list.width + 20, 190, W - list.width - 100, H - 230};
     ui::panel(det, Color{30, 23, 25, 255});
     if (h.selected < 0) {
-        if (grouped) ui::text_wrapped(h.tab == HistoryTab::Exercises ? "Apri un gruppo e scegli un esercizio: si vede con i suoi tentativi." : "Apri un gruppo e scegli una voce.", det.x + 24, det.y + 24, det.width - 48, 16, col::dim, 3);
         return;
     }
     draw_history_detail(h, items[size_t(h.selected)], det, now);

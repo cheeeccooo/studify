@@ -300,8 +300,7 @@ static void draw_delivery(float x, float y, float w, double now) {
     bool grading = app->grade_job.valid();
     ui::text("Consegna l'elaborato", x, y, 28, col::purple, true);
     y += 40;
-    y += ui::text_wrapped("Fotografa o scansiona i fogli e caricali (foto o PDF, anche trascinandoli qui). " + who +
-                              " corregge e ti dà un voto da 0 a 30: promosso, score doppio, 5 token e il megatoken.",
+    y += ui::text_wrapped("Carica foto o PDF dei fogli (anche trascinandoli qui): " + who + " corregge e dà il voto.",
                           x, y, w, 15, col::dim, 5) +
          12;
     bool picking = app->exam_picker.valid();
