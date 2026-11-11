@@ -44,6 +44,7 @@ struct Profile {
     std::string selected_world;
     std::map<std::string, std::vector<double>> leisure_history; // minuti reali per premio
     std::optional<LeisureSession> active_session;
+    int streak_seen = 0; // la serie di giorni di fila già festeggiata nel riepilogo: quando la serie la supera, si festeggia
 };
 
 std::vector<RewardDef> load_meta_shop(const std::string& path);

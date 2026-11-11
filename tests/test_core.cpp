@@ -570,6 +570,22 @@ static void test_summary() {
     CHECK(near(today.interrupted, 120) && today.rooms == 2 && today.pages == 2 && today.correct == 1 && near(today.score, 28));
     CHECK(today.runs_completed == 1 && today.runs_lost == 0 && near(today.leisure_minutes, 30) && near(today.worlds["w"], 2100));
     CHECK(near(today.focused(), today.study - 1200 * distraction_share(2)));
+    // La serie: giorni di fila con almeno 10 minuti. Oggi e l'altro ieri no ieri: 1; con ieri: 3
+    auto studied = [&](int days_ago, double seconds) {
+        return study_item("w", {{"t", now - days_ago * 86400.0}, {"kind", kCardTheory}, {"seconds", seconds}});
+    };
+    std::vector<StudyItem> row = {studied(0, 1200), studied(2, 1200), studied(3, 1200), studied(4, 1200), studied(5, 1200)};
+    Streak st1 = study_streak(row, {}, now);
+    CHECK(st1.current == 1 && st1.best == 4 && st1.today);
+    row.push_back(studied(1, 300)); // cinque minuti non bastano
+    CHECK(study_streak(row, {}, now).current == 1);
+    row.push_back(studied(1, 400)); // ma si sommano
+    CHECK(study_streak(row, {}, now).current == 6 && study_streak(row, {}, now).best == 6);
+    row.erase(row.begin()); // oggi non ancora: la serie resta quella fino a ieri
+    Streak st2 = study_streak(row, {}, now);
+    CHECK(st2.current == 5 && !st2.today);
+    CHECK(study_streak({studied(2, 1200)}, {}, now).current == 0); // un giorno saltato la azzera
+    CHECK(streak_tier(0) == 0 && streak_tier(1) == 1 && streak_tier(6) == 2 && streak_tier(7) == 3 && streak_tier(400) == kStreakTierCount - 1);
     Summary w = summarize(items, ev, week.from, week.to);
     CHECK(w.rooms == 3 && near(w.wasted, 500) && near(w.distracted, 1200 * distraction_share(2) + 500) && w.runs_lost == 0);
 }

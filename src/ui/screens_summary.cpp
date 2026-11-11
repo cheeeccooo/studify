@@ -3,6 +3,7 @@
 // in core/summary.hpp; qui si leggono le schede di tutti i world e si disegna.
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <map>
 
 #include "core/summary.hpp"
@@ -150,6 +151,251 @@ std::vector<TopicTime> topic_times(const Data& d, const std::string& dir, double
     return out;
 }
 
+// ---------------------------------------------------------------- la serie di giorni di fila
+
+// La serie di adesso (per le prove: STUDIFY_STREAK=<giorni> la finge)
+Streak streak_now(const Data& d, double now) {
+    Streak s = study_streak(d.items, d.events, now);
+    if (const char* fake = std::getenv("STUDIFY_STREAK")) s.current = std::atoi(fake), s.best = std::max(s.best, s.current), s.today = true;
+    return s;
+}
+
+// Una fiamma: cerchi dalla base alla punta, sempre più piccoli, che ondeggiano
+void flame(float cx, float base, float h, float w, float t, Color c, float seed) {
+    const int n = 14;
+    for (int i = 0; i < n; ++i) {
+        float u = float(i) / float(n - 1);
+        float r = w / 2 * std::pow(1 - u, 0.7f) * (0.88f + 0.12f * std::sin(t * 9 + seed + u * 4));
+        float x = cx + std::sin(t * 5 + seed + u * 3.5f) * w * 0.22f * u;
+        DrawCircleV({x, base - w / 2 - u * (h - w / 2)}, std::max(r, 1.f), c);
+    }
+}
+
+// Faville che salgono da (cx, base)
+void sparks(float cx, float base, float s, float t, int count, Color c, float alpha) {
+    for (int k = 0; k < count; ++k) {
+        float u = std::fmod(t * 0.6f + float(k) / float(count), 1.f);
+        DrawCircleV({cx + std::sin(float(k) * 2.1f + u * 4) * s * 0.32f, base - s * 0.2f - u * s}, std::max(1.f, s * 0.03f), Fade(c, alpha * (1 - u)));
+    }
+}
+
+// L'emblema di un traguardo, alto circa s e centrato in (cx, cy): dalla brace alla supernova, ognuno si muove a modo suo
+void draw_streak_emblem(float cx, float cy, float s, int tier, float t, float alpha = 1) {
+    auto A = [&](Color c, float a = 1) { return Fade(c, alpha * a); };
+    const Color deep{200, 50, 30, 255}, hot{255, 236, 150, 255}, sky{90, 190, 255, 255};
+    float base = cy + s / 2;
+    switch (tier) {
+    case 0: // Brace: carboni scuri che respirano
+        for (int k = -1; k <= 1; ++k) DrawCircleV({cx + float(k) * s * 0.2f, base - s * 0.22f - (k == 0 ? s * 0.1f : 0)}, s * 0.17f, A(Color{62, 52, 52, 255}));
+        DrawCircleV({cx, base - s * 0.26f}, s * 0.12f, A(deep, 0.35f + 0.25f * std::sin(t * 2)));
+        break;
+    case 1: // Scintilla
+        DrawCircleV({cx, cy}, s * 0.32f, A(col::gold, 0.15f + 0.08f * std::sin(t * 7)));
+        DrawCircleV({cx, cy}, s * 0.11f, A(hot));
+        for (int k = 0; k < 6; ++k) {
+            float u = std::fmod(t * 0.9f + float(k) * 0.17f, 1.f), a = float(k) * 1.05f + t;
+            DrawCircleV({cx + std::cos(a) * s * 0.42f * u, cy + std::sin(a) * s * 0.42f * u}, s * 0.035f, A(col::gold, 1 - u));
+        }
+        break;
+    case 2: // Fiammella
+        flame(cx, base, s * 0.7f, s * 0.38f, t, A(col::orange), 0);
+        flame(cx, base - s * 0.04f, s * 0.4f, s * 0.2f, t, A(hot), 2);
+        break;
+    case 3: // Fuoco
+        flame(cx, base, s * 0.98f, s * 0.54f, t, A(deep), 0);
+        flame(cx, base - s * 0.03f, s * 0.72f, s * 0.38f, t, A(col::orange), 1);
+        flame(cx, base - s * 0.06f, s * 0.42f, s * 0.2f, t, A(hot), 2);
+        break;
+    case 4: // Falò: la legna, tre fiamme, le faville
+        DrawLineEx({cx - s * 0.42f, base - s * 0.02f}, {cx + s * 0.34f, base - s * 0.2f}, s * 0.1f, A(Color{110, 70, 40, 255}));
+        DrawLineEx({cx + s * 0.42f, base - s * 0.02f}, {cx - s * 0.34f, base - s * 0.2f}, s * 0.1f, A(Color{90, 56, 32, 255}));
+        flame(cx - s * 0.2f, base - s * 0.08f, s * 0.6f, s * 0.3f, t, A(deep), 3);
+        flame(cx + s * 0.2f, base - s * 0.08f, s * 0.64f, s * 0.3f, t, A(deep), 5);
+        flame(cx, base - s * 0.08f, s * 0.92f, s * 0.46f, t, A(col::orange), 0);
+        flame(cx, base - s * 0.12f, s * 0.5f, s * 0.22f, t, A(hot), 2);
+        sparks(cx, base, s, t, 6, col::gold, alpha);
+        break;
+    case 5: // Incendio: un muro di fiamme
+        DrawCircleV({cx, cy}, s * 0.62f, A(deep, 0.14f + 0.05f * std::sin(t * 5)));
+        for (int k = -2; k <= 2; ++k)
+            flame(cx + float(k) * s * 0.2f, base, s * (1.05f - 0.14f * float(std::abs(k))), s * 0.4f, t * 1.3f, A(k % 2 ? deep : col::red), float(k) * 1.7f);
+        for (int k = -1; k <= 1; ++k) flame(cx + float(k) * s * 0.2f, base - s * 0.03f, s * (0.74f - 0.1f * float(std::abs(k))), s * 0.3f, t * 1.3f, A(col::orange), float(k) + 4);
+        flame(cx, base - s * 0.06f, s * 0.46f, s * 0.2f, t * 1.3f, A(WHITE), 2);
+        sparks(cx, base, s * 1.15f, t * 1.4f, 10, hot, alpha);
+        break;
+    case 6: { // Cometa: la testa bianca e la coda azzurra
+        float bob = std::sin(t * 2.2f) * s * 0.05f;
+        Vector2 head{cx + s * 0.2f, cy - s * 0.18f + bob};
+        for (int i = 16; i >= 1; --i) {
+            float u = float(i) / 16;
+            DrawCircleV({head.x - u * s * 0.72f + std::sin(t * 6 + u * 5) * s * 0.03f * u, head.y + u * s * 0.6f}, s * 0.2f * (1 - u * 0.8f), A(sky, 0.6f * (1 - u)));
+        }
+        DrawCircleV(head, s * 0.3f, A(sky, 0.25f + 0.1f * std::sin(t * 8)));
+        DrawCircleV(head, s * 0.2f, A(sky));
+        DrawCircleV(head, s * 0.12f, A(WHITE));
+        for (int k = 0; k < 5; ++k) {
+            float u = std::fmod(t * 1.1f + float(k) * 0.2f, 1.f);
+            DrawCircleV({head.x - u * s * 0.8f, head.y + u * s * 0.66f + std::sin(float(k) * 3) * s * 0.1f}, s * 0.025f, A(WHITE, 1 - u));
+        }
+        break;
+    }
+    case 7: // Sole: i raggi girano
+        DrawCircleV({cx, cy}, s * 0.6f, A(col::gold, 0.12f + 0.05f * std::sin(t * 3)));
+        for (int k = 0; k < 12; ++k) {
+            float a = float(k) * 0.5236f + t * 0.6f, len = s * (0.52f + 0.06f * std::sin(t * 4 + float(k)));
+            Vector2 tip{cx + std::cos(a) * len, cy + std::sin(a) * len};
+            ui::triangle({cx + std::cos(a - 0.16f) * s * 0.3f, cy + std::sin(a - 0.16f) * s * 0.3f}, tip,
+                         {cx + std::cos(a + 0.16f) * s * 0.3f, cy + std::sin(a + 0.16f) * s * 0.3f}, A(k % 2 ? col::orange : col::gold));
+        }
+        DrawCircleV({cx, cy}, s * 0.32f, A(col::gold));
+        DrawCircleV({cx, cy}, s * 0.24f, A(hot));
+        break;
+    default: // Supernova: anelli che si allargano, raggi di ogni colore, il cuore bianco
+        for (int k = 0; k < 3; ++k) {
+            float u = std::fmod(t * 0.5f + float(k) / 3, 1.f);
+            DrawRing({cx, cy}, s * (0.2f + 0.5f * u), s * (0.2f + 0.5f * u) + 2.5f, 0, 360, 48, A(ColorFromHSV(std::fmod(t * 90 + float(k) * 120, 360.f), 0.6f, 1), 1 - u));
+        }
+        for (int k = 0; k < 16; ++k) {
+            float a = float(k) * 0.3927f - t * 0.9f, len = s * (0.5f + 0.1f * std::sin(t * 6 + float(k) * 1.7f));
+            Vector2 tip{cx + std::cos(a) * len, cy + std::sin(a) * len};
+            ui::triangle({cx + std::cos(a - 0.1f) * s * 0.2f, cy + std::sin(a - 0.1f) * s * 0.2f}, tip,
+                         {cx + std::cos(a + 0.1f) * s * 0.2f, cy + std::sin(a + 0.1f) * s * 0.2f}, A(ColorFromHSV(std::fmod(float(k) * 22.5f + t * 120, 360.f), 0.75f, 1)));
+        }
+        DrawCircleV({cx, cy}, s * 0.26f, A(col::purple, 0.6f));
+        DrawCircleV({cx, cy}, s * (0.17f + 0.02f * std::sin(t * 10)), A(WHITE));
+        break;
+    }
+}
+
+std::string days_text(int n) { return n == 1 ? "giorno di fila" : "giorni di fila"; }
+
+// La festa: la serie è cresciuta (il numero sale, l'emblema scoppia), e se si è passato un traguardo il vecchio emblema
+// diventa il nuovo. Sotto, la scala di tutti i traguardi. view: solo da guardare (un clic sulla striscia)
+struct Party {
+    double t0 = -1;
+    int from = 0, to = 0;
+    bool view = false;
+} g_party;
+
+void start_party(int from, int to, bool view) {
+    g_party = {GetTime(), from, to, view};
+    if (view) return;
+    int a = streak_tier(from), b = streak_tier(to);
+    PlaySound(b > a ? (b >= 5 ? app->snd.complete : app->snd.fanfare) : app->snd.coin);
+    spawn_confetti(b > a ? 80 + b * 40 : 30);
+}
+
+void draw_party() {
+    if (g_party.t0 < 0) return;
+    float W = float(GetScreenWidth()), H = float(GetScreenHeight()), cx = app_width() / 2, t = float(GetTime());
+    float a = float(GetTime() - g_party.t0);
+    int tier_from = streak_tier(g_party.from), tier_to = streak_tier(g_party.to);
+    bool up = tier_to > tier_from && !g_party.view;
+    float morph = up ? 1.4f : 0; // fino a qui si vede il traguardo di prima
+    float life = g_party.view ? 1e9f : up ? 6.5f : 3.6f;
+    float fade = std::clamp(a / 0.25f, 0.f, 1.f) * std::clamp((life - a) / 0.4f, 0.f, 1.f);
+    if (a > life || (a > 0.4f && (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER)))) {
+        g_party.t0 = -1;
+        return;
+    }
+    DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.86f * fade));
+    float cy = H * 0.34f, size = std::min(220.f, H * 0.3f);
+    // Raggi che girano dietro l'emblema
+    for (int k = 0; k < 14; ++k) {
+        float ang = float(k) * 0.4488f + t * 0.35f;
+        ui::triangle({cx, cy}, {cx + std::cos(ang - 0.07f) * H, cy + std::sin(ang - 0.07f) * H}, {cx + std::cos(ang + 0.07f) * H, cy + std::sin(ang + 0.07f) * H},
+                     Fade(col::gold, 0.05f * fade));
+    }
+    bool before = up && a < morph;
+    float since = before ? a : a - morph;
+    // Entra rimbalzando; al passaggio di traguardo trema, lampeggia e rinasce più grande
+    float pop = 1 + 0.5f * std::exp(-5 * since) * std::cos(since * 14) - std::exp(-9 * since);
+    float shake = before && a > morph - 0.5f ? std::sin(a * 90) * 6 * (a - (morph - 0.5f)) * 2 : 0;
+    draw_streak_emblem(cx + shake, cy, size * std::max(0.05f, pop), before ? tier_from : tier_to, t, fade);
+    if (up && a >= morph) {
+        float f = a - morph;
+        DrawRectangle(0, 0, int(W), int(H), Fade(WHITE, std::max(0.f, 0.55f - f * 2.2f)));
+        for (int k = 0; k < 3; ++k) {
+            float u = f * 0.9f - float(k) * 0.18f;
+            if (u > 0 && u < 1) DrawRing({cx, cy}, size * (0.4f + 2.4f * u), size * (0.4f + 2.4f * u) + 6 * (1 - u), 0, 360, 64, Fade(col::gold, (1 - u) * fade));
+        }
+    } else if (!g_party.view) {
+        float u = a * 1.1f;
+        if (u < 1) DrawRing({cx, cy}, size * (0.4f + 1.4f * u), size * (0.4f + 1.4f * u) + 4 * (1 - u), 0, 360, 64, Fade(col::gold, (1 - u) * fade));
+    }
+    // Il numero sale da quello di prima
+    float count = g_party.view ? 1 : std::clamp((a - 0.2f) / 1.0f, 0.f, 1.f);
+    count = 1 - (1 - count) * (1 - count);
+    int shown = g_party.from + int(std::lround(float(g_party.to - g_party.from) * count));
+    float ny = cy + size * 0.74f;
+    ui::text_center(std::to_string(shown), cx, ny, 110, Fade(col::gold, fade), true);
+    ui::text_center(days_text(shown), cx, ny + 112, 26, Fade(col::text, fade), true);
+    if (up && a >= morph) {
+        float f = std::clamp((a - morph - 0.2f) / 0.4f, 0.f, 1.f);
+        ui::text_center("NUOVO TRAGUARDO", cx, ny + 156 + (1 - f) * 16, 18, Fade(col::dim, f * fade), true);
+        ui::text_center(kStreakTiers[tier_to].name, cx, ny + 180 + (1 - f) * 16, 40, Fade(col::gold, f * fade), true);
+    } else if (!up) {
+        ui::text_center(kStreakTiers[tier_to].name, cx, ny + 156, 26, Fade(col::gold, fade), true);
+    }
+    // La scala dei traguardi: quelli raggiunti accesi, il prossimo con i giorni che mancano
+    float step = std::min(110.f, (app_width() - 80) / float(kStreakTierCount)), lx = cx - step * float(kStreakTierCount - 1) / 2, ly = H - 110;
+    int lit = before ? tier_from : tier_to;
+    DrawLineEx({lx, ly}, {lx + step * float(kStreakTierCount - 1), ly}, 3, Fade(col::line, fade));
+    DrawLineEx({lx, ly}, {lx + step * float(lit), ly}, 3, Fade(col::gold, fade));
+    for (int i = 0; i < kStreakTierCount; ++i) {
+        float x = lx + step * float(i);
+        bool on = i <= lit;
+        DrawCircleV({x, ly}, 22, Fade(col::bg, fade));
+        float grow = i == tier_to && up && a >= morph ? 1 + 0.6f * std::exp(-4 * (a - morph)) : 1;
+        draw_streak_emblem(x, ly - 2, 34 * grow, i, t, (on ? 1.f : 0.22f) * fade);
+        ui::text_center(kStreakTiers[i].name, x, ly + 28, 13, Fade(on ? col::text : col::dim, fade), on);
+        ui::text_center(i == 0 ? "" : std::to_string(kStreakTiers[i].days) + (kStreakTiers[i].days == 1 ? " giorno" : " giorni"), x, ly + 46, 12, Fade(col::dim, fade));
+    }
+    if (!g_party.view && a > 1.2f) ui::text_center("clic per continuare", cx, H - 30, 13, Fade(col::dim, 0.7f * fade));
+}
+
+// La striscia della serie in cima al riepilogo: l'emblema del traguardo, i giorni, quanto manca al prossimo e gli
+// ultimi 7 giorni. Un clic mostra la scala dei traguardi
+void draw_streak_strip(Rectangle r, const Data& d, const Streak& s, double now) {
+    bool hover = ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), r);
+    ui::panel(r, hover ? col::panel_hi : col::panel);
+    float t = float(GetTime());
+    int tier = streak_tier(s.current);
+    bool risk = s.current > 0 && !s.today;
+    draw_streak_emblem(r.x + 48, r.y + r.height / 2 - 2, 62, tier, t, risk ? 0.45f + 0.2f * std::sin(t * 3) : 1);
+    float x = r.x + 96;
+    std::string n = std::to_string(s.current);
+    ui::text(n, x, r.y + 6, 44, risk ? col::orange : col::gold, true);
+    float nw = ui::measure(n, 44, true).x;
+    ui::text(days_text(s.current), x + nw + 10, r.y + 14, 16, col::text, true);
+    ui::text(std::string(kStreakTiers[tier].name) + "  ·  record " + std::to_string(s.best), x + nw + 10, r.y + 34, 13, col::dim);
+    std::string hint = risk ? "oggi non ancora: 10 minuti per non perderla" : s.current == 0 ? "10 minuti di studio oggi la accendono" : "";
+    if (!hint.empty()) ui::text(ui::ellipsize(hint, r.width - 110, 13), x, r.y + 58, 13, col::orange);
+    // A destra: gli ultimi 7 giorni e la strada verso il prossimo traguardo
+    float rw = 176, rx = r.x + r.width - rw - 16;
+    if (rx > x + nw + 150) {
+        for (int i = 0; i < 7; ++i) {
+            Span day = period_span(Period::Day, now, 6 - i);
+            bool done = parts_in(d, day.from, day.to).total() >= kStreakMinSeconds || (std::getenv("STUDIFY_STREAK") && 6 - i < s.current);
+            Vector2 c{rx + 10 + float(i) * 26, r.y + 22};
+            DrawCircleV(c, 9, done ? col::gold : col::panel_hi);
+            if (i == 6 && !done) DrawCircleLinesV(c, 9, col::orange);
+            if (done) ui::draw_check(c.x, c.y, 9, col::ink);
+        }
+        if (tier + 1 < kStreakTierCount && hint.empty()) {
+            int from = kStreakTiers[tier].days, to = kStreakTiers[tier + 1].days, left = to - s.current;
+            ui::progress_bar({rx, r.y + 46, rw - 8, 7}, float(s.current - from) / float(to - from), col::gold);
+            ui::text(std::string(kStreakTiers[tier + 1].name) + " tra " + std::to_string(left) + (left == 1 ? " giorno" : " giorni"), rx, r.y + 60, 13, col::dim);
+        } else if (hint.empty()) {
+            ui::text("il traguardo più alto", rx, r.y + 52, 13, col::gold, true);
+        }
+    }
+    if (hover) {
+        ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
+        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) PlaySound(app->snd.click), start_party(s.current, s.current, true);
+    }
+}
+
 } // namespace
 
 // Nel menu: la giornata di oggi in piccolo, con le barre degli ultimi 7 giorni. Un clic apre la pagina
@@ -161,6 +407,15 @@ void draw_summary_mini(Rectangle r, double now) {
     ui::panel(r, hover ? col::panel_hi : col::panel);
     float x = r.x + 22, y = r.y + 14;
     ui::text("OGGI", x, y, 16, col::gold, true);
+    // La serie: l'emblema del traguardo e i giorni; pulsa se è cresciuta e non è ancora stata festeggiata nel riepilogo
+    Streak streak = streak_now(d, now);
+    if (streak.current > 0) {
+        bool fresh = streak.current > app->profile.streak_seen;
+        float t = float(GetTime());
+        draw_streak_emblem(x + 66, y + 7, fresh ? 24 + 3 * std::sin(t * 6) : 22, streak_tier(streak.current), t, streak.today ? 1 : 0.5f);
+        ui::text(std::to_string(streak.current) + " " + days_text(streak.current) + (fresh ? "  +" + std::to_string(streak.current - app->profile.streak_seen) : ""), x + 84, y, 15,
+                 streak.today ? col::gold : col::orange, true);
+    }
     ui::text_right("RIEPILOGO >", r.x + r.width - 20, y, 14, hover ? col::text : col::dim, true);
     ui::text(hm(s.study), x, y + 22, 44, col::text, true);
     std::string line = s.study <= 0 ? "Ancora niente oggi"
@@ -203,6 +458,7 @@ void summary_demo(int period, int back) {
     g_period = Period(std::clamp(period, 0, 4));
     g_back = std::max(0, back);
     app->screen = Screen::Summary;
+    if (const char* seen = std::getenv("STUDIFY_STREAK_SEEN")) app->profile.streak_seen = std::atoi(seen); // la festa da quel numero
 }
 
 void draw_summary(double now) {
@@ -233,6 +489,16 @@ void draw_summary(double now) {
         if (btn({W - 40 - 50, ty, 50, 42}, ">", g_back > 0, col::panel_hi, 20) || (g_back > 0 && !ui::typing() && ui::key_next())) g_back--;
     }
     Summary s = summarize(d.items, d.events, span.from, span.to);
+
+    // La serie, accanto al titolo. Cresciuta dall'ultima volta: si festeggia; persa: si riparte da lì
+    Streak streak = streak_now(d, now);
+    if (streak.current != app->profile.streak_seen) {
+        if (streak.current > app->profile.streak_seen) start_party(app->profile.streak_seen, streak.current, false);
+        app->profile.streak_seen = streak.current;
+        if (!std::getenv("STUDIFY_STREAK")) save_all();
+    }
+    Rectangle strip{410, 28, W - 220 - 410, 84};
+    if (strip.width >= 300) draw_streak_strip(strip, d, streak, now);
 
     float top = ty + 58, ph = H - top - 30;
     // A sinistra i numeri
@@ -350,6 +616,7 @@ void draw_summary(double now) {
     }
     content_h = y - y0 + 20;
     ui::scroll_end(area, app->scroll, content_h);
+    draw_party();
 }
 
 } // namespace sapp

@@ -512,6 +512,10 @@ Cosa si è studiato, su tutti i world insieme. Viene dalle schede delle stanze (
   - A destra i grafici: lo **studio** in barre impilate per voce (ora per ora in una giornata, giorno per giorno in una settimana o in un mese, mese per mese in un anno e da sempre, anno per anno oltre i tre anni) e la **distrazione** allo stesso passo; una stanza a cavallo di due ore o di due giorni si divide in proporzione. Passando con il mouse su una barra si legge il dettaglio.
   - **Di cosa**: ogni world con il suo tempo e, sotto, i suoi argomenti dal più studiato (la teoria per le quote della stanza, gli esercizi divisi tra i loro argomenti).
 
+- **La serie**: i giorni di fila con almeno **10 minuti** di studio (le stanze «non studiate davvero» non contano). Finché oggi non è fatto la serie resta quella fino a ieri, in arancione, con l'avviso; un giorno saltato la azzera. Sta accanto al titolo del riepilogo (l'emblema, i giorni, il record, gli ultimi 7 giorni spuntati e la barra verso il prossimo traguardo) e nel riquadro Oggi del menu, dove pulsa con «+N» se è cresciuta e non è ancora stata festeggiata.
+  - **Traguardi**, ognuno con il suo emblema animato: Brace (0), Scintilla (1), Fiammella (3), Fuoco (7), Falò (14), Incendio (30), Cometa (60), Sole (100), Supernova (365).
+  - **La festa**: aprendo il riepilogo con la serie cresciuta, l'emblema entra rimbalzando, il numero sale da quello di prima, un anello si allarga, coriandoli. Passando un traguardo dura di più: il vecchio emblema trema, un lampo, e rinasce il nuovo con «NUOVO TRAGUARDO», più coriandoli e la fanfara (da Incendio in su quella della run completata). Sotto, la scala di tutti i traguardi con quelli raggiunti accesi. Un clic la chiude; un clic sulla striscia mostra la scala quando si vuole.
+
 ## 16. Punti aperti e valori da tarare
 
 Idee del design non ancora fatte: eventi a tema sulla materia scritti dal Demiurgo; parametri dell'inflazione calcolati dall'AI (energia, ore libere, comportamento); un tasto "esercizio sbagliato" che scarta un esercizio dal pool; le collezioni (item scoperti, stanze segrete) nel Dead God; un'app installabile al posto degli script `play`.

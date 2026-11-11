@@ -64,4 +64,23 @@ Span period_span(Period p, double now, int back, double first = 0);
 // anno; da sempre, i mesi (gli anni se sono più di tre)
 std::vector<Span> period_buckets(Period p, const Span& span);
 
+// La serie: i giorni di fila in cui si è studiato almeno kStreakMinSeconds. Se oggi non si è ancora studiato la serie
+// resta quella fino a ieri (a rischio); un giorno saltato la azzera.
+inline constexpr double kStreakMinSeconds = 10 * 60;
+struct Streak {
+    int current = 0, best = 0;
+    bool today = false; // oggi è già fatto
+    double today_seconds = 0;
+};
+Streak study_streak(const std::vector<StudyItem>& items, const StudyEvents& events, double now);
+// I traguardi della serie: da quanti giorni, e come si chiama. Ognuno ha il suo emblema (ui/screens_summary.cpp)
+struct StreakTier {
+    int days;
+    const char* name;
+};
+inline constexpr StreakTier kStreakTiers[] = {{0, "Brace"},   {1, "Scintilla"}, {3, "Fiammella"}, {7, "Fuoco"},     {14, "Falò"},
+                                              {30, "Incendio"}, {60, "Cometa"},   {100, "Sole"},     {365, "Supernova"}};
+inline constexpr int kStreakTierCount = int(sizeof kStreakTiers / sizeof kStreakTiers[0]);
+int streak_tier(int days); // l'indice del traguardo raggiunto
+
 } // namespace st

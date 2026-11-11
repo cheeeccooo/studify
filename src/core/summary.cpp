@@ -90,6 +90,42 @@ Summary summarize(const std::vector<StudyItem>& items, const StudyEvents& ev, do
     return s;
 }
 
+int streak_tier(int days) {
+    int tier = 0;
+    for (int i = 0; i < kStreakTierCount; ++i)
+        if (days >= kStreakTiers[i].days) tier = i;
+    return tier;
+}
+
+Streak study_streak(const std::vector<StudyItem>& items, const StudyEvents& events, double now) {
+    // Lo studio di ogni giorno, contato dal giorno in cui la stanza è finita: giorni da oggi -> secondi
+    std::map<int, double> days;
+    auto day_of = [&](double t) {
+        for (int back = 0;; ++back) { // quasi sempre pochi passi; i confini sono quelli del calendario (ora legale compresa)
+            Span d = period_span(Period::Day, now, back);
+            if (t >= d.from || back > 5000) return back;
+        }
+    };
+    for (const auto& it : items)
+        if (it.kind != StudyKind::NotStudied && it.t <= now) days[day_of(it.t)] += it.seconds + it.correction;
+    for (const auto& [t, s] : events.interrupted)
+        if (t <= now) days[day_of(t)] += s;
+    auto done = [&](int back) {
+        auto it = days.find(back);
+        return it != days.end() && it->second >= kStreakMinSeconds;
+    };
+    Streak s;
+    s.today = done(0);
+    s.today_seconds = days.count(0) ? days[0] : 0;
+    for (int back = s.today ? 0 : 1; done(back); ++back) s.current++;
+    int run = 0, last = days.empty() ? 0 : days.rbegin()->first;
+    for (int back = last; back >= 0; --back) {
+        run = done(back) ? run + 1 : 0;
+        s.best = std::max(s.best, run);
+    }
+    return s;
+}
+
 namespace {
 
 const char* kDays[] = {"domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"};
