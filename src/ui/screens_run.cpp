@@ -119,7 +119,7 @@ void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, 
     bool stacked = x >= 0;
     Rectangle a = stacked ? Rectangle{x, y, w, 44} : Rectangle{W / 2 - 330, y, 320, 48};
     Rectangle b = stacked ? Rectangle{x, y + 54, w, 44} : Rectangle{W / 2 + 10, y, 320, 48};
-    // Finite le uscite di fila il tasto si spegne: a quel punto anche chiudere l'app fa perdere la run
+    // Finite le uscite di fila il tasto si spegne
     bool left = r.emergency_streak < kEmergencyStreakLimit;
     // Come l'uscita pasto: quante ne restano (3/3 all'inizio, 0/3 quando sono finite)
     std::string em = "USCITA DI EMERGENZA (" + std::to_string(kEmergencyStreakLimit - r.emergency_streak) + "/" +
@@ -196,19 +196,18 @@ void play_clear_sound() {
 
 void timer_sounds(double now) {
     // Ogni timer, scaduto adesso: false -> true suona (una volta). Il tempo da battere e la fine della prova suonano
-    // dai loro eventi (TimeRevealed, ExamOver), il break con la sua sveglia
-    static bool first = true, prev[3] = {false, false, false};
+    // dai loro eventi (TimeRevealed, ExamOver); tra le stanze, break ed emergenza hanno l'allarme
+    static bool first = true, prev[2] = {false, false};
     const Run& r = app->game.run;
-    bool on[3] = {false, false, false};
+    bool on[2] = {false, false};
     if (app->has_run && run_active()) {
-        if (r.phase == Phase::Intermezzo) on[0] = between_elapsed(r, now) >= kChooseGrace; // tra le stanze: finiti i reward pieni
         if (r.phase == Phase::Correction && r.room.correction_study > 0) // autocorrezione: finita la stima (cronometri fermi)
-            on[1] = correction_study_elapsed(r, now) >= r.room.correction_study - 0.5;
+            on[0] = correction_study_elapsed(r, now) >= r.room.correction_study - 0.5;
         if (r.phase == Phase::Correction && r.room.correction_seconds > 0 && r.room.correction_paused <= 0) // e il tempo per correggere
-            on[2] = now >= r.room.correction_start + r.room.correction_seconds;
+            on[1] = now >= r.room.correction_start + r.room.correction_seconds;
     }
     bool ring = false;
-    for (int i = 0; i < 3; ++i) ring = ring || (!first && on[i] && !prev[i]), prev[i] = on[i];
+    for (int i = 0; i < 2; ++i) ring = ring || (!first && on[i] && !prev[i]), prev[i] = on[i];
     first = false;
     if (ring) PlaySound(app->snd.timeup);
 }
@@ -329,21 +328,15 @@ static void draw_break(double now, float top) {
     if (rem > 0) {
         ui::text_center("BREAK  ·  " + kind, cx, top + 10, 30, col::blue, true);
         ui::clock_center(ui::fmt_left(rem), cx, top + 56, 120, col::blue);
-        ui::text_center("Il tempo della run è fermo. Allo scadere suona la sveglia.", cx, top + 190, 20, col::dim);
+        ui::text_center("Il tempo della run è fermo. Allo scadere suona l'allarme.", cx, top + 190, 20, col::dim);
     } else {
-        double over = overrun_elapsed(r, now);
-        double m = penalty_multiplier(over, kOverrunGrace);
         bool blink = std::fmod(GetTime(), 1.0) < 0.5;
         ui::text_center("BREAK FINITO!", cx, top + 10, 40, blink ? col::red : col::orange, true);
-        ui::text_center("+" + ui::fmt_time(over), cx, top + 64, 104, over < kOverrunGrace ? col::orange : col::red, true);
-        std::string info = over < kOverrunGrace ? "Reward pieni ancora per " + ui::fmt_left(kOverrunGrace - over)
-                         : over < kQuarterAt   ? "Reward al " + std::to_string(int(m * 100)) + "%  ·  un quarto tra " + ui::fmt_left(kQuarterAt - over)
-                                               : "Reward a un quarto  ·  run persa tra " + ui::fmt_left(kLostAt - over);
-        ui::text_center(info, cx, top + 190, 22, col::orange);
+        ui::text_center("+" + ui::fmt_time(overrun_elapsed(r, now)), cx, top + 64, 104, col::red, true);
+        ui::text_center("Non perdi niente, ma l'allarme non smette finché non torni.", cx, top + 190, 22, col::orange);
     }
     if (btn({cx - 200, top + 250, 400, 80}, "TORNA ALLO STUDIO", true, col::green, 28) || enter_pressed()) {
         end_break(app->game, now);
-        StopSound(app->snd.alarm);
         save_all();
     }
 }
@@ -353,13 +346,17 @@ static void draw_emergency(double now, float top) {
     float W = app_width(), cx = W / 2;
     double left = kEmergencyMax - (now - r.emergency_start);
     ui::text_center("USCITA DI EMERGENZA", cx, top + 10, 34, col::orange, true);
-    ui::clock_center(ui::fmt_left(left), cx, top + 56, 120, col::orange);
-    ui::text_center("Tutto è in pausa. Se non torni entro il tempo, la run è persa.", cx, top + 190, 20, col::dim);
+    if (left > 0) {
+        ui::clock_center(ui::fmt_left(left), cx, top + 56, 120, col::orange);
+        ui::text_center("Tutto è in pausa. Allo scadere suona l'allarme.", cx, top + 190, 20, col::dim);
+    } else {
+        ui::text_center("+" + ui::fmt_time(-left), cx, top + 64, 104, col::red, true);
+        ui::text_center("Non perdi niente, ma l'allarme non smette finché non riprendi.", cx, top + 190, 20, col::orange);
+    }
     ui::text_center("Uscite di emergenza rimaste: " + std::to_string(kEmergencyStreakLimit - r.emergency_streak) + "/" +
-                        std::to_string(kEmergencyStreakLimit) +
-                        (r.emergency_streak >= kEmergencyStreakLimit ? "  ·  finite: se chiudi l'app adesso la run è persa"
-                                                                     : "  ·  anche chiudere l'app ne usa una"),
-                    cx, top + 218, 20, r.emergency_streak >= kEmergencyStreakLimit ? col::red : col::dim);
+                        std::to_string(kEmergencyStreakLimit) + "  ·  chiudere l'app non le usa: di assenza restano " +
+                        ui::fmt_time(absence_left(r)),
+                    cx, top + 218, 20, col::dim);
     if (btn({cx - 200, top + 262, 400, 80}, "RIPRENDI", true, col::green, 30) || enter_pressed()) {
         resume_from_emergency(app->game, now);
         save_all();
@@ -687,7 +684,10 @@ std::string window_title(double now) {
         double rem = break_remaining(r, now);
         return rem > 0 ? "Studify · break " + ui::fmt_left(rem) : "Studify · BREAK FINITO +" + ui::fmt_time(overrun_elapsed(r, now));
     }
-    case Phase::Emergency: return "Studify · emergenza " + ui::fmt_left(kEmergencyMax - (now - r.emergency_start));
+    case Phase::Emergency: {
+        double left = kEmergencyMax - (now - r.emergency_start);
+        return left > 0 ? "Studify · emergenza " + ui::fmt_left(left) : "Studify · EMERGENZA FINITA +" + ui::fmt_time(-left);
+    }
     case Phase::Checkpoint: return "Studify · checkpoint";
     case Phase::Correction: return "Studify · autocorrezione";
     default: return "Studify";

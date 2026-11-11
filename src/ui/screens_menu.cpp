@@ -292,7 +292,7 @@ static void draw_general_settings(SettingsRows& r, Settings& s) {
     float W = app_width();
     r.label("Volume");
     if (ui::slider({r.cx, r.y + 14, 300, 10}, s.volume)) {
-        SetMasterVolume(s.volume);
+        if (!(app->has_run && alarm_ringing(app->game.run))) SetMasterVolume(s.volume); // l'allarme resta al massimo
         save_settings_now();
     }
     r.y += r.row;

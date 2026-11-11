@@ -46,7 +46,7 @@ struct Buffer {
 
     Sound to_sound() const {
         auto* data = static_cast<int16_t*>(MemAlloc(unsigned(s.size() * sizeof(int16_t))));
-        for (size_t i = 0; i < s.size(); ++i) data[i] = int16_t(std::clamp(s[i], -1.f, 1.f) * 32000);
+        for (size_t i = 0; i < s.size(); ++i) data[i] = int16_t(std::clamp(s[i], -1.f, 1.f) * 32000); // oltre il fondo scala si taglia
         ::Wave wave{unsigned(s.size()), kRate, 16, 1, data};
         Sound snd = LoadSoundFromWave(wave);
         UnloadWave(wave);
@@ -73,9 +73,25 @@ Sounds load() {
         b.tone(1.03, 0.25, note(G6 + 12), 0.10, Shape::Square);
         out.fanfare = b.to_sound();
     }
-    { // Sveglia: bip alternati e una pausa, va in loop
-        Buffer b(1.6);
-        for (int i = 0; i < 6; ++i) b.tone(i * 0.17, 0.13, i % 2 ? 784 : 988, 0.28, Shape::Square);
+    { // L'allarme (DESIGN.md §4.5), in loop: deve dare fastidio anche a volume minimo. Onde quadre a fondo scala attorno
+      // ai 3 kHz, dove l'orecchio è più sensibile, due voci stonate tra loro che battono, una sirena che sale sotto e
+      // scariche di rumore; il taglio a fondo scala lo rende ancora più aspro
+        Buffer b(2.4);
+        std::mt19937 rng(11);
+        std::uniform_real_distribution<float> noise(-1.f, 1.f);
+        double p1 = 0, p2 = 0, p3 = 0;
+        for (size_t i = 0; i < b.s.size(); ++i) {
+            double t = double(i) / kRate;
+            int step = int(t * 14);                                   // 14 scatti al secondo
+            double f1 = (step % 2 ? 3136 : 2637) * (1 + 0.02 * std::sin(2 * kPi * 9 * t)); // due note a un tono, tremolanti
+            double f2 = f1 * 1.06;                                    // la seconda voce, stonata: batte
+            double f3 = 500 + 1900 * std::fmod(t, 0.8) / 0.8;         // la sirena, a dente di sega
+            p1 += f1 / kRate, p2 += f2 / kRate, p3 += f3 / kRate;
+            double v = (std::fmod(p1, 1.0) < 0.5 ? 1 : -1) * 0.75 + (std::fmod(p2, 1.0) < 0.5 ? 1 : -1) * 0.55 +
+                       (2 * std::fmod(p3, 1.0) - 1) * 0.5;
+            if (step % 7 == 6) v += noise(rng) * 0.9;                 // ogni mezzo secondo una scarica
+            b.s[i] = float(v);
+        }
         out.alarm = b.to_sound();
     }
     { // Colpo subito

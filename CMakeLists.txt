@@ -152,6 +152,8 @@ add_executable(studify
     src/ui/screens_history.cpp
     src/ui/screens_chat.cpp
     src/ui/ui.cpp
+    src/ui/volume.cpp
+    src/ui/alarm.cpp
     src/ui/audio.cpp
     src/ui/awake.cpp
     src/ui/math.cpp
@@ -183,12 +185,15 @@ endif()
 if(APPLE)
     # Il computer non va in stop finché l'app è aperta (src/ui/awake.cpp)
     target_link_libraries(studify PRIVATE "-framework IOKit" "-framework CoreFoundation")
+    # Il volume di sistema, per l'allarme (src/ui/volume.cpp)
+    target_link_libraries(studify PRIVATE "-framework CoreAudio")
     # Le parti native (src/ui/macos.mm): il pannello per scegliere i file e lo schermo intero
     target_sources(studify PRIVATE src/ui/macos.mm)
     set_source_files_properties(src/ui/macos.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
     target_link_libraries(studify PRIVATE "-framework Cocoa")
 endif()
 if(WIN32)
+    target_link_libraries(studify PRIVATE ole32) # il volume di sistema (src/ui/volume.cpp)
     # Niente finestra di console dietro al gioco
     set_target_properties(studify PROPERTIES WIN32_EXECUTABLE ON)
     if(MSVC)

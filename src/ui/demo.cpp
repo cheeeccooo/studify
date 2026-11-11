@@ -85,6 +85,15 @@ static void demo_map(const std::string& d, double now) {
         }
     }
     app->screen = Screen::Run;
+    // STUDIFY_ALARM=<secondi>: l'allarme tra le stanze suona da tanti secondi (da 60 i serpenti); con STUDIFY_ALARM_PROMPT=1
+    // «sei ancora qui?» è già comparsa, con STUDIFY_ALARM_TYPED=<lettere> la frase è aperta e scritta fin lì
+    if (const char* alarm = std::getenv("STUDIFY_ALARM")) {
+        r.between.accumulated = kChooseGrace;
+        update(app->game, now);
+        r.alarm_start = now - std::atof(alarm);
+        r.alarm_prompt = std::getenv("STUDIFY_ALARM_PROMPT") ? now - 3 : now + 600;
+        if (const char* typed = std::getenv("STUDIFY_ALARM_TYPED")) alarm_demo_typing(std::atoi(typed), now);
+    }
     // STUDIFY_CASINO=slot|chicken|aviator: in sala giochi, apre il minigioco e lo avvia
     if (const char* casino = std::getenv("STUDIFY_CASINO")) casino_demo(casino, now);
 }

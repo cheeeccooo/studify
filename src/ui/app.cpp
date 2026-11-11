@@ -639,12 +639,12 @@ void handle_events(const std::vector<Event>& events) {
             app->overlay_t0 = now_s();
             app->death_lost = e.value;
             break;
-        case EventType::BreakAlarm:
-            break; // l'allarme suona in loop finché il break è sforato
+        case EventType::Alarm:
+            break; // suona in loop finché non lo si spegne (alarm.cpp)
         case EventType::ExamOver: { // simulazione d'esame (Demiurgo o Enigmista): tempo scaduto, sveglia e consegna
             if (app->game.run.phase != Phase::Room) break;
             bool final = app->game.run.final_boss;
-            PlaySound(app->snd.timeup); // la sveglia del break qui verrebbe spenta subito: questo è il suono dei timer
+            PlaySound(app->snd.timeup); // il suono dei timer
             show_toast(final ? "Tempo scaduto: penne giù, si consegna" : "Tempo scaduto: le risposte sono consegnate", 8);
             clear_room(app->game, now_s());
             quiz_on_submitted(); // come alla conferma
@@ -915,7 +915,7 @@ static void load_state(double now) {
         if (!app->room_ui.is_object()) app->room_ui = nlohmann::json::object(); // value() vuole un oggetto
     } catch (const nlohmann::json::exception&) {
     }
-    // L'app era chiusa (o è caduta): quel tempo è un'uscita di emergenza, prima di far scorrere qualsiasi timer
+    // L'app era chiusa (o è caduta): quel tempo è un'assenza, prima di far scorrere qualsiasi timer
     if (saved->alive_at > 0) {
         std::vector<Event> events;
         if (absence(app->game, saved->alive_at, now, &events)) app->absence_notice = true, app->screen = Screen::Run;
@@ -969,11 +969,10 @@ static void watch_absence(double now) {
     if (app->absence_notice && app->has_run) {
         app->absence_notice = false;
         const Run& r = app->game.run;
-        if (r.phase == Phase::Lost) show_toast("Run persa: " + r.end_reason, 8);
+        if (!run_active() || r.phase == Phase::Checkpoint) show_toast((r.quick ? "Piano perso: " : "Run persa: ") + r.end_reason, 8);
         else
-            show_toast("L'app era chiusa (o il computer in stop): conta come un'uscita di emergenza, ne restano " +
-                           std::to_string(kEmergencyStreakLimit - r.emergency_streak) + "/" + std::to_string(kEmergencyStreakLimit) +
-                           ". I tempi erano fermi: torna quando sei pronto.",
+            show_toast("L'app era chiusa (o il computer in stop): i tempi erano fermi. Di assenza in questa run restano " +
+                           ui::fmt_time(absence_left(r)) + " su " + ui::fmt_time(kAbsenceMax) + ".",
                        8);
     }
     static double alive = now;
@@ -1050,17 +1049,17 @@ static void announce_inventory_changes() {
     app->known_max_hearts = r.max_hearts;
 }
 
-// La sveglia del break suona in loop finché il break è sforato
-static void break_alarm(double now) {
-    bool alarm = app->has_run && app->game.run.phase == Phase::Break && break_remaining(app->game.run, now) <= 0;
-    if (alarm && !IsSoundPlaying(app->snd.alarm)) PlaySound(app->snd.alarm);
-    if (!alarm && IsSoundPlaying(app->snd.alarm)) StopSound(app->snd.alarm);
-}
-
 // Un frame: la schermata, sopra di lei il pannello dell'argomento, il bordo rosso, il grafico, il riepilogo, i coriandoli, l'avviso
 static void draw_frame(double now, float dt) {
     BeginDrawing();
     ClearBackground(col::bg);
+    if (alarm_covers()) { // sotto i serpenti non c'è altro: né schermate, né chat, né tasti
+        draw_alarm_cover(now, dt);
+        draw_alarm_banner(now);
+        ui::end_frame();
+        EndDrawing();
+        return;
+    }
     bool topic_modal = app->screen == Screen::WorldDetail && !app->topic_panel.empty();
     bool challenge_modal = app->screen == Screen::WorldDetail && !app->challenge_for.empty();
     bool chat_blocks = chat_blocks_app() || app->debug_ask; // la domanda della modalità debug blocca tutto il resto
@@ -1104,7 +1103,9 @@ static void draw_frame(double now, float dt) {
     draw_debug_save_prompt();
     chat_grab_if_pending(); // lo screenshot per la chat: il frame com'è adesso, senza la finestra della chat
     draw_chat(now);
+    draw_alarm_banner(now);
     draw_toast(now);
+    alarm_grab();
     ui::end_frame();
     EndDrawing();
 }
@@ -1117,6 +1118,7 @@ static void shutdown() {
     if (app->forge) app->forge->stop();
     if (app->master_cancel) app->master_cancel->store(true);
     chat_shutdown();
+    alarm_shutdown();
     ui::pdf_shutdown();
     audio::unload(app->snd);
     ui::math_shutdown();
@@ -1174,7 +1176,7 @@ int main() {
         if (now - app->last_save > 15) save_all();
         reload_updated_world();
         timer_sounds(now);
-        break_alarm(now);
+        alarm_tick(now);
         std::string title = window_title(now);
         if (title != last_title) SetWindowTitle(title.c_str()), last_title = title;
 

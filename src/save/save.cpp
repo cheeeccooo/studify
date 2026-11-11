@@ -418,17 +418,23 @@ void save_run(const std::string& path, const Run& r) {
         {"room", room},
         {"in_room", r.in_room},
         {"between", timer_to_json(r.between)},
-        {"between_applied", r.between_applied},
+        {"between_limit", r.between_limit},
         {"break_kind", int(r.break_kind)},
         {"break_start", r.break_start},
         {"break_seconds", r.break_seconds},
-        {"alarm_fired", r.alarm_fired},
-        {"overrun_applied", r.overrun_applied},
         {"break_return", int(r.break_return)},
         {"emergency_start", r.emergency_start},
         {"emergency_return", int(r.emergency_return)},
         {"emergency_streak", r.emergency_streak},
         {"alive_at", r.alive_at},
+        {"absence_seconds", r.absence_seconds},
+        {"alarm_start", r.alarm_start},
+        {"alarm_phase", int(r.alarm_phase)},
+        {"alarm_prompt", r.alarm_prompt},
+        {"alarm_key", r.alarm_key},
+        {"alarm_misses", r.alarm_misses},
+        {"alarms", r.alarms},
+        {"last_chance", r.last_chance},
         {"end_reason", r.end_reason},
     };
     write_atomic(path, j);
@@ -518,17 +524,23 @@ std::optional<Run> load_run(const std::string& path) {
     r.room = room_from_json(j.at("room"));
     r.in_room = j.value("in_room", false);
     r.between = timer_from_json(j.at("between"));
-    r.between_applied = j.value("between_applied", 1.0);
+    r.between_limit = j.value("between_limit", 0.0);
     r.break_kind = BreakKind(j.value("break_kind", 0));
     r.break_start = j.value("break_start", 0.0);
     r.break_seconds = j.value("break_seconds", 0.0);
-    r.alarm_fired = j.value("alarm_fired", false);
-    r.overrun_applied = j.value("overrun_applied", 1.0);
     r.break_return = Phase(j.value("break_return", 0));
     r.emergency_start = j.value("emergency_start", 0.0);
     r.emergency_return = Phase(j.value("emergency_return", 0));
     r.emergency_streak = j.value("emergency_streak", 0);
     r.alive_at = j.value("alive_at", 0.0);
+    r.absence_seconds = j.value("absence_seconds", 0.0);
+    r.alarm_start = j.value("alarm_start", 0.0);
+    r.alarm_phase = Phase(j.value("alarm_phase", 0));
+    r.alarm_prompt = j.value("alarm_prompt", 0.0);
+    r.alarm_key = j.value("alarm_key", 0);
+    r.alarm_misses = j.value("alarm_misses", 0);
+    r.alarms = j.value("alarms", 0);
+    r.last_chance = j.value("last_chance", 0.0);
     r.end_reason = j.value("end_reason", "");
     return r;
 }

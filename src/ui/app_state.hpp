@@ -224,7 +224,7 @@ struct App {
     Game game;
     bool has_run = false;
     bool sandbox = false; // test di una stanza dal menu debug: non si salva niente (screens_debug.cpp)
-    bool absence_notice = false; // al ritorno da un'assenza (app chiusa, crash, stop) va detto che è un'emergenza
+    bool absence_notice = false; // al ritorno da un'assenza (app chiusa, crash, stop) va detto quanta ne resta
     // Cosa si stava facendo nella stanza (pagina del PDF, risposte, appunti, autocorrezione): salvato a parte in
     // save/room_ui.json, così una chiusura o un crash non lo perdono. Si rimette a posto se la stanza è la stessa.
     nlohmann::json room_ui = nlohmann::json::object();
@@ -475,12 +475,21 @@ inline constexpr float kRunContentTop = 190; // sotto la barra in alto: da dove 
 inline constexpr float kRateSwitchW = 198;
 bool rate_switch(float x, float y, double& weight, bool always = false);
 void room_rate_switch(float x, float y); // lo switch della stanza in corso, con l'etichetta sopra
-// Ogni frame: i timer che scadono suonano una volta (fine dei reward pieni, della stima e del tempo per correggere)
+// Ogni frame: i timer che scadono suonano una volta (fine della stima e del tempo per correggere)
 void timer_sounds(double now);
 // Fine stanza: la fanfara, o per la sfida al Demiurgo e per l'Enigmista il suono della vittoria o della sconfitta
 void play_clear_sound();
 // Fine dell'autocorrezione di una stanza di esercizi: la scheda nello storico, i premi dal core, suoni e riepilogo
 void finish_correction(double now, const std::vector<bool>& ok, const std::vector<double>* credit, const nlohmann::json& extra);
+
+// alarm.cpp: l'allarme di un timer scaduto (DESIGN.md §4.5)
+void alarm_tick(double now);                  // ogni frame: il suono, il volume di sistema, i serpenti che cominciano e finiscono
+bool alarm_covers();                          // i serpenti coprono lo schermo: le schermate non si disegnano
+void alarm_grab();                            // a fine frame: ferma la schermata che resterà sotto i serpenti
+void draw_alarm_cover(double now, float dt);  // i serpenti, «cliccami», la frase, «sei ancora qui?»
+void draw_alarm_banner(double now);           // sopra ogni schermata: volume tolto, tempo scaduto, ultimo minuto
+void alarm_shutdown();
+void alarm_demo_typing(int letters, double now);
 
 // screens_map.cpp: la mappa del piano e i nodi che non sono stanze
 void draw_map_screen(double now);

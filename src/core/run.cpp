@@ -58,16 +58,32 @@ constexpr double kVaultChance = 0.004, kVaultChanceBoss = 0.04;
 constexpr double kMegatokenChance = 0.01, kMegatokenChanceBig = 0.03, kMegatokenChanceBoss = 0.06;
 constexpr double kLuckyMegatoken = 0.02, kLuckyContainers = 1.5; // Quadrifoglio
 
-void apply_multiplier(Run& r, double m, double& applied) {
-    if (m >= applied) return;
-    double f = m / applied;
-    r.score_unlocked *= f;
-    r.score_locked *= f;
-    applied = m;
+constexpr uint64_t kSaltAlarm = 2100000;
+// Lettere e cifre che non si confondono tra loro in una scritta piccola
+constexpr char kAlarmKeys[] = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+void reset_between(Run& r) {
+    r.between.reset();
+    r.between_limit = 0;
 }
 
-void checkpoint_between(Run& r, double now) {
-    apply_multiplier(r, penalty_multiplier(r.between.elapsed(now), kChooseGrace), r.between_applied);
+void start_alarm(Run& r, double now, std::vector<Event>& events) {
+    Rng rng(r.seed, kSaltAlarm + uint64_t(r.alarms++));
+    r.alarm_start = now;
+    r.alarm_phase = r.phase;
+    r.alarm_prompt = now + kAlarmSnakes + rng.range(kAlarmPromptMin, kAlarmPromptMax);
+    r.alarm_key = kAlarmKeys[rng.irange(0, int(sizeof kAlarmKeys) - 2)];
+    r.alarm_misses = 0;
+    events.push_back({EventType::Alarm});
+}
+
+// L'allarme tace e resta l'ultimo minuto: tra le stanze sul cronometro between (che megatoken, pasto ed emergenza
+// fermano), nel break e nell'emergenza a un orario
+void stop_alarm(Run& r, double now) {
+    if (r.alarm_start <= 0) return;
+    r.alarm_start = r.alarm_prompt = 0;
+    if (r.alarm_phase == Phase::Intermezzo) r.between_limit = r.between.elapsed(now) + kLastChance;
+    else if (r.phase == r.alarm_phase) r.last_chance = now + kLastChance;
 }
 
 void pause_current(Run& r, double now) {
@@ -76,8 +92,8 @@ void pause_current(Run& r, double now) {
     } else if (r.phase == Phase::Correction) {
         r.room.correction_paused = now; // alla ripresa l'autocorrezione si sposta in avanti di tutta la pausa
     } else if (r.phase == Phase::Intermezzo) {
-        checkpoint_between(r, now);
         r.between.stop(now);
+        stop_alarm(r, now);
     }
 }
 
@@ -114,12 +130,15 @@ void lose(Game& g, const std::string& reason, double now, std::vector<Event>* ev
         r.node = -1;
         r.node_done = true;
         r.phase = Phase::Checkpoint;
-        r.between.reset();
+        reset_between(r);
+        r.alarm_start = r.last_chance = 0;
+        r.absence_seconds = 0; // il piano si riprova con le sue assenze
         r.end_reason = reason;
         if (events) events->push_back({EventType::FloorLost});
         return;
     }
     r.phase = Phase::Lost;
+    r.alarm_start = r.last_chance = 0;
     r.end_reason = reason;
     g.profile->runs_lost++;
     g.log("run_lost", {{"reason", reason}, {"score_lost", r.score()}, {"tokens_lost", r.tokens_earned},
@@ -309,8 +328,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
         checkpoint(g, res);
     } else {
         r.phase = Phase::Intermezzo;
-        r.between.reset();
-        r.between_applied = 1.0;
+        reset_between(r);
         r.between.start(now);
     }
 }
@@ -329,7 +347,7 @@ void checkpoint(Game& g, RoomResult& res) {
     r.tokens_earned = r.megatokens_earned = 0;
     r.checkpoints++;
     r.phase = Phase::Checkpoint;
-    r.between.reset();
+    reset_between(r);
     r.end_reason.clear();
 }
 
@@ -338,8 +356,7 @@ void start_break(Run& r, BreakKind kind, double seconds, Phase back, double now)
     r.break_kind = kind;
     r.break_start = now;
     r.break_seconds = seconds;
-    r.alarm_fired = false;
-    r.overrun_applied = 1.0;
+    r.alarm_start = r.last_chance = 0;
     r.break_return = back;
 }
 
@@ -675,12 +692,6 @@ std::vector<std::vector<Node>> generate_floors(uint64_t seed, int count, int fir
     std::vector<std::vector<Node>> floors;
     for (int f = 0; f < std::max(1, count); ++f) floors.push_back(generate_floor(rng, first + f));
     return floors;
-}
-
-double penalty_multiplier(double t, double grace) {
-    if (t <= grace) return 1.0;
-    if (t >= kQuarterAt) return 0.25;
-    return 1.0 - 0.75 * (t - grace) / (kQuarterAt - grace);
 }
 
 void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Run* carry, int floors) {
@@ -1106,8 +1117,7 @@ void resume_checkpoint(Game& g, double now) {
     }
     if (!r.run_topic.empty()) plan_topic_map(g); // il piano si rifà con il materiale che resta
     r.phase = Phase::Intermezzo;
-    r.between.reset();
-    r.between_applied = 1.0;
+    reset_between(r);
     r.between.start(now);
     r.emergency_streak = 0;
 }
@@ -1115,6 +1125,19 @@ void resume_checkpoint(Game& g, double now) {
 std::vector<Event> update(Game& g, double now) {
     std::vector<Event> events;
     Run& r = g.run;
+    if (r.alarm_start > 0) {
+        if (r.phase != r.alarm_phase) { // si è andati avanti (o in pausa): tace
+            stop_alarm(r, now);
+        } else { // finché suona conta solo «sei ancora qui?»
+            if (now >= r.alarm_prompt + kAlarmPromptSeconds) lose(g, "Non hai risposto a «Sei ancora qui?»", now, &events);
+            return events;
+        }
+    }
+    // L'ultimo minuto dopo l'allarme, o l'allarme se il timer è scaduto adesso
+    auto expired = [&](const char* reason) {
+        if (r.last_chance <= 0) start_alarm(r, now, events);
+        else if (now >= r.last_chance) lose(g, reason, now, &events);
+    };
     switch (r.phase) {
     case Phase::Room: {
         if (r.room.hidden_seconds <= 0) break; // a vite: nessun tempo da battere
@@ -1132,24 +1155,19 @@ std::vector<Event> update(Game& g, double now) {
         break;
     }
     case Phase::Intermezzo: {
-        checkpoint_between(r, now);
-        if (r.between.elapsed(now) >= kLostAt) lose(g, "Più di 15 minuti fuori dalle stanze", now, &events);
-        break;
-    }
-    case Phase::Break: {
-        double end = r.break_start + r.break_seconds;
-        if (now < end) break;
-        if (!r.alarm_fired) {
-            r.alarm_fired = true;
-            events.push_back({EventType::BreakAlarm});
+        double t = r.between.elapsed(now);
+        if (r.between_limit > 0) {
+            if (t >= r.between_limit) lose(g, "Spento l'allarme, non sei entrato in una stanza entro un minuto", now, &events);
+        } else if (t >= kChooseGrace) {
+            start_alarm(r, now, events);
         }
-        double over = now - end;
-        apply_multiplier(r, penalty_multiplier(over, kOverrunGrace), r.overrun_applied);
-        if (over >= kLostAt) lose(g, "Break sforato di più di 15 minuti", now, &events);
         break;
     }
+    case Phase::Break:
+        if (now >= r.break_start + r.break_seconds) expired("Spento l'allarme, non sei tornato dal break entro un minuto");
+        break;
     case Phase::Emergency:
-        if (now - r.emergency_start >= kEmergencyMax) lose(g, "Non sei tornato entro 5 minuti dall'uscita di emergenza", now, &events);
+        if (now - r.emergency_start >= kEmergencyMax) expired("Spento l'allarme, non sei tornato dall'uscita di emergenza entro un minuto");
         break;
     case Phase::SessionEnd:
     case Phase::Completed:
@@ -1426,8 +1444,8 @@ bool can_enter_room(const Game& g) {
 bool enter_room(Game& g, double now) {
     if (!can_enter_room(g)) return false;
     Run& r = g.run;
-    checkpoint_between(r, now);
     r.between.stop(now);
+    stop_alarm(r, now);
 
     Rng rng(r.seed, kSaltRoom + uint64_t(r.rooms_generated++));
     const Node* n = r.current_node();
@@ -1481,6 +1499,12 @@ bool can_clear(const Game& g, double now) {
 void debug_skip(Game& g, double seconds) {
     Run& r = g.run;
     if (!g.debug) return;
+    if (r.alarm_start > 0) { // l'allarme suona: passa il suo tempo
+        r.alarm_start -= seconds;
+        r.alarm_prompt -= seconds;
+        return;
+    }
+    if (r.last_chance > 0) r.last_chance -= seconds;
     if (r.phase == Phase::Room) r.room.clock.accumulated += seconds;
     else if (r.phase == Phase::Intermezzo) r.between.accumulated += seconds;
     else if (r.phase == Phase::Break) r.break_start -= seconds;
@@ -2381,6 +2405,7 @@ void end_break(Game& g, double now) {
     update(g, now);
     if (r.phase != Phase::Break) return;
     g.log("break_ended", {{"overrun_seconds", overrun_elapsed(r, now)}});
+    r.alarm_start = r.last_chance = 0;
     resume(r, r.break_return, now);
 }
 
@@ -2393,28 +2418,40 @@ bool emergency(Game& g, double now) {
     r.emergency_return = r.phase;
     pause_current(r, now);
     r.emergency_start = now;
+    r.last_chance = 0;
     r.phase = Phase::Emergency;
     return true;
 }
 
 bool absence(Game& g, double since, double now, std::vector<Event>* events) {
     Run& r = g.run;
-    if (r.phase != Phase::Room && r.phase != Phase::Intermezzo && r.phase != Phase::Correction) return false;
-    if (now - since <= kAbsenceGrace) return false;
-    if (r.session) { // fuori dalle run non si rischia niente: i tempi erano fermi
-        r.room.clock.stop(since);
-        if (r.phase == Phase::Room) r.room.clock.start(now);
-        else r.room.correction_start += now - since;
+    if (r.phase != Phase::Room && r.phase != Phase::Intermezzo && r.phase != Phase::Correction && r.phase != Phase::Break &&
+        r.phase != Phase::Emergency)
         return false;
+    if (now - since <= kAbsenceGrace) return false;
+    double away = now - since;
+    // I tempi tornano a com'erano a `since`
+    auto freeze = [&](PausableTimer& t) {
+        if (t.since < 0) return;
+        t.stop(std::max(since, t.since));
+        t.start(now);
+    };
+    if (r.phase == Phase::Room) freeze(r.room.clock);
+    else if (r.phase == Phase::Intermezzo) freeze(r.between);
+    else if (r.phase == Phase::Correction && r.room.correction_paused <= 0) r.room.correction_start += away;
+    else if (r.phase == Phase::Emergency) r.emergency_start += away;
+    else if (r.phase == Phase::Break) {
+        double end = r.break_start + r.break_seconds;
+        if (now <= end) return false; // il break scorre comunque
+        if (since < end) away = now - end, r.break_start = now - r.break_seconds; // finito mentre si era via: è finito adesso
+        else r.break_start += away;
     }
-    g.log("absence", {{"since", since}, {"seconds", now - since}, {"streak", r.emergency_streak}});
-    if (r.emergency_streak >= kEmergencyStreakLimit) {
-        lose(g, "App chiusa dopo " + std::to_string(kEmergencyStreakLimit) + " uscite di emergenza di fila", since, events);
-        return true;
-    }
-    emergency(g, since);
-    auto ev = update(g, now); // oltre i 5 minuti: run persa
-    if (events) events->insert(events->end(), ev.begin(), ev.end());
+    if (r.session) return false; // fuori dalle run non si rischia niente: i tempi erano fermi
+    if (r.alarm_start > 0) r.alarm_start += away, r.alarm_prompt += away;
+    if (r.last_chance > 0) r.last_chance += away;
+    r.absence_seconds += away;
+    g.log("absence", {{"since", since}, {"seconds", away}, {"total", r.absence_seconds}});
+    if (r.absence_seconds >= kAbsenceMax) lose(g, "Più di 5 minuti con l'app chiusa o il computer in stop", now, events);
     return true;
 }
 
@@ -2423,7 +2460,40 @@ void resume_from_emergency(Game& g, double now) {
     if (r.phase != Phase::Emergency) return;
     update(g, now);
     if (r.phase != Phase::Emergency) return;
+    r.alarm_start = r.last_chance = 0;
     resume(r, r.emergency_return, now);
+}
+
+void alarm_dismiss(Game& g, double now) {
+    Run& r = g.run;
+    if (r.alarm_start <= 0) return;
+    g.log("alarm_dismissed", {{"seconds", now - r.alarm_start}, {"phase", int(r.alarm_phase)}});
+    stop_alarm(r, now);
+}
+
+int alarm_press(Game& g, int key, double now, std::vector<Event>* events) {
+    Run& r = g.run;
+    if (!alarm_prompt_shown(r, now)) return 2;
+    if (key >= 'a' && key <= 'z') key += 'A' - 'a';
+    if (!((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9'))) return 2;
+    if (key == r.alarm_key) {
+        alarm_dismiss(g, now);
+        return 1;
+    }
+    if (++r.alarm_misses < kAlarmMisses) return 0;
+    lose(g, "Tre tasti sbagliati a «Sei ancora qui?»", now, events);
+    return -1;
+}
+
+void alarm_muted(Game& g, double now, std::vector<Event>* events) {
+    if (g.run.alarm_start > 0) lose(g, "Hai tolto il volume all'allarme", now, events);
+}
+
+double last_chance_left(const Run& r, double now) {
+    if (r.alarm_start > 0) return -1;
+    if (r.phase == Phase::Intermezzo && r.between_limit > 0) return std::max(0.0, r.between_limit - r.between.elapsed(now));
+    if ((r.phase == Phase::Break || r.phase == Phase::Emergency) && r.last_chance > 0) return std::max(0.0, r.last_chance - now);
+    return -1;
 }
 
 void abandon(Game& g, double now) {
@@ -2449,6 +2519,7 @@ double room_elapsed(const Run& r, double now) { return r.room.clock.elapsed(now)
 double between_elapsed(const Run& r, double now) { return r.between.elapsed(now); }
 double break_remaining(const Run& r, double now) { return std::max(0.0, r.break_start + r.break_seconds - now); }
 double overrun_elapsed(const Run& r, double now) { return std::max(0.0, now - (r.break_start + r.break_seconds)); }
+double absence_left(const Run& r) { return std::max(0.0, kAbsenceMax - r.absence_seconds); }
 bool time_revealed(const Run& r) {
     return r.room.halves_lost > 0 || r.room.revealed || (r.has("occhio_diavolo") && r.room.hidden_seconds > 0);
 }

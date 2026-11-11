@@ -356,7 +356,7 @@ void draw_break_panel(double now, Rectangle a) {
     float cx = a.x + a.width / 2, y = a.y + 30;
     ui::text_center("BREAK ROOM", cx, y, 40, col::blue, true);
     y += 60;
-    ui::text_center("Qui puoi riposare. Il break ferma i tempi della run; alla sveglia si torna allo studio.", cx, y, 18, col::dim);
+    ui::text_center("Qui puoi riposare. Il break ferma i tempi della run; all'allarme si torna allo studio.", cx, y, 18, col::dim);
     y += 50;
     int tk = available_tokens(app->game);
     int mins = int(token_minutes(r));
@@ -683,14 +683,11 @@ void draw_map_screen(double now) {
 
     // Colonna sinistra: tempo tra le stanze
     double t = between_elapsed(r, now);
-    double m = penalty_multiplier(t, kChooseGrace);
-    Color c = t < kChooseGrace ? col::green : (t < kQuarterAt ? col::orange : col::red);
+    Color c = t < kChooseGrace - 60 ? col::green : t < kChooseGrace ? col::orange : col::red;
     ui::text("TRA LE STANZE", x, top + 4, 18, col::dim, true);
     ui::clock(ui::fmt_time(t), x, top + 28, 72, c);
-    std::string info;
-    if (t < kChooseGrace) info = "Reward pieni ancora per " + ui::fmt_left(kChooseGrace - t);
-    else if (t < kQuarterAt) info = "Reward al " + std::to_string(int(m * 100)) + "%, un quarto tra " + ui::fmt_left(kQuarterAt - t);
-    else info = "Reward a un quarto, run persa tra " + ui::fmt_left(kLostAt - t);
+    std::string info = t < kChooseGrace ? "L'allarme suona tra " + ui::fmt_left(kChooseGrace - t)
+                                        : "Tempo scaduto: non perdi niente, ma entra in una stanza";
     ui::text_wrapped(info, x, top + 112, w, 18, c, 2);
     draw_secondary_actions(now, top + 170, true, x, w);
     // Gli switch: valgono da subito per tutte le stanze dopo, perché il tipo di una stanza si decide entrandoci

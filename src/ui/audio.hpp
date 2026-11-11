@@ -6,7 +6,7 @@ namespace audio {
 
 struct Sounds {
     Sound fanfare;  // stanza superata
-    Sound alarm;    // break finito
+    Sound alarm;    // l'allarme di un timer scaduto: in loop, fortissimo
     Sound hurt;     // mezzo cuore perso
     Sound death;
     Sound click;

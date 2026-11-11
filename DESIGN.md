@@ -160,14 +160,22 @@ Ogni piano ha 10 strati da sinistra a destra: una sola stanza di partenza (di ca
 
 ### 4.4 Uscita di emergenza
 
-- Pausa gratuita che congela tutti i timer, per al più **5 minuti**: oltre, la run è persa.
+- Pausa gratuita che congela tutti i timer, per **5 minuti**: allo scadere suona l'allarme (§4.5).
 - Al più **3 di fila** senza una stanza completata in mezzo; il tasto dice quante ne restano e a 0/3 si spegne. Una stanza completata le ricarica.
-- **Chiudere l'app, un crash o il computer in stop contano come un'uscita di emergenza**, cominciata all'ultimo segno di vita dell'app (salvato ogni 5 secondi): al ritorno la serie sale, i tempi sono rimasti fermi e si trova la schermata dell'emergenza con un avviso. Più di 5 minuti di assenza fanno perdere la run; con la serie a 3, chiudere l'app la fa perdere. Un'assenza sotto i 10 secondi non conta; durante un break non conta mai (il break scorre comunque).
+- **Chiudere l'app, un crash o il computer in stop non usano le uscite di emergenza**: hanno un timer loro, l'**assenza**, che si somma per tutta la run e a **5 minuti in tutto** la fa perdere (nella partita rapida, il piano; il piano riprovato riparte da zero). L'assenza comincia all'ultimo segno di vita dell'app (salvato ogni 5 secondi); al ritorno i tempi sono rimasti fermi (anche l'allarme, se suonava) e un avviso dice quanta ne resta. Sotto i 10 secondi non conta; durante un break il tempo scorre comunque e conta solo l'assenza dopo la sua fine.
 - **Al ritorno tutto riprende com'era**: la run e ciò che si stava facendo nella stanza (pagina del PDF, esercizio aperto, risposte, appunti, autocorrezione già segnata).
 
-### 4.5 Tempo tra le stanze
+### 4.5 Tempo tra le stanze e allarme
 
-Tra una stanza e l'altra ci sono **5 minuti** per decidere che percorso prendere, dall'uscita dalla stanza all'ingresso nella successiva o all'inizio di un break. Oltre, lo score non ancora incassato (parte bloccata compresa) cala in modo permanente: linearmente fino a **un quarto** a 10 minuti; a **15 minuti la run è persa**. La stessa curva vale per il break sforato (§8.4).
+Tra una stanza e l'altra ci sono **5 minuti** per decidere che percorso prendere, dall'uscita dalla stanza all'ingresso nella successiva o all'inizio di un break.
+
+Un timer che scade (tra le stanze, break, uscita di emergenza) **non toglie niente**: né score, né cuori, né la run. Fa partire l'**allarme**:
+
+- **Subito**: un suono fortissimo e fastidioso, in loop, al massimo qualunque sia il volume scelto nei Settings. Nel primo minuto c'è solo lui e il gioco si usa: andare avanti (entrare in una stanza, tornare dal break, riprendere dall'emergenza) lo fa tacere.
+- **Volume tolto**: se l'app vede il volume di sistema muto o a zero parte un conto di **5 secondi**, che va avanti finché il volume non torna; a zero la run è persa. Rimesso il volume, la volta dopo riparte da 5.
+- **Dopo 1 minuto** arrivano i **serpenti**: entrano dai bordi, si muovono in diagonale ondeggiando e intrecciandosi, e in pochi secondi coprono tutto lo schermo con un disegno psichedelico luminosissimo. Sotto non si può fare altro. Uno di loro trascina la scritta **«cliccami»**: cliccata, chiede di scrivere *Ho finito il Brainrotting* (maiuscole e minuscole contano); le lettere si accendono man mano, un errore le fa lampeggiare tutte di rosso e si ricomincia. Finita la frase l'allarme è spento.
+- **Dopo un tempo a caso tra 1 e 5 minuti dai serpenti** compare **«sei ancora qui? premi il tasto X»** (una lettera o una cifra a caso): piccola, mimetizzata, appare e scompare con una dissolvenza lenta in punti a caso. Il tasto giusto spegne l'allarme; uno sbagliato la fa vibrare e al **terzo errore la run è persa**; passati **30 secondi** dalla comparsa senza il tasto giusto, anche. Mentre si scrive la frase la scritta aspetta.
+- **Spento l'allarme** si torna dov'era, con **1 minuto** per andare avanti (un avviso in alto lo conta): tra le stanze entrare in una stanza, nel break tornare allo studio, nell'emergenza riprendere. Scaduto anche quello, la run è persa.
 
 ### 4.6 Partita rapida
 
@@ -267,7 +275,7 @@ Il boss finale di un world è **il Demiurgo di quella materia**: l'AI che ha cos
 ### 8.1 Break room
 
 - I token si spendono **solo** nelle break room della mappa, uno per break room (2 con il Doppio espresso); con la Tessera del bar il break si compra con 25 coins.
-- 1 token = 10 minuti (15 con l'Amaca). Parte un timer; alla scadenza suona la sveglia.
+- 1 token = 10 minuti (15 con l'Amaca). Parte un timer; alla scadenza suona l'allarme (§4.5).
 - Il break non dà punti e non conta nei cronometri. La break room si può anche saltare, o si guarda la mappa (GUARDA LA MAPPA) e si torna a scegliere.
 
 ### 8.2 Megatoken
@@ -280,7 +288,7 @@ Una pausa gratuita di **50 minuti**, al più **2 al giorno** di calendario, che 
 
 ### 8.4 Break sforato
 
-Alla scadenza del break suona la sveglia, in loop. Da lì vale la curva del tempo tra le stanze (§4.5), contata dalla sveglia: reward pieni per 5 minuti, un quarto a 10, run persa a 15.
+Alla scadenza del break suona l'allarme (§4.5): non si perde niente, ma non smette finché non si torna allo studio.
 
 ## 9. Score e ricompense
 
@@ -466,8 +474,8 @@ Se Claude Code non c'è, tutto ciò che il world ha già si gioca lo stesso: man
 - **Finestre di sistema** (materiale, elaborato): su macOS il pannello nativo, modale; altrove si aprono in sottofondo, a schermo intero lo schermo intero si toglie finché sono aperte, e si chiudono da sole con l'app.
 - **Tastiera**: Invio conferma, Esc torna indietro; frecce o WASD: negli esercizi sinistra/destra cambiano esercizio e su/giù scorrono, nei PDF cambiano pagina e scorrono. Mai mentre si scrive in un campo.
 - **PDF**: scorrimento con rotella e tastiera, zoom dal 10% al 300% (tasti + e -, Ctrl/Cmd e rotella, percentuale scrivibile), vista a una o due pagine, salvata.
-- **Cronometri**: totale, run e stanza scattano nello stesso istante; i conti alla rovescia arrotondano per eccesso. Suonano quando scadono: un rintocco per il tempo da battere superato, la fine della prova, la fine dei reward pieni tra le stanze, la fine della stima e del tempo per correggere; la sveglia in loop per il break sforato.
-- **Non si va in stop**: finché l'app è aperta il computer non va in stop e lo schermo non si spegne (i tempi corrono sui timestamp: con il computer in stop un break finirebbe senza sveglia). Chiudere il coperchio lo manda comunque in stop.
+- **Cronometri**: totale, run e stanza scattano nello stesso istante; i conti alla rovescia arrotondano per eccesso. Suonano quando scadono: un rintocco per il tempo da battere superato, la fine della prova, la fine della stima e del tempo per correggere; l'allarme (§4.5) per il tempo tra le stanze, il break e l'uscita di emergenza.
+- **Non si va in stop**: finché l'app è aperta il computer non va in stop e lo schermo non si spegne (i tempi corrono sui timestamp: con il computer in stop un break finirebbe senza allarme). Chiudere il coperchio lo manda comunque in stop.
 - **Debug** (tasto nei Settings): una schermata con l'interruttore della modalità debug, i test delle stanze, l'azzeramento delle run perse, i rates e la gestione delle run.
 - **Rates** (dalla schermata di debug), per ogni world: quanto manca; le velocità di lettura, sugli esercizi e di autocorrezione; il ritmo, la pressione, il tasso di cambio e il fattore di ogni argomento. Sono tutti calcolati dalle stanze fatte e non si scrivono a mano. A destra, in schede come lo Storico, tutto ciò che li fa: *Lettura* (stanze di teoria, ripassi e sessioni), *Esercizi* (stanze di esercizi, boss, sessioni, Test del Padrone, con la correzione usata e concessa), *Lettura esercizi* (le stanze in sola lettura) e *Studio al giorno* (lo studio degli ultimi 5 giorni con il suo peso), ognuna raggruppata per giornata. Ogni stanza è detta come nello Storico (che stanza, che pagine o quanti esercizi, reale e stima) e si sceglie solo quanto conta, CONTA, POCO o NO: su NO resta nell'elenco e non conta.
 - **Gestisci run** (dalla schermata di debug): in alto WORLD o PARTITE RAPIDE, poi quale; per ognuno tutte le run che il log ricorda, in schede per tipo (Run, Run su argomento, Studia argomento, Ripasso teoria, Esercitati, Ripasso esercizi, Padrone e, per i world, Demiurgo: le sessioni sono una voce sola nel log e si dividono per tipo; nelle partite rapide la sfida all'Enigmista sta con le run), raggruppate per giornata come nello Storico, con data, esito, stanze (anche loro per giornata) e tempo di studio; un clic mostra le stanze di quella run, da spuntare ed eliminare, o si elimina la run intera. Il tasto **Cestino** apre ciò che è stato eliminato (§3.7).

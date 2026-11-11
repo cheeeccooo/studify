@@ -212,14 +212,6 @@ static void test_big_room_is_elite() {
     CHECK(chest);
 }
 
-static void test_penalty_curve() {
-    CHECK(near(penalty_multiplier(0, kChooseGrace), 1));
-    CHECK(near(penalty_multiplier(5 * 60, kChooseGrace), 1));
-    CHECK(near(penalty_multiplier(7.5 * 60, kChooseGrace), 0.625));
-    CHECK(near(penalty_multiplier(10 * 60, kChooseGrace), 0.25));
-    CHECK(near(penalty_multiplier(14 * 60, kChooseGrace), 0.25));
-}
-
 static void test_room_page_wise_and_score() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
@@ -283,43 +275,122 @@ static void test_death_halves_and_locks() {
     CHECK(near(f.g.run.score_locked, 70));
 }
 
-static void test_between_rooms_penalty_and_loss() {
+// Tra le stanze: a 5 minuti suona l'allarme e lo score non cala più. Dopo un minuto i serpenti, poi «sei ancora qui?»
+static void test_between_rooms_alarm() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
     f.g.run.score_unlocked = 100;
     f.tick(4 * 60);
-    CHECK(near(f.g.run.score(), 100));
-    f.tick(3.5 * 60); // 7,5 minuti
-    CHECK(near(f.g.run.score(), 62.5));
-    f.tick(1 * 60);   // 8,5: la riduzione non si somma, segue la curva
-    CHECK(near(f.g.run.score(), 100 * penalty_multiplier(8.5 * 60, kChooseGrace)));
-    f.tick(2 * 60);
-    CHECK(near(f.g.run.score(), 25));
-    auto ev = f.tick(5 * 60);
-    CHECK(count(ev, EventType::RunLost) == 1);
-    CHECK(f.g.run.phase == Phase::Lost);
-    CHECK(near(f.profile.score, 0));
+    CHECK(!alarm_ringing(f.g.run));
+    auto ev = f.tick(60);
+    CHECK(count(ev, EventType::Alarm) == 1 && alarm_ringing(f.g.run));
+    Run& r = f.g.run;
+    CHECK(!alarm_snakes(r, f.t) && alarm_snakes(r, f.t + kAlarmSnakes));
+    double wait = r.alarm_prompt - r.alarm_start - kAlarmSnakes;
+    CHECK(wait >= kAlarmPromptMin && wait <= kAlarmPromptMax);
+    CHECK((r.alarm_key >= 'A' && r.alarm_key <= 'Z') || (r.alarm_key >= '0' && r.alarm_key <= '9'));
+    // Prima che compaia la scritta i tasti non contano
+    CHECK(alarm_press(f.g, r.alarm_key, f.t) == 2 && alarm_ringing(r));
+    f.t = r.alarm_prompt + 1;
+    CHECK(f.tick(0).empty());
+    int wrong = r.alarm_key == 'A' ? 'B' : 'A';
+    CHECK(alarm_press(f.g, wrong, f.t) == 0 && r.alarm_misses == 1);
+    CHECK(alarm_press(f.g, '-', f.t) == 2 && r.alarm_misses == 1); // né lettera né cifra
+    // Il tasto giusto (anche minuscolo): l'allarme tace, niente è andato perso e resta un minuto per entrare in una stanza
+    int key = r.alarm_key >= 'A' ? r.alarm_key + ('a' - 'A') : r.alarm_key;
+    CHECK(alarm_press(f.g, key, f.t) == 1 && !alarm_ringing(r));
+    CHECK(near(r.score(), 100) && r.phase == Phase::Intermezzo);
+    CHECK(near(last_chance_left(r, f.t), kLastChance));
+    f.tick(30);
+    CHECK(f.enter()); // entrati: il minuto non conta più
+    f.tick(10 * 60);
+    CHECK(f.g.run.phase == Phase::Room);
+
+    // Scaduto anche quel minuto, la run è persa
+    Fixture late;
+    start_run(late.g, 7, 0, late.t);
+    late.tick(5 * 60);
+    late.t += 90;
+    alarm_dismiss(late.g, late.t); // la frase scritta
+    late.tick(59);
+    CHECK(late.g.run.phase == Phase::Intermezzo);
+    ev = late.tick(2);
+    CHECK(count(ev, EventType::RunLost) == 1 && late.g.run.phase == Phase::Lost);
+
+    // Tre tasti sbagliati: persa
+    Fixture miss;
+    start_run(miss.g, 7, 0, miss.t);
+    miss.tick(5 * 60);
+    miss.t = miss.g.run.alarm_prompt + 1;
+    int bad = miss.g.run.alarm_key == 'A' ? 'B' : 'A';
+    CHECK(alarm_press(miss.g, bad, miss.t) == 0);
+    CHECK(alarm_press(miss.g, bad, miss.t) == 0);
+    CHECK(alarm_press(miss.g, bad, miss.t) == -1 && miss.g.run.phase == Phase::Lost);
+
+    // Nessun tasto entro 30 secondi dalla scritta: persa
+    Fixture gone;
+    start_run(gone.g, 7, 0, gone.t);
+    gone.tick(5 * 60);
+    gone.t = gone.g.run.alarm_prompt + kAlarmPromptSeconds - 1;
+    CHECK(gone.tick(0).empty() && alarm_ringing(gone.g.run));
+    gone.tick(2);
+    CHECK(gone.g.run.phase == Phase::Lost);
+
+    // Volume tolto troppo a lungo: persa
+    Fixture mute;
+    start_run(mute.g, 7, 0, mute.t);
+    alarm_muted(mute.g, mute.t); // senza allarme non succede niente
+    CHECK(mute.g.run.phase == Phase::Intermezzo);
+    mute.tick(5 * 60);
+    alarm_muted(mute.g, mute.t);
+    CHECK(mute.g.run.phase == Phase::Lost);
+
+    // Un megatoken durante l'allarme lo fa tacere; al ritorno resta il minuto, non un altro allarme
+    Fixture mega;
+    start_run(mega.g, 7, 0, mega.t);
+    mega.profile.megatokens = 1;
+    mega.tick(5 * 60 + 20);
+    CHECK(use_megatoken(mega.g, mega.t) && !alarm_ringing(mega.g.run));
+    mega.tick(10 * 60);
+    end_break(mega.g, mega.t);
+    CHECK(mega.g.run.phase == Phase::Intermezzo && !alarm_ringing(mega.g.run));
+    CHECK(near(last_chance_left(mega.g.run, mega.t), kLastChance));
 }
 
-static void test_break_overrun() {
+static void test_break_alarm() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
     CHECK(f.to_break());
-    double before = f.g.run.score();
+    f.g.run.score_unlocked = 80;
     f.g.run.tokens_earned = std::max(1, f.g.run.tokens_earned);
     int tokens = f.g.run.tokens_earned;
     CHECK(take_break(f.g, f.t));
     CHECK(f.g.run.tokens_earned == tokens - 1);
     CHECK(f.g.run.phase == Phase::Break);
-    auto ev = f.tick(10 * 60);
-    CHECK(count(ev, EventType::BreakAlarm) == 1);
-    f.tick(5 * 60); // tolleranza piena
-    CHECK(near(f.g.run.score(), before));
-    f.tick(2.5 * 60);
-    CHECK(near(f.g.run.score(), before * 0.625));
+    f.tick(9 * 60);
+    CHECK(!alarm_ringing(f.g.run));
+    auto ev = f.tick(60);
+    CHECK(count(ev, EventType::Alarm) == 1 && f.g.run.alarm_phase == Phase::Break);
+    // Nel primo minuto c'è solo il suono: tornare allo studio basta a farlo tacere
+    f.tick(40);
     end_break(f.g, f.t);
-    CHECK(f.g.run.phase == Phase::Intermezzo);
-    CHECK(near(f.g.run.score(), before * 0.625));
+    CHECK(f.g.run.phase == Phase::Intermezzo && !alarm_ringing(f.g.run));
+    CHECK(near(f.g.run.score(), 80) && last_chance_left(f.g.run, f.t) < 0);
+
+    // Spento con la frase: un minuto per tornare allo studio
+    Fixture d;
+    start_run(d.g, 7, 0, d.t);
+    CHECK(d.to_break());
+    d.g.run.tokens_earned = 1;
+    CHECK(take_break(d.g, d.t));
+    d.tick(10 * 60);
+    d.tick(2 * 60);
+    alarm_dismiss(d.g, d.t);
+    CHECK(d.g.run.phase == Phase::Break && near(last_chance_left(d.g.run, d.t), kLastChance));
+    d.tick(50);
+    CHECK(d.g.run.phase == Phase::Break && !alarm_ringing(d.g.run));
+    d.tick(11);
+    CHECK(d.g.run.phase == Phase::Lost);
 }
 
 static void test_break_needs_token_and_only_in_break_room() {
@@ -364,14 +435,28 @@ static void test_emergency_rules() {
     resume_from_emergency(f.g, f.t);
     CHECK(!emergency(f.g, f.t)); // la quarta no: il tasto è spento
     CHECK(f.g.run.phase == Phase::Room);
-    CHECK(absence(f.g, f.t, f.t + 60)); // e chiudere l'app adesso fa perdere la run
-    CHECK(f.g.run.phase == Phase::Lost);
+    CHECK(absence(f.g, f.t, f.t + 60)); // chiudere l'app non c'entra con le uscite di emergenza
+    CHECK(f.g.run.phase == Phase::Room && f.g.run.emergency_streak == 3);
 
+    // Scaduta: non si perde niente, suona l'allarme; riprendere lo fa tacere
     Fixture late;
     start_run(late.g, 7, 0, late.t);
+    late.enter();
     emergency(late.g, late.t);
-    late.tick(5 * 60 + 1);
-    CHECK(late.g.run.phase == Phase::Lost);
+    auto ev = late.tick(5 * 60 + 1);
+    CHECK(count(ev, EventType::Alarm) == 1 && late.g.run.phase == Phase::Emergency);
+    late.tick(30);
+    resume_from_emergency(late.g, late.t);
+    CHECK(late.g.run.phase == Phase::Room && !alarm_ringing(late.g.run));
+    // Spento l'allarme, un minuto per riprendere
+    Fixture slow;
+    start_run(slow.g, 7, 0, slow.t);
+    emergency(slow.g, slow.t);
+    slow.tick(5 * 60);
+    slow.tick(70);
+    alarm_dismiss(slow.g, slow.t);
+    slow.tick(61);
+    CHECK(slow.g.run.phase == Phase::Lost);
 
     // Una stanza completata azzera la serie.
     Fixture reset;
@@ -384,38 +469,52 @@ static void test_emergency_rules() {
     CHECK(reset.g.run.emergency_streak == 0);
 }
 
-// App chiusa, crash, blackout, computer in stop: è un'uscita di emergenza, con i tempi fermi da quando l'app è sparita
-static void test_absence_is_an_emergency() {
+// App chiusa, crash, blackout, computer in stop: i tempi restano fermi e l'assenza si somma; a 5 minuti la run è persa
+static void test_absence_adds_up() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
     f.enter();
     f.tick(3 * 60);
-    double gone = f.t, lost_hearts = f.g.run.hearts;
+    double gone = f.t, hearts = f.g.run.hearts;
     // Pochi secondi (un riavvio veloce) non contano
     CHECK(!absence(f.g, gone, gone + 5));
-    // Via per 3 minuti: emergenza 1/3 cominciata alla chiusura; la stanza non è andata avanti
+    // Via per 3 minuti: la stanza non è andata avanti, nessuna uscita di emergenza usata
     CHECK(absence(f.g, gone, gone + 180));
-    CHECK(f.g.run.phase == Phase::Emergency && f.g.run.emergency_streak == 1);
-    CHECK(near(f.g.run.emergency_start, gone));
     f.t = gone + 180;
-    resume_from_emergency(f.g, f.t);
-    CHECK(f.g.run.phase == Phase::Room);
-    CHECK(near(room_elapsed(f.g.run, f.t), 3 * 60)); // tempo di stanza fermo durante l'assenza
-    CHECK(f.g.run.hearts == lost_hearts);
-    // Via per più di 5 minuti: come un'emergenza non chiusa in tempo, run persa
-    Fixture g;
-    start_run(g.g, 7, 0, g.t);
-    g.enter();
-    CHECK(absence(g.g, g.t, g.t + 6 * 60));
-    CHECK(g.g.run.phase == Phase::Lost);
-    // Durante un break il tempo è del break: niente emergenza
+    CHECK(f.g.run.phase == Phase::Room && f.g.run.emergency_streak == 0);
+    CHECK(near(room_elapsed(f.g.run, f.t), 3 * 60));
+    CHECK(f.g.run.hearts == hearts);
+    CHECK(near(f.g.run.absence_seconds, 180) && near(absence_left(f.g.run), 120));
+    // Un'altra di 2 minuti: sono 5 in tutto, run persa
+    f.tick(60);
+    CHECK(absence(f.g, f.t, f.t + 120));
+    CHECK(f.g.run.phase == Phase::Lost);
+    // Durante un break il tempo è del break: conta solo l'assenza dopo la fine, e l'allarme parte al ritorno
     Fixture b;
     start_run(b.g, 7, 0, b.t);
-    b.g.run.tokens_earned = 1;
     CHECK(b.to_break());
+    b.g.run.tokens_earned = 1;
     CHECK(take_break(b.g, b.t));
-    CHECK(b.g.run.phase == Phase::Break);
     CHECK(!absence(b.g, b.t, b.t + 120));
+    CHECK(near(b.g.run.absence_seconds, 0));
+    double end = b.g.run.break_start + b.g.run.break_seconds;
+    CHECK(absence(b.g, b.t + 120, end + 90));
+    CHECK(near(b.g.run.absence_seconds, 90));
+    b.t = end + 90;
+    auto ev = b.tick(0);
+    CHECK(count(ev, EventType::Alarm) == 1 && near(b.g.run.alarm_start, b.t));
+    // Con l'allarme che suona, l'assenza lo ferma: riprende da dov'era
+    double prompt = b.g.run.alarm_prompt;
+    b.tick(20);
+    CHECK(absence(b.g, b.t, b.t + 60));
+    CHECK(near(b.g.run.alarm_prompt, prompt + 60) && near(b.g.run.absence_seconds, 150));
+    // Tra le stanze il tempo resta fermo
+    Fixture m;
+    start_run(m.g, 7, 0, m.t);
+    m.tick(60);
+    CHECK(absence(m.g, m.t, m.t + 200));
+    m.t += 200;
+    CHECK(near(between_elapsed(m.g.run, m.t), 60));
 }
 
 static void test_complete_cashes_and_abandon_loses() {
@@ -471,10 +570,13 @@ static void test_quick_run_checkpoints() {
     CHECK(near(f.profile.score, cashed));
     CHECK(f.profile.runs_lost == 0);
 
-    // Più di 15 minuti fuori dalle stanze: perso il piano, non la partita
+    // L'allarme tra le stanze lasciato suonare fino in fondo: perso il piano, non la partita
     resume_checkpoint(f.g, f.t);
-    f.tick(16 * 60);
-    CHECK(f.g.run.phase == Phase::Checkpoint);
+    f.tick(5 * 60);
+    CHECK(alarm_ringing(f.g.run));
+    f.t = f.g.run.alarm_prompt + kAlarmPromptSeconds;
+    f.tick(1);
+    CHECK(f.g.run.phase == Phase::Checkpoint && !alarm_ringing(f.g.run));
 }
 
 static void test_quick_run_goes_on_until_material_ends() {
@@ -3240,16 +3342,15 @@ int main() {
     test_topic_unlock_and_missing_exercises();
     test_meal_break();
     test_pause_during_correction();
-    test_penalty_curve();
     test_room_page_wise_and_score();
     test_half_heart_per_hidden_interval();
     test_death_halves_and_locks();
-    test_between_rooms_penalty_and_loss();
-    test_break_overrun();
+    test_between_rooms_alarm();
+    test_break_alarm();
     test_break_needs_token_and_only_in_break_room();
     test_megatoken_freezes_room();
     test_emergency_rules();
-    test_absence_is_an_emergency();
+    test_absence_adds_up();
     test_complete_cashes_and_abandon_loses();
     test_meta_shop();
     test_quick_run_checkpoints();

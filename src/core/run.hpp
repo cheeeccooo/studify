@@ -18,13 +18,19 @@
 namespace st {
 
 // Soglie di tempo (secondi)
-constexpr double kChooseGrace = 5 * 60;      // tra le stanze, a reward pieno
-constexpr double kOverrunGrace = 5 * 60;     // dopo l'allarme del break
-constexpr double kQuarterAt = 10 * 60;       // reward ridotti a un quarto
-constexpr double kLostAt = 15 * 60;          // run persa
+constexpr double kChooseGrace = 5 * 60;      // tra le stanze, prima dell'allarme
 constexpr double kEmergencyMax = 5 * 60;
-constexpr int kEmergencyStreakLimit = 3; // uscite di emergenza di fila consentite; dopo, anche chiudere l'app fa perdere la run
+constexpr int kEmergencyStreakLimit = 3; // uscite di emergenza di fila consentite
 constexpr double kAbsenceGrace = 10;      // secondi senza segni di vita dell'app oltre cui è un'assenza (chiusura, crash, stop)
+constexpr double kAbsenceMax = 5 * 60;    // assenza in tutto, nella run: oltre è persa
+// L'allarme (DESIGN.md §4.5): un timer scaduto (tra le stanze, break, uscita di emergenza) non toglie niente, suona
+constexpr double kAlarmSnakes = 60;          // dopo, i serpenti coprono lo schermo
+constexpr double kAlarmPromptMin = 60, kAlarmPromptMax = 5 * 60; // dai serpenti a «sei ancora qui?»
+constexpr double kAlarmPromptSeconds = 30;   // per premere il tasto giusto
+constexpr int kAlarmMisses = 3;              // tasti sbagliati: al terzo la run è persa
+constexpr double kAlarmMuteSeconds = 5;      // con il volume tolto
+constexpr double kLastChance = 60;           // spento l'allarme, il tempo per andare avanti
+inline constexpr char kAlarmPhrase[] = "Ho finito il Brainrotting";
 constexpr double kMinRoomSeconds = 60;       // Cleared room disattivato prima di questo
 constexpr int kStartHalves = 6;              // 3 cuori
 constexpr double kMinutesPerToken = 20;      // un token (10 minuti di break) ogni 20 minuti di studio
@@ -192,19 +198,27 @@ struct Run {
     bool in_room = false; // c'è una stanza aperta (anche se in pausa)
 
     PausableTimer between; // tempo fuori dalle stanze
-    double between_applied = 1.0;
+    double between_limit = 0; // >0: l'ultimo minuto dopo l'allarme, sul cronometro between; oltre, la run è persa
 
     BreakKind break_kind = BreakKind::Token;
     double break_start = 0;
     double break_seconds = 0;
-    bool alarm_fired = false;
-    double overrun_applied = 1.0;
     Phase break_return = Phase::Intermezzo;
 
     double emergency_start = 0;
     Phase emergency_return = Phase::Intermezzo;
     int emergency_streak = 0;
     double alive_at = 0;     // ultimo segno di vita dell'app con la run aperta (salvato ogni pochi secondi)
+    double absence_seconds = 0; // quanto l'app è mancata in questa run (chiusa, crash, computer in stop)
+
+    // L'allarme di un timer scaduto: suona finché non si va avanti o non lo si spegne (alarm_dismiss, alarm_press)
+    double alarm_start = 0;  // >0: suona da quest'istante
+    Phase alarm_phase = Phase::Intermezzo; // la fase il cui timer è scaduto
+    double alarm_prompt = 0; // quando compare «sei ancora qui?»
+    int alarm_key = 0;       // il tasto che chiede (lettera maiuscola o cifra)
+    int alarm_misses = 0;
+    int alarms = 0;          // quanti ne sono suonati (per estrazioni sempre diverse)
+    double last_chance = 0;  // >0: break e uscita di emergenza, l'ultimo minuto dopo l'allarme finisce a quest'ora
 
     std::string end_reason;
 
@@ -222,7 +236,7 @@ struct Run {
 std::string room_id(const Run& r);
 
 // Cosa è successo dentro update(), per suoni e animazioni.
-enum class EventType { HalfHeartLost, Death, TimeRevealed, BreakAlarm, RunLost, FloorLost, ShieldUsed, ExamOver };
+enum class EventType { HalfHeartLost, Death, TimeRevealed, Alarm, RunLost, FloorLost, ShieldUsed, ExamOver };
 struct Event {
     EventType type;
     double value = 0;
@@ -280,9 +294,6 @@ struct Game {
 std::vector<std::vector<Node>> generate_floors(uint64_t seed, int count, int first = 0);
 // Quanto la mappa di un piano viola le regole dei percorsi e dei bivi (0: valida, §4.3)
 double map_penalty(const std::vector<Node>& floor);
-
-// Moltiplicatore dei reward dopo `t` secondi oltre le soglie (§4.6, §8.3).
-double penalty_multiplier(double t, double grace);
 
 // carry: run precedente da cui un victory lap eredita item, coins e pickup
 void start_run(Game& g, uint64_t seed, int lap, double now, bool quick = false, const Run* carry = nullptr, int floors = 2);
@@ -451,9 +462,9 @@ bool can_use_active(const Game& g, double now);
 bool use_active(Game& g, double now);
 int active_max_charge(const Run& r);
 bool use_megatoken(Game& g, double now);    // ovunque, anche in stanza
-// L'app è sparita dalle `since` a `now` (chiusa, crash, blackout, computer in stop): conta come un'uscita di emergenza
-// cominciata a `since`, con i tempi fermi da lì. Se le uscite di emergenza erano già finite la run è persa; se l'assenza
-// supera i 5 minuti dell'emergenza, anche. Durante un break non vale (il tempo del break scorre comunque). true se applicata.
+// L'app è sparita dalle `since` a `now` (chiusa, crash, blackout, computer in stop): i tempi sono rimasti fermi da `since`
+// (anche l'allarme) e l'assenza si somma a quelle della run; oltre kAbsenceMax in tutto la run è persa. Il break scorre
+// comunque: conta solo l'assenza dopo la sua fine. Non usa le uscite di emergenza. true se applicata.
 bool absence(Game& g, double since, double now, std::vector<Event>* events = nullptr);
 // Uscita pasto: 50 minuti per andare a mangiare, gratis, ovunque come il megatoken; al più 2 al giorno di calendario
 int meals_left(const Game& g, double now);
@@ -463,6 +474,19 @@ void end_break(Game& g, double now);
 bool emergency(Game& g, double now);
 void resume_from_emergency(Game& g, double now);
 void abandon(Game& g, double now);
+
+// L'allarme
+inline bool alarm_ringing(const Run& r) { return r.alarm_start > 0; }
+inline bool alarm_snakes(const Run& r, double now) { return r.alarm_start > 0 && now >= r.alarm_start + kAlarmSnakes; }
+inline bool alarm_prompt_shown(const Run& r, double now) { return r.alarm_start > 0 && now >= r.alarm_prompt; }
+// Spento (la frase scritta, o il tasto giusto): si torna dov'era, con kLastChance per andare avanti
+void alarm_dismiss(Game& g, double now);
+// Un tasto premuto mentre «sei ancora qui?» è visibile: 1 giusto (allarme spento), 0 sbagliato, -1 terzo errore (run
+// persa), 2 non contava
+int alarm_press(Game& g, int key, double now, std::vector<Event>* events = nullptr);
+void alarm_muted(Game& g, double now, std::vector<Event>* events = nullptr); // volume tolto troppo a lungo: run persa
+// Quanto resta dell'ultimo minuto dopo l'allarme (<0: non c'è)
+double last_chance_left(const Run& r, double now);
 // Una run appena avviata, ancora all'ingresso del primo piano (nessun nodo scelto, nessuna stanza): se ne può uscire
 // senza perderla, come se non fosse partita. Non i victory lap (portano oggetti e coins della run prima) né la prova finale.
 bool can_leave_unstarted(const Run& r);
@@ -474,6 +498,7 @@ double room_elapsed(const Run& r, double now);
 double between_elapsed(const Run& r, double now);
 double break_remaining(const Run& r, double now);
 double overrun_elapsed(const Run& r, double now);
+double absence_left(const Run& r);
 bool time_revealed(const Run& r);
 
 } // namespace st
