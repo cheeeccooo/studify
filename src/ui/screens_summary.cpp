@@ -267,6 +267,10 @@ void draw_streak_emblem(float cx, float cy, float s, int tier, float t, float al
     }
 }
 
+// Un traguardo si conosce se lo si è già raggiunto almeno una volta (o in modalità debug): gli altri sono un mistero
+bool tier_known(int tier, const Streak& s) { return app->settings.debug || tier <= streak_tier(std::max(s.current, s.best)); }
+std::string tier_name(int tier, const Streak& s) { return tier_known(tier, s) ? kStreakTiers[tier].name : "???"; }
+
 std::string days_text(int n) { return n == 1 ? "giorno di fila" : "giorni di fila"; }
 
 // La festa: la serie è cresciuta (il numero sale, l'emblema scoppia), e se si è passato un traguardo il vecchio emblema
@@ -275,10 +279,11 @@ struct Party {
     double t0 = -1;
     int from = 0, to = 0;
     bool view = false;
+    Streak streak; // per sapere quali traguardi si conoscono
 } g_party;
 
-void start_party(int from, int to, bool view) {
-    g_party = {GetTime(), from, to, view};
+void start_party(int from, int to, bool view, const Streak& streak) {
+    g_party = {GetTime(), from, to, view, streak};
     if (view) return;
     int a = streak_tier(from), b = streak_tier(to);
     PlaySound(b > a ? (b >= 5 ? app->snd.complete : app->snd.fanfare) : app->snd.coin);
@@ -347,8 +352,10 @@ void draw_party() {
         bool on = i <= lit;
         DrawCircleV({x, ly}, 22, Fade(col::bg, fade));
         float grow = i == tier_to && up && a >= morph ? 1 + 0.6f * std::exp(-4 * (a - morph)) : 1;
-        draw_streak_emblem(x, ly - 2, 34 * grow, i, t, (on ? 1.f : 0.22f) * fade);
-        ui::text_center(kStreakTiers[i].name, x, ly + 28, 13, Fade(on ? col::text : col::dim, fade), on);
+        bool known = tier_known(i, g_party.streak) && (i <= lit || !up || a >= morph); // quello nuovo si svela al lampo
+        if (known) draw_streak_emblem(x, ly - 2, 34 * grow, i, t, (on ? 1.f : 0.22f) * fade);
+        else ui::text_center("?", x, ly - 15, 28, Fade(col::dim, 0.7f * fade), true);
+        ui::text_center(known ? kStreakTiers[i].name : "???", x, ly + 28, 13, Fade(on ? col::text : col::dim, fade), on);
         ui::text_center(i == 0 ? "" : std::to_string(kStreakTiers[i].days) + (kStreakTiers[i].days == 1 ? " giorno" : " giorni"), x, ly + 46, 12, Fade(col::dim, fade));
     }
     if (!g_party.view && a > 1.2f) ui::text_center("clic per continuare", cx, H - 30, 13, Fade(col::dim, 0.7f * fade));
@@ -385,14 +392,14 @@ void draw_streak_strip(Rectangle r, const Data& d, const Streak& s, double now) 
         if (tier + 1 < kStreakTierCount && hint.empty()) {
             int from = kStreakTiers[tier].days, to = kStreakTiers[tier + 1].days, left = to - s.current;
             ui::progress_bar({rx, r.y + 46, rw - 8, 7}, float(s.current - from) / float(to - from), col::gold);
-            ui::text(std::string(kStreakTiers[tier + 1].name) + " tra " + std::to_string(left) + (left == 1 ? " giorno" : " giorni"), rx, r.y + 60, 13, col::dim);
+            ui::text(tier_name(tier + 1, s) + " tra " + std::to_string(left) + (left == 1 ? " giorno" : " giorni"), rx, r.y + 60, 13, col::dim);
         } else if (hint.empty()) {
             ui::text("il traguardo più alto", rx, r.y + 52, 13, col::gold, true);
         }
     }
     if (hover) {
         ui::set_cursor(MOUSE_CURSOR_POINTING_HAND);
-        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) PlaySound(app->snd.click), start_party(s.current, s.current, true);
+        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) PlaySound(app->snd.click), start_party(s.current, s.current, true, s);
     }
 }
 
@@ -409,12 +416,18 @@ void draw_summary_mini(Rectangle r, double now) {
     ui::text("OGGI", x, y, 16, col::gold, true);
     // La serie: l'emblema del traguardo e i giorni; pulsa se è cresciuta e non è ancora stata festeggiata nel riepilogo
     Streak streak = streak_now(d, now);
-    if (streak.current > 0) {
+    {
         bool fresh = streak.current > app->profile.streak_seen;
         float t = float(GetTime());
-        draw_streak_emblem(x + 66, y + 7, fresh ? 24 + 3 * std::sin(t * 6) : 22, streak_tier(streak.current), t, streak.today ? 1 : 0.5f);
-        ui::text(std::to_string(streak.current) + " " + days_text(streak.current) + (fresh ? "  +" + std::to_string(streak.current - app->profile.streak_seen) : ""), x + 84, y, 15,
-                 streak.today ? col::gold : col::orange, true);
+        draw_streak_emblem(x + 66, y + 7, fresh ? 24 + 3 * std::sin(t * 6) : 22, streak_tier(streak.current), t, streak.today || streak.current == 0 ? 1 : 0.5f);
+        int tier = streak_tier(streak.current);
+        std::string text = std::to_string(streak.current) + " " + days_text(streak.current);
+        if (fresh) text += "  +" + std::to_string(streak.current - app->profile.streak_seen);
+        else if (tier + 1 < kStreakTierCount) { // quanto manca al prossimo traguardo
+            int left = kStreakTiers[tier + 1].days - streak.current;
+            text += "  ·  " + tier_name(tier + 1, streak) + " tra " + std::to_string(left);
+        }
+        ui::text(ui::ellipsize(text, r.width - 84 - 22 - 110, 15, true), x + 84, y, 15, streak.today || streak.current == 0 ? col::gold : col::orange, true);
     }
     ui::text_right("RIEPILOGO >", r.x + r.width - 20, y, 14, hover ? col::text : col::dim, true);
     ui::text(hm(s.study), x, y + 22, 44, col::text, true);
@@ -493,7 +506,7 @@ void draw_summary(double now) {
     // La serie, accanto al titolo. Cresciuta dall'ultima volta: si festeggia; persa: si riparte da lì
     Streak streak = streak_now(d, now);
     if (streak.current != app->profile.streak_seen) {
-        if (streak.current > app->profile.streak_seen) start_party(app->profile.streak_seen, streak.current, false);
+        if (streak.current > app->profile.streak_seen) start_party(app->profile.streak_seen, streak.current, false, streak);
         app->profile.streak_seen = streak.current;
         if (!std::getenv("STUDIFY_STREAK")) save_all();
     }
