@@ -487,6 +487,10 @@ void finish_correction(double now, const std::vector<bool>& ok, const std::vecto
 void draw_summary_mini(Rectangle r, double now);
 void draw_summary(double now);
 void summary_demo(int period, int back);
+// La serie dei giorni di fila: il riquadro nel menu, e sopra tutto la festa o la scala dei traguardi
+void draw_streak_box(Rectangle r, double now);
+void draw_streak_party();
+bool streak_party_active();
 
 // charts.cpp: i grafici (rates, riepilogo)
 struct ChartPoint {

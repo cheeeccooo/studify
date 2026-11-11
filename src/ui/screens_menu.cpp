@@ -63,6 +63,7 @@ static void draw_profile_panel(Rectangle r, double now) {
 
 void draw_start(double now) {
     float W = app_width(), H = float(GetScreenHeight());
+    if (streak_party_active()) ui::set_input_enabled(false); // sotto la festa (o la scala dei traguardi) il menu non reagisce
     ui::text("STUDIFY", 60, 50, 92, col::gold, true);
     ui::text("studio roguelike  ·  " STUDIFY_VERSION, 66, 150, 22, col::dim);
 
@@ -84,8 +85,9 @@ void draw_start(double now) {
     if (btn({x, y, w, h}, "ESCI", true, col::panel_hi, 26)) app->quit = true;
 
     float px = std::max(500.f, W - 480);
-    draw_summary_mini({px, 50, W - px - 40, 150}, now); // la giornata di oggi: un clic apre il riepilogo
-    draw_profile_panel({px, 220, W - px - 40, 310}, now);
+    draw_streak_box({px, 40, W - px - 40, 58}, now);       // i giorni di fila: un clic apre i traguardi
+    draw_summary_mini({px, 110, W - px - 40, 150}, now);   // la giornata di oggi: un clic apre il riepilogo
+    draw_profile_panel({px, 272, W - px - 40, 300}, now);
 
     // Stato del Demiurgo e di Claude Code
     float by = H - 60;
@@ -113,6 +115,7 @@ void draw_start(double now) {
         ui::text("Claude Code non riesce a leggere i PDF: Demiurgo ed Enigmista lavorerebbero a vuoto. Dettagli in Settings.", 60, by, 20,
                  col::orange);
     }
+    draw_streak_party();
 }
 
 // ---------------------------------------------------------------- worlds e partite rapide
