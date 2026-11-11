@@ -78,7 +78,8 @@ struct TextField {
 };
 bool text_field(Rectangle r, TextField& f, const std::string& placeholder, float size = 20);
 // Campo su più righe: Invio va a capo, il testo si adatta alla larghezza. Ritorna l'altezza usata (cresce col testo).
-float text_area(Rectangle r, TextField& f, const std::string& placeholder, float size = 18);
+// Con submit: Invio da solo non va a capo ma lo mette a true (si manda), Shift+Invio va a capo.
+float text_area(Rectangle r, TextField& f, const std::string& placeholder, float size = 18, bool* submit = nullptr);
 // Vero se in questo frame si sta scrivendo in un campo (allora Invio non conferma)
 bool typing();
 void begin_frame();

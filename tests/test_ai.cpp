@@ -98,7 +98,16 @@ void test_ai(int& failures) {
     check(first.find("## La domanda") != std::string::npos && first.find("/img/1.png") != std::string::npos, "prima domanda con allegati");
     st::ai::Chat with_session = a;
     with_session.session_id = "s1";
-    check(st::ai::chat_prompt(ctx, with_session, "E poi?", {}) == "E poi?", "con la sessione solo la domanda");
+    std::string next = st::ai::chat_prompt(ctx, with_session, "E poi?", {});
+    check(next.find("## Chi sei") == std::string::npos && next.find("[Modalità: guida]") == 0 && next.find("In una stanza di teoria.") != std::string::npos &&
+              next.rfind("E poi?") == next.size() - 6,
+          "con la sessione solo la domanda, con la modalità e dove si trova lo studente");
+    ctx.full = true;
+    check(st::ai::chat_prompt(ctx, with_session, "Spiegazione completa", {}).find("[Modalità: spiegazione completa]") == 0, "il tasto cambia la modalità");
+    ctx.full = false;
+    std::string reply = "Guarda il segno del determinante.\n\n[[HINT]]\n";
+    check(st::ai::chat_take_hint(reply) && reply == "Guarda il segno del determinante.", "la riga dell'indizio si toglie");
+    check(!st::ai::chat_take_hint(reply), "senza la riga non è un indizio");
     std::string restart = st::ai::chat_prompt(ctx, a, "E poi?", {});
     check(restart.find("La conversazione finora") != std::string::npos && restart.find("**Studente:** Perché") != std::string::npos,
           "senza sessione la conversazione va rimessa nel prompt");

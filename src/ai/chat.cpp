@@ -53,7 +53,7 @@ Chat new_chat(double now) {
 
 static json to_json(const Chat& c) {
     json msgs = json::array();
-    for (const auto& m : c.messages) msgs.push_back({{"role", m.role}, {"text", m.text}, {"images", m.images}, {"t", m.t}});
+    for (const auto& m : c.messages) msgs.push_back({{"role", m.role}, {"text", m.text}, {"images", m.images}, {"t", m.t}, {"hint", m.hint}});
     return {{"id", c.id},           {"title", c.title}, {"model", c.model}, {"session_id", c.session_id},
             {"created", c.created}, {"messages", msgs}};
 }
@@ -71,6 +71,7 @@ static Chat from_json(const json& j) {
         msg.role = m.value("role", std::string("utente"));
         msg.text = m.value("text", std::string());
         msg.t = m.value("t", 0.0);
+        msg.hint = m.value("hint", false);
         for (const auto& i : m.value("images", json::array()))
             if (i.is_string()) msg.images.push_back(i.get<std::string>());
         c.messages.push_back(std::move(msg));
@@ -144,6 +145,14 @@ std::string chat_title(const Chat& chat, size_t max_chars) {
     return "Nuova chat";
 }
 
+bool chat_take_hint(std::string& text) {
+    size_t at = text.rfind(kChatHintMark);
+    if (at == std::string::npos) return false;
+    text.erase(at, std::string(kChatHintMark).size());
+    while (!text.empty() && (text.back() == '\n' || text.back() == ' ' || text.back() == '\r')) text.pop_back();
+    return true;
+}
+
 static std::string attachments_text(const std::vector<std::string>& images) {
     if (images.empty()) return "";
     std::string s = "\n\nAllegati (screenshot dell'app, da leggere con Read prima di rispondere):\n";
@@ -152,7 +161,8 @@ static std::string attachments_text(const std::vector<std::string>& images) {
 }
 
 std::string chat_prompt(const ChatContext& ctx, const Chat& chat, const std::string& text, const std::vector<std::string>& images) {
-    std::string question = text + attachments_text(images);
+    std::string question = std::string("[Modalità: ") + (ctx.full ? "spiegazione completa" : "guida") + "]\n[Dove si trova lo studente adesso: " +
+                           ctx.situation + "]\n\n" + text + attachments_text(images);
     bool first = chat.messages.empty() || chat.session_id.empty();
     if (!first) return question;
     std::string world = ctx.world_dir.empty()
@@ -161,7 +171,7 @@ std::string chat_prompt(const ChatContext& ctx, const Chat& chat, const std::str
                                   "`: `world.json` (esame, argomenti, pagine, esercizi), `library/` (il materiale ordinato), "
                                   "`items/` (le trascrizioni degli esercizi in LaTeX), `progress.json` (il progresso dello "
                                   "studente), `history/` (lo storico). Leggili se servono per rispondere.";
-    std::string head = prompt_text(ctx.root, "chat", {{"WORLD", world}, {"SITUATION", ctx.situation}});
+    std::string head = prompt_text(ctx.root, "chat", {{"WORLD", world}});
     // La sessione non si riprende più: la conversazione finora va rimessa davanti alla domanda
     std::string before = chat.messages.empty() ? "" : "\n\n## La conversazione finora\n\n" + chat_transcript(chat) + "\n";
     return head + before + "\n\n## La domanda\n\n" + question;
@@ -207,6 +217,7 @@ ChatReply ask_chat(const ChatContext& ctx, const Chat& chat, const std::string& 
     reply.limited = r.limited;
     reply.reset_at = r.reset_at;
     reply.cost_usd = r.cost_usd;
+    reply.hint = chat_take_hint(reply.text) && !ctx.full;
     while (!reply.text.empty() && (reply.text.back() == '\n' || reply.text.back() == ' ')) reply.text.pop_back();
     return reply;
 }

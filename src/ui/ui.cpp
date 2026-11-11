@@ -415,7 +415,10 @@ void end_frame() {
 
 // Digitazione in un campo: caratteri, Backspace (un carattere UTF-8 intero), incolla con Ctrl/Cmd+V; su più righe
 // Invio va a capo, su una riga sola l'a capo in coda a ciò che si incolla si toglie. Ritorna true se il testo cambia.
-static bool edit_text(TextField& f, bool multiline) {
+static double g_caret_t0 = 0; // l'ultima modifica: da lì il cursore del testo resta acceso, poi lampeggia
+static bool caret_on() { return std::fmod(GetTime() - g_caret_t0, 1.0) < 0.55; }
+
+static bool edit_text(TextField& f, bool multiline, bool* submit = nullptr) {
     bool changed = false;
     for (int c = GetCharPressed(); c > 0; c = GetCharPressed()) {
         int len = 0;
@@ -429,7 +432,10 @@ static bool edit_text(TextField& f, bool multiline) {
         f.text.erase(n);
         changed = true;
     }
-    if (multiline && (IsKeyPressed(KEY_ENTER) || IsKeyPressedRepeat(KEY_ENTER))) {
+    bool enter = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER), shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    if (multiline && submit && enter && !shift) {
+        *submit = true;
+    } else if (multiline && (enter || IsKeyPressedRepeat(KEY_ENTER))) {
         f.text += '\n';
         changed = true;
     }
@@ -442,20 +448,25 @@ static bool edit_text(TextField& f, bool multiline) {
             f.text += t;
             changed = true;
         }
+    if (changed) g_caret_t0 = GetTime();
     return changed;
 }
 
-float text_area(Rectangle r, TextField& f, const std::string& placeholder, float size) {
+float text_area(Rectangle r, TextField& f, const std::string& placeholder, float size, bool* submit) {
     bool hover = hot(r);
-    if (input_on && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) f.active = hover;
+    if (input_on && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (hover && !f.active) g_caret_t0 = GetTime();
+        f.active = hover;
+    }
     if (hover) set_cursor(MOUSE_CURSOR_IBEAM);
     if (f.active && input_on) {
         g_typing = true;
-        edit_text(f, true);
+        edit_text(f, true, submit);
     }
-    // L'altezza segue il testo
+    // L'altezza segue il testo; l'ultima riga dice dove sta il cursore
     float pad = 10, line_h = size * 1.3f;
     int lines = 1;
+    std::string last;
     {
         std::string para;
         std::stringstream in(f.text);
@@ -470,8 +481,9 @@ float text_area(Rectangle r, TextField& f, const std::string& placeholder, float
                 else line = cand;
             }
             lines += n;
+            last = line;
         }
-        if (!f.text.empty() && f.text.back() == '\n') lines++;
+        if (!f.text.empty() && f.text.back() == '\n') lines++, last.clear();
         lines = std::max(lines, 1);
     }
     float h = std::max(r.height, lines * line_h + 2 * pad);
@@ -479,8 +491,16 @@ float text_area(Rectangle r, TextField& f, const std::string& placeholder, float
     DrawRectangleRounded(box, 0.08f, 8, col::panel_hi);
     DrawRectangleRoundedLinesEx(box, 0.08f, 8, 2, f.active ? col::gold : col::line);
     if (f.text.empty() && !f.active) text(placeholder, r.x + pad, r.y + pad, size, col::dim);
-    else text_wrapped(f.text + (f.active && std::fmod(GetTime(), 1.0) < 0.55 ? "|" : ""), r.x + pad, r.y + pad, r.width - 2 * pad,
-                      size, col::text);
+    else text_wrapped(f.text, r.x + pad, r.y + pad, r.width - 2 * pad, size, col::text);
+    // Il cursore è disegnato a parte, in fondo al testo: attaccato al testo come carattere lo faceva andare a capo a
+    // ogni lampeggio. Gli spazi in coda non sono ancora nella riga: lo spostano loro
+    if (f.active && caret_on()) {
+        size_t spaces = 0;
+        while (spaces < f.text.size() && f.text[f.text.size() - 1 - spaces] == ' ') spaces++;
+        float cx = r.x + pad + measure(last, size).x + float(spaces) * measure("a a", size).x - float(spaces) * measure("aa", size).x + 2;
+        cx = std::min(cx, r.x + r.width - pad);
+        DrawRectangle(int(cx), int(r.y + pad + float(lines - 1) * line_h), 2, int(size), col::gold);
+    }
     return h;
 }
 
@@ -503,7 +523,7 @@ bool text_field(Rectangle r, TextField& f, const std::string& placeholder, float
         float w = measure(f.text, size).x;
         float x = r.x + pad - std::max(0.f, w - (r.width - 2 * pad - 4)); // mostra la coda se è lungo
         text(f.text, x, ty, size, col::text);
-        if (f.active && std::fmod(GetTime(), 1.0) < 0.55) DrawRectangle(int(x + w + 2), int(ty), 2, int(size), col::gold);
+        if (f.active && caret_on()) DrawRectangle(int(x + w + 2), int(ty), 2, int(size), col::gold);
     }
     clip_end();
     return changed;

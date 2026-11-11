@@ -19,6 +19,7 @@ struct ChatMessage {
     std::string text;
     std::vector<std::string> images; // gli screenshot allegati (percorsi dei PNG)
     double t = 0;
+    bool hint = false; // demiurgo: è un indizio verso una soluzione non data: sotto c'è il tasto Spiegazione completa
 };
 
 struct Chat {
@@ -55,11 +56,19 @@ struct ChatContext {
     std::string claude_command;
     std::string world_dir;      // il world aperto (vuoto: nessuno)
     std::string world_name;
-    std::string situation;      // dove si trova lo studente (schermata, stanza), in italiano
+    std::string situation;      // dove si trova lo studente adesso (schermata, stanza, esercizio aperto, risposte), in italiano
+    bool full = false;          // il tasto Spiegazione completa: se no il Demiurgo guida senza dare la soluzione, in breve
 };
+
+// La riga con cui il Demiurgo segna un indizio (data/demiurge/chat.md): si toglie dal testo. true se c'era
+inline constexpr const char* kChatHintMark = "[[HINT]]";
+bool chat_take_hint(std::string& text);
+// Ciò che il tasto Spiegazione completa manda come domanda
+inline constexpr const char* kChatFullRequest = "Spiegazione completa";
 
 struct ChatReply {
     bool ok = false;
+    bool hint = false; // la risposta è un indizio
     std::string text;
     std::string session_id;
     std::string error;
@@ -68,8 +77,9 @@ struct ChatReply {
     double cost_usd = 0;
 };
 
-// Il prompt della chat per Claude: la prima volta l'identità e il contesto (data/demiurge/chat.md) davanti alla
-// domanda; poi solo la domanda, perché la sessione ricorda. Gli allegati sono elencati da leggere con Read.
+// Il prompt della chat per Claude: la prima volta l'identità e le regole (data/demiurge/chat.md) davanti alla domanda;
+// poi solo la domanda, perché la sessione ricorda. Ogni domanda porta la modalità (guida o spiegazione completa) e dove
+// si trova lo studente in quel momento. Gli allegati sono elencati da leggere con Read.
 std::string chat_prompt(const ChatContext& ctx, const Chat& chat, const std::string& text, const std::vector<std::string>& images);
 // La conversazione finora in testo, per ripartire quando la sessione di Claude Code non si riprende più
 std::string chat_transcript(const Chat& chat);

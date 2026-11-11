@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <map>
 
+#include "ai/common.hpp"
 #include "ai/process.hpp"
 #include "ui/app_state.hpp"
 
@@ -120,23 +121,93 @@ bool icon_button(Rectangle r, bool check, Color accent) {
     return false;
 }
 
-// Dove si trova lo studente, per il prompt
-std::string situation() {
+// Un esercizio per il prompt: da dove viene, il testo, e ciò che lo studente ha risposto finora
+std::string exercise_context(const std::string& id) {
+    const Exercise* e = app->world.exercise(id);
+    if (!e) return "esercizio " + id;
+    std::string s = "«" + (e->label.empty() ? id : e->label) + "» (id " + id + ", " + e->source + " p. " + std::to_string(e->page);
+    if (e->end_page > e->page) s += "-" + std::to_string(e->end_page);
+    s += ", difficoltà " + std::to_string(e->difficulty) + "/5";
+    if (!e->requires_.empty()) {
+        s += ", argomenti: ";
+        for (size_t i = 0; i < e->requires_.size(); ++i) s += (i ? ", " : "") + e->requires_[i];
+    }
+    s += ").";
+    if (!e->statement.empty()) s += " Testo: " + st::ai::clip(e->statement, 1200);
+    const QuizState& q = app->quiz;
+    std::string given;
+    auto part = [](size_t i) { return "parte " + std::to_string(i + 1); };
+    if (auto it = q.vf.find(id); it != q.vf.end())
+        for (size_t i = 0; i < it->second.size(); ++i)
+            if (it->second[i] >= 0) given += " " + part(i) + ": ha risposto " + (it->second[i] ? "Vero" : "Falso") + ";";
+    if (auto it = q.know.find(id); it != q.know.end())
+        for (size_t i = 0; i < it->second.size(); ++i)
+            if (it->second[i] >= 0) given += " " + part(i) + ": dice «" + (it->second[i] ? "la so" : "non la so") + "»;";
+    if (auto it = q.open.find(id); it != q.open.end())
+        for (size_t i = 0; i < it->second.size(); ++i)
+            if (!it->second[i].text.empty()) given += " " + part(i) + ", il suo appunto: «" + st::ai::clip(it->second[i].text, 400) + "»;";
+    if (auto it = q.self.find(id); it != q.self.end())
+        for (size_t i = 0; i < it->second.size(); ++i)
+            if (it->second[i] >= 0) given += " " + part(i) + ": in autocorrezione se l'è segnata " + (it->second[i] ? "giusta" : "sbagliata") + ";";
+    if (!given.empty()) s += " Finora:" + given;
+    return s;
+}
+
+// La stanza aperta: che cos'è, le pagine o gli esercizi, quello che ha davanti in questo momento
+std::string room_context(double now) {
+    const Run& r = app->game.run;
+    const Room& room = r.room;
+    std::string s;
+    if (room.kind == RoomKind::Theory) {
+        s = r.session_review ? "ripasso di teoria" : "stanza di teoria";
+        if (room.from_page < room.to_page && room.to_page <= int(app->world.pages.size())) {
+            const Page& a = app->world.pages[size_t(room.from_page)];
+            const Page& b = app->world.pages[size_t(room.to_page - 1)];
+            s += ": deve leggere " + a.source + " da pagina " + std::to_string(a.page) + (a.source == b.source ? "" : " fino a " + b.source) +
+                 " a pagina " + std::to_string(b.page) + " (argomento " + a.topic + (a.topic == b.topic ? "" : " e seguenti, fino a " + b.topic) + ")";
+        }
+        if (!app->room_view.path.empty())
+            s += ". Nel lettore ha davanti la pagina " + std::to_string(app->room_view.current + 1) + " del file `" + app->room_view.path + "`";
+        s += ".";
+    } else {
+        s = room.kind == RoomKind::Reading ? "stanza di lettura di esercizi con la soluzione aperta"
+          : room.kind == RoomKind::Lives ? "stanza di esercizi a vite (ogni errore costa cuori)" : "stanza di esercizi a tempo";
+        s += ", " + std::to_string(room.exercises.size()) + " esercizi";
+        size_t cur = size_t(std::clamp(app->quiz.current, 0, std::max(0, int(room.exercises.size()) - 1)));
+        for (size_t i = 0; i < room.exercises.size(); ++i) {
+            if (i == cur && app->quiz.key == room_id(r)) s += ". \\textbf{Quello aperto adesso} (il numero " + std::to_string(i + 1) + "): " + exercise_context(room.exercises[i]);
+            else if (room.exercises.size() <= 12) s += ". Il numero " + std::to_string(i + 1) + ": id " + room.exercises[i];
+        }
+        s += ".";
+    }
+    if (room.boss) s += " È il boss di fine piano.";
+    if (room.hardcore) s += " È una stanza hardcore.";
+    s += " È nella stanza da " + ui::fmt_time(room_elapsed(r, now)) + ".";
+    return s;
+}
+
+// Dove si trova lo studente, per il prompt: va con ogni domanda, quindi dice ciò che ha davanti adesso
+std::string situation(double now) {
     const Run& r = app->game.run;
     auto floor = [&] { return r.rapid ? std::string("in una run rapida") : "al piano " + std::to_string(r.floor + 1); };
+    auto topic = [&](const std::string& t) { return t.empty() ? std::string() : " L'argomento aperto è «" + t + "»."; };
     switch (app->screen) {
     case Screen::Start: return "Nel menu principale dell'app.";
     case Screen::Worlds: return "Nell'elenco dei world.";
     case Screen::QuickPlay: return "Nell'elenco delle partite rapide.";
     case Screen::NewWorld: return "Sta creando un world nuovo.";
-    case Screen::WorldDetail: return "Nella scheda del world, fuori dalla run.";
+    case Screen::WorldDetail: return "Nella scheda del world, fuori dalla run." + topic(app->topic_panel);
     case Screen::WorldEdit: return "Sta modificando le impostazioni del world.";
     case Screen::Settings: return "Nelle impostazioni dell'app.";
     case Screen::Shop: return "Nel supermarket, dove spende lo score in svago.";
-    case Screen::Library: return "Nella libreria del world (il materiale ordinato).";
+    case Screen::Library:
+        return "Nella libreria del world (il materiale ordinato)" +
+               (app->lib_view.path.empty() ? std::string(".") : ": ha aperto `" + app->lib_view.path + "` a pagina " + std::to_string(app->lib_view.current + 1) + ".");
     case Screen::Stats: return "Nelle statistiche del world: progressi e velocità.";
     case Screen::History: return "Nello storico del world (stanze, esami).";
-    case Screen::Master: return "In Completa ora: legge il sunto e gli esercizi di un argomento, poi affronta il Test del Padrone.";
+    case Screen::Master:
+        return "In Completa ora" + (app->master_topic.empty() ? std::string() : " sull'argomento «" + app->master_topic + "»") + ": " +
+               (app->master_view == 0 ? "sta leggendo il sunto." : app->master_view == 1 ? "sta guardando gli esercizi svolti." : "è al Test del Padrone.");
     case Screen::Debug: return "Nel menu di debug.";
     case Screen::DebugRooms: return "Nel menu di debug, tra i test delle stanze.";
     case Screen::DebugRates: return "Nel menu di debug, tra i rates del world.";
@@ -145,33 +216,44 @@ std::string situation() {
     case Screen::Run: break;
     }
     if (!app->has_run) return "Nella run.";
-    if (r.master) return "Sta affrontando il Test del Padrone su un argomento: una prova d'esame.";
-    if (!r.run_topic.empty()) return "In una run su argomento: solo le sue pagine non lette e i suoi esercizi essenziali.";
-    if (r.session) return "Sta facendo una sessione di studio, fuori dalle run, su un argomento.";
-    if (r.final_boss) return "Sta affrontando la prova finale.";
-    if (r.phase == Phase::Correction) return "Sta correggendo gli esercizi della stanza appena finita, " + floor() + ".";
-    if (r.phase == Phase::Break) return "In pausa tra una stanza e l'altra.";
-    if (!r.in_room) return "Sulla mappa del piano, " + floor() + ", sta scegliendo la prossima stanza.";
-    std::string s = "In una stanza di ";
-    if (r.room.kind == RoomKind::Theory) s += r.session_review ? "ripasso dell'argomento " + r.session_topic : "teoria (sta leggendo le pagine indicate)";
-    else s += r.room.kind == RoomKind::Reading ? "lettura di esercizi con la soluzione" : r.room.kind == RoomKind::Lives ? "esercizi a vite" : "esercizi a tempo";
-    if (r.room.boss) s += ", il boss di fine piano";
-    s += ", " + floor() + ".";
-    if (!r.room.exercises.empty()) {
-        s += " Gli esercizi della stanza (id nel world): ";
-        for (size_t i = 0; i < r.room.exercises.size(); ++i) s += (i ? ", " : "") + r.room.exercises[i];
-        s += ".";
+    std::string s;
+    bool exam = r.master || r.final_boss || r.room.exam;
+    if (r.master) s = "Sta affrontando il Test del Padrone sull'argomento «" + r.session_topic + "»: una prova d'esame.";
+    else if (r.final_boss) s = "Sta affrontando la prova finale (la sfida al Demiurgo): una prova d'esame.";
+    else if (r.session) s = "In una sessione di studio fuori dalle run, sull'argomento «" + r.session_topic + "».";
+    else if (!r.run_topic.empty()) s = "In una run sull'argomento «" + r.run_topic + "», " + floor() + ".";
+    else s = "In una run, " + floor() + ", con " + ui::fmt_num(r.hearts / 2.0, 1) + " cuori su " + ui::fmt_num(r.max_hearts / 2.0, 1) + ".";
+    if (r.room.exam && !r.master && !r.final_boss) s += " È davanti all'Enigmista: una simulazione d'esame.";
+    switch (r.phase) {
+    case Phase::Room: s += " Adesso: " + room_context(now); break;
+    case Phase::Correction: {
+        s += " Adesso sta correggendo da sé gli esercizi della stanza appena finita, con le soluzioni davanti" +
+             std::string(exam ? "" : " (qui la stanza è chiusa: delle soluzioni si può parlare liberamente)") + ".";
+        size_t cur = size_t(std::clamp(app->quiz.current, 0, std::max(0, int(r.room.exercises.size()) - 1)));
+        if (cur < r.room.exercises.size()) s += " Quello aperto adesso: " + exercise_context(r.room.exercises[cur]);
+        break;
     }
+    case Phase::Intermezzo: s += " Adesso è sulla mappa del piano e sceglie la prossima stanza."; break;
+    case Phase::Break: s += " Adesso è in break."; break;
+    case Phase::Emergency: s += " Adesso è in un'uscita di emergenza: tutto è in pausa."; break;
+    case Phase::Checkpoint: s += " Adesso è a un checkpoint, tra un piano e l'altro."; break;
+    case Phase::SessionEnd: s += " La sessione è appena finita: guarda il riepilogo."; break;
+    case Phase::Completed: s += " La run è appena finita."; break;
+    case Phase::Lost: s += " La run è appena stata persa: " + r.end_reason + "."; break;
+    }
+    if (app->overlay == Overlay::Clear) s += " Ha davanti il riepilogo della stanza appena finita.";
+    if (!app->theory_topic.empty()) s += " Accanto ha aperto la teoria dell'argomento «" + app->theory_topic + "».";
     return s;
 }
 
-ai::ChatContext context() {
+ai::ChatContext context(double now, bool full) {
     ai::ChatContext ctx;
     ctx.root = app->root;
     ctx.save_dir = app->save_dir;
     ctx.claude_command = app->settings.claude_command;
     if (app->has_world) ctx.world_dir = app->world.dir, ctx.world_name = app->world.name;
-    ctx.situation = situation();
+    ctx.situation = situation(now);
+    ctx.full = full;
     return ctx;
 }
 
@@ -206,29 +288,29 @@ void start_new_chat(double now) {
     c.follow = true;
 }
 
-void send(double now) {
+// full: il tasto Spiegazione completa sotto un indizio; la domanda è il tasto stesso, ciò che c'è nel campo resta lì
+void send(double now, bool full = false) {
     ChatState& c = cs();
-    std::string text = c.composer.text;
+    std::string text = full ? ai::kChatFullRequest : c.composer.text;
     while (!text.empty() && (text.back() == '\n' || text.back() == ' ' || text.back() == '\r')) text.pop_back();
-    if (text.empty() && c.attachments.empty()) return;
+    if (text.empty() && (full || c.attachments.empty())) return;
     if (job_running()) return;
     ensure_current(now);
     ai::Chat before = c.current; // la conversazione prima della domanda: serve se la sessione va ricominciata
     ai::ChatMessage m;
     m.role = "utente";
     m.text = text;
-    m.images = c.attachments;
+    if (!full) m.images = c.attachments;
     m.t = now;
     c.current.messages.push_back(m);
     if (c.current.title.empty()) c.current.title = ai::chat_title(c.current);
     ai::save_chat(app->save_dir, c.current);
     c.chats_loaded = false;
-    c.composer.text.clear();
-    c.attachments.clear();
+    if (!full) c.composer.text.clear(), c.attachments.clear();
     c.follow = true;
     c.cancel = std::make_shared<std::atomic<bool>>(false);
     auto cancel = c.cancel;
-    c.job = std::async(std::launch::async, [ctx = context(), before, text, images = m.images, cancel] {
+    c.job = std::async(std::launch::async, [ctx = context(now, full), before, text, images = m.images, cancel] {
         return ai::ask_chat(ctx, before, text, images, cancel.get());
     });
 }
@@ -242,6 +324,7 @@ void poll_job(double now) {
     if (r.ok) {
         m.role = "demiurgo";
         m.text = r.text.empty() ? "(nessuna risposta)" : r.text;
+        m.hint = r.hint;
         c.current.session_id = r.session_id;
     } else {
         m.role = "errore";
@@ -283,7 +366,8 @@ float draw_images(const std::vector<std::string>& images, float x, float y, floa
     return h;
 }
 
-float draw_message(const ai::ChatMessage& m, float x, float w, float y) {
+// last: l'ultimo messaggio della chat. Se è un indizio del Demiurgo ha sotto il tasto Spiegazione completa (*full)
+float draw_message(const ai::ChatMessage& m, float x, float w, float y, bool last = false, bool* full = nullptr) {
     float pad = 12, size = 17;
     if (m.role == "errore") {
         float h = ui::text_wrapped(m.text, x + pad, y, w - 2 * pad, 15, col::red);
@@ -315,6 +399,10 @@ float draw_message(const ai::ChatMessage& m, float x, float w, float y) {
         ty += text_h + (m.images.empty() ? 0 : 6);
     }
     draw_images(m.images, b.x + pad, ty, inner_w);
+    if (last && full && m.hint && m.role == "demiurgo") {
+        if (btn({b.x, b.y + bh + 6, 220, 34}, "SPIEGAZIONE COMPLETA", true, col::panel_hi, 14)) *full = true;
+        return bh + 6 + 34 + 12;
+    }
     return bh + 10;
 }
 
@@ -322,6 +410,8 @@ void draw_conversation(Rectangle area, double now) {
     ChatState& c = cs();
     float maxs = std::max(0.f, c.content_h - area.height);
     if (c.follow) c.scroll = maxs;
+    bool followed = c.follow;
+    float set = c.scroll;
     ui::scroll_begin(area, c.scroll, c.content_h);
     float x = area.x, w = area.width - 10, y = area.y - c.scroll;
     if (c.current.messages.empty()) {
@@ -329,7 +419,9 @@ void draw_conversation(Rectangle area, double now) {
                          "ritagli un pezzo dello schermo e lo alleghi alla domanda; puoi allegarne più d'uno.",
                          x + 8, y + 8, w - 16, 16, col::dim);
     }
-    for (const auto& m : c.current.messages) y += draw_message(m, x, w, y);
+    bool full = false;
+    for (size_t i = 0; i < c.current.messages.size(); ++i)
+        y += draw_message(c.current.messages[i], x, w, y, i + 1 == c.current.messages.size() && !job_running(), &full);
     if (job_running()) {
         int dots = 1 + int(std::fmod(now * 2, 3.0));
         ui::text("Il Demiurgo scrive" + std::string(size_t(dots), '.'), x + 12, y + 6, 16, col::dim);
@@ -337,7 +429,11 @@ void draw_conversation(Rectangle area, double now) {
     }
     c.content_h = y + c.scroll - area.y;
     ui::scroll_end(area, c.scroll, c.content_h);
-    c.follow = c.scroll >= std::max(0.f, c.content_h - area.height) - 1;
+    // Resta in fondo finché non si scorre a mano: un messaggio appena mandato allunga la conversazione, e misurare qui
+    // "sono in fondo?" con l'altezza nuova lo sganciava proprio in quel momento
+    bool bottom = c.scroll >= std::max(0.f, c.content_h - area.height) - 1;
+    c.follow = c.scroll != set ? bottom : (followed || bottom);
+    if (full) send(now, true);
 }
 
 // Gli screenshot pronti per la prossima domanda, con la croce per toglierli. Ritorna l'altezza
@@ -384,13 +480,12 @@ float draw_composer(Rectangle p, double now) {
         }
         bool can_send = !c.composer.text.empty() || !c.attachments.empty();
         if (btn(send_b, "INVIA", can_send, col::red, 16)) send(now);
-        ui::text("Ctrl+Invio", shot.x + shot.width + 12, send_b.y + 12, 13, col::dim);
     }
     float area_h = std::clamp(g_composer_h, 64.f, kComposerMax);
     Rectangle field{x, bottom - bh - 10 - area_h, w, 64};
-    bool mod = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_RIGHT_SUPER);
-    if (c.composer.active && mod && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) && !job_running()) send(now);
-    g_composer_h = ui::text_area(field, c.composer, "Scrivi al Demiurgo...", 17);
+    bool submit = false;
+    g_composer_h = ui::text_area(field, c.composer, "Scrivi al Demiurgo... (Invio manda, Shift+Invio va a capo)", 17, &submit);
+    if (submit && !job_running()) send(now);
     float top = field.y;
     float ah = draw_attachments(x, top - 10 - (c.attachments.empty() ? 0 : 64), w);
     top -= ah ? ah + 4 : 0;
@@ -721,6 +816,7 @@ void chat_demo(const std::string& what) {
          "sotto $1/x$ e sopra $1/x^2$: si vede subito.",
          {}, now - 100},
         {"utente", "E la serie $\\sum \\frac{1}{n \\ln n}$?", {}, now - 30},
+        {"demiurgo", "Stesso confronto: che primitiva ha $\\frac{1}{x \\ln x}$? Prova a derivare $\\ln(\\ln x)$.", {}, now - 10, true}, // un indizio
     };
     c.current.title = ai::chat_title(c.current);
     c.open = true;
