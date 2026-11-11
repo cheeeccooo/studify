@@ -416,10 +416,6 @@ void draw_conversation(Rectangle area, double now) {
     float set = c.scroll;
     ui::scroll_begin(area, c.scroll, c.content_h);
     float x = area.x, w = area.width - 10, y = area.y - c.scroll;
-    if (c.current.messages.empty()) {
-        ui::text_wrapped("Chiedi al Demiurgo. Con SCREENSHOT alleghi un pezzo dello schermo.",
-                         x + 8, y + 8, w - 16, 16, col::dim);
-    }
     bool full = false;
     for (size_t i = 0; i < c.current.messages.size(); ++i)
         y += draw_message(c.current.messages[i], x, w, y, i + 1 == c.current.messages.size() && !job_running(), &full);
@@ -470,6 +466,11 @@ float draw_composer(Rectangle p, double now) {
     ChatState& c = cs();
     float x = p.x + 16, w = p.width - 32;
     float bottom = p.y + p.height - 14, bh = 38;
+    // Finché la chat è vuota il campo sta al centro della finestra; con il primo messaggio scende in fondo
+    if (c.current.messages.empty() && !job_running()) {
+        float block = std::clamp(g_composer_h, 64.f, kComposerMax) + 10 + bh;
+        bottom = std::min(bottom, p.y + 110 + (p.height - 110) / 2 + block / 2);
+    }
     Rectangle shot{x, bottom - bh, 150, bh}, send_b{x + w - 110, bottom - bh, 110, bh};
     if (job_running()) {
         if (btn(send_b, "ANNULLA", true, col::panel_hi, 16)) cancel_job();
@@ -821,6 +822,7 @@ void chat_demo(const std::string& what) {
     };
     c.current.title = ai::chat_title(c.current);
     c.open = true;
+    if (what == "chatempty") c.current = ai::new_chat(now); // una chat vuota: il campo al centro
     if (what == "chathistory") {
         c.history = true;
         c.chats_loaded = true;
