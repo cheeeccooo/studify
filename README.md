@@ -55,7 +55,7 @@ ctest --test-dir build -C Release
 | `save/log.jsonl` | Ogni evento con timestamp e, se è di una run, il suo seed: alimenta l'inflazione, quanto manca al platino e Gestisci run |
 | `save/chat/<data>.json`, `save/chat/<data>/` | Le chat con il Demiurgo e i loro screenshot |
 
-Tutti i tempi sono timestamp: chiudere l'app non ferma nulla. Al riavvio i tempi sono rimasti fermi e si riprende da dove si era; l'assenza si somma, e a 5 minuti in tutto la run è persa.
+Tutti i tempi sono timestamp: chiudere l'app non ferma nulla. Al riavvio i tempi sono rimasti fermi e si riprende da dove si era; il tempo fuori dall'app si somma, e a 5 minuti in tutto la run è persa.
 
 Un world si può anche scrivere a mano: `name`, `exam` (`date`, `cfu`, `target_grade`, `type`), `topics` (`id`, `title`, `requires`), `pages` (`source`, `page`, `topic`, `difficulty` 1-5, `est_minutes`) o `page_ranges` (`from`, `to`), `exercises` (`id`, `source`, `page`, `requires`, `difficulty`, `est_minutes`). Le stime contano poco: l'app le corregge con i tempi reali.
 

@@ -18,6 +18,9 @@
 #include "save/save.hpp"
 #include "ui/app_state.hpp"
 #include "ui/awake.hpp"
+#ifdef __APPLE__
+#include "ui/macos.hpp"
+#endif
 #include "ui/math.hpp"
 #include "world/history.hpp"
 #include "world/registry.hpp"
@@ -151,7 +154,7 @@ void save_all() {
         save_progress(app->world.dir, app->progress);
     }
     if (app->has_run) {
-        app->game.run.alive_at = now_s();
+        if (!app->away) app->game.run.alive_at = now_s(); // fuori dall'app l'ultimo segno di vita resta quello di prima
         save_run(app->run_path, app->game.run);
         save_room_ui();
     }
@@ -963,7 +966,7 @@ static void resume_demiurge() {
     }
 }
 
-// Al ritorno da un'assenza si spiega cosa è successo; un salto nel tempo con l'app aperta (computer in stop, finestra
+// Al ritorno da fuori dall'app si dice quanto ne resta; un salto nel tempo con l'app aperta (computer in stop, finestra
 // congelata) vale come una chiusura; ogni 5 secondi un segno di vita, da cui partirà l'assenza se l'app cade
 static void watch_absence(double now) {
     if (app->absence_notice && app->has_run) {
@@ -971,11 +974,15 @@ static void watch_absence(double now) {
         const Run& r = app->game.run;
         if (!run_active() || r.phase == Phase::Checkpoint) show_toast((r.quick ? "Piano perso: " : "Run persa: ") + r.end_reason, 8);
         else
-            show_toast("L'app era chiusa (o il computer in stop): i tempi erano fermi. Di assenza in questa run restano " +
-                           ui::fmt_time(absence_left(r)) + " su " + ui::fmt_time(kAbsenceMax) + ".",
-                       8);
+            show_toast("Ti rimangono " + ui::fmt_time(absence_left(r)) + " fuori dall'app", 10);
     }
     static double alive = now;
+    // Schermo spento o bloccato, coperchio chiuso: il sistema può tenere l'app in vita, ma è come se fosse chiusa. Finché
+    // dura non passa niente (né i tempi, né il segno di vita); al ritorno è tutto tempo fuori dall'app
+#ifdef __APPLE__
+    app->away = macos::screen_away();
+#endif
+    if (app->away) return;
     if (run_active() && now - alive > kAbsenceGrace) {
         std::vector<Event> events;
         if (absence(app->game, alive, now, &events)) {
@@ -1164,7 +1171,7 @@ int main() {
         if (pdf_check.valid() && pdf_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             app->pdf_problem = pdf_check.get();
         watch_absence(now);
-        if (run_active() && app->overlay != Overlay::Distraction) handle_events(update(app->game, now)); // alla domanda il tempo è fermo
+        if (run_active() && !app->away && app->overlay != Overlay::Distraction) handle_events(update(app->game, now)); // alla domanda il tempo è fermo
         reload_forged_exercises();
         // Il ritmo cambia con il passare del tempo: dove si vedono i prezzi, il tasso si ricalcola ogni tanto
         static double inflation_at = 0;

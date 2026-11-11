@@ -15,4 +15,8 @@ void fullscreen(void* window, bool on);
 // Se la finestra è a schermo intero adesso (anche entrata o uscita con il tasto verde)
 bool is_fullscreen(void* window);
 
+// Davanti al Mac non c'è nessuno che veda l'app: computer in stop (o che ci sta andando), schermo spento (coperchio
+// chiuso, anche se il sistema resta sveglio in sottofondo) o bloccato
+bool screen_away();
+
 } // namespace sapp::macos

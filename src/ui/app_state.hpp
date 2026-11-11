@@ -224,7 +224,8 @@ struct App {
     Game game;
     bool has_run = false;
     bool sandbox = false; // test di una stanza dal menu debug: non si salva niente (screens_debug.cpp)
-    bool absence_notice = false; // al ritorno da un'assenza (app chiusa, crash, stop) va detto quanta ne resta
+    bool absence_notice = false; // al ritorno da fuori dall'app (chiusa, crash, stop) va detto quanto ne resta
+    bool away = false;           // adesso nessuno vede l'app (schermo spento o bloccato, stop): i tempi sono fermi
     // Cosa si stava facendo nella stanza (pagina del PDF, risposte, appunti, autocorrezione): salvato a parte in
     // save/room_ui.json, così una chiusura o un crash non lo perdono. Si rimette a posto se la stanza è la stessa.
     nlohmann::json room_ui = nlohmann::json::object();

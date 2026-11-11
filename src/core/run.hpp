@@ -22,7 +22,7 @@ constexpr double kChooseGrace = 5 * 60;      // tra le stanze, prima dell'allarm
 constexpr double kEmergencyMax = 5 * 60;
 constexpr int kEmergencyStreakLimit = 3; // uscite di emergenza di fila consentite
 constexpr double kAbsenceGrace = 10;      // secondi senza segni di vita dell'app oltre cui è un'assenza (chiusura, crash, stop)
-constexpr double kAbsenceMax = 5 * 60;    // assenza in tutto, nella run: oltre è persa
+constexpr double kAbsenceMax = 5 * 60;    // extra app: il tempo fuori dall'app in tutto, nella run; oltre è persa
 // L'allarme (DESIGN.md §4.5): un timer scaduto (tra le stanze, break, uscita di emergenza) non toglie niente, suona
 constexpr double kAlarmSnakes = 60;          // dopo, i serpenti coprono lo schermo
 constexpr double kAlarmPromptMin = 60, kAlarmPromptMax = 5 * 60; // dai serpenti a «sei ancora qui?»
@@ -462,9 +462,10 @@ bool can_use_active(const Game& g, double now);
 bool use_active(Game& g, double now);
 int active_max_charge(const Run& r);
 bool use_megatoken(Game& g, double now);    // ovunque, anche in stanza
-// L'app è sparita dalle `since` a `now` (chiusa, crash, blackout, computer in stop): i tempi sono rimasti fermi da `since`
-// (anche l'allarme) e l'assenza si somma a quelle della run; oltre kAbsenceMax in tutto la run è persa. Il break scorre
-// comunque: conta solo l'assenza dopo la sua fine. Non usa le uscite di emergenza. true se applicata.
+// Extra app: l'app è sparita dalle `since` a `now` (chiusa, crash, blackout, computer in stop, schermo spento o bloccato).
+// Tutti i tempi sono rimasti fermi da `since` (stanza, tra le stanze, break, emergenza, autocorrezione, allarme) e quel
+// tempo si somma al solo timer che corre, quello fuori dall'app: oltre kAbsenceMax in tutto la run è persa. Non usa le
+// uscite di emergenza. true se applicata.
 bool absence(Game& g, double since, double now, std::vector<Event>* events = nullptr);
 // Uscita pasto: 50 minuti per andare a mangiare, gratis, ovunque come il megatoken; al più 2 al giorno di calendario
 int meals_left(const Game& g, double now);

@@ -269,7 +269,7 @@ void alarm_grab() {
 void alarm_tick(double now) {
     State& s = st();
     Run& r = app->game.run;
-    bool ringing = app->has_run && run_active() && alarm_ringing(r);
+    bool ringing = app->has_run && run_active() && alarm_ringing(r) && !app->away; // fuori dall'app è fermo anche lui
     // Il suono, in loop e al massimo qualunque sia il volume scelto nei Settings
     if (ringing != s.loud) {
         s.loud = ringing;

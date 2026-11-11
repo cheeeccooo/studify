@@ -489,25 +489,33 @@ static void test_absence_adds_up() {
     f.tick(60);
     CHECK(absence(f.g, f.t, f.t + 120));
     CHECK(f.g.run.phase == Phase::Lost);
-    // Durante un break il tempo è del break: conta solo l'assenza dopo la fine, e l'allarme parte al ritorno
+    // Anche il break resta fermo: al ritorno ne manca quanto ne mancava
     Fixture b;
     start_run(b.g, 7, 0, b.t);
     CHECK(b.to_break());
     b.g.run.tokens_earned = 1;
     CHECK(take_break(b.g, b.t));
-    CHECK(!absence(b.g, b.t, b.t + 120));
-    CHECK(near(b.g.run.absence_seconds, 0));
-    double end = b.g.run.break_start + b.g.run.break_seconds;
-    CHECK(absence(b.g, b.t + 120, end + 90));
-    CHECK(near(b.g.run.absence_seconds, 90));
-    b.t = end + 90;
-    auto ev = b.tick(0);
-    CHECK(count(ev, EventType::Alarm) == 1 && near(b.g.run.alarm_start, b.t));
-    // Con l'allarme che suona, l'assenza lo ferma: riprende da dov'era
+    b.tick(60);
+    double left = break_remaining(b.g.run, b.t);
+    CHECK(absence(b.g, b.t, b.t + 120));
+    b.t += 120;
+    CHECK(near(b.g.run.absence_seconds, 120) && near(break_remaining(b.g.run, b.t), left));
+    CHECK(b.tick(0).empty());
+    // Con l'allarme che suona, anche lui si ferma: riprende da dov'era
+    auto ev = b.tick(left);
+    CHECK(count(ev, EventType::Alarm) == 1);
     double prompt = b.g.run.alarm_prompt;
     b.tick(20);
     CHECK(absence(b.g, b.t, b.t + 60));
-    CHECK(near(b.g.run.alarm_prompt, prompt + 60) && near(b.g.run.absence_seconds, 150));
+    CHECK(near(b.g.run.alarm_prompt, prompt + 60) && near(b.g.run.absence_seconds, 180));
+    // E l'uscita di emergenza
+    Fixture e;
+    start_run(e.g, 7, 0, e.t);
+    emergency(e.g, e.t);
+    e.tick(60);
+    CHECK(absence(e.g, e.t, e.t + 200));
+    e.t += 200;
+    CHECK(e.tick(0).empty() && near(e.t - e.g.run.emergency_start, 60));
     // Tra le stanze il tempo resta fermo
     Fixture m;
     start_run(m.g, 7, 0, m.t);

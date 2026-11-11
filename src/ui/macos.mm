@@ -47,4 +47,23 @@ bool is_fullscreen(void* window) {
     return win && (win.styleMask & NSWindowStyleMaskFullScreen) != 0;
 }
 
+bool screen_away() {
+    // Lo stop lo annuncia il sistema: tra l'annuncio e il risveglio l'app può girare ancora un po', o a tratti
+    static bool asleep = false, watching = false;
+    if (!watching) {
+        watching = true;
+        NSNotificationCenter* nc = [[NSWorkspace sharedWorkspace] notificationCenter];
+        [nc addObserverForName:NSWorkspaceWillSleepNotification object:nil queue:nil usingBlock:^(NSNotification*) { asleep = true; }];
+        [nc addObserverForName:NSWorkspaceDidWakeNotification object:nil queue:nil usingBlock:^(NSNotification*) { asleep = false; }];
+    }
+    if (asleep || CGDisplayIsAsleep(CGMainDisplayID())) return true;
+    bool locked = false;
+    if (CFDictionaryRef session = CGSessionCopyCurrentDictionary()) {
+        CFTypeRef v = CFDictionaryGetValue(session, CFSTR("CGSSessionScreenIsLocked"));
+        locked = v && CFGetTypeID(v) == CFBooleanGetTypeID() && CFBooleanGetValue(static_cast<CFBooleanRef>(v));
+        CFRelease(session);
+    }
+    return locked;
+}
+
 } // namespace sapp::macos

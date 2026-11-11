@@ -2440,18 +2440,13 @@ bool absence(Game& g, double since, double now, std::vector<Event>* events) {
     else if (r.phase == Phase::Intermezzo) freeze(r.between);
     else if (r.phase == Phase::Correction && r.room.correction_paused <= 0) r.room.correction_start += away;
     else if (r.phase == Phase::Emergency) r.emergency_start += away;
-    else if (r.phase == Phase::Break) {
-        double end = r.break_start + r.break_seconds;
-        if (now <= end) return false; // il break scorre comunque
-        if (since < end) away = now - end, r.break_start = now - r.break_seconds; // finito mentre si era via: è finito adesso
-        else r.break_start += away;
-    }
+    else if (r.phase == Phase::Break) r.break_start += away;
     if (r.session) return false; // fuori dalle run non si rischia niente: i tempi erano fermi
     if (r.alarm_start > 0) r.alarm_start += away, r.alarm_prompt += away;
     if (r.last_chance > 0) r.last_chance += away;
     r.absence_seconds += away;
     g.log("absence", {{"since", since}, {"seconds", away}, {"total", r.absence_seconds}});
-    if (r.absence_seconds >= kAbsenceMax) lose(g, "Più di 5 minuti con l'app chiusa o il computer in stop", now, events);
+    if (r.absence_seconds >= kAbsenceMax) lose(g, "Più di 5 minuti fuori dall'app", now, events);
     return true;
 }
 

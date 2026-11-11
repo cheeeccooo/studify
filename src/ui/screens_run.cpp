@@ -354,7 +354,7 @@ static void draw_emergency(double now, float top) {
         ui::text_center("Non perdi niente, ma l'allarme non smette finché non riprendi.", cx, top + 190, 20, col::orange);
     }
     ui::text_center("Uscite di emergenza rimaste: " + std::to_string(kEmergencyStreakLimit - r.emergency_streak) + "/" +
-                        std::to_string(kEmergencyStreakLimit) + "  ·  chiudere l'app non le usa: di assenza restano " +
+                        std::to_string(kEmergencyStreakLimit) + "  ·  chiudere l'app non le usa: fuori dall'app ti rimangono " +
                         ui::fmt_time(absence_left(r)),
                     cx, top + 218, 20, col::dim);
     if (btn({cx - 200, top + 262, 400, 80}, "RIPRENDI", true, col::green, 30) || enter_pressed()) {
