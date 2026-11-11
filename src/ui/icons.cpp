@@ -207,8 +207,7 @@ void goods_icon(const Offer& o, const Box& b, float t) {
         b.circle(-0.13f, -0.02f, 0.06f, Fade(WHITE, 0.35f));
         b.rect(-0.1f, -0.3f, 0.14f, 0.1f, kSteelDark);
         b.line(-0.03f, -0.3f, 0.12f, -0.42f, 0.035f, kWood), b.line(0.12f, -0.42f, 0.26f, -0.36f, 0.035f, kWood);
-        float f = 0.06f + 0.03f * std::sin(t * 20); // la miccia accesa
-        b.circle(0.27f, -0.36f, f, col::orange), b.circle(0.27f, -0.36f, f * 0.5f, col::gold);
+        b.circle(0.27f, -0.36f, 0.07f, col::orange), b.circle(0.27f, -0.36f, 0.035f, col::gold); // la miccia accesa, ferma: lampeggiando distraeva
         break;
     }
     case Goods::Battery: {

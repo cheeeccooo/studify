@@ -138,7 +138,6 @@ float draw_room_clock(float x, float y, float w, double now, float size) {
         ui::text("Durata della prova: " + ui::fmt_time(room.hidden_seconds), x, y, 17, col::gold, true);
     } else if (revealed) {
         ui::text("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), x, y, 17, col::red, true);
-        ui::text("prossimo mezzo cuore tra " + ui::fmt_left(room.hidden_seconds * (room.halves_lost + 1) - el), x, y + 22, 16, col::red);
     } else {
         if (!app->game.run.session) ui::text("Tempo da battere: ???", x, y, 17, col::dim); // fuori dalle run non c'è
     }
@@ -260,10 +259,7 @@ static void draw_theory_paper(double now) {
     bool revealed = time_revealed(r);
     ui::clock_center(ui::fmt_time(el), cx, top + 148, 104, revealed ? col::red : col::text);
     if (revealed) {
-        double next = room.hidden_seconds * (room.halves_lost + 1) - el;
-        ui::text_center("Tempo da battere: " + ui::fmt_time(room.hidden_seconds) + "   ·   prossimo mezzo cuore tra " +
-                            ui::fmt_left(next),
-                        cx, top + 262, 22, col::red);
+        ui::text_center("Tempo da battere: " + ui::fmt_time(room.hidden_seconds), cx, top + 262, 22, col::red);
     } else {
         ui::text_center("Tempo da battere: ???", cx, top + 262, 22, col::dim);
     }

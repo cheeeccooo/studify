@@ -477,7 +477,7 @@ void draw_run(double now) {
             ui::tooltip("Nessuna stanza ancora: uscire non conta come run persa", lb.x, lb.y - 40, col::text, 15);
     } else if (run_active() && r.session) {
         // Una sessione lasciata a metà non conta niente; dalla distrazione in poi è già studio
-        bool confirming = now < app->confirm_until;
+        bool confirming = app->confirm_dir == "leave" && now < app->confirm_until; // la conferma è la sua, non quella di un altro tasto
         if (r.phase != Phase::SessionEnd && btn({24, H - 64, confirming ? 300.f : 220.f, 44}, confirming ? "SICURO? NON SALVA NIENTE" : "Esci senza salvare", true,
                                                 confirming ? col::red : col::panel_hi, 18)) {
             if (confirming) {
@@ -486,10 +486,11 @@ void draw_run(double now) {
                 else end_topic_session();
                 return;
             }
+            app->confirm_dir = "leave";
             app->confirm_until = now + 3;
         }
     } else if (run_active() && r.phase != Phase::Checkpoint) {
-        bool confirming = now < app->confirm_until;
+        bool confirming = app->confirm_dir == "leave" && now < app->confirm_until;
         std::string sure = r.quick ? "SICURO? PERDI IL PIANO" : "SICURO? PERDI TUTTO";
         if (btn({24, H - 64, confirming ? 300.f : 200.f, 44}, confirming ? sure : (r.quick ? "Abbandona piano" : "Abbandona run"), true,
                 confirming ? col::red : col::panel_hi, 18)) {
@@ -498,6 +499,7 @@ void draw_run(double now) {
                 PlaySound(app->snd.death);
                 save_all();
             } else {
+                app->confirm_dir = "leave";
                 app->confirm_until = now + 3;
             }
         }
