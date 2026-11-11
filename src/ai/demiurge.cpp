@@ -295,7 +295,7 @@ void Demiurge::run() {
 
 // ------------------------------------------------------------------ fasi
 
-// L'ultima: tipo e argomento principale di ogni esercizio. Se non riesce il world resta buono: si riprova da Debug > Progressi
+// L'ultima: tipo e argomento principale di ogni esercizio. Se non riesce il world resta buono: si riprova da Monitoraggio > Progressi
 bool Demiurge::exercise_types() {
     set_phase(Phase::Types, 1);
     TypesResult r = assign_exercise_types(root_, world_dir_, settings_, [this](const std::string& s) { log(s); }, &cancel_);

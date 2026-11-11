@@ -1,4 +1,4 @@
-// I rates di un world (Debug > Rates): tutti calcolati dalle stanze fatte, si vedono soltanto. A destra, in schede, tutto
+// I rates di un world (Monitoraggio > Rates): tutti calcolati dalle stanze fatte, si vedono soltanto. A destra, in schede, tutto
 // ciò che li fa: stanze di teoria, stanze di esercizi, studio degli ultimi giorni. Si sceglie solo quanto conta ogni stanza. Ritmo, pressione e tasso di cambio si vedono soltanto: sono calcolati. Si scrive sui progressi veri.
 #include <algorithm>
 #include <ctime>
@@ -115,7 +115,7 @@ void draw_rates_panel(Rectangle r, const World& w, double now, bool with_eta) {
         computed("Peso sull'inflazione", "la sua parte di studio necessario al giorno", ui::fmt_num(row->weight * 100, 0) + "%");
     }
     computed("Ritardo di tutti i world", "media pesata", "x " + ui::fmt_num(app->inflation.pressure, 2));
-    computed("Tasso di cambio", app->settings.auto_rate ? "minuti di studio per minuto di svago" : "scelto a mano nei Settings", ui::fmt_num(app->profile.exchange_rate, 2));
+    computed("Tasso di cambio", "minuti di studio per minuto di svago", ui::fmt_num(app->profile.exchange_rate, 2));
     y += 8;
 
     ui::text("FATTORE DI OGNI ARGOMENTO", x, y, 18, col::gold, true);
@@ -419,8 +419,8 @@ void draw_contributions(Rectangle r, double now) {
 void draw_debug_rates(double now) {
     float W = app_width(), H = float(GetScreenHeight());
     draw_title("RATES", app->has_world ? app->world.name : "");
-    if (btn({W - 220, 30, 190, 50}, "< DEBUG", true, col::panel_hi, 20) || back_pressed()) {
-        go(Screen::Debug);
+    if (btn({W - 280, 30, 250, 50}, "< MONITORAGGIO", true, col::panel_hi, 20) || back_pressed()) {
+        go(Screen::Monitor);
         return;
     }
     float top = draw_world_picker(40, 124, W);

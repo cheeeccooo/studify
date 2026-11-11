@@ -224,7 +224,7 @@ struct WorldProgress {
     std::map<std::string, double> done_at;                      // "file#pagina" o esercizio -> da quando
     std::map<std::string, std::vector<double>> exercise_reviews; // argomento -> ripassi di esercizi superati
     std::set<std::string> diamonds;
-    // Ritocchi a mano (Debug > Progressi): valgono sopra le schede, finché una stanza non rifà quella pagina o quell'esercizio
+    // Ritocchi a mano (Monitoraggio > Progressi): valgono sopra le schede, finché una stanza non rifà quella pagina o quell'esercizio
     std::map<std::string, bool> manual_pages;
     std::map<std::string, bool> manual_exercises; // l'esito; mai provato: manual_untried
     std::set<std::string> manual_untried;

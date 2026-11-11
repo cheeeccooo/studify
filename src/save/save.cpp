@@ -105,7 +105,7 @@ void save_settings(const std::string& path, const Settings& s) {
                         {"model_fast", s.model_fast},
                         {"parallel_jobs", s.parallel_jobs},
                         {"awake_hours", s.awake_hours},
-                        {"auto_rate", s.auto_rate},
+
                         {"pdf_spread", s.pdf_spread},
                         {"debug", s.debug}});
 }
@@ -122,7 +122,6 @@ Settings load_settings(const std::string& path) {
     s.model_fast = j->value("model_fast", s.model_fast);
     s.parallel_jobs = std::clamp(j->value("parallel_jobs", s.parallel_jobs), 1, 16);
     s.awake_hours = std::clamp(j->value("awake_hours", s.awake_hours), 10, 20);
-    s.auto_rate = j->value("auto_rate", s.auto_rate);
     s.pdf_spread = j->value("pdf_spread", s.pdf_spread);
     s.debug = j->value("debug", s.debug);
     return s;

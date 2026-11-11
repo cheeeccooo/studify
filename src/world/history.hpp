@@ -29,7 +29,7 @@ void delete_history(const HistoryEntry& e);
 // Dove vanno gli allegati di una scheda
 std::string history_attachment(const HistoryEntry& e, const std::string& name);
 
-// Le run di un world come le racconta il log (Debug > Gestisci run)
+// Le run di un world come le racconta il log (Monitoraggio > Gestisci run)
 enum class RunState { Open, Completed, Lost, Abandoned, Left };
 struct RunRoom {
     std::string id;

@@ -34,7 +34,7 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Master, History, Summary };
+enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Master, History, Summary, Monitor };
 struct Segment {
     std::string source;
     int first = 0, last = 0; // pagine fisiche del PDF (1 = prima)
@@ -486,6 +486,7 @@ void finish_correction(double now, const std::vector<bool>& ok, const std::vecto
 // screens_summary.cpp: il riepilogo dello studio, nel menu (oggi, in piccolo) e nella sua pagina
 void draw_summary_mini(Rectangle r, double now);
 void draw_summary(double now);
+void draw_monitor(double now); // screens_menu.cpp: Monitoraggio (rates, gestisci run, progressi)
 void summary_demo(int period, int back);
 // La serie dei giorni di fila: il riquadro nel menu, e sopra tutto la festa o la scala dei traguardi
 void draw_streak_box(Rectangle r, double now);

@@ -318,7 +318,7 @@ void apply_demo(const std::string& d, double now) {
         }
         static const std::map<std::string, Screen> screens = {
             {"worlds", Screen::Worlds}, {"new", Screen::NewWorld}, {"quick", Screen::QuickPlay},
-            {"settings", Screen::Settings}, {"shop", Screen::Shop}, {"debugmenu", Screen::Debug}};
+            {"settings", Screen::Settings}, {"shop", Screen::Shop}, {"debugmenu", Screen::Debug}, {"monitor", Screen::Monitor}};
         if (screens.count(d)) app->screen = screens.at(d);
         if (d == "shop" && std::getenv("STUDIFY_INFLATION")) app->shop_inflation_open = true;
     }

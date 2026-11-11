@@ -67,7 +67,7 @@ void draw_start(double now) {
     ui::text("STUDIFY", 60, 50, 92, col::gold, true);
     ui::text("studio roguelike  ·  " STUDIFY_VERSION, 66, 150, 22, col::dim);
 
-    float x = 60, y = 220, w = 380, h = 62, gap = 76;
+    float x = 60, y = 200, w = 380, h = 54, gap = 62;
     if (run_active()) {
         std::string label = "RIPRENDI RUN";
         if (btn({x, y, w, h}, label, true, col::red, 28) || enter_pressed()) go(Screen::Run);
@@ -79,6 +79,8 @@ void draw_start(double now) {
     if (btn({x, y, w, h}, "PARTITA RAPIDA", true, col::orange, 26)) go(Screen::QuickPlay);
     y += gap;
     if (btn({x, y, w, h}, "SUPERMARKET", true, col::gold, 26)) go(Screen::Shop);
+    y += gap;
+    if (btn({x, y, w, h}, "MONITORAGGIO", true, col::blue, 26)) go(Screen::Monitor);
     y += gap;
     if (btn({x, y, w, h}, "SETTINGS", true, col::panel_hi, 26)) go(Screen::Settings);
     y += gap;
@@ -116,6 +118,32 @@ void draw_start(double now) {
                  col::orange);
     }
     draw_streak_party();
+}
+
+// Monitoraggio: i numeri dietro al gioco, world per world
+void draw_monitor(double) {
+    float W = app_width();
+    draw_title("MONITORAGGIO", "cosa c'è dietro ai numeri, world per world");
+    if (btn({W - 200, 36, 160, 50}, "INDIETRO", true, col::panel_hi) || back_pressed()) {
+        go(Screen::Start);
+        return;
+    }
+    struct Entry {
+        const char* name;
+        const char* what;
+        Screen screen;
+    };
+    const Entry entries[] = {{"RATES", "velocità, ritmo e tasso di cambio di ogni world, con i grafici e ciò che li fa", Screen::DebugRates},
+                             {"GESTISCI RUN", "tutte le run di ogni world, le loro stanze, il cestino", Screen::DebugRuns},
+                             {"PROGRESSI", "pagine, esercizi, Padrone e sfida di ogni world, anche a mano", Screen::DebugProgress}};
+    float y = 150;
+    for (const Entry& e : entries) {
+        Rectangle r{40, y, W - 80, 96};
+        ui::panel(r);
+        ui::text(e.what, r.x + 330, r.y + 37, 19, col::dim);
+        if (btn({r.x + 20, r.y + 20, 280, 56}, e.name, true, col::blue, 22)) go(e.screen);
+        y += 112;
+    }
 }
 
 // ---------------------------------------------------------------- worlds e partite rapide
@@ -342,29 +370,21 @@ static void draw_demiurge_settings(SettingsRows& r, Settings& s) {
 
 static void draw_economy_settings(SettingsRows& r, Settings& s) {
     r.section("Economia", col::gold);
-    r.label("Inflazione automatica", "il prezzo dello svago segue quanto sei in ritardo sull'esame");
-    if (ui::toggle({r.cx, r.y + 4, 64, 34}, s.auto_rate)) {
-        save_settings_now();
-        refresh_inflation();
-        save_all();
-    }
-    r.y += r.row;
     r.label("Ore da sveglio", "al giorno: il tempo che lo studio si divide con lo svago");
     if (r.counter(s.awake_hours, 10, 20, " h")) save_settings_now(), refresh_inflation(), save_all();
-    r.y += r.row;
-    r.label("Tasso di cambio", "minuti di studio per un minuto di svago");
-    double& rate = app->profile.exchange_rate;
-    bool manual = !s.auto_rate;
-    if (btn({r.cx, r.y, 44, 44}, "-", manual && rate > kMinExchangeRate, col::panel_hi)) rate = std::max(kMinExchangeRate, rate - 0.25), save_all();
-    ui::text_center(ui::fmt_num(rate, 2), r.cx + 80, r.y + 8, 26, col::text, true);
-    if (btn({r.cx + 116, r.y, 44, 44}, "+", manual && rate < kMaxExchangeRate, col::panel_hi)) rate = std::min(kMaxExchangeRate, rate + 0.25), save_all();
     r.y += r.row + 10;
 }
 
 static void draw_debug_settings(SettingsRows& r) {
     r.section("Debug", col::orange);
-    r.label("Strumenti di debug", "modalità debug, test delle stanze, rates, run");
-    if (btn({r.cx, r.y, 200, 44}, "DEBUG", true, col::orange, 20)) go(Screen::Debug);
+    // Lo switch della modalità debug e, accanto, il tasto degli strumenti: spento finché la modalità non è accesa
+    Settings& s = app->settings;
+    r.label("Modalità debug", "tasti per saltare le attese e far passare il tempo; a destra i test delle stanze");
+    if (ui::toggle({r.cx, r.y + 5, 64, 34}, s.debug)) {
+        app->game.debug = s.debug;
+        save_settings_now();
+    }
+    if (btn({r.cx + 84, r.y, 200, 44}, "DEBUG", s.debug, col::orange, 20)) go(Screen::Debug);
     r.y += r.row + 10;
 }
 
@@ -538,10 +558,7 @@ static float draw_inflation_panel(float px, float py, float pw) {
     float y = py + kHeadH + 2;
     DrawRectangle(int(x), int(y - 4), int(w), 1, col::line);
     y += 10;
-    if (!app->settings.auto_rate) {
-        ui::text("Tasso scelto a mano nei Settings: non segue gli esami.", x, y, 18, col::dim);
-        y += 28;
-    } else if (inf.worlds.empty()) {
+    if (inf.worlds.empty()) {
         ui::text("Nessun world con una data d'esame: tasso neutro (" + ui::fmt_num(kBaseExchangeRate, 2) + ").", x, y, 18, col::dim);
         y += 28;
     } else {

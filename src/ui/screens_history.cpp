@@ -578,7 +578,7 @@ float draw_exercise_item(HistoryState& h, const HistoryItem& it, float x, float 
         ui::text("Mai fatto in una stanza", x, y, 16, col::dim);
         y += 34;
         if (auto p = app->progress.exercises.find(it.data.value("id", std::string())); p != app->progress.exercises.end())
-            y += ui::text_wrapped("L'esito viene da Debug > Progressi.", x, y - 6, w, 15, col::dim, 1) + 10;
+            y += ui::text_wrapped("L'esito viene da Monitoraggio > Progressi.", x, y - 6, w, 15, col::dim, 1) + 10;
         return draw_room_exercise({{"id", it.data.value("id", std::string())}, {"example", true}}, size_t(-1), it, x, y, w);
     }
     h.attempt = std::clamp(h.attempt, 0, int(tries.size()) - 1);

@@ -286,7 +286,7 @@ void refresh_inflation() {
         }
     }
     app->inflation = combine_pressures(worlds, app->settings.awake_hours);
-    if (app->settings.auto_rate) app->profile.exchange_rate = app->inflation.rate;
+    app->profile.exchange_rate = app->inflation.rate;
     app->game.coin_multiplier = coin_multiplier_for(app->inflation.pressure);
 }
 
@@ -743,7 +743,6 @@ bool reset_everything(std::string* error) {
     if (app->has_world) app->progress = WorldProgress{};
     Profile fresh;
     fresh.selected_world = app->profile.selected_world;
-    fresh.exchange_rate = app->profile.exchange_rate; // se è manuale è un'impostazione; se no lo ricalcola l'inflazione
     app->profile = fresh;
     fs::remove(app->log_path, ec); // il log alimenta l'inflazione: si riparte senza storico
     app->world_cache.clear();
@@ -1096,6 +1095,7 @@ static void draw_frame(double now, float dt) {
         case Screen::Master: draw_master(now); break;
         case Screen::History: draw_history(now); break;
         case Screen::Summary: draw_summary(now); break;
+        case Screen::Monitor: draw_monitor(now); break;
         }
     if (topic_modal) {
         ui::set_input_enabled(!chat_blocks);

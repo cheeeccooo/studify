@@ -1,4 +1,4 @@
-// Le run di un world (Debug > Gestisci run): tutte quelle che il log ricorda, con il loro esito e le loro stanze, in schede
+// Le run di un world (Monitoraggio > Gestisci run): tutte quelle che il log ricorda, con il loro esito e le loro stanze, in schede
 // per tipo (run, run su argomento, sessioni, ripassi, Padrone, Demiurgo), per i world o per le partite rapide. Si eliminano stanze o run intere, con
 // tutto ciò che ne è conseguito; nel cestino si recuperano o si tolgono per sempre.
 #include <algorithm>
@@ -367,9 +367,9 @@ void draw_debug_runs(double now) {
     float W = app_width(), H = float(GetScreenHeight());
     RunsState& s = rs();
     draw_title(s.trash ? "CESTINO" : "GESTISCI RUN", app->has_world ? app->world.name : "");
-    if (btn({W - 220, 30, 190, 50}, s.trash ? "< RUN" : "< DEBUG", true, col::panel_hi, 20) || back_pressed()) {
+    if (btn({W - 280, 30, 250, 50}, s.trash ? "< RUN" : "< MONITORAGGIO", true, col::panel_hi, 20) || back_pressed()) {
         if (s.trash) s.trash = false, app->detail_scroll[0] = 0;
-        else go(Screen::Debug);
+        else go(Screen::Monitor);
         return;
     }
     if (!s.trash && btn({W - 390, 30, 160, 50}, "CESTINO", app->has_world, col::panel_hi, 20)) {

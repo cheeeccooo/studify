@@ -1,4 +1,4 @@
-// La schermata di debug (dai Settings) e i test delle stanze: provano una stanza o un nodo alla volta, su una copia del
+// La schermata di debug (dai Settings, con la modalità debug accesa) e i test delle stanze: provano una stanza o un nodo alla volta, su una copia del
 // profilo, del progresso e della run. Durante il test non si salva niente; alla fine si torna esattamente a prima.
 #include <algorithm>
 #include <cstdlib>
@@ -349,26 +349,11 @@ void draw_debug(double now) {
         ui::text(l, x, y + 4, 22, col::text, true);
         ui::text(hint, x, y + 32, 15, col::dim);
     };
-    label("Modalità debug", "tasti per saltare le attese e far passare il tempo");
-    if (ui::toggle({cx, y + 4, 64, 34}, s.debug)) {
-        app->game.debug = s.debug;
-        save_settings_now();
-    }
-    y += 64;
     label("Test delle stanze", s.debug ? "stanze e nodi su una copia dei dati" : "si attiva con la modalità debug");
     if (btn({cx, y, 280, 44}, "TEST DELLE STANZE", s.debug, col::purple, 18)) go(Screen::DebugRooms);
     y += 64;
     label("Run perse", s.debug ? "azzera solo il contatore" : "si attiva con la modalità debug");
     draw_reset_runs_lost({cx, y, 280, 44}, s.debug, now);
-    y += 64;
-    label("Rates", "velocità, ritmo e tasso di cambio di ogni world");
-    if (btn({cx, y, 280, 44}, "RATES", true, col::blue, 18)) go(Screen::DebugRates);
-    y += 64;
-    label("Gestisci run", "tutte le run di ogni world, le loro stanze, il cestino");
-    if (btn({cx, y, 280, 44}, "GESTISCI RUN", true, col::blue, 18)) go(Screen::DebugRuns);
-    y += 64;
-    label("Progressi", "pagine, esercizi, Padrone e sfida di ogni world, a mano");
-    if (btn({cx, y, 280, 44}, "PROGRESSI", true, col::blue, 18)) go(Screen::DebugProgress);
 }
 
 void draw_debug_rooms(double now) {

@@ -1,4 +1,4 @@
-// I progressi di un world a mano (Debug > Progressi): pagine, esercizi, Padrone, switch delle run, sfida. Valgono sopra le
+// I progressi di un world a mano (Monitoraggio > Progressi): pagine, esercizi, Padrone, switch delle run, sfida. Valgono sopra le
 // schede delle stanze, finché una stanza non rifà quella pagina o quell'esercizio. Barre, stella e diamante sono calcolati.
 #include <algorithm>
 
@@ -161,8 +161,8 @@ void draw_topic_detail(Rectangle r, const World& w, WorldProgress& p, bool locke
 void draw_debug_progress(double /*now*/) {
     float W = app_width(), H = float(GetScreenHeight());
     draw_title("PROGRESSI", app->has_world ? app->world.name : "");
-    if (btn({W - 220, 30, 190, 50}, "< DEBUG", true, col::panel_hi, 20) || back_pressed()) {
-        go(Screen::Debug);
+    if (btn({W - 280, 30, 250, 50}, "< MONITORAGGIO", true, col::panel_hi, 20) || back_pressed()) {
+        go(Screen::Monitor);
         return;
     }
     float top = draw_world_picker(40, 124, W);
