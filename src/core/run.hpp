@@ -217,6 +217,8 @@ struct Run {
     double alarm_prompt = 0; // quando compare «sei ancora qui?»
     int alarm_key = 0;       // il tasto che chiede (lettera maiuscola o cifra)
     int alarm_misses = 0;
+    int alarm_typed = -1;    // la frase: -1 chiusa, se no quante lettere sono scritte
+    double alarm_typed_at = 0; // l'ultimo tasto (o l'apertura): senza tasti per un po' la frase si chiude
     int alarms = 0;          // quanti ne sono suonati (per estrazioni sempre diverse)
     double last_chance = 0;  // >0: break e uscita di emergenza, l'ultimo minuto dopo l'allarme finisce a quest'ora
 

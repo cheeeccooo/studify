@@ -74,6 +74,7 @@ void start_alarm(Run& r, double now, std::vector<Event>& events) {
     r.alarm_prompt = now + kAlarmSnakes + rng.range(kAlarmPromptMin, kAlarmPromptMax);
     r.alarm_key = kAlarmKeys[rng.irange(0, int(sizeof kAlarmKeys) - 2)];
     r.alarm_misses = 0;
+    r.alarm_typed = -1;
     events.push_back({EventType::Alarm});
 }
 
@@ -82,6 +83,7 @@ void start_alarm(Run& r, double now, std::vector<Event>& events) {
 void stop_alarm(Run& r, double now) {
     if (r.alarm_start <= 0) return;
     r.alarm_start = r.alarm_prompt = 0;
+    r.alarm_typed = -1;
     if (r.alarm_phase == Phase::Intermezzo) r.between_limit = r.between.elapsed(now) + kLastChance;
     else if (r.phase == r.alarm_phase) r.last_chance = now + kLastChance;
 }
@@ -2442,7 +2444,7 @@ bool absence(Game& g, double since, double now, std::vector<Event>* events) {
     else if (r.phase == Phase::Emergency) r.emergency_start += away;
     else if (r.phase == Phase::Break) r.break_start += away;
     if (r.session) return false; // fuori dalle run non si rischia niente: i tempi erano fermi
-    if (r.alarm_start > 0) r.alarm_start += away, r.alarm_prompt += away;
+    if (r.alarm_start > 0) r.alarm_start += away, r.alarm_prompt += away, r.alarm_typed_at += away;
     if (r.last_chance > 0) r.last_chance += away;
     r.absence_seconds += away;
     g.log("absence", {{"since", since}, {"seconds", away}, {"total", r.absence_seconds}});

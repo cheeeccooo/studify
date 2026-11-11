@@ -47,12 +47,9 @@ struct State {
     Shader shader{};
     bool shader_loaded = false, shader_ok = false;
     int u_time = -1, u_res = -1, u_alpha = -1;
-    // La frase da scrivere
-    bool typing = false;
-    size_t typed = 0;
-    double typed_at = 0, wrong_until = 0;
+    double wrong_until = 0; // la frase sbagliata: lampeggia fino a qui
     double shake_until = 0; // «sei ancora qui?»: tasto sbagliato, la scritta vibra
-    double mute_since = -1; // volume tolto da quest'istante (GetTime)
+    double mute_left = -1;  // volume tolto: i secondi che restano per rimetterlo (<0: si sente)
     bool loud = false;      // il volume dell'app è al massimo per l'allarme
 };
 
@@ -192,8 +189,6 @@ void stop_cover() {
     State& s = st();
     s.on = false;
     s.snakes.clear();
-    s.typing = false;
-    s.typed = 0;
     if (s.frozen_ready) UnloadTexture(s.frozen);
     s.frozen_ready = false;
 }
@@ -237,7 +232,7 @@ void draw_typing(float W, float H, float t) {
         // La posizione dalla larghezza di ciò che precede, così la spaziatura è quella della frase intera
         float cx = x + ui::measure(phrase.substr(0, i), size, true).x;
         Color c = wrong ? (std::fmod(GetTime() * 10, 1.0) < 0.5 ? ui::col::red : Color{90, 20, 20, 255})
-                : i < s.typed ? ColorFromHSV(std::fmod(float(i) * 14 + t * 200, 360.f), 0.55f, 1)
+                : int(i) < app->game.run.alarm_typed ? ColorFromHSV(std::fmod(float(i) * 14 + t * 200, 360.f), 0.55f, 1)
                               : Color{84, 84, 84, 255};
         ui::text(phrase.substr(i, 1), cx, y, size, c, true);
     }
@@ -276,20 +271,22 @@ void alarm_tick(double now) {
         // (gli screenshot automatici con STUDIFY_SHOT restano muti)
         SetMasterVolume(!ringing ? app->settings.volume : std::getenv("STUDIFY_SHOT") ? 0.f : 1.f);
         sysvol::watch(ringing);
-        if (!ringing) StopSound(app->snd.alarm), s.mute_since = -1;
+        if (!ringing) StopSound(app->snd.alarm), s.mute_left = -1;
     }
     if (ringing && !IsSoundPlaying(app->snd.alarm)) PlaySound(app->snd.alarm);
     // Volume tolto: cinque secondi per rimetterlo
     if (ringing && sysvol::muted() == 1) {
-        if (s.mute_since < 0) s.mute_since = GetTime();
-        if (GetTime() - s.mute_since >= kAlarmMuteSeconds) {
+        // Conta solo il tempo passato davanti all'app: un frame lungo (lo stop, una finestra ferma) vale poco
+        if (s.mute_left < 0) s.mute_left = kAlarmMuteSeconds;
+        else s.mute_left = std::max(0.0, s.mute_left - std::min(GetFrameTime(), 0.25f));
+        if (s.mute_left <= 0) {
             std::vector<Event> events;
             alarm_muted(app->game, now, &events);
             handle_events(events);
             ringing = false;
         }
     } else {
-        s.mute_since = -1;
+        s.mute_left = -1;
     }
     bool cover = ringing && alarm_snakes(r, now);
     if (cover && !s.on) {
@@ -309,6 +306,7 @@ void draw_alarm_cover(double now, float dt) {
     float W = float(GetScreenWidth()), H = float(GetScreenHeight());
     float t = float(GetTime());
     float since = float(now - (r.alarm_start + kAlarmSnakes));
+    dt = std::min(dt, 0.1f); // dopo uno stop il primo frame è lunghissimo: i tempi veri li ha già fermati l'extra app
 
     DrawTexturePro(s.frozen, {0, 0, float(s.frozen.width), float(s.frozen.height)}, {0, 0, W, H}, {0, 0}, 0, WHITE);
     float cover = std::clamp((since - kPatternFrom) / (kPatternFull - kPatternFrom), 0.f, 1.f);
@@ -324,27 +322,27 @@ void draw_alarm_cover(double now, float dt) {
     std::vector<int> typed;
     for (int ch = GetCharPressed(); ch > 0; ch = GetCharPressed()) typed.push_back(ch);
 
-    if (s.typing) {
+    if (r.alarm_typed >= 0) {
         r.alarm_prompt += dt; // mentre si scrive «sei ancora qui?» aspetta
         const std::string phrase = kAlarmPhrase;
         for (int ch : typed) {
-            s.typed_at = now;
+            r.alarm_typed_at = now;
             if (GetTime() < s.wrong_until) continue;
-            if (ch == phrase[s.typed]) {
-                if (++s.typed == phrase.size()) {
+            if (ch == phrase[size_t(r.alarm_typed)]) {
+                if (++r.alarm_typed == int(phrase.size())) {
                     alarm_dismiss(app->game, now);
                     PlaySound(app->snd.coin);
                     save_all();
                     return; // al prossimo frame si torna dov'era
                 }
             } else {
-                s.typed = 0;
+                r.alarm_typed = 0;
                 s.wrong_until = GetTime() + 0.7;
                 PlaySound(app->snd.hurt);
             }
         }
-        if (now - s.typed_at > kTypingIdle) s.typing = false, s.typed = 0;
-        draw_typing(W, H, t);
+        if (now - r.alarm_typed_at > kTypingIdle) r.alarm_typed = -1;
+        else draw_typing(W, H, t);
     } else {
         // «cliccami», dietro la testa del serpente che la trascina
         const Snake& k = s.snakes[0];
@@ -357,9 +355,8 @@ void draw_alarm_cover(double now, float dt) {
             outlined("cliccami", p.x, p.y, size, ColorFromHSV(std::fmod(t * 500, 360.f), 0.35f, 1));
             Rectangle hit{p.x - m.x / 2 - 16, p.y - 12, m.x + 32, m.y + 24};
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), hit)) {
-                s.typing = true;
-                s.typed = 0;
-                s.typed_at = now;
+                r.alarm_typed = 0;
+                r.alarm_typed_at = now;
                 s.wrong_until = 0;
                 PlaySound(app->snd.click);
             }
@@ -411,8 +408,8 @@ void draw_alarm_banner(double now) {
                  ", o la run è persa",
              ui::col::red);
     }
-    if (s.mute_since >= 0) {
-        double left = kAlarmMuteSeconds - (GetTime() - s.mute_since);
+    if (s.mute_left >= 0) {
+        double left = s.mute_left;
         DrawRectangle(0, int(H / 2 - 150), int(W), 300, Fade(BLACK, 0.9f));
         outlined("RIMETTI IL VOLUME", W / 2, H / 2 - 120, 54, ui::col::red);
         outlined(std::to_string(std::max(0, int(std::ceil(left)))), W / 2, H / 2 - 50, 150, WHITE);
@@ -422,10 +419,8 @@ void draw_alarm_banner(double now) {
 
 // Per le prove (STUDIFY_ALARM_TYPED): la frase aperta, con le prime lettere già scritte
 void alarm_demo_typing(int letters, double now) {
-    State& s = st();
-    s.typing = true;
-    s.typed = size_t(std::clamp(letters, 0, int(sizeof kAlarmPhrase) - 2));
-    s.typed_at = now;
+    app->game.run.alarm_typed = std::clamp(letters, 0, int(sizeof kAlarmPhrase) - 2);
+    app->game.run.alarm_typed_at = now;
 }
 
 void alarm_shutdown() {

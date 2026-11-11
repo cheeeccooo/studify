@@ -1063,6 +1063,7 @@ static void draw_frame(double now, float dt) {
     if (alarm_covers()) { // sotto i serpenti non c'è altro: né schermate, né chat, né tasti
         draw_alarm_cover(now, dt);
         draw_alarm_banner(now);
+        draw_toast(now); // l'avviso del tempo extra app si vede anche qui
         ui::end_frame();
         EndDrawing();
         return;

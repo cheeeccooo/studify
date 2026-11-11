@@ -508,6 +508,11 @@ static void test_absence_adds_up() {
     b.tick(20);
     CHECK(absence(b.g, b.t, b.t + 60));
     CHECK(near(b.g.run.alarm_prompt, prompt + 60) && near(b.g.run.absence_seconds, 180));
+    // La frase aperta resta aperta, con le lettere scritte e il suo tempo fermo
+    b.t += 60;
+    b.g.run.alarm_typed = 4, b.g.run.alarm_typed_at = b.t - 3;
+    CHECK(absence(b.g, b.t, b.t + 30));
+    CHECK(b.g.run.alarm_typed == 4 && near(b.g.run.alarm_typed_at, b.t + 27));
     // E l'uscita di emergenza
     Fixture e;
     start_run(e.g, 7, 0, e.t);

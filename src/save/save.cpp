@@ -433,6 +433,8 @@ void save_run(const std::string& path, const Run& r) {
         {"alarm_prompt", r.alarm_prompt},
         {"alarm_key", r.alarm_key},
         {"alarm_misses", r.alarm_misses},
+        {"alarm_typed", r.alarm_typed},
+        {"alarm_typed_at", r.alarm_typed_at},
         {"alarms", r.alarms},
         {"last_chance", r.last_chance},
         {"end_reason", r.end_reason},
@@ -539,6 +541,8 @@ std::optional<Run> load_run(const std::string& path) {
     r.alarm_prompt = j.value("alarm_prompt", 0.0);
     r.alarm_key = j.value("alarm_key", 0);
     r.alarm_misses = j.value("alarm_misses", 0);
+    r.alarm_typed = j.value("alarm_typed", -1);
+    r.alarm_typed_at = j.value("alarm_typed_at", 0.0);
     r.alarms = j.value("alarms", 0);
     r.last_chance = j.value("last_chance", 0.0);
     r.end_reason = j.value("end_reason", "");
