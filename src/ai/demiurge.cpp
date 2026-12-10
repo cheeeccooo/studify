@@ -25,6 +25,7 @@
 #include "ai/types.hpp"
 #include "ai/forge.hpp"
 #include "ai/process.hpp"
+#include "world/world.hpp"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -1096,9 +1097,9 @@ bool Demiurge::verify() {
     if (!meta_.exam_date.empty()) {
         exam += "- data: " + meta_.exam_date;
         int y, m, d;
-        if (std::sscanf(meta_.exam_date.c_str(), "%d-%d-%d", &y, &m, &d) == 3) {
+        if (std::sscanf(normalize_date(meta_.exam_date).c_str(), "%d-%d-%d", &y, &m, &d) == 3) {
             std::tm tm{};
-            tm.tm_year = y - 1900, tm.tm_mon = m - 1, tm.tm_mday = d, tm.tm_hour = 12;
+            tm.tm_year = y - 1900, tm.tm_mon = m - 1, tm.tm_mday = d, tm.tm_hour = 12, tm.tm_isdst = -1;
             int days = int(std::ceil(std::difftime(std::mktime(&tm), std::time(nullptr)) / 86400.0));
             if (days >= 0) exam += " (tra " + std::to_string(days) + " giorni)";
         }

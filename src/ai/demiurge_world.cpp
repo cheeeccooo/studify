@@ -20,6 +20,7 @@
 
 #include "ai/common.hpp"
 #include "ai/demiurge_internal.hpp"
+#include "world/world.hpp"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -247,6 +248,7 @@ std::optional<WorldMeta> load_meta(const std::string& world_dir) {
     m.name = j->value("name", "");
     m.material_dir = j->value("material_dir", "");
     m.exam_date = j->value("exam_date", "");
+    if (std::string d = normalize_date(m.exam_date); !d.empty()) m.exam_date = d; // scritta a mano: AAAA-MM-GG
     m.exam_type = j->value("exam_type", "");
     m.cfu = j->value("cfu", 0);
     m.target_grade = j->value("target_grade", 0);

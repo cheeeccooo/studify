@@ -47,6 +47,7 @@ World load_world(const std::string& dir) {
     if (j.contains("exam")) {
         const auto& e = j["exam"];
         w.exam.date = e.value("date", "");
+        if (std::string d = normalize_date(w.exam.date); !d.empty()) w.exam.date = d;
         w.exam.cfu = e.value("cfu", 0);
         w.exam.target_grade = e.value("target_grade", 0);
         w.exam.type = e.value("type", "");
@@ -617,6 +618,35 @@ std::vector<TopicProgress> topic_progress(const World& w, const WorldProgress& p
         }
         if (n) tp.mastery = sum / n;
     }
+    return out;
+}
+
+std::string normalize_date(const std::string& text) {
+    size_t a = text.find_first_not_of(" \t\r\n"), b = text.find_last_not_of(" \t\r\n");
+    if (a == std::string::npos) return "";
+    std::string t = text.substr(a, b - a + 1);
+    int n[3], len[3], k = 0;
+    size_t i = 0;
+    while (k < 3) {
+        size_t start = i;
+        while (i < t.size() && std::isdigit(static_cast<unsigned char>(t[i]))) ++i;
+        if (i == start || i - start > 4) return "";
+        n[k] = std::atoi(t.substr(start, i - start).c_str()), len[k] = int(i - start), ++k;
+        if (k < 3) {
+            if (i >= t.size() || (t[i] != '-' && t[i] != '/' && t[i] != '.')) return "";
+            ++i;
+        }
+    }
+    if (i != t.size()) return "";
+    int y, m, d;
+    if (len[0] == 4 && len[1] <= 2 && len[2] <= 2) y = n[0], m = n[1], d = n[2];      // 2026-12-15
+    else if (len[2] == 4 && len[0] <= 2 && len[1] <= 2) y = n[2], m = n[1], d = n[0]; // 15/12/2026, all'italiana
+    else return "";
+    static const int days[] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    if (y < 2000 || m < 1 || m > 12 || d < 1 || d > days[m - 1] || (m == 2 && d == 29 && !leap)) return "";
+    char out[16];
+    std::snprintf(out, sizeof out, "%04d-%02d-%02d", y, m, d);
     return out;
 }
 

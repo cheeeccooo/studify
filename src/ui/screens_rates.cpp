@@ -14,17 +14,19 @@ namespace sapp {
 // I world costruiti, un tasto per ciascuno. Con una run in corso resta aperto il suo. Ritorna la y sotto i tasti
 float draw_world_picker(float x, float y, float W, int quick) {
     float bw = 250, bh = 40, gap = 10, bx = x;
+    std::string picked; // si apre dopo il ciclo: refresh_inflation può rileggere app->worlds
     for (const auto& e : app->worlds) {
         if (!e.built || !e.error.empty() || (quick >= 0 && e.quick != bool(quick))) continue;
         if (bx + bw > W - 40) bx = x, y += bh + gap;
         bool open = app->has_world && app->world.dir == e.dir;
-        if (btn({bx, y, bw, bh}, ui::ellipsize(e.name, bw - 20, 16, true), !run_active() || open, open ? col::blue : col::panel_hi, 16) && !open) {
-            open_world(e.dir);
-            app->detail_scroll[0] = app->detail_scroll[1] = 0;
-            refresh_inflation();
-            save_all();
-        }
+        if (btn({bx, y, bw, bh}, ui::ellipsize(e.name, bw - 20, 16, true), !run_active() || open, open ? col::blue : col::panel_hi, 16) && !open) picked = e.dir;
         bx += bw + gap;
+    }
+    if (!picked.empty()) {
+        open_world(picked);
+        app->detail_scroll[0] = app->detail_scroll[1] = 0;
+        refresh_inflation();
+        save_all();
     }
     return y + bh + 14;
 }

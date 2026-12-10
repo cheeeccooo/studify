@@ -273,6 +273,7 @@ void refresh_worlds(bool force) {
 }
 
 void refresh_inflation() {
+    refresh_worlds(); // la lista può essere vecchia (un world creato o finito di costruire da poco): al più 2 secondi
     double now = now_s();
     std::vector<Pressure> worlds;
     for (const auto& w : app->worlds) {
@@ -684,6 +685,7 @@ void start_demiurge(const std::string& world_dir, bool ignore_wait) {
     app->demiurge = std::make_unique<ai::Demiurge>(app->root, world_dir, app->settings);
     app->demiurge->start(ignore_wait);
     app->demiurge_reload = ai::world_built(world_dir); // un giro di aggiornamento
+    app->demiurge_watch = true;
 }
 
 bool reset_world_progress(const std::string& dir, std::string* error) {
@@ -843,12 +845,13 @@ bool back_pressed() { return ui::input_enabled() && !ui::typing() && IsKeyPresse
 
 int days_until(const std::string& date) {
     int y, m, d;
-    if (std::sscanf(date.c_str(), "%d-%d-%d", &y, &m, &d) != 3) return -1;
+    if (std::sscanf(normalize_date(date).c_str(), "%d-%d-%d", &y, &m, &d) != 3) return -1;
     std::tm tm{};
     tm.tm_year = y - 1900;
     tm.tm_mon = m - 1;
     tm.tm_mday = d;
     tm.tm_hour = 12;
+    tm.tm_isdst = -1;
     double diff = std::difftime(std::mktime(&tm), std::time(nullptr));
     return int(std::ceil(diff / 86400.0));
 }
@@ -1020,19 +1023,24 @@ static void reload_forged_exercises() {
     app->forge.reset();
 }
 
-// Il Demiurgo ha finito di applicare le modifiche a un world: si ricarica
+// Il Demiurgo ha finito: un world modificato si ricarica; uno nuovo entra nella lista. In entrambi i casi cambia
+// l'inflazione (un world nuovo con la data d'esame pesa da subito sul tasso)
 static void reload_updated_world() {
-    if (!app->demiurge_reload || !app->demiurge || app->demiurge->status().running) return;
-    app->demiurge_reload = false;
+    if (!app->demiurge_watch || !app->demiurge || app->demiurge->status().running) return;
+    app->demiurge_watch = false;
     std::string d = app->demiurge->world_dir();
     app->world_cache.erase(d);
-    if (app->has_world && app->world.dir == d && !run_active()) {
-        save_all();
-        app->has_world = false;
-        open_world(d);
+    if (app->demiurge_reload) {
+        app->demiurge_reload = false;
+        if (app->has_world && app->world.dir == d && !run_active()) {
+            save_all();
+            app->has_world = false;
+            open_world(d);
+        }
+        if (!app->demiurge->status().failed) show_toast("Il Demiurgo ha applicato le modifiche al world", 5);
     }
     refresh_worlds(true);
-    if (!app->demiurge->status().failed) show_toast("Il Demiurgo ha applicato le modifiche al world", 5);
+    refresh_inflation();
 }
 
 // Annuncia ciò che cambia nell'inventario e nei cuori massimi (contenitori, mendicanti, diavolo...), da qualunque parte arrivi

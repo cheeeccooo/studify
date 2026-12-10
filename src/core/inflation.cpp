@@ -107,7 +107,7 @@ StudyRate world_study_rate(const std::string& log_path, const std::string& world
 
 int days_until_date(const std::string& date, double now) {
     int y, m, d;
-    if (std::sscanf(date.c_str(), "%d-%d-%d", &y, &m, &d) != 3) return -1;
+    if (std::sscanf(normalize_date(date).c_str(), "%d-%d-%d", &y, &m, &d) != 3) return -1;
     std::tm tm{};
     tm.tm_year = y - 1900;
     tm.tm_mon = m - 1;

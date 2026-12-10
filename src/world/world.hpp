@@ -105,8 +105,12 @@ struct ExerciseType {
     std::string name;
 };
 
+// Una data scritta a mano ("2026-12-15", "2026/12/15", "15/12/2026", "15.12.2026") in AAAA-MM-GG; "" se non è una data
+// vera. Tutte le date d'esame passano da qui: chi legge la data (inflazione, giorni mancanti) conosce solo AAAA-MM-GG
+std::string normalize_date(const std::string& text);
+
 struct Exam {
-    std::string date;
+    std::string date; // AAAA-MM-GG, o com'era scritta se non è una data
     int cfu = 0;
     int target_grade = 0;
     std::string type;

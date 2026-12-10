@@ -111,7 +111,11 @@ static std::string evoke_world(NewWorldForm& f) {
     meta.material_dir = f.files.empty() ? fs::absolute(f.material.text).string() : common_folder(f.files);
     meta.material_files = f.files;
     meta.quick = f.quick;
-    meta.exam_date = f.exam_date.text;
+    meta.exam_date = normalize_date(f.exam_date.text);
+    if (meta.exam_date.empty() && f.exam_date.text.find_first_not_of(" \t") != std::string::npos) {
+        f.error = "Data non valida: scrivila come AAAA-MM-GG";
+        return "";
+    }
     meta.target_grade = std::atoi(f.target_grade.text.c_str());
     meta.cfu = std::atoi(f.cfu.text.c_str());
     std::string dir = ai::create_world(app->root + (f.quick ? "/quick" : "/worlds"), meta, &f.error);
@@ -120,6 +124,13 @@ static std::string evoke_world(NewWorldForm& f) {
     app->form = NewWorldForm{};
     refresh_worlds(true);
     return dir;
+}
+
+// Accanto al campo della data: quanti giorni mancano, o che non è una data
+static void draw_date_check(const std::string& text, float x, float y) {
+    if (text.find_first_not_of(" \t") == std::string::npos) return;
+    if (normalize_date(text).empty()) ui::text("scrivila come AAAA-MM-GG", x, y, 17, col::orange);
+    else if (int days = days_until(text); days >= 0) ui::text("tra " + std::to_string(days) + " giorni", x, y, 17, col::dim);
 }
 
 void draw_new_world(double /*now*/) {
@@ -150,6 +161,7 @@ void draw_new_world(double /*now*/) {
     if (!f.quick) {
         label("Data dell'esame", "facoltativa, AAAA-MM-GG");
         ui::text_field({fx, y, 220, 50}, f.exam_date, "2027-01-20");
+        draw_date_check(f.exam_date.text, fx + 236, y + 14);
         y += row;
         label("Voto obiettivo", "facoltativo");
         ui::text_field({fx, y, 120, 50}, f.target_grade, "27");
@@ -184,10 +196,7 @@ static std::string trimmed(std::string t) {
     return t.substr(i);
 }
 
-static bool valid_date(const std::string& t) {
-    int y, m, d;
-    return t.size() == 10 && std::sscanf(t.c_str(), "%4d-%2d-%2d", &y, &m, &d) == 3 && y >= 2000 && m >= 1 && m <= 12 && d >= 1 && d <= 31;
-}
+static bool valid_date(const std::string& t) { return !normalize_date(t).empty(); }
 
 // Il materiale da aggiungere: trascinato sulla finestra o scelto con la finestra di sistema
 static void take_material_to_add(WorldEditForm& f) {
@@ -234,6 +243,7 @@ static EditValues read_edit_values(const WorldEditForm& f, const ai::WorldMeta& 
     v.name = trimmed(f.name.text), v.date = trimmed(f.exam_date.text), v.type = trimmed(f.exam_type.text);
     v.grade_s = trimmed(f.target_grade.text), v.cfu_s = trimmed(f.cfu.text);
     v.grade = std::atoi(v.grade_s.c_str()), v.cfu = std::atoi(v.cfu_s.c_str());
+    if (std::string d = normalize_date(v.date); !d.empty()) v.date = d; // si salva sempre come AAAA-MM-GG
     v.exam_changed = v.date != meta.exam_date || v.type != meta.exam_type || v.grade != meta.target_grade || v.cfu != meta.cfu;
     v.material = !f.material.empty();
     // La data obiettivo di una partita rapida non cambia niente del world: all'Enigmista serve solo il materiale nuovo
@@ -322,8 +332,7 @@ void draw_world_edit(double now) {
     y += row;
     label(quick ? "Data obiettivo" : "Data dell'esame", quick ? "entro quando vuoi finirla, AAAA-MM-GG" : "AAAA-MM-GG");
     ui::text_field({fx, y, 220, 50}, f.exam_date, "2027-01-20");
-    if (!f.exam_date.text.empty() && !valid_date(trimmed(f.exam_date.text))) ui::text("scrivila come AAAA-MM-GG", fx + 236, y + 14, 17, col::orange);
-    else if (int days = days_until(trimmed(f.exam_date.text)); days >= 0) ui::text("tra " + std::to_string(days) + " giorni", fx + 236, y + 14, 17, col::dim);
+    draw_date_check(f.exam_date.text, fx + 236, y + 14);
     y += row;
     if (!quick) { // l'esame: solo per i world
         label("Tipo d'esame", "decide cosa conta nel set essenziale");

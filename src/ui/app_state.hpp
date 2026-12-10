@@ -196,6 +196,7 @@ struct App {
     // Claude al lavoro
     std::unique_ptr<ai::Demiurge> demiurge;
     bool demiurge_reload = false;          // sta aggiornando un world già costruito: a fine lavoro si ricarica
+    bool demiurge_watch = false;           // a fine lavoro (anche di un world nuovo) si rileggono i world e l'inflazione
     std::unique_ptr<ai::BossForge> forge;  // prova del boss finale, o esercizi per le lacune
     std::vector<std::string> forge_topics; // argomenti per cui la forgia sta scrivendo esercizi (mancavano)
     std::future<ai::MasterResult> master_job;       // sunto e Test del Padrone in sottofondo

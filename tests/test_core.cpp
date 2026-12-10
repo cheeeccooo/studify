@@ -1702,6 +1702,29 @@ static void test_inflation() {
     CHECK(coin_multiplier_for(3) <= 1.5);
     // Chi studia più del necessario vede i prezzi scendere
     CHECK(world_pressure(w, p, 200, now).pressure < 1);
+    // La data scritta con le barre, o all'italiana, conta lo stesso: il world non esce dall'inflazione
+    std::string slash = std::string(buf), italian = slash.substr(8, 2) + "/" + slash.substr(5, 2) + "/" + slash.substr(0, 4);
+    for (char& c : slash) if (c == '-') c = '/';
+    w.exam.date = slash;
+    CHECK(world_pressure(w, p, 30, now).days_left == pr.days_left);
+    w.exam.date = italian;
+    CHECK(world_pressure(w, p, 30, now).days_left == pr.days_left);
+}
+
+static void test_normalize_date() {
+    CHECK(normalize_date("2026-12-15") == "2026-12-15");
+    CHECK(normalize_date(" 2026/12/15 ") == "2026-12-15");
+    CHECK(normalize_date("2026.1.5") == "2026-01-05");
+    CHECK(normalize_date("15/12/2026") == "2026-12-15");
+    CHECK(normalize_date("5-1-2027") == "2027-01-05");
+    CHECK(normalize_date("2028-02-29") == "2028-02-29");
+    CHECK(normalize_date("2027-02-29").empty());
+    CHECK(normalize_date("2026-13-01").empty());
+    CHECK(normalize_date("2026-04-31").empty());
+    CHECK(normalize_date("2026-12").empty());
+    CHECK(normalize_date("2026-12-15x").empty());
+    CHECK(normalize_date("15 dicembre 2026").empty());
+    CHECK(normalize_date("").empty());
 }
 
 // Il cronometro della run conta il tempo nelle stanze e continua nel victory lap
@@ -3461,6 +3484,7 @@ int main() {
     test_angel_room_after_flawless_boss();
     test_final_boss();
     test_inflation();
+    test_normalize_date();
     test_tokens_follow_study_time();
     test_locked_treasure();
     test_core_set_platinum();
