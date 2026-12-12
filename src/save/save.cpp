@@ -53,7 +53,7 @@ void save_profile(const std::string& path, const Profile& p) {
         {"stars_sold", p.stars_sold},
         {"diamonds_sold", p.diamonds_sold},
         {"meals_day", p.meals_day},
-        {"meals_used", p.meals_used},
+        {"meals_taken", p.meals_taken},
         {"streak_seen", p.streak_seen},
         {"total_study_seconds", p.total_study_seconds},
         {"rooms_cleared", p.rooms_cleared},
@@ -80,7 +80,8 @@ Profile load_profile(const std::string& path) {
     p.stars_sold = j->value("stars_sold", 0);
     p.diamonds_sold = j->value("diamonds_sold", 0);
     p.meals_day = j->value("meals_day", std::string());
-    p.meals_used = j->value("meals_used", 0);
+    // Prima dei pasti con un nome c'era un conteggio: un'uscita già usata quel giorno conta come pranzo
+    p.meals_taken = j->contains("meals_taken") ? j->value("meals_taken", 0) : j->value("meals_used", 0) > 0 ? 1 : 0;
     p.streak_seen = j->value("streak_seen", 0);
     p.total_study_seconds = j->value("total_study_seconds", 0.0);
     p.rooms_cleared = j->value("rooms_cleared", 0);
@@ -105,6 +106,10 @@ void save_settings(const std::string& path, const Settings& s) {
                         {"model_fast", s.model_fast},
                         {"parallel_jobs", s.parallel_jobs},
                         {"awake_hours", s.awake_hours},
+                        {"lunch_from", s.meals.lunch_from},
+                        {"lunch_to", s.meals.lunch_to},
+                        {"dinner_from", s.meals.dinner_from},
+                        {"dinner_to", s.meals.dinner_to},
 
                         {"pdf_spread", s.pdf_spread},
                         {"debug", s.debug}});
@@ -122,6 +127,11 @@ Settings load_settings(const std::string& path) {
     s.model_fast = j->value("model_fast", s.model_fast);
     s.parallel_jobs = std::clamp(j->value("parallel_jobs", s.parallel_jobs), 1, 16);
     s.awake_hours = std::clamp(j->value("awake_hours", s.awake_hours), 10, 20);
+    s.meals.lunch_from = j->value("lunch_from", s.meals.lunch_from);
+    s.meals.lunch_to = j->value("lunch_to", s.meals.lunch_to);
+    s.meals.dinner_from = j->value("dinner_from", s.meals.dinner_from);
+    s.meals.dinner_to = j->value("dinner_to", s.meals.dinner_to);
+    s.meals = valid_meal_windows(s.meals);
     s.pdf_spread = j->value("pdf_spread", s.pdf_spread);
     s.debug = j->value("debug", s.debug);
     return s;

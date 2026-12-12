@@ -3243,20 +3243,65 @@ static void test_topic_unlock_and_missing_exercises() {
     CHECK(topics_without_exercises(w, p).empty()); // si chiede una volta sola
 }
 
-// Uscita pasto: 50 minuti gratis, al più due al giorno
+// Un istante in ora locale: il giorno day dopo il 10 marzo 2026, alle h:m
+static double local_at(int day, int h, int m) {
+    std::tm tm{};
+    tm.tm_year = 2026 - 1900;
+    tm.tm_mon = 2;
+    tm.tm_mday = 10 + day;
+    tm.tm_hour = h;
+    tm.tm_min = m;
+    tm.tm_isdst = -1;
+    return double(std::mktime(&tm));
+}
+
+// Pranzo e cena: 50 minuti gratis, ciascuno solo nella sua finestra, una volta al giorno
 static void test_meal_break() {
     Fixture f;
     start_run(f.g, 3, 0, f.t);
-    CHECK(meals_left(f.g, f.t) == kMealsPerDay);
-    CHECK(use_meal(f.g, f.t));
-    CHECK(f.g.run.phase == Phase::Break && f.g.run.break_kind == BreakKind::Meal);
+    auto at = [&](int day, int h, int m) { return local_at(day, h, m); };
+    // Dalle 11 alle 16 il pranzo, dalle 19 alle 22 la cena
+    MealStatus s = meal_status(f.g, at(0, 9, 0));
+    CHECK(s.now == Meal::None && s.next == Meal::Lunch && !s.tomorrow && s.next_from == 11 * 60);
+    CHECK(!use_meal(f.g, at(0, 9, 0))); // prima del pranzo non si mangia
+    CHECK(meal_status(f.g, at(0, 11, 0)).now == Meal::Lunch);
+    CHECK(use_meal(f.g, at(0, 12, 30)));
+    CHECK(f.g.run.phase == Phase::Break && f.g.run.break_kind == BreakKind::Lunch);
     CHECK(near(f.g.run.break_seconds, kMealMinutes * 60));
-    end_break(f.g, f.t + 50 * 60);
-    CHECK(use_meal(f.g, f.t + 3600));
-    end_break(f.g, f.t + 3600 + 50 * 60);
-    CHECK(meals_left(f.g, f.t + 7200) == 0);
-    CHECK(!use_meal(f.g, f.t + 7200)); // la terza no
-    CHECK(meals_left(f.g, f.t + 86400 * 1.5) == kMealsPerDay); // il giorno dopo si ricomincia
+    end_break(f.g, at(0, 13, 20));
+    CHECK(meal_taken(f.profile, Meal::Lunch, at(0, 13, 30)) && !meal_taken(f.profile, Meal::Dinner, at(0, 13, 30)));
+    s = meal_status(f.g, at(0, 14, 0)); // pranzo già preso: il tasto dice la cena
+    CHECK(s.now == Meal::None && s.next == Meal::Dinner && s.next_from == 19 * 60);
+    CHECK(!use_meal(f.g, at(0, 14, 0)));  // la cena non vale come secondo pranzo
+    CHECK(!use_meal(f.g, at(0, 17, 0)));  // tra le finestre niente
+    CHECK(use_meal(f.g, at(0, 20, 0)));
+    CHECK(f.g.run.break_kind == BreakKind::Dinner);
+    end_break(f.g, at(0, 20, 50));
+    s = meal_status(f.g, at(0, 21, 0)); // finiti i pasti di oggi: il pranzo di domani
+    CHECK(s.now == Meal::None && s.next == Meal::Lunch && s.tomorrow);
+    CHECK(!use_meal(f.g, at(0, 23, 0)));  // di notte niente
+    CHECK(meal_status(f.g, at(1, 11, 30)).now == Meal::Lunch); // il giorno dopo si ricomincia
+    // Chi comincia dopo pranzo ha solo la cena: un pasto la cui finestra è passata non si recupera
+    Fixture late;
+    start_run(late.g, 3, 0, late.t);
+    s = meal_status(late.g, at(2, 16, 30));
+    CHECK(s.now == Meal::None && s.next == Meal::Dinner);
+    CHECK(use_meal(late.g, at(2, 19, 0)) && late.g.run.break_kind == BreakKind::Dinner);
+    end_break(late.g, at(2, 19, 50));
+    CHECK(meal_status(late.g, at(2, 20, 0)).tomorrow);
+    // Orari cambiati dalle impostazioni
+    Fixture moved;
+    start_run(moved.g, 3, 0, moved.t);
+    moved.g.meals = {12 * 60 + 30, 14 * 60, 20 * 60, 21 * 60 + 30};
+    CHECK(meal_status(moved.g, at(3, 12, 0)).now == Meal::None);
+    CHECK(meal_status(moved.g, at(3, 12, 0)).next_from == 12 * 60 + 30);
+    CHECK(meal_status(moved.g, at(3, 13, 0)).now == Meal::Lunch);
+    CHECK(meal_status(moved.g, at(3, 19, 30)).now == Meal::None);
+    CHECK(meal_status(moved.g, at(3, 21, 0)).now == Meal::Dinner);
+    // Finestre fuori regola si riportano in ordine, a passi di mezz'ora
+    MealWindows bad = valid_meal_windows({15 * 60 + 10, 12 * 60, 11 * 60, 10 * 60});
+    CHECK(bad.lunch_from == 15 * 60 && bad.lunch_to == 15 * 60 + 30 && bad.dinner_from == 15 * 60 + 30 &&
+          bad.dinner_to == 16 * 60);
 }
 
 // Le pause durante l'autocorrezione non contano come tempo di correzione
@@ -3274,6 +3319,7 @@ static void test_pause_during_correction() {
     clear_room(f.g, f.t);
     CHECK(f.g.run.phase == Phase::Correction);
     f.t += 5 * 60; // 5 minuti a correggere
+    f.g.meals = {0, 23 * 60 + 30, 23 * 60 + 30, 24 * 60}; // un pasto a qualunque ora
     CHECK(use_meal(f.g, f.t));
     f.t += 50 * 60; // pranzo
     end_break(f.g, f.t);

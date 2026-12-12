@@ -2406,22 +2406,44 @@ std::string local_day(double now) {
     std::strftime(buf, sizeof buf, "%Y-%m-%d", std::localtime(&t));
     return buf;
 }
+int local_minute(double now) {
+    std::time_t t = std::time_t(now);
+    std::tm tm = *std::localtime(&t);
+    return tm.tm_hour * 60 + tm.tm_min;
+}
 } // namespace
 
-int meals_left(const Game& g, double now) {
-    return g.profile->meals_day == local_day(now) ? std::max(0, kMealsPerDay - g.profile->meals_used) : kMealsPerDay;
+bool meal_taken(const Profile& p, Meal m, double now) {
+    if (m == Meal::None || p.meals_day != local_day(now)) return false;
+    return p.meals_taken & (m == Meal::Lunch ? 1 : 2);
+}
+
+MealStatus meal_status(const Game& g, double now) {
+    MealWindows w = valid_meal_windows(g.meals);
+    int m = local_minute(now);
+    bool lunch = meal_taken(*g.profile, Meal::Lunch, now), dinner = meal_taken(*g.profile, Meal::Dinner, now);
+    MealStatus s;
+    if (!lunch && m >= w.lunch_from && m < w.lunch_to) s.now = Meal::Lunch;
+    else if (!dinner && m >= w.dinner_from && m < w.dinner_to) s.now = Meal::Dinner;
+    // Il prossimo che si apre oggi; finiti quelli di oggi, il pranzo di domani
+    if (!lunch && m < w.lunch_from) s.next = Meal::Lunch, s.next_from = w.lunch_from;
+    else if (!dinner && m < w.dinner_from) s.next = Meal::Dinner, s.next_from = w.dinner_from;
+    else s.next = Meal::Lunch, s.next_from = w.lunch_from, s.tomorrow = true;
+    return s;
 }
 
 bool use_meal(Game& g, double now) {
     Run& r = g.run;
-    if ((r.phase != Phase::Room && r.phase != Phase::Intermezzo && r.phase != Phase::Correction) || meals_left(g, now) <= 0) return false;
+    if (r.phase != Phase::Room && r.phase != Phase::Intermezzo && r.phase != Phase::Correction) return false;
+    Meal meal = meal_status(g, now).now;
+    if (meal == Meal::None) return false;
     Phase back = r.phase;
     pause_current(r, now);
     std::string day = local_day(now);
-    if (g.profile->meals_day != day) g.profile->meals_day = day, g.profile->meals_used = 0;
-    g.profile->meals_used++;
-    start_break(r, BreakKind::Meal, kMealMinutes * 60, back, now);
-    g.log("break_started", {{"kind", "meal"}, {"from_room", back == Phase::Room}});
+    if (g.profile->meals_day != day) g.profile->meals_day = day, g.profile->meals_taken = 0;
+    g.profile->meals_taken |= meal == Meal::Lunch ? 1 : 2;
+    start_break(r, meal == Meal::Lunch ? BreakKind::Lunch : BreakKind::Dinner, kMealMinutes * 60, back, now);
+    g.log("break_started", {{"kind", meal == Meal::Lunch ? "lunch" : "dinner"}, {"from_room", back == Phase::Room}});
     return true;
 }
 

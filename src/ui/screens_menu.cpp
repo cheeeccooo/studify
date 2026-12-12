@@ -386,6 +386,41 @@ static void draw_economy_settings(SettingsRows& r, Settings& s) {
     r.y += r.row + 10;
 }
 
+// Pranzo e cena: inizio e fine delle due finestre, a passi di mezz'ora. Ogni valore si muove solo fin dove le finestre
+// restano in ordine (il pranzo prima della cena, ognuna lunga almeno mezz'ora)
+static void draw_meal_settings(SettingsRows& r, Settings& s) {
+    r.section("Pranzo e cena", col::blue);
+    MealWindows& m = s.meals;
+    auto hhmm = [](int v) {
+        char buf[8];
+        std::snprintf(buf, sizeof buf, "%02d:%02d", v / 60, v % 60);
+        return std::string(buf);
+    };
+    auto window = [&](const std::string& name, int& from, int& to, int lo, int hi) {
+        r.label(name, "dalle - alle");
+        bool changed = false;
+        float cx = r.cx;
+        for (int i = 0; i < 2; ++i) {
+            int& v = i == 0 ? from : to;
+            int a = i == 0 ? lo : from + 30, b = i == 0 ? to - 30 : hi;
+            if (btn({cx, r.y, 44, 44}, "-", v > a, col::panel_hi)) v -= 30, changed = true;
+            ui::text_center(hhmm(v), cx + 90, r.y + 8, 26, col::text, true);
+            if (btn({cx + 136, r.y, 44, 44}, "+", v < b, col::panel_hi)) v += 30, changed = true;
+            cx += 220;
+        }
+        r.y += r.row;
+        return changed;
+    };
+    bool changed = window("Pranzo", m.lunch_from, m.lunch_to, 0, m.dinner_from);
+    changed |= window("Cena", m.dinner_from, m.dinner_to, m.lunch_to, 24 * 60);
+    if (changed) {
+        m = valid_meal_windows(m);
+        app->game.meals = m;
+        save_settings_now();
+    }
+    r.y += 10;
+}
+
 static void draw_debug_settings(SettingsRows& r) {
     r.section("Debug", col::orange);
     // Lo switch della modalità debug e, accanto, il tasto degli strumenti: spento finché la modalità non è accesa
@@ -437,6 +472,7 @@ void draw_settings(double now) {
     draw_general_settings(r, s);
     draw_demiurge_settings(r, s);
     draw_economy_settings(r, s);
+    draw_meal_settings(r, s);
     draw_debug_settings(r);
     draw_data_settings(r, now);
     content_h = r.y - y0 + 20;

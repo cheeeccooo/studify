@@ -9,6 +9,7 @@
 #include "core/events.hpp"
 #include "core/items.hpp"
 #include "core/profile.hpp"
+#include "core/settings.hpp"
 #include "world/world.hpp"
 
 // Le regole della run (DESIGN.md §4-§11): mappa, stanze, cuori, score, break, oggetti, eventi e sala giochi.
@@ -43,7 +44,8 @@ enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoi
 // Lives: esercizi a vite (senza tempo, ogni errore costa cuori). Reading: esercizi da leggere con la soluzione, senza
 // autocorrezione e senza toccare il loro stato (lo switch della run)
 enum class RoomKind { Theory, Exercises, Lives, Reading };
-enum class BreakKind { Token, Megatoken, Meal };
+enum class BreakKind { Token, Megatoken, Lunch, Dinner };
+enum class Meal { None, Lunch, Dinner };
 // Minigioco della sala giochi a metà (la giocata resta salvata con la run)
 enum class MiniGame { None, Chicken, Aviator, Roulette };
 
@@ -295,6 +297,7 @@ struct Game {
     Logger log = [](const std::string&, const nlohmann::json&) {};
     std::function<void(const RoomCard&)> card = [](const RoomCard&) {}; // ogni stanza completata: chi tiene il registro la salva
     double coin_multiplier = 1.0; // inflazione: sotto pressione si guadagnano più coins
+    MealWindows meals;            // orari di pranzo e cena, dalle impostazioni
     bool debug = false;           // modalità debug: niente attese, tasti per far passare il tempo
 };
 
@@ -476,8 +479,16 @@ bool use_megatoken(Game& g, double now);    // ovunque, anche in stanza
 // tempo si somma al solo timer che corre, quello fuori dall'app: oltre kAbsenceMax in tutto la run è persa. Non usa le
 // uscite di emergenza. true se applicata.
 bool absence(Game& g, double since, double now, std::vector<Event>* events = nullptr);
-// Uscita pasto: 50 minuti per andare a mangiare, gratis, ovunque come il megatoken; al più 2 al giorno di calendario
-int meals_left(const Game& g, double now);
+// Pranzo e cena: 50 minuti per andare a mangiare, gratis, ovunque come il megatoken; ciascuno solo nella sua finestra
+// (Game::meals), una volta al giorno di calendario. Una finestra passata non si recupera
+struct MealStatus {
+    Meal now = Meal::None;      // il pasto che si può prendere adesso
+    Meal next = Meal::Lunch;    // se no, il prossimo che si apre
+    bool tomorrow = false;      // ...domani (i pasti di oggi sono finiti)
+    int next_from = 0;          // ...dalle (minuti dalla mezzanotte)
+};
+MealStatus meal_status(const Game& g, double now);
+bool meal_taken(const Profile& p, Meal m, double now);
 bool use_meal(Game& g, double now);
 void end_break(Game& g, double now);
 

@@ -945,6 +945,7 @@ void open_slot(int slot, double now) {
     app->profile = load_profile(app->profile_path);
     app->game.profile = &app->profile;
     app->game.debug = app->settings.debug;
+    app->game.meals = app->settings.meals;
     // Ogni riga di una run dice di che run è: così la si ritrova tutta (Gestisci run) e si toglie tutta (run scartata)
     app->game.log = [](const std::string& type, const nlohmann::json& data) {
         if (app->sandbox) return;

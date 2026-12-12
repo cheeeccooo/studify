@@ -215,7 +215,7 @@ Ogni stanza inizia entrando e finisce con **Cleared room** (o la conferma delle 
 
 - Serve a **capire** le soluzioni, non a correre: c'è un tempo largo, senza conto alla rovescia ("ancora ~20 min"): 5 minuti per orientarsi più, per ogni esercizio, 5 minuti per ogni vero/falso e 8 per ogni aperta (almeno 5), o 12 se si correggono le pagine originali. Oltre, lo score della stanza cala piano, al massimo di un quarto (al triplo del tempo). Non costa cuori.
 - **Conta come studio**: i cronometri continuano per il tempo che di solito serve a correggere (tempo largo × velocità di correzione × 1,25), poi si fermano e la colonna lo dice. Le pause non contano.
-- Anche in autocorrezione ci si può fermare (uscite, megatoken, pasto): il tempo per correggere resta fermo.
+- Anche in autocorrezione ci si può fermare (uscite, megatoken, pranzo e cena): il tempo per correggere resta fermo.
 - I fogli delle soluzioni e la vista a colpo d'occhio sono descritti in §15.2.
 
 ### 5.5 Boss di fine piano
@@ -282,9 +282,11 @@ Il boss finale di un world è **il Demiurgo di quella materia**: l'AI che ha cos
 
 Raro: forzieri, drop (§9.4), sfida al Demiurgo vinta. Vale **30 minuti** e si usa **in qualsiasi momento**, anche dentro una stanza: congela il tempo nascosto e apre un break.
 
-### 8.3 Uscita pasto
+### 8.3 Pranzo e cena
 
-Una pausa gratuita di **50 minuti**, al più **2 al giorno** di calendario, che si usa ovunque come il megatoken. Il tasto dice quante ne restano e chiede conferma.
+Due pause gratuite di **50 minuti**, il **pranzo** e la **cena**, che si usano ovunque come il megatoken, ma ciascuna solo dentro la sua finestra e una volta al giorno di calendario. Di base il pranzo va dalle **11:00 alle 16:00** e la cena dalle **19:00 alle 22:00**; fuori dalle finestre non si mangia, e un pasto la cui finestra è passata non si recupera. Le finestre si cambiano nelle impostazioni, a passi di mezz'ora: ognuna finisce dopo il suo inizio e la cena comincia dopo la fine del pranzo.
+
+Dentro una finestra il tasto dice il pasto ("PRANZO: 50 MIN") e chiede conferma; fuori è spento e dice quando si apre il prossimo pasto ("CENA DALLE 19:00", "PRANZO DOMANI DALLE 11:00").
 
 ### 8.4 Break sforato
 

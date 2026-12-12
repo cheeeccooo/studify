@@ -142,12 +142,21 @@ void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, 
         use_megatoken(app->game, now);
         save_all();
     }
-    // Uscita pasto: si conferma con un secondo clic
+    // Pranzo e cena: dentro la finestra il tasto dice il pasto, fuori dice quando si apre il prossimo. Si conferma con un
+    // secondo clic
     Rectangle c = stacked ? Rectangle{x, y + 108, w, 44} : Rectangle{W / 2 - 160, y + 58, 320, 48};
-    int meals = meals_left(app->game, now);
-    bool confirming = app->confirm_dir == "meal" && now < app->confirm_until;
-    std::string label = confirming ? "SICURO? PAUSA DI 50 MIN" : "USCITA PASTO: 50 MIN (" + std::to_string(meals) + "/" + std::to_string(kMealsPerDay) + ")";
-    if (btn(c, label, allow_megatoken && meals > 0, confirming ? col::red : col::blue, stacked ? 17 : 19)) {
+    MealStatus meal = meal_status(app->game, now);
+    bool confirming = app->confirm_dir == "meal" && now < app->confirm_until && meal.now != Meal::None;
+    std::string mins = std::to_string(int(kMealMinutes)) + " MIN";
+    std::string label;
+    if (confirming) label = "SICURO? PAUSA DI " + mins;
+    else if (meal.now != Meal::None) label = std::string(meal.now == Meal::Lunch ? "PRANZO" : "CENA") + ": " + mins;
+    else {
+        char at[8];
+        std::snprintf(at, sizeof at, "%02d:%02d", meal.next_from / 60, meal.next_from % 60);
+        label = std::string(meal.next == Meal::Lunch ? "PRANZO" : "CENA") + (meal.tomorrow ? " DOMANI" : "") + " DALLE " + at;
+    }
+    if (btn(c, label, allow_megatoken && meal.now != Meal::None, confirming ? col::red : col::blue, stacked ? 17 : 19)) {
         if (confirming) {
             app->confirm_dir.clear();
             use_meal(app->game, now);
@@ -331,7 +340,8 @@ static void draw_break(double now, float top) {
     Run& r = app->game.run;
     float W = app_width(), cx = W / 2;
     double rem = break_remaining(r, now);
-    std::string kind = r.break_kind == BreakKind::Megatoken ? "MEGATOKEN" : r.break_kind == BreakKind::Meal ? "PASTO" : "TOKEN";
+    std::string kind = r.break_kind == BreakKind::Megatoken ? "MEGATOKEN" : r.break_kind == BreakKind::Lunch ? "PRANZO"
+                       : r.break_kind == BreakKind::Dinner ? "CENA" : "TOKEN";
     if (rem > 0) {
         ui::text_center("BREAK  ·  " + kind, cx, top + 10, 30, col::blue, true);
         ui::clock_center(ui::fmt_left(rem), cx, top + 56, 120, col::blue);
