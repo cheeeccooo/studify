@@ -3,6 +3,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -3576,7 +3577,18 @@ void test_export_import() {
     CHECK(got == (s3 / "worlds" / "fisica").string());
     CHECK(read(fs::path(got) / "library" / "libro.pdf") == pdf);
     std::string rows = read(log3);
-    CHECK(rows.find(got) != std::string::npos && rows.find("\"gain\"") != std::string::npos && rows.find("altro") == std::string::npos);
+    // Si confrontano i valori, non il testo: su Windows le barre nel JSON sono scritte doppie
+    std::istringstream lines(rows);
+    std::string line;
+    int imported = 0;
+    bool world_moved = false, gain = false;
+    while (std::getline(lines, line)) {
+        nlohmann::json row = nlohmann::json::parse(line);
+        imported++;
+        world_moved = world_moved || row["data"].value("world", std::string()) == got;
+        gain = gain || row.value("type", std::string()) == "gain";
+    }
+    CHECK(imported == 2 && world_moved && gain && rows.find("altro") == std::string::npos);
     // Di nuovo: c'è già, e senza as_copy non si tocca niente
     error.clear();
     CHECK(import_world(wzip, s3.string(), log3, false, &progress, &error).empty() && error == "exists");
