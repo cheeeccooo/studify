@@ -199,22 +199,84 @@ std::vector<std::string> devil_choice(uint64_t seed, const std::vector<std::stri
     return out;
 }
 
-std::string angel_choice(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen) {
+std::vector<Offer> angel_offers(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen,
+                                const std::vector<std::string>& offered, int count) {
     Rng rng(seed, 44);
-    // Pace eterna è il premio più raro del gioco: un tiro a parte, che la regola dei già usciti non forza mai
-    bool peace = rng.chance(kPeaceChance);
-    std::vector<std::string> fresh, again;
-    for (const auto& d : defs) {
-        if (!d.in_angel || owned_has(owned, d.id)) continue;
-        if (d.rarity >= 4) {
-            if (peace) return d.id;
-            continue;
+    std::vector<Offer> out;
+    std::vector<std::string> taken = owned;
+    // Un item obbliga se non lo si ha ed è un passivo, o un attivo mai proposto in un'angel room
+    auto obliges = [&](const ItemDef& d) { return !d.active || !owned_has(offered, d.id); };
+    auto in_pool = [&](const ItemDef& d) { return d.in_angel && d.id != kPeaceItem && !owned_has(taken, d.id); };
+    // Un item del pool, prima quelli mai usciti nella run; Redenzione pesa un decimo
+    auto pick = [&](bool only_obliging) -> std::string {
+        for (bool fresh_only : {true, false}) {
+            std::vector<std::pair<const ItemDef*, double>> pool;
+            double total = 0;
+            for (const auto& d : defs) {
+                if (!in_pool(d) || (only_obliging && !obliges(d)) || (fresh_only && owned_has(seen, d.id))) continue;
+                double w = d.id == "redenzione" ? 0.1 : 1.0;
+                pool.emplace_back(&d, w);
+                total += w;
+            }
+            if (pool.empty()) continue;
+            double x = rng.uniform() * total;
+            std::string id = pool.back().first->id;
+            for (const auto& [d, w] : pool) {
+                if (x < w) {
+                    id = d->id;
+                    break;
+                }
+                x -= w;
+            }
+            taken.push_back(id);
+            return id;
         }
-        (owned_has(seen, d.id) ? again : fresh).push_back(d.id);
+        return "";
+    };
+    // Le ricompense, tutte diverse: 100 score e 3 token al 45%, un megatoken al 10%
+    std::vector<std::pair<Offer, double>> rewards = {{{Goods::Score, "", 100}, 45}, {{Goods::Token, "", 3}, 45}, {{Goods::Megatoken, "", 1}, 10}};
+    auto reward = [&]() -> bool {
+        double total = 0;
+        for (const auto& [o, w] : rewards) total += w;
+        if (rewards.empty()) return false;
+        double x = rng.uniform() * total;
+        size_t k = rewards.size() - 1;
+        for (size_t i = 0; i < rewards.size(); ++i) {
+            if (x < rewards[i].second) {
+                k = i;
+                break;
+            }
+            x -= rewards[i].second;
+        }
+        out.push_back(rewards[k].first);
+        rewards.erase(rewards.begin() + long(k));
+        return true;
+    };
+    auto item = [&](const std::string& id) {
+        if (id.empty()) return false;
+        out.push_back({Goods::Item, id, 1});
+        return true;
+    };
+    bool any_obliging = false;
+    for (const auto& d : defs) any_obliging = any_obliging || (in_pool(d) && obliges(d));
+    // Pace eterna: un tiro a parte, che la regola dei già usciti non forza mai
+    bool peace = rng.chance(kPeaceChance) && item_def(kPeaceItem) && !owned_has(owned, kPeaceItem);
+    if (peace) item(kPeaceItem);
+    bool items_only = rng.chance(0.5);
+    if (any_obliging) {
+        // Almeno un item; nel 50% dei casi solo item, se ce ne sono abbastanza
+        if (out.empty()) item(pick(true));
+        while (int(out.size()) < count) {
+            bool placed = items_only && (item(pick(true)) || item(pick(false)));
+            if (!placed && !reward() && !item(pick(false))) break;
+        }
+    } else {
+        // Nel 50% dei casi solo ricompense, se no un item rimasto e le ricompense
+        if (!items_only && out.empty()) item(pick(false));
+        while (int(out.size()) < count)
+            if (!reward() && !item(pick(false))) break;
     }
-    const auto& pool = fresh.empty() ? again : fresh;
-    if (pool.empty()) return "";
-    return pool[size_t(rng.irange(0, int(pool.size()) - 1))];
+    return out;
 }
 
 std::vector<std::string> treasure_choice(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen) {

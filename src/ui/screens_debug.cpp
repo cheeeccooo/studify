@@ -149,7 +149,7 @@ std::optional<bool> test_node(const std::string& what, double now) {
     if (what == "giochi") return place(NodeType::Gamble, now);
     if (what == "diavolo") return place(NodeType::Devil, now);
     if (what == "break") return place(NodeType::Break, now);
-    if (what == "angel") return r.angel = true;
+    if (what == "angel") return open_angel_room(r), true;
     if (what == "segreta") {
         if (!place(NodeType::Event, now)) return false;
         r.secret = true;

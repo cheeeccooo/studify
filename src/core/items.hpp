@@ -49,10 +49,15 @@ std::vector<Offer> shop_stock(uint64_t seed, const std::vector<std::string>& own
                               const std::vector<std::string>& seen = {});
 // Tre item tra cui scegliere in una stanza del tesoro.
 std::vector<std::string> treasure_choice(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen = {});
-// L'item dell'angel room: Pace eterna nel kPeaceChance dei casi (se non la si ha già), se no uno degli altri del suo
-// pool, prima quelli mai usciti. "" se li si ha tutti (allora una cassa)
+// Le scelte dell'angel room (DESIGN.md §10.3), count di solito 2: item del pool dell'angelo e ricompense (100 score, 3
+// token, un megatoken). Finché un item "obbliga" (un passivo che non si ha, o un attivo mai proposto in un'angel room:
+// offered) almeno una scelta è un item, e nel 50% dei casi lo sono tutte; se nessuno obbliga, nel 50% dei casi sono tutte
+// ricompense, se no un item rimasto e le ricompense. Gli item seguono la regola dei già usciti (seen); Redenzione pesa un
+// decimo. Pace eterna è una delle scelte nel kPeaceChance delle stanze, se non la si ha: un tiro a parte
 constexpr double kPeaceChance = 0.03;
-std::string angel_choice(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen);
+inline constexpr char kPeaceItem[] = "pace_eterna";
+std::vector<Offer> angel_offers(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen,
+                                const std::vector<std::string>& offered, int count = 2);
 // Tre item del diavolo (solo dal suo pool; se finisce, item rari).
 std::vector<std::string> devil_choice(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen = {});
 

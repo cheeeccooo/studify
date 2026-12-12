@@ -92,6 +92,7 @@ struct Room {
     bool revealed = false; // Clessidra: tempo da battere visibile
     bool exam = false;     // l'Enigmista di fine run: simulazione d'esame, il tempo è quello della consegna (ExamOver)
     int damage = 0;        // mezzi cuori persi davvero (l'angel room richiede zero nel boss)
+    bool feather_used = false; // Piuma: il primo mezzo cuore di un boss l'ha già assorbito
     bool hardcore = false; // meno tempo (o un cuore intero per errore), più premi
     std::vector<double> points; // boss finale: punti di ogni quesito (anche mezzi)
     double rate_weight = 1;        // quanto conta per le velocità personali (kRateFull/Low/None); il ripasso parte da 0
@@ -162,7 +163,13 @@ struct Run {
     bool secret = false;               // l'evento ha aperto una stanza segreta
     int revealed_floor = -1;           // un evento ha mostrato com'è fatto questo piano (come la Mappa)
     std::vector<DevilDeal> devil;
-    bool angel = false;                // angel room in attesa, dopo un boss senza danni
+    bool angel = false;                // si è nell'angel room, dopo il boss (§10.3)
+    std::vector<Offer> angel_offer;    // le sue scelte, estratte quando compare
+    int angel_taken = -1;              // quella presa: l'altra si spegne, e si resta finché non si esce
+    std::vector<std::string> angel_offered; // attivi già proposti in un'angel room: non obbligano più
+    int floor_damage = 0;              // mezzi cuori persi davvero nel piano (per la chance dell'angel room)
+    int nodes_entered = 0;             // nodi in cui si è entrati nella run
+    int mantle_used = -1;              // Holy mantle: il nodo (nodes_entered) in cui ha già parato un colpo
     int plays = 0;                     // giocate in sala giochi (per estrazioni sempre diverse)
     bool sigil_used = false;           // Sigillo infernale: la prima morte non dimezza lo score
     // Mendicanti della sala giochi in cui ci si trova: dopo un numero casuale di donazioni regalano un
@@ -421,7 +428,12 @@ bool take_break(Game& g, double now, int tokens = 1); // break room: spende 1 to
 bool buy_break(Game& g, double now);                  // break room con la Tessera del bar
 constexpr int kBarBreakPrice = 25;
 int max_break_tokens(const Run& r);
-double token_minutes(const Run& r);
+// Quanto dura una pausa (§8): Pace eterna raddoppia tutte, pasti compresi. I tasti mostrano già la durata vera
+double pause_factor(const Run& r, bool meal = false);
+double token_minutes(const Run& r);     // un token (15 minuti con l'Amaca)
+double bar_minutes(const Run& r);       // il break comprato al bar
+double megatoken_minutes(const Run& r);
+double meal_minutes(const Run& r);
 bool skip_break_room(Game& g);
 
 // Shop e tesoro
@@ -486,7 +498,15 @@ void aviator_settle(Game& g, double now);    // chiude la giocata persa
 // Diavolo
 bool devil_take(Game& g, int deal, std::vector<Event>* events, int slot = -1);
 // Angel room
-void angel_take(Game& g, std::vector<Offer>* loot);
+// L'angel room (§10.3): dopo il boss, sempre se il piano è senza danni, al 50% (62,5% con il Quadrifoglio) con danni
+// fuori dal boss, mai con danni nel boss
+constexpr double kAngelChance = 0.5, kAngelLuckyChance = 0.625;
+// Un colpo da halves mezzi cuori (un errore, un BANG, il tempo scaduto): Holy mantle para il primo di ogni nodo intero,
+// se no passa mezzo cuore alla volta da Piuma e Scudo. I prezzi (mendicante del sangue) non sono colpi
+void lose_hit(Game& g, std::vector<Event>& events, int halves);
+bool angel_appears(const Run& r); // finito il boss (r.room), con i danni del piano in r.floor_damage
+void open_angel_room(Run& r); // estrae le scelte e ci entra (lo fa il boss; qui per la modalità debug)
+bool angel_take(Game& g, int choice, std::vector<Offer>* loot, int slot = -1);
 void angel_leave(Game& g);
 // Applica un guadagno (apre i contenitori). I contenuti ottenuti finiscono in loot.
 // Un attivo nuovo va nel primo slot libero; con gli slot pieni sostituisce lo slot `slot`, o se è -1 aspetta in

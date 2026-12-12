@@ -400,7 +400,7 @@ void draw_break_panel(double now, Rectangle a) {
         y += 76;
     }
     if (!r.break_used && r.has("bar")) {
-        if (btn({bx, y, bw, 64}, "AL BAR  ·  " + std::to_string(mins) + " MIN  ·  " + price_label(kBarBreakPrice), r.coins >= kBarBreakPrice, col::gold, 20)) {
+        if (btn({bx, y, bw, 64}, "AL BAR  ·  " + std::to_string(int(bar_minutes(r))) + " MIN  ·  " + price_label(kBarBreakPrice), r.coins >= kBarBreakPrice, col::gold, 20)) {
             buy_break(app->game, now);
             save_all();
             return;
@@ -588,28 +588,46 @@ void draw_devil_panel(Rectangle a) {
     }
 }
 
+// L'angel room: due scelte (tre con More options), se ne prende una e l'altra si spegne; si esce con ESCI
 void draw_angel_panel(Rectangle a) {
     Run& r = app->game.run;
     Color light{250, 240, 200, 255};
     DrawRectangleRounded(a, 0.08f, 8, Color{60, 56, 48, 255});
     DrawRectangleRoundedLinesEx(a, 0.08f, 8, 2, light);
-    float cx = a.x + a.width / 2, t = float(GetTime());
-    ui::text_center("ANGEL ROOM", cx, a.y + 30, 44, light, true);
-    const ItemDef* d = item_def("aureola");
-    bool owned = r.has("aureola"); // ce l'ha già: l'angelo lascia una cassa
-    Rectangle c{cx - 200, a.y + 110, 400, 230};
-    draw_offer_card(c, owned ? "Cassa dell'angelo" : (d ? d->name : "Aureola"), owned ? "" : (d ? d->desc : ""), light, [&](Vector2 p, float s) {
-        if (owned) draw_goods_icon(Offer{Goods::Chest, "", 1, 0, false}, p, s, t);
-        else draw_item_icon("aureola", p, s, t);
-    });
-    if (btn({cx - 200, c.y + c.height + 20, 190, 56}, "PRENDI", true, col::green, 20) || enter_pressed()) {
-        std::vector<Offer> loot;
-        angel_take(app->game, &loot);
-        loot_burst(loot.empty() ? std::vector<Offer>{Offer{Goods::Item, "aureola", 1, 0, false}} : loot, {cx, c.y + 80});
-        PlaySound(app->snd.fanfare);
-        save_all();
+    float t = float(GetTime());
+    ui::text("ANGEL ROOM", a.x + 24, a.y + 18, 36, light, true);
+    int n = int(r.angel_offer.size());
+    float gap = 16, cw = std::min(300.f, (a.width - 48 - gap * float(std::max(0, n - 1))) / float(std::max(1, n))), ch = 280;
+    float x0 = a.x + a.width / 2 - (cw * float(n) + gap * float(n - 1)) / 2;
+    for (int i = 0; i < n; ++i) {
+        const Offer o = r.angel_offer[size_t(i)];
+        Rectangle c{x0 + float(i) * (cw + gap), a.y + 100, cw, ch};
+        const ItemDef* d = o.kind == Goods::Item ? item_def(o.item) : nullptr;
+        draw_offer_card(c, goods_name(o), d ? d->desc : goods_tip(o), light, [&](Vector2 p, float s) { draw_goods_icon(o, p, s, t + float(i)); });
+        if (r.angel_taken >= 0 || (d && r.has(o.item))) { // presa questa o l'altra; o già tua
+            bool mine = r.angel_taken == i;
+            DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, mine ? 0.3f : 0.6f));
+            ui::text_center(mine ? "PRESO" : r.angel_taken >= 0 ? "" : "GIÀ TUO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22,
+                            mine ? col::green : col::dim, true);
+            continue;
+        }
+        if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, "PRENDI", true, col::green, 20)) {
+            Vector2 from{c.x + c.width / 2, c.y + 70};
+            auto take = [i, o, from](int slot) {
+                std::vector<Offer> loot;
+                if (!angel_take(app->game, i, &loot, slot)) return;
+                loot_burst(loot.empty() ? std::vector<Offer>{o} : loot, from);
+                PlaySound(app->snd.fanfare);
+                save_all();
+            };
+            if (o.kind == Goods::Item && needs_slot_choice(r, o.item)) ask_active_slot(o.item, take);
+            else take(-1);
+            return;
+        }
     }
-    if (btn({cx + 10, c.y + c.height + 20, 190, 56}, "LASCIA", true, col::panel_hi, 20)) {
+    if (n == 0) ui::text_center("La stanza è vuota.", a.x + a.width / 2, a.y + a.height / 2, 24, light);
+    if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, r.angel_taken >= 0 ? col::green : col::panel_hi, 18) ||
+        back_pressed()) {
         angel_leave(app->game);
         save_all();
     }

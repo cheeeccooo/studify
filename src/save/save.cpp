@@ -313,7 +313,7 @@ json room_to_json(const Room& room) {
         {"from_page", room.from_page}, {"to_page", room.to_page}, {"pages", room.pages}, {"pages_read", room.pages_read}, {"size", int(room.size)},
         {"est_minutes", room.est_minutes}, {"hidden_seconds", room.hidden_seconds},
         {"calibration", room.calibration}, {"clock", timer_to_json(room.clock)},
-        {"halves_lost", room.halves_lost}, {"revealed", room.revealed}, {"exam", room.exam}, {"damage", room.damage},
+        {"halves_lost", room.halves_lost}, {"revealed", room.revealed}, {"exam", room.exam}, {"damage", room.damage}, {"feather_used", room.feather_used},
         {"points", room.points}, {"hardcore", room.hardcore}, {"rate_weight", room.rate_weight},
         {"correction_start", room.correction_start}, {"correction_seconds", room.correction_seconds},
         {"correction_paused", room.correction_paused}, {"correction_study", room.correction_study},
@@ -338,6 +338,7 @@ Room room_from_json(const json& room) {
     r.revealed = room.value("revealed", false);
     r.exam = room.value("exam", false);
     r.damage = room.value("damage", 0);
+    r.feather_used = room.value("feather_used", false);
     r.points = room.value("points", std::vector<double>{});
     r.hardcore = room.value("hardcore", false);
     r.rate_weight = room.value("rate_weight", 1.0);
@@ -358,6 +359,9 @@ void save_run(const std::string& path, const Run& r) {
     json shop = json::array();
     for (const auto& o : r.shop)
         shop.push_back({{"kind", int(o.kind)}, {"item", o.item}, {"amount", o.amount}, {"price", o.price}, {"sold", o.sold}});
+    json angel_offer = json::array();
+    for (const auto& o : r.angel_offer)
+        angel_offer.push_back({{"kind", int(o.kind)}, {"item", o.item}, {"amount", o.amount}});
     json devil = json::array();
     for (const auto& d : r.devil)
         devil.push_back({{"item", d.item}, {"tokens", d.tokens}, {"hearts", d.hearts}, {"slots", d.slots}, {"taken", d.taken}});
@@ -398,6 +402,12 @@ void save_run(const std::string& path, const Run& r) {
         {"revealed_floor", r.revealed_floor},
         {"devil", devil},
         {"angel", r.angel},
+        {"angel_offer", angel_offer},
+        {"angel_taken", r.angel_taken},
+        {"angel_offered", r.angel_offered},
+        {"floor_damage", r.floor_damage},
+        {"nodes_entered", r.nodes_entered},
+        {"mantle_used", r.mantle_used},
         {"plays", r.plays},
         {"sigil_used", r.sigil_used},
         {"beggar_paid", r.beggar_paid}, {"beggar_need", r.beggar_need}, {"blood_paid", r.blood_paid},
@@ -509,6 +519,15 @@ std::optional<Run> load_run(const std::string& path) {
     for (const auto& d : j.value("devil", json::array()))
         r.devil.push_back({d.value("item", ""), d.value("tokens", 0), d.value("hearts", 0), d.value("slots", 0), d.value("taken", false)});
     r.angel = j.value("angel", false);
+    for (const auto& o : j.value("angel_offer", json::array()))
+        r.angel_offer.push_back({Goods(o.value("kind", 0)), o.value("item", ""), o.value("amount", 1)});
+    if (r.angel && !j.contains("angel_offer")) // un'angel room di prima: l'Aureola, o una cassa se la si ha già
+        r.angel_offer.push_back(r.has("aureola") ? Offer{Goods::Chest, "", 1} : Offer{Goods::Item, "aureola", 1});
+    r.angel_taken = j.value("angel_taken", -1);
+    r.angel_offered = j.value("angel_offered", std::vector<std::string>{});
+    r.floor_damage = j.value("floor_damage", 0);
+    r.nodes_entered = j.value("nodes_entered", 0);
+    r.mantle_used = j.value("mantle_used", -1);
     r.plays = j.value("plays", 0);
     r.sigil_used = j.value("sigil_used", false);
     r.beggar_paid = j.value("beggar_paid", 0);

@@ -28,6 +28,7 @@ void plan_topic_map(Game& g);
 
 // Salt dei vari stream casuali, così aggiungere un uso del seed non sposta gli altri.
 constexpr uint64_t kSaltFloors = 1;
+constexpr uint64_t kSaltAngel = 700000;
 constexpr uint64_t kSaltRoom = 1000;
 constexpr uint64_t kSaltTopicMap = 5000;
 constexpr uint64_t kSaltRapidMap = 6000;
@@ -130,6 +131,7 @@ void lose(Game& g, const std::string& reason, double now, std::vector<Event>* ev
         r.score_unlocked = r.score_locked = 0;
         r.tokens_earned = r.megatokens_earned = 0;
         r.hearts = r.max_hearts;
+        r.floor_damage = 0;
         r.node = -1;
         r.node_done = true;
         r.phase = Phase::Checkpoint;
@@ -176,9 +178,16 @@ void die(Game& g, std::vector<Event>& events) {
     events.push_back({EventType::Death, lost});
 }
 
-// Toglie mezzo cuore, a meno che lo Scudo non lo assorba. Gestisce la morte.
+// Toglie mezzo cuore, a meno che la Piuma (il primo di un boss) o lo Scudo (il primo del piano) non lo assorbano. Gestisce
+// la morte. Un mezzo cuore perso davvero conta come danno del piano
 void lose_half(Game& g, std::vector<Event>& events) {
     Run& r = g.run;
+    if (r.has("piuma") && r.in_room && r.room.boss && !r.room.feather_used) {
+        r.room.feather_used = true;
+        events.push_back({EventType::ShieldUsed});
+        g.log("feather_used", {{"floor", r.floor}});
+        return;
+    }
     if (r.has("scudo") && r.shield_floor != r.floor) {
         r.shield_floor = r.floor;
         events.push_back({EventType::ShieldUsed});
@@ -187,6 +196,7 @@ void lose_half(Game& g, std::vector<Event>& events) {
     }
     r.hearts--;
     if (r.in_room) r.room.damage++;
+    r.floor_damage++;
     events.push_back({EventType::HalfHeartLost});
     g.log("half_heart_lost", {{"hearts", r.hearts}});
     if (r.hearts <= 0 && r.final_boss) {
@@ -197,6 +207,46 @@ void lose_half(Game& g, std::vector<Event>& events) {
     if (r.hearts <= 0) die(g, events);
 }
 
+} // namespace
+
+bool angel_appears(const Run& r) {
+    if (r.room.boss && r.room.damage > 0) return false;
+    if (r.floor_damage == 0) return true;
+    Rng arng(r.seed, kSaltAngel + 7 + uint64_t(r.floor) + 1000 * uint64_t(r.lap));
+    return arng.chance(r.has("quadrifoglio") ? kAngelLuckyChance : kAngelChance);
+}
+
+// Un colpo da halves mezzi cuori (un errore, un BANG, il tempo scaduto). Holy mantle para il primo colpo di ogni nodo,
+// intero; se no passa mezzo cuore alla volta da Piuma e Scudo. I prezzi (il mendicante del sangue) non sono colpi
+void lose_hit(Game& g, std::vector<Event>& events, int halves) {
+    Run& r = g.run;
+    if (halves <= 0) return;
+    if (r.has("holy_mantle") && r.mantle_used != r.nodes_entered) {
+        r.mantle_used = r.nodes_entered;
+        events.push_back({EventType::ShieldUsed});
+        g.log("mantle_used", {{"floor", r.floor}, {"halves", halves}});
+        return;
+    }
+    for (int i = 0; i < halves && r.phase != Phase::Lost; ++i) lose_half(g, events);
+}
+
+namespace {
+
+// Le scelte dell'angel room, estratte quando compare (§10.3)
+void open_angel(Run& r) {
+    r.angel = true;
+    r.angel_taken = -1;
+    int count = r.has("more_options") ? 3 : 2;
+    r.angel_offer = angel_offers(mix64(r.seed ^ (kSaltAngel + uint64_t(r.floor))), r.all_items(), r.seen_items, r.angel_offered, count);
+    for (const Offer& o : r.angel_offer) {
+        if (o.kind != Goods::Item) continue;
+        r.saw(o.item);
+        const ItemDef* d = item_def(o.item);
+        if (d && d->active && std::find(r.angel_offered.begin(), r.angel_offered.end(), o.item) == r.angel_offered.end())
+            r.angel_offered.push_back(o.item);
+    }
+}
+
 // Risolve il nodo corrente; dopo il boss si passa al piano successivo. Ritorna false se la run è finita.
 bool advance(Run& r) {
     r.node_done = true;
@@ -204,8 +254,11 @@ bool advance(Run& r) {
                         ? &r.floors[r.floor][r.node]
                         : nullptr;
     if (n && n->type == NodeType::Boss) {
-        r.angel = r.room.boss && r.room.damage == 0; // boss senza danni: angel room (§10.3)
+        // L'angel room: sempre senza danni nel piano, al 50% con danni fuori dal boss, mai con danni nel boss
+        bool appears = r.room.boss && angel_appears(r);
         r.floor++;
+        r.floor_damage = 0;
+        if (appears) open_angel(r);
         r.node = -1;
         r.shop.clear();
         r.treasure.clear();
@@ -1171,7 +1224,7 @@ std::vector<Event> update(Game& g, double now) {
         while (r.room.halves_lost < intervals) {
             r.room.halves_lost++;
             if (r.room.halves_lost == 1) events.push_back({EventType::TimeRevealed, r.room.hidden_seconds});
-            lose_half(g, events);
+            lose_hit(g, events, 1);
         }
         break;
     }
@@ -1781,11 +1834,10 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     if (room.kind == RoomKind::Lives) {
         // Ogni errore costa mezzo cuore, prima di incassare la stanza
         std::vector<Event> local;
-        for (int i = 0; i < res.questions - res.correct; ++i)
-            for (int h = 0; h < (room.hardcore ? 2 : 1); ++h) { // hardcore: un cuore intero per errore
-                room.halves_lost++;
-                lose_half(g, local);
-            }
+        for (int i = 0; i < res.questions - res.correct; ++i) { // hardcore: un cuore intero per errore, un colpo solo
+            room.halves_lost += room.hardcore ? 2 : 1;
+            lose_hit(g, local, room.hardcore ? 2 : 1);
+        }
         if (events) events->insert(events->end(), local.begin(), local.end());
         double capped = std::min(minutes, room.est_minutes * kLivesTimeCap);
         res.score_gain = capped / n * res.correct;
@@ -1920,6 +1972,7 @@ bool choose_node(Game& g, int index, double now) {
     if (room && !room_material(g)) return false;
     r.node = index;
     r.node_done = false;
+    r.nodes_entered++; // Holy mantle si riaccende
     r.shop.clear();
     r.treasure.clear();
     r.treasure_taken = -1;
@@ -1954,7 +2007,14 @@ void leave_node(Game& g) {
 }
 
 int max_break_tokens(const Run& r) { return r.has("espresso") ? 2 : 1; }
-double token_minutes(const Run& r) { return r.has("amaca") ? 15.0 : kTokenMinutes; }
+double pause_factor(const Run& r, bool meal) {
+    (void)meal;
+    return r.has(kPeaceItem) ? 2.0 : 1.0;
+}
+double token_minutes(const Run& r) { return (r.has("amaca") ? 15.0 : kTokenMinutes) * pause_factor(r); }
+double bar_minutes(const Run& r) { return kTokenMinutes * pause_factor(r); }
+double megatoken_minutes(const Run& r) { return kMegatokenMinutes * pause_factor(r); }
+double meal_minutes(const Run& r) { return kMealMinutes * pause_factor(r, true); }
 
 bool take_break(Game& g, double now, int tokens) {
     Run& r = g.run;
@@ -1981,7 +2041,7 @@ bool buy_break(Game& g, double now) {
     pause_current(r, now);
     r.coins -= kBarBreakPrice;
     r.break_used = true;
-    start_break(r, BreakKind::Token, kTokenMinutes * 60, Phase::Intermezzo, now);
+    start_break(r, BreakKind::Token, bar_minutes(r) * 60, Phase::Intermezzo, now);
     g.log("break_started", {{"kind", "coins"}});
     return true;
 }
@@ -2142,7 +2202,7 @@ bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Eve
     if (out) {
         for (const auto& gn : out->gain) gain(g, gn, loot);
         std::vector<Event> local;
-        for (int i = 0; i < -out->hearts; ++i) lose_half(g, local);
+        lose_hit(g, local, -out->hearts); // un colpo solo, anche se vale un cuore intero
         if (events) events->insert(events->end(), local.begin(), local.end());
         if (out->reveal) r.revealed_floor = r.floor;
         if (out->secret) {
@@ -2338,8 +2398,7 @@ int roulette_pull(Game& g, std::vector<Event>* events) {
         g.log("roulette_bang", {{"bet", r.mini_bet}, {"pulls", r.mini_lane}});
         r.mini = MiniGame::None, r.mini_bet = 0, r.mini_lane = 0;
         std::vector<Event> local;
-        lose_half(g, local);
-        lose_half(g, local); // un cuore intero: con l'ultimo cuore si muore
+        lose_hit(g, local, 2); // un cuore intero: con l'ultimo cuore si muore
         if (events) events->insert(events->end(), local.begin(), local.end());
         return 0;
     }
@@ -2429,21 +2488,34 @@ bool devil_take(Game& g, int deal, std::vector<Event>* events, int slot) {
     return true;
 }
 
-void angel_take(Game& g, std::vector<Offer>* loot) {
+void open_angel_room(Run& r) { open_angel(r); }
+
+bool angel_take(Game& g, int choice, std::vector<Offer>* loot, int slot) {
     Run& r = g.run;
-    if (!r.angel) return;
-    if (r.has("aureola")) gain(g, {Goods::Chest, "", 1}, loot);
-    else gain(g, {Goods::Item, "aureola", 1}, loot);
-    r.angel = false;
+    if (!r.angel || r.angel_taken >= 0 || choice < 0 || choice >= int(r.angel_offer.size())) return false;
+    const Offer& o = r.angel_offer[size_t(choice)];
+    if (o.kind == Goods::Item && r.has(o.item)) return false;
+    gain(g, o, loot, slot);
+    r.angel_taken = choice; // l'altra si spegne; si esce con ESCI
+    g.log("angel_taken", {{"kind", int(o.kind)}, {"item", o.item}, {"amount", o.amount}});
+    return true;
 }
 
-void angel_leave(Game& g) { g.run.angel = false; }
+void angel_leave(Game& g) {
+    g.run.angel = false;
+    g.run.angel_offer.clear();
+    g.run.angel_taken = -1;
+}
 
 bool can_use_active(const Game& g, double now, int slot) {
     const Run& r = g.run;
     if (slot < 0 || slot >= active_slots(r)) return false;
     const std::string& id = r.slot_item(slot);
-    if (id.empty() || r.slot_charge(slot) < active_max_charge(r, slot) || r.phase != Phase::Room) return false;
+    if (id.empty() || r.slot_charge(slot) < active_max_charge(r, slot)) return false;
+    // Ovunque nella run: in stanza, in autocorrezione, tra le stanze, in break
+    bool anywhere = r.phase == Phase::Room || r.phase == Phase::Correction || r.phase == Phase::Intermezzo || r.phase == Phase::Break;
+    if (id == "eucarestia") return anywhere && r.hearts < r.max_hearts;
+    if (r.phase != Phase::Room) return false;
     const Room& room = r.room;
     if (id == "clessidra") return room.hidden_seconds > 0 && !time_revealed(r);
     if (id == "dado") return room.clock.elapsed(now) < 180;
@@ -2456,7 +2528,9 @@ bool use_active(Game& g, double now, int slot) {
     Run& r = g.run;
     Room& room = r.room;
     const std::string id = r.slot_item(slot);
-    if (id == "clessidra") {
+    if (id == "eucarestia") {
+        r.hearts = std::min(r.max_hearts, r.hearts + 1);
+    } else if (id == "clessidra") {
         room.revealed = true;
     } else if (id == "orologio") {
         room.hidden_seconds += 180;
@@ -2480,7 +2554,7 @@ bool use_megatoken(Game& g, double now) {
     pause_current(r, now);
     if (r.megatokens_earned > 0) r.megatokens_earned--;
     else g.profile->megatokens--;
-    start_break(r, BreakKind::Megatoken, kMegatokenMinutes * 60, back, now);
+    start_break(r, BreakKind::Megatoken, megatoken_minutes(r) * 60, back, now);
     g.log("break_started", {{"kind", "megatoken"}, {"from_room", back == Phase::Room}});
     return true;
 }
@@ -2528,7 +2602,7 @@ bool use_meal(Game& g, double now) {
     std::string day = local_day(now);
     if (g.profile->meals_day != day) g.profile->meals_day = day, g.profile->meals_taken = 0;
     g.profile->meals_taken |= meal == Meal::Lunch ? 1 : 2;
-    start_break(r, meal == Meal::Lunch ? BreakKind::Lunch : BreakKind::Dinner, kMealMinutes * 60, back, now);
+    start_break(r, meal == Meal::Lunch ? BreakKind::Lunch : BreakKind::Dinner, meal_minutes(r) * 60, back, now);
     g.log("break_started", {{"kind", meal == Meal::Lunch ? "lunch" : "dinner"}, {"from_room", back == Phase::Room}});
     return true;
 }

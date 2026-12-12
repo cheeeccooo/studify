@@ -130,7 +130,7 @@ Mappa a nodi con bivi, nello stile di *Slay the Spire*: si vede il percorso e si
 | **Evento** | Scena con scelte (§11.1) |
 | **Sala giochi** | Azzardo e mendicanti (§11.3) |
 | **Diavolo** | Patti (§10.3) |
-| **Angel room** | Non è sulla mappa: appare dopo il boss se non si sono presi danni (§10.4) |
+| **Angel room** | Non è sulla mappa: può apparire dopo il boss, secondo i danni presi nel piano (§10.4) |
 | **Stanza segreta** | Non è sulla mappa: si apre da certi eventi |
 
 Ogni piano ha 10 strati da sinistra a destra: una sola stanza di partenza (di calibrazione, §5.8), 2 o 3 **strade** che non si toccano fino alla break room finale, poi il boss. Dentro una strada ci può essere un **rombo** (un bivio che si richiude dopo 2-3 nodi). Chi sceglie la strada facile non può raggiungere i premi di quella difficile.
@@ -222,7 +222,7 @@ Ogni stanza inizia entrando e finisce con **Cleared room** (o la conferma delle 
 
 - Prova d'esame sullo scope studiato: i quesiti d'esame del world, scelti come gli esercizi.
 - **A tempo** o **a vite** alla pari, e a volte hardcore. Bonus di score del 25%, cassa più probabile.
-- Se non si prendono danni nella stanza del boss, appare l'angel room (§10.4).
+- Con danni nella stanza del boss l'angel room non appare (§10.4).
 - **L'Enigmista di fine run**: nelle run da due piani in su il boss dell'ultimo piano (nella partita rapida, il boss del piano finale) è una **simulazione d'esame** dentro l'app, sempre a tempo. Il tempo della consegna si vede dall'inizio; si può consegnare prima; allo scadere suona la sveglia e non si risponde più. L'autocorrezione dà un **voto in trentesimi**: 30 punti divisi tra i quesiti in proporzione al tempo stimato, e di ogni quesito vale la parte azzeccata. **Bocciati** (sotto il 18): niente token, coins, drop o bonus; restano i minuti di studio, che vanno ai token successivi. **Promossi**, i premi salgono con il voto: i token del boss da 1 (18) a 3 (30), coins e probabilità di contenitori e megatoken da metà (18) a una volta e mezzo (30), il bonus di score dal 25% al 100% dei minuti; con 30 la cassa è assicurata. Il riepilogo dice PROMOSSO, BOCCIATO o 30 E LODE, con il voto; suono allegro se promossi, triste se bocciati.
 
 ### 5.6 Taglia
@@ -379,7 +379,30 @@ Un nodo della mappa (mai nel primo piano, mai nei primi strati, al più uno per 
 
 ### 10.4 Angel room
 
-Appare dopo il boss **se non si sono presi danni nella sua stanza**. Dà l'**Aureola** (cura mezzo cuore dopo ogni stanza nemico), o una cassa se la si ha già.
+Può apparire dopo il boss, secondo i mezzi cuori persi davvero nel piano (in stanze, eventi, sala giochi, esplosioni):
+
+| Danni nel piano | Angel room |
+|---|---|
+| Nessuno | sempre |
+| Fuori dalla stanza del boss | 50% (62,5% con il Quadrifoglio) |
+| Nella stanza del boss | mai |
+
+Non contano come danno i colpi assorbiti (Scudo, Piuma, Holy mantle) né i cuori massimi ceduti al diavolo.
+
+Offre **due scelte** (tre con More options), e se ne prende una; l'altra si spegne e si esce con ESCI. Le scelte sono item del suo pool o ricompense (100 score o 3 token al 45%, un megatoken al 10%), estratte quando la stanza compare:
+- **pool**: i passivi Aureola, Piuma e Holy mantle; gli attivi Eucarestia, Golden requiem e Redenzione (rara: pesa un decimo);
+- un item **obbliga** se non lo si ha ed è un passivo, o un attivo mai proposto in un'angel room: finché uno obbliga, almeno una scelta è un item, e metà delle volte lo sono tutte; se nessuno obbliga, metà delle volte sono due ricompense diverse, se no un item rimasto e una ricompensa;
+- **Pace eterna** è una delle scelte nel 3% delle angel room, se non la si ha: un tiro a parte, che la regola dei già usciti non forza mai.
+
+| Item | Effetto |
+|---|---|
+| Aureola | Cura mezzo cuore dopo ogni stanza nemico |
+| Piuma | Il primo mezzo cuore perso in ogni boss non conta |
+| Holy mantle | Il primo colpo preso in ogni nodo non conta, anche da un cuore intero; viene prima di Piuma e Scudo, e non para i prezzi (il mendicante del sangue) |
+| Eucarestia | Attivo, carica 3: cura mezzo cuore, ovunque nella run |
+| Golden requiem | Attivo, carica 4: annulla i danni presi nel nodo, morti comprese |
+| Redenzione | Attivo, carica 6: incassa il tempo studiato nella stanza e la fa ripartire; un break riparte intero |
+| Pace eterna | Ogni pausa dura il doppio, pasti compresi |
 
 ## 11. Eventi, pickup e azzardo
 

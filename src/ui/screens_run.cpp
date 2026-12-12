@@ -99,7 +99,7 @@ static void draw_hud(double now) {
     app->rate_switch_in_hud = false;
     // L'attivo si usa dentro le stanze: lì il tasto sta qui in alto
     // Con lo Zaino due tasti, più stretti
-    if (r.phase == Phase::Room) {
+    if (r.phase == Phase::Room || r.phase == Phase::Correction || r.phase == Phase::Break) {
         bool two = !r.active2.empty();
         float bw = two ? 120 : 180;
         for (int s = 0; s < 2; ++s)
@@ -143,7 +143,7 @@ void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, 
         save_all();
     }
     int mt = available_megatokens(app->game);
-    if (btn(b, "MEGATOKEN: BREAK 30 MIN (" + std::to_string(mt) + ")", allow_megatoken && mt > 0, col::purple,
+    if (btn(b, "MEGATOKEN: BREAK " + std::to_string(int(megatoken_minutes(r))) + " MIN (" + std::to_string(mt) + ")", allow_megatoken && mt > 0, col::purple,
             stacked ? 17 : 19)) {
         use_megatoken(app->game, now);
         save_all();
@@ -153,7 +153,7 @@ void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, 
     Rectangle c = stacked ? Rectangle{x, y + 108, w, 44} : Rectangle{W / 2 - 160, y + 58, 320, 48};
     MealStatus meal = meal_status(app->game, now);
     bool confirming = app->confirm_dir == "meal" && now < app->confirm_until && meal.now != Meal::None;
-    std::string mins = std::to_string(int(kMealMinutes)) + " MIN";
+    std::string mins = std::to_string(int(meal_minutes(r))) + " MIN";
     std::string label;
     if (confirming) label = "SICURO? PAUSA DI " + mins;
     else if (meal.now != Meal::None) label = std::string(meal.now == Meal::Lunch ? "PRANZO" : "CENA") + ": " + mins;

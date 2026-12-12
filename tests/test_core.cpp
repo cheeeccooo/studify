@@ -1764,13 +1764,169 @@ static void test_angel_room_after_flawless_boss() {
         RoomResult r = clear_room(f.g, f.t);
         if (r.needs_correction) submit_correction(f.g, f.t, std::vector<bool>(f.g.run.room.exercises.size(), true));
         if (boss) {
-            CHECK(f.g.run.angel);
-            CHECK(!choose_node(f.g, f.g.run.choices().empty() ? 0 : f.g.run.choices()[0], f.t)); // prima l'angelo
-            angel_take(f.g, nullptr);
-            CHECK(f.g.run.has("aureola"));
-            CHECK(!f.g.run.angel);
+            Run& run = f.g.run;
+            CHECK(run.angel && run.angel_offer.size() == 2 && run.floor_damage == 0);
+            CHECK(!choose_node(f.g, run.choices().empty() ? 0 : run.choices()[0], f.t)); // prima l'angelo
+            // Si prende una scelta, l'altra si spegne, e si resta fino a ESCI
+            Offer first = run.angel_offer[0];
+            CHECK(angel_take(f.g, 0, nullptr));
+            if (first.kind == Goods::Item) CHECK(run.has(first.item) || !run.pending_active.empty());
+            CHECK(run.angel && run.angel_taken == 0);
+            CHECK(!angel_take(f.g, 1, nullptr));
+            angel_leave(f.g);
+            CHECK(!run.angel);
         }
     }
+}
+
+// Le scelte dell'angel room: sempre due, almeno un item finché uno obbliga, Pace eterna rara e mai forzata
+static void test_angel_offers() {
+    std::vector<std::string> passives = {"aureola", "piuma", "holy_mantle"}, actives = {"eucarestia", "golden_requiem", "redenzione"};
+    int n = 4000, two_items = 0, peace = 0, redenzione = 0, eucarestia = 0;
+    for (int seed = 1; seed <= n; ++seed) {
+        auto o = angel_offers(uint64_t(seed), {}, {}, {});
+        CHECK(o.size() == 2);
+        int items = 0;
+        for (const auto& x : o) {
+            items += x.kind == Goods::Item;
+            peace += x.item == kPeaceItem;
+            redenzione += x.item == "redenzione";
+            eucarestia += x.item == "eucarestia";
+        }
+        CHECK(items >= 1); // all'inizio obbligano tutti
+        two_items += items == 2;
+        CHECK(o[0].kind != o[1].kind || o[0].item != o[1].item);
+    }
+    CHECK(std::abs(two_items / double(n) - 0.5) < 0.05);
+    CHECK(std::abs(peace / double(n) - kPeaceChance) < 0.012);
+    CHECK(redenzione * 4 < eucarestia); // pesa un decimo
+    // Pace eterna già presa non esce
+    for (int seed = 1; seed <= 500; ++seed)
+        for (const auto& x : angel_offers(uint64_t(seed), {kPeaceItem}, {}, {})) CHECK(x.item != kPeaceItem);
+    // Nessuno obbliga: passivi presi, attivi già proposti e lasciati. Metà delle volte due ricompense diverse, se no un
+    // attivo rimasto e una ricompensa
+    int rewards_only = 0;
+    for (int seed = 1; seed <= n; ++seed) {
+        auto o = angel_offers(uint64_t(seed), passives, actives, actives);
+        CHECK(o.size() == 2);
+        int items = 0;
+        for (const auto& x : o) {
+            items += x.kind == Goods::Item && x.item != kPeaceItem;
+            if (x.kind == Goods::Item && x.item != kPeaceItem) CHECK(std::find(actives.begin(), actives.end(), x.item) != actives.end());
+        }
+        CHECK(items <= 1);
+        rewards_only += items == 0 && o[0].item != kPeaceItem && o[1].item != kPeaceItem;
+        if (o[0].kind != Goods::Item && o[1].kind != Goods::Item) CHECK(o[0].kind != o[1].kind);
+    }
+    CHECK(std::abs(rewards_only / double(n) - 0.5) < 0.05);
+    // Un attivo mai proposto obbliga ancora: almeno un item
+    for (int seed = 1; seed <= 500; ++seed) {
+        auto o = angel_offers(uint64_t(seed), passives, {}, {"eucarestia", "golden_requiem"});
+        CHECK(o[0].kind == Goods::Item || o[1].kind == Goods::Item);
+    }
+    // Tutto preso: solo ricompense
+    std::vector<std::string> all = passives;
+    all.insert(all.end(), actives.begin(), actives.end());
+    for (const auto& x : angel_offers(9, all, all, actives)) CHECK(x.kind != Goods::Item || x.item == kPeaceItem);
+    // More options: tre scelte
+    CHECK(angel_offers(5, {}, {}, {}, 3).size() == 3);
+}
+
+// Quando compare: sempre senza danni nel piano, al 50% con danni fuori dal boss, mai con danni nel boss
+static void test_angel_chance() {
+    Fixture f;
+    start_run(f.g, 1, 0, f.t);
+    Run& r = f.g.run;
+    r.room = Room{};
+    r.room.boss = true;
+    CHECK(angel_appears(r));
+    r.room.damage = 1;
+    r.floor_damage = 1;
+    CHECK(!angel_appears(r));
+    r.room.damage = 0;
+    r.floor_damage = 3;
+    int yes = 0, n = 2000;
+    for (int seed = 1; seed <= n; ++seed) r.seed = uint64_t(seed), yes += angel_appears(r);
+    CHECK(std::abs(yes / double(n) - kAngelChance) < 0.04);
+    r.items.push_back("quadrifoglio");
+    yes = 0;
+    for (int seed = 1; seed <= n; ++seed) r.seed = uint64_t(seed), yes += angel_appears(r);
+    CHECK(std::abs(yes / double(n) - kAngelLuckyChance) < 0.04);
+}
+
+// Holy mantle para il primo colpo di ogni nodo, anche da un cuore intero, prima di Piuma e Scudo; non para i prezzi.
+// La Piuma assorbe il primo mezzo cuore di un boss. Solo i mezzi cuori persi davvero contano come danno del piano
+static void test_mantle_and_feather() {
+    Fixture f;
+    start_run(f.g, 8, 0, f.t);
+    Run& r = f.g.run;
+    r.items = {"holy_mantle", "scudo"};
+    place_node(f, NodeType::Gamble);
+    int hearts = r.hearts;
+    r.coins = 50;
+    // Il BANG della roulette russa: un cuore intero, parato tutto
+    bool bang = false;
+    for (int i = 0; i < 200 && !bang; ++i) {
+        if (!roulette_start(f.g, 1)) break;
+        std::vector<Event> ev;
+        for (int k = 0; k < 6 && r.mini == MiniGame::Roulette; ++k)
+            if (roulette_pull(f.g, &ev) == 0) bang = true;
+        if (r.mini == MiniGame::Roulette) roulette_cashout(f.g, nullptr);
+        if (bang) CHECK(count(ev, EventType::ShieldUsed) == 1 && count(ev, EventType::HalfHeartLost) == 0);
+    }
+    CHECK(bang && r.hearts == hearts && r.floor_damage == 0);
+    // Il mendicante del sangue è un prezzo: non lo para il mantello (lo Scudo sì, come prima)
+    std::vector<Event> ev;
+    gamble(f.g, 2, nullptr, &ev, nullptr);
+    CHECK(count(ev, EventType::ShieldUsed) == 1 && r.hearts == hearts); // lo Scudo del piano
+    ev.clear();
+    gamble(f.g, 2, nullptr, &ev, nullptr);
+    CHECK(r.hearts == hearts - 1 && r.floor_damage == 1);
+    // Nodo dopo: il mantello si riaccende
+    leave_node(f.g);
+    ev.clear();
+    place_node(f, NodeType::Event);
+    lose_hit(f.g, ev, 2);
+    CHECK(count(ev, EventType::ShieldUsed) == 1 && r.hearts == hearts - 1);
+    lose_hit(f.g, ev, 2);
+    CHECK(r.hearts == hearts - 3 && r.floor_damage == 3);
+    // Piuma: il primo mezzo cuore di un boss
+    Fixture b;
+    start_run(b.g, 8, 0, b.t);
+    b.g.run.items = {"piuma"};
+    b.g.run.in_room = true;
+    b.g.run.room.boss = true;
+    int h = b.g.run.hearts;
+    std::vector<Event> e2;
+    lose_hit(b.g, e2, 2);
+    CHECK(b.g.run.hearts == h - 1 && b.g.run.room.feather_used && b.g.run.room.damage == 1);
+}
+
+// Pace eterna raddoppia ogni pausa; Eucarestia cura mezzo cuore ovunque, mai a cuori pieni
+static void test_peace_and_eucharist() {
+    Fixture f;
+    start_run(f.g, 7, 0, f.t);
+    Run& r = f.g.run;
+    CHECK(near(megatoken_minutes(r), kMegatokenMinutes) && near(meal_minutes(r), kMealMinutes));
+    r.items.push_back(kPeaceItem);
+    CHECK(near(token_minutes(r), 2 * kTokenMinutes) && near(megatoken_minutes(r), 2 * kMegatokenMinutes));
+    CHECK(near(meal_minutes(r), 2 * kMealMinutes) && near(bar_minutes(r), 2 * kTokenMinutes));
+    f.profile.megatokens = 1;
+    CHECK(use_megatoken(f.g, f.t));
+    CHECK(near(r.break_seconds, 2 * kMegatokenMinutes * 60));
+    end_break(f.g, f.t + 3600);
+    CHECK(f.to_break());
+    f.profile.tokens = 1;
+    CHECK(take_break(f.g, f.t));
+    CHECK(near(r.break_seconds, 2 * kTokenMinutes * 60));
+    end_break(f.g, f.t + 1200);
+    skip_break_room(f.g);
+    // Eucarestia
+    gain(f.g, {Goods::Item, "eucarestia", 1}, nullptr);
+    CHECK(r.phase == Phase::Intermezzo && !can_use_active(f.g, f.t)); // cuori pieni
+    r.hearts = r.max_hearts - 2;
+    CHECK(use_active(f.g, f.t));
+    CHECK(r.hearts == r.max_hearts - 1 && r.charge == 0);
 }
 
 static void test_final_boss() {
@@ -3870,6 +4026,10 @@ int main() {
     test_secret_room_from_bomb();
     test_gamble_and_devil();
     test_angel_room_after_flawless_boss();
+    test_angel_offers();
+    test_angel_chance();
+    test_mantle_and_feather();
+    test_peace_and_eucharist();
     test_final_boss();
     test_inflation();
     test_normalize_date();
