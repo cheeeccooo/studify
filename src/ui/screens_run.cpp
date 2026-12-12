@@ -119,6 +119,12 @@ static void draw_hud(double now) {
             Vector2 at{x + 18, 56};
             DrawCircleV({at.x, at.y + 4}, 16, Color{150, 12, 24, 255});
             ui::triangle({at.x, at.y - 22}, {at.x - 13, at.y - 4}, {at.x + 13, at.y - 4}, Color{150, 12, 24, 255});
+            // la piccola figura del vampiro, dentro la goccia: mantello nero, volto pallido, occhi rossi
+            ui::triangle({at.x, at.y - 6}, {at.x - 10, at.y + 16}, {at.x + 10, at.y + 16}, BLACK);
+            DrawCircleV({at.x, at.y - 2}, 5, Color{236, 226, 220, 255});
+            DrawCircleV({at.x - 2, at.y - 3}, 1.2f, col::red), DrawCircleV({at.x + 2, at.y - 3}, 1.2f, col::red);
+            ui::triangle({at.x - 8, at.y - 6}, {at.x - 3, at.y - 10}, {at.x - 4, at.y - 4}, BLACK);
+            ui::triangle({at.x + 8, at.y - 6}, {at.x + 4, at.y - 4}, {at.x + 3, at.y - 10}, BLACK);
             std::string tl = ui::fmt_left(left);
             DrawRectangleRounded({x + 40, 38, ui::measure_clock(tl, 30) + 16, 40}, 0.3f, 6, left > 0 ? Color{150, 12, 24, 255} : col::panel_hi);
             ui::clock(tl, x + 48, 42, 30, left > 0 ? BLACK : col::dim);

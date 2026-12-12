@@ -308,10 +308,14 @@ void draw_node_icon(const Node& n, const NodeLook& l, Vector2 p, float rad, Colo
     }
 }
 
+} // namespace
+
 Rectangle map_area() {
     float W = app_width(), H = float(GetScreenHeight());
     return {356, 116, W - 372, H - 116 - 124};
 }
+
+namespace {
 
 Vector2 node_pos(const Node& n, int layers, Rectangle a) {
     float pad = 22, top = 40; // margine dai bordi e spazio per l'intestazione
@@ -923,9 +927,24 @@ void draw_active_button(Rectangle r, double now, int slot) {
         if (id == kEscItem) app->esc_slot = slot; // chiede conferma
         else {
             std::vector<Offer> loot;
+            double score = run.score_unlocked;
+            int tokens = run.tokens_earned;
             if (use_active(app->game, now, slot, &loot)) {
                 PlaySound(app->snd.coin);
-                if (!loot.empty()) loot_burst(loot, {r.x + r.width / 2, r.y + r.height / 2});
+                if (id == "redenzione") { // il lampo dorato, e quello che si incassa vola nella barra in alto
+                    app->redemption_t0 = GetTime();
+                    std::vector<Offer> cashed;
+                    if (app->game.run.score_unlocked > score + 0.5) cashed.push_back({Goods::Score, "", int(app->game.run.score_unlocked - score)});
+                    if (app->game.run.tokens_earned > tokens) cashed.push_back({Goods::Token, "", app->game.run.tokens_earned - tokens});
+                    if (!cashed.empty()) loot_burst(cashed, {app_width() / 2, float(GetScreenHeight()) / 2});
+                } else if (id == "void") { // le carte cadono nel buco nero, che poi sputa il premio
+                    Rectangle a = map_area();
+                    app->void_t0 = GetTime();
+                    app->void_at = {a.x + a.width / 2, a.y + a.height / 2};
+                    if (!loot.empty()) app->void_loot = loot;
+                } else if (!loot.empty()) {
+                    loot_burst(loot, {r.x + r.width / 2, r.y + r.height / 2});
+                }
                 show_toast(d->name + " usata");
                 save_all();
             }
@@ -1164,7 +1183,45 @@ void draw_booms() {
 }
 } // namespace
 
+namespace {
+void draw_effects() {
+    double t = GetTime();
+    float W = app_width(), H = float(GetScreenHeight());
+    // Redenzione: un lampo dorato sulla stanza e la scritta, per un secondo e mezzo
+    float a = float(t - app->redemption_t0);
+    if (a >= 0 && a < 1.5f) {
+        DrawRectangle(0, 0, int(W), int(H), Fade(Color{255, 215, 110, 255}, 0.45f * (1 - a / 1.5f)));
+        float s = 64 + a * 20;
+        ui::text_center("REDENZIONE", W / 2 + 3, H / 2 - s / 2 + 3, s, Fade(BLACK, 0.5f * (1 - a / 1.5f)), true);
+        ui::text_center("REDENZIONE", W / 2, H / 2 - s / 2, s, Fade(col::gold, 1 - a / 1.5f), true);
+    }
+    // Void: le carte si piegano verso il buco nero e ci cadono (0,9 s); poi il premio esce
+    float v = float(t - app->void_t0);
+    if (v >= 0 && v < 1.4f) {
+        Vector2 c = app->void_at;
+        float r = v < 0.9f ? 20 + v * 60 : 74 * (1 - (v - 0.9f) / 0.5f);
+        for (int k = 0; k < 3; ++k)
+            DrawRing(c, r * (1.2f + 0.3f * float(k)), r * (1.35f + 0.3f * float(k)), float(t) * 200 + float(k) * 120,
+                     float(t) * 200 + float(k) * 120 + 220, 32, Fade(Color{150, 90, 220, 255}, 0.7f - 0.2f * float(k)));
+        DrawCircleV(c, r, BLACK);
+        if (v < 0.9f)
+            for (int i = 0; i < 8; ++i) { // le carte, a spirale verso il centro
+                float q = v / 0.9f, ang = float(i) * 0.785f + q * 5;
+                float d = (1 - q) * 300;
+                Vector2 p{c.x + std::cos(ang) * d, c.y + std::sin(ang) * d * 0.6f};
+                DrawRectanglePro({p.x, p.y, 46 * (1 - q * 0.8f), 64 * (1 - q * 0.8f)}, {23 * (1 - q * 0.8f), 32 * (1 - q * 0.8f)}, ang * 57.3f + q * 360,
+                                 Fade(col::panel_hi, 1 - q * 0.5f));
+            }
+        if (v >= 0.9f && !app->void_loot.empty()) {
+            loot_burst(app->void_loot, c);
+            app->void_loot.clear();
+        }
+    }
+}
+} // namespace
+
 void draw_bomb_drag(double now) {
+    draw_effects();
     draw_booms();
     if (!app->bomb_drag) return;
     Run& r = app->game.run;

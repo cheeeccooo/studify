@@ -314,6 +314,10 @@ struct App {
         double t0;
     };
     std::vector<Boom> booms;
+    double redemption_t0 = -10; // Redenzione: il lampo dorato
+    double void_t0 = -10;       // Void: il buco nero
+    Vector2 void_at{0, 0};
+    std::vector<Offer> void_loot; // il premio, sputato a fine animazione
 
     // La sfida al Demiurgo (o all'Enigmista): la prova e la consegna dell'elaborato
     bool exam_pdf = true;            // la prova: nel PDF (true) o nell'interfaccia dell'app
@@ -638,6 +642,7 @@ void ask_active_slot(const std::string& item, std::function<void(int)> done);
 // e il trascinamento con l'esplosione, sopra tutto alla fine della schermata della run
 void bomb_target(Target t, Rectangle r);
 void draw_room_statue(Rectangle slot);
+Rectangle map_area(); // il riquadro della mappa e dei pannelli dei nodi
 void draw_bomb_drag(double now);
 bool active_choice_open();
 void draw_active_choice(double now);
