@@ -314,6 +314,7 @@ json room_to_json(const Room& room) {
         {"est_minutes", room.est_minutes}, {"hidden_seconds", room.hidden_seconds},
         {"calibration", room.calibration}, {"clock", timer_to_json(room.clock)},
         {"halves_lost", room.halves_lost}, {"revealed", room.revealed}, {"exam", room.exam}, {"damage", room.damage}, {"feather_used", room.feather_used},
+        {"blood_seconds", room.blood_seconds}, {"blood_correction", room.blood_correction},
         {"points", room.points}, {"hardcore", room.hardcore}, {"rate_weight", room.rate_weight},
         {"correction_start", room.correction_start}, {"correction_seconds", room.correction_seconds},
         {"correction_paused", room.correction_paused}, {"correction_study", room.correction_study},
@@ -339,6 +340,8 @@ Room room_from_json(const json& room) {
     r.exam = room.value("exam", false);
     r.damage = room.value("damage", 0);
     r.feather_used = room.value("feather_used", false);
+    r.blood_seconds = room.value("blood_seconds", 0.0);
+    r.blood_correction = room.value("blood_correction", 0.0);
     r.points = room.value("points", std::vector<double>{});
     r.hardcore = room.value("hardcore", false);
     r.rate_weight = room.value("rate_weight", 1.0);
@@ -349,7 +352,7 @@ Room room_from_json(const json& room) {
     return r;
 }
 
-void save_run(const std::string& path, const Run& r) {
+static json run_to_json(const Run& r) {
     json floors = json::array();
     for (const auto& f : r.floors) {
         json fl = json::array();
@@ -364,7 +367,7 @@ void save_run(const std::string& path, const Run& r) {
         angel_offer.push_back({{"kind", int(o.kind)}, {"item", o.item}, {"amount", o.amount}});
     json devil = json::array();
     for (const auto& d : r.devil)
-        devil.push_back({{"item", d.item}, {"tokens", d.tokens}, {"hearts", d.hearts}, {"slots", d.slots}, {"taken", d.taken}});
+        devil.push_back({{"item", d.item}, {"taken", d.taken}});
     json room = room_to_json(r.room);
     json j = {
         {"seed", std::to_string(r.seed)}, // stringa: un uint64 non sta in un double JSON
@@ -466,14 +469,27 @@ void save_run(const std::string& path, const Run& r) {
         {"alarms", r.alarms},
         {"last_chance", r.last_chance},
         {"end_reason", r.end_reason},
+        {"blood_end", r.blood_end},
+        {"blood_mark", r.blood_mark},
+        {"mark_hearts", r.mark_hearts},
+        {"mark_deaths", r.mark_deaths},
+        {"mark_unlocked", r.mark_unlocked},
+        {"mark_locked", r.mark_locked},
+        {"mark_sigil", r.mark_sigil},
+        {"node_damage", r.node_damage},
+        {"snap_tokens", r.snap_tokens},
+        {"snap_megatokens", r.snap_megatokens},
+        {"false_redemption_floor", r.false_redemption_floor},
+        {"crimson_floor", r.crimson_floor},
+        {"borrowed", r.borrowed},
     };
-    write_atomic(path, j);
+    if (r.node_snapshot) j["node_snapshot"] = run_to_json(*r.node_snapshot); // False redemption: la run di prima del nodo
+    return j;
 }
 
-std::optional<Run> load_run(const std::string& path) {
-    auto jo = read_json(path);
-    if (!jo) return std::nullopt;
-    const json& j = *jo;
+void save_run(const std::string& path, const Run& r) { write_atomic(path, run_to_json(r)); }
+
+static Run run_from_json(const json& j) {
     Run r;
     r.seed = std::stoull(j.value("seed", std::string("0")));
     r.lap = j.value("lap", 0);
@@ -517,7 +533,7 @@ std::optional<Run> load_run(const std::string& path) {
     r.node_open = j.value("node_open", true); // una run di prima dei lucchetti: chi è dentro un nodo lo trova aperto
     r.revealed_floor = j.value("revealed_floor", -1);
     for (const auto& d : j.value("devil", json::array()))
-        r.devil.push_back({d.value("item", ""), d.value("tokens", 0), d.value("hearts", 0), d.value("slots", 0), d.value("taken", false)});
+        r.devil.push_back({d.value("item", ""), d.value("taken", false)}); // i prezzi di prima non servono più
     r.angel = j.value("angel", false);
     for (const auto& o : j.value("angel_offer", json::array()))
         r.angel_offer.push_back({Goods(o.value("kind", 0)), o.value("item", ""), o.value("amount", 1)});
@@ -591,7 +607,27 @@ std::optional<Run> load_run(const std::string& path) {
     r.alarms = j.value("alarms", 0);
     r.last_chance = j.value("last_chance", 0.0);
     r.end_reason = j.value("end_reason", "");
+    r.blood_end = j.value("blood_end", 0.0);
+    r.blood_mark = j.value("blood_mark", 0.0);
+    r.mark_hearts = j.value("mark_hearts", r.hearts);
+    r.mark_deaths = j.value("mark_deaths", r.deaths);
+    r.mark_unlocked = j.value("mark_unlocked", r.score_unlocked);
+    r.mark_locked = j.value("mark_locked", r.score_locked);
+    r.mark_sigil = j.value("mark_sigil", r.sigil_used);
+    r.node_damage = j.value("node_damage", 0);
+    r.snap_tokens = j.value("snap_tokens", 0);
+    r.snap_megatokens = j.value("snap_megatokens", 0);
+    r.false_redemption_floor = j.value("false_redemption_floor", -1);
+    r.crimson_floor = j.value("crimson_floor", -1);
+    r.borrowed = j.value("borrowed", 0);
+    if (j.contains("node_snapshot")) r.node_snapshot = std::make_shared<Run>(run_from_json(j.at("node_snapshot")));
     return r;
+}
+
+std::optional<Run> load_run(const std::string& path) {
+    auto jo = read_json(path);
+    if (!jo) return std::nullopt;
+    return run_from_json(*jo);
 }
 
 void delete_run(const std::string& path) {

@@ -543,43 +543,41 @@ void draw_devil_panel(Rectangle a) {
     DrawRectangleRounded(a, 0.08f, 8, Color{38, 10, 12, 255});
     DrawRectangleRoundedLinesEx(a, 0.08f, 8, 2, red);
     ui::text("IL DIAVOLO", a.x + 24, a.y + 18, 36, red, true);
-    float gap = 16, cw = (a.width - 48 - gap * 2) / 3, ch = 270, t = float(GetTime());
+    float gap = 16, cw = (a.width - 48 - gap * 2) / 3, ch = 330, t = float(GetTime());
     for (int i = 0; i < int(r.devil.size()); ++i) {
         const DevilDeal& d = r.devil[size_t(i)];
         const ItemDef* def = item_def(d.item);
         if (!def) continue;
         Rectangle c{a.x + 24 + float(i) * (cw + gap), a.y + 84, cw, ch};
         draw_offer_card(c, def->name, def->desc, red, [&](Vector2 p, float s) { draw_item_icon(d.item, p, s, t); });
-        bool ok = !d.taken && d.tokens <= available_tokens(app->game) && (!d.slots || r.max_hearts - d.slots >= 2) &&
-                  (!d.hearts || r.hearts > d.hearts);
         if (d.taken || r.has(d.item)) {
             DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, 0.6f));
             ui::text_center(d.taken ? "PRESO" : "GIÀ TUO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22, col::dim, true);
             continue;
         }
-        // Il prezzo: token, cuori di danno, o un cuore per sempre (con il meno)
-        Rectangle b{c.x + 14, c.y + c.height - 54, c.width - 28, 42};
-        int n = d.tokens ? d.tokens : d.hearts ? d.hearts / 2 : 1;
-        std::string label = (d.slots ? "-" : "") + std::to_string(n) + (d.slots ? " MAX" : "");
-        bool clicked = btn(b, label + "      ", ok, red, 18);
-        float lw = ui::measure(label + "      ", 18, true).x;
-        draw_goods_icon(Offer{d.tokens ? Goods::Token : Goods::Heart, "", 1, 0, false}, {b.x + b.width / 2 + lw / 2 - 12, b.y + b.height / 2}, 26, t);
-        if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), b))
-            ui::tooltip(d.tokens ? "Costa token" : d.hearts ? "Costa cuori di danno" : "Un cuore in meno per tutta la run", b.x, b.y + b.height + 6);
-        if (clicked) {
-            std::string item = d.item;
-            Vector2 from{c.x + c.width / 2, c.y + 70};
-            auto deal = [i, item, from](int slot) {
-                std::vector<Event> events;
-                if (devil_take(app->game, i, &events, slot)) {
-                    handle_events(events);
-                    loot_burst({Offer{Goods::Item, item, 1, 0, false}}, from);
-                    PlaySound(app->snd.death);
-                    save_all();
-                }
-            };
-            if (needs_slot_choice(r, item)) ask_active_slot(item, deal);
-            else deal(-1);
+        // Due prezzi: un cuore massimo per sempre, o 5 token. Quello che non si può pagare è spento
+        for (int k = 0; k < 2; ++k) {
+            bool tokens = k == 1;
+            Rectangle b{c.x + 14, c.y + c.height - (tokens ? 50.f : 98.f), c.width - 28, 40};
+            bool can = devil_can_pay(app->game, tokens);
+            std::string label = tokens ? std::to_string(kDevilTokens) + " TOKEN" : "1 CUORE MASSIMO";
+            if (btn(b, label, can, red, 16)) {
+                std::string item = d.item;
+                Vector2 from{c.x + c.width / 2, c.y + 70};
+                auto deal = [i, item, from, tokens](int slot) {
+                    std::vector<Event> events;
+                    if (devil_take(app->game, i, &events, slot, tokens)) {
+                        handle_events(events);
+                        loot_burst({Offer{Goods::Item, item, 1, 0, false}}, from);
+                        PlaySound(app->snd.death);
+                        save_all();
+                    }
+                };
+                if (needs_slot_choice(r, item)) ask_active_slot(item, deal);
+                else deal(-1);
+            }
+            if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), b))
+                ui::tooltip(tokens ? "Token del profilo, come per i break" : "Un cuore in meno per tutta la run", b.x, b.y + b.height + 6);
         }
     }
     if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, col::panel_hi, 18) || back_pressed()) {
@@ -778,12 +776,20 @@ void draw_active_button(Rectangle r, double now, int slot) {
     }
     draw_item_icon(id, {r.x + r.width / 2, r.y + r.height / 2 - 5}, r.height - 18, float(GetTime()));
     if (!ok) DrawRectangleRounded({r.x, r.y, r.width, r.height - 12}, 0.3f, 8, Fade(col::bg, 0.45f));
-    float seg = (r.width - 16 - 4 * float(max - 1)) / float(std::max(1, max));
-    for (int i = 0; i < max; ++i)
-        DrawRectangle(int(r.x + 8 + float(i) * (seg + 4)), int(r.y + r.height - 9), int(seg), 5,
-                      i < charge ? col::gold : col::bg);
+    if (id == "blood_thirst") { // al posto delle tacche, il mezzo cuore che costa
+        float hx = r.x + r.width / 2, hy = r.y + r.height - 7, h = 5;
+        DrawCircleV({hx - h * 0.5f, hy - h * 0.4f}, h * 0.55f, col::red);
+        DrawTriangle({hx - h * 1.05f, hy - h * 0.2f}, {hx, hy + h * 0.9f}, {hx, hy - h * 0.4f}, col::red);
+    } else if (max > 0) {
+        float seg = (r.width - 16 - 4 * float(max - 1)) / float(max);
+        for (int i = 0; i < max; ++i)
+            DrawRectangle(int(r.x + 8 + float(i) * (seg + 4)), int(r.y + r.height - 9), int(seg), 5,
+                          i < charge ? col::gold : col::bg);
+    }
     if (CheckCollisionPointRec(GetMousePosition(), r)) {
         std::string tip = d->name + ": " + d->desc + (charge < max ? "  (carica " + std::to_string(charge) + "/" + std::to_string(max) + ")" : "");
+        if ((id == "king_crimson" && run.crimson_floor == run.floor) || (id == "false_redemption" && run.false_redemption_floor == run.floor))
+            tip += "  (già usato in questo piano)";
         Vector2 m = ui::measure(tip, 16);
         float tx = std::min(r.x, app_width() - m.x - 40);
         DrawRectangleRounded({tx, r.y + r.height + 6, m.x + 24, 32}, 0.4f, 8, col::panel_hi);

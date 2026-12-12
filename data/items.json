@@ -53,5 +53,11 @@
   { "id": "sigillo",        "name": "Sigillo infernale",     "price": 0, "rarity": 3, "devil": true,
     "desc": "La prima morte della run non dimezza lo score." },
   { "id": "zoccolo",        "name": "Zoccolo caprino",       "price": 0, "rarity": 3, "devil": true,
-    "desc": "I boss danno 2 token in più." }
+    "desc": "I boss danno 2 token in più." },
+  { "id": "blood_thirst",   "name": "Blood thirst",          "active": true, "charge": 0, "price": 0, "rarity": 3, "devil": true,
+    "desc": "Attivo: mezzo cuore per 5 minuti di tempo del sangue, che ferma tutti gli altri tempi. In stanza conta come studio." },
+  { "id": "false_redemption", "name": "False redemption",    "active": true, "charge": 0, "price": 0, "rarity": 3, "devil": true,
+    "desc": "Attivo, una volta per piano: torni a prima di entrare nel nodo, e tutto quello che ci hai fatto si cancella." },
+  { "id": "king_crimson",   "name": "King crimson",          "active": true, "charge": 0, "price": 0, "rarity": 3, "devil": true,
+    "desc": "Attivo, una volta per piano: tre cuori in più, pieni, fino alla fine del piano." }
 ]

@@ -90,7 +90,41 @@ void stop_alarm(Run& r, double now) {
     else if (r.phase == r.alarm_phase) r.last_chance = now + kLastChance;
 }
 
+// Il tempo del sangue (Blood thirst): ferma gli altri tempi fino a `now` (al più fino alla sua fine), spostandoli in avanti
+// come un'assenza. In stanza il cronometro corre, perché è studio, e si tiene il conto per il tempo nascosto. Si chiama a
+// ogni update e prima di ogni cambio di fase
+void blood_settle(Run& r, double now) {
+    if (r.blood_end <= 0) return;
+    double t = std::min(now, r.blood_end);
+    double d = t - r.blood_mark;
+    if (d > 0) {
+        switch (r.phase) {
+        case Phase::Room: r.room.blood_seconds += d; break;
+        case Phase::Correction:
+            if (r.room.correction_paused <= 0) r.room.correction_start += d, r.room.blood_correction += d;
+            break;
+        case Phase::Intermezzo:
+            if (r.between.since >= 0) r.between.since += d;
+            break;
+        case Phase::Break: r.break_start += d; break;
+        case Phase::Emergency: r.emergency_start += d; break;
+        default: break;
+        }
+        if (r.alarm_start > 0) r.alarm_start += d, r.alarm_prompt += d, r.alarm_typed_at += d;
+        if (r.last_chance > 0) r.last_chance += d;
+        r.blood_mark = t;
+    }
+    if (now >= r.blood_end) r.blood_end = r.blood_mark = 0;
+}
+
+// Il tempo della stanza che conta per il tempo nascosto: senza il tempo del sangue
+double hidden_elapsed(const Run& r, double now) {
+    double live = r.blood_end > 0 && r.phase == Phase::Room ? std::max(0.0, std::min(now, r.blood_end) - r.blood_mark) : 0;
+    return r.room.clock.elapsed(now) - r.room.blood_seconds - live;
+}
+
 void pause_current(Run& r, double now) {
+    blood_settle(r, now);
     if (r.phase == Phase::Room) {
         r.room.clock.stop(now);
     } else if (r.phase == Phase::Correction) {
@@ -102,6 +136,7 @@ void pause_current(Run& r, double now) {
 }
 
 void resume(Run& r, Phase to, double now) {
+    blood_settle(r, now);
     r.phase = to;
     if (to == Phase::Room) r.room.clock.start(now);
     else if (to == Phase::Intermezzo) r.between.start(now);
@@ -130,6 +165,9 @@ void lose(Game& g, const std::string& reason, double now, std::vector<Event>* ev
         g.log("floor_lost", {{"reason", reason}, {"score_lost", r.score()}, {"tokens_lost", r.tokens_earned}, {"floor", r.floor}});
         r.score_unlocked = r.score_locked = 0;
         r.tokens_earned = r.megatokens_earned = 0;
+        r.max_hearts -= r.borrowed; // il piano riparte: il prestito e gli attivi di una volta per piano con lui
+        r.borrowed = 0;
+        r.crimson_floor = r.false_redemption_floor = -1;
         r.hearts = r.max_hearts;
         r.floor_damage = 0;
         r.node = -1;
@@ -197,6 +235,7 @@ void lose_half(Game& g, std::vector<Event>& events) {
     r.hearts--;
     if (r.in_room) r.room.damage++;
     r.floor_damage++;
+    r.node_damage++;
     events.push_back({EventType::HalfHeartLost});
     g.log("half_heart_lost", {{"hearts", r.hearts}});
     if (r.hearts <= 0 && r.final_boss) {
@@ -258,6 +297,11 @@ bool advance(Run& r) {
         bool appears = r.room.boss && angel_appears(r);
         r.floor++;
         r.floor_damage = 0;
+        if (r.borrowed > 0) { // King crimson: finito il piano i cuori in prestito se ne vanno, con quello che contenevano
+            r.max_hearts -= r.borrowed;
+            r.hearts = std::min(r.hearts, r.max_hearts);
+            r.borrowed = 0;
+        }
         if (appears) open_angel(r);
         r.node = -1;
         r.shop.clear();
@@ -1199,6 +1243,7 @@ void resume_checkpoint(Game& g, double now) {
 std::vector<Event> update(Game& g, double now) {
     std::vector<Event> events;
     Run& r = g.run;
+    blood_settle(r, now); // mentre scende il tempo del sangue gli altri tempi sono fermi
     if (r.alarm_start > 0) {
         if (r.phase != r.alarm_phase) { // si è andati avanti (o in pausa): tace
             stop_alarm(r, now);
@@ -1215,7 +1260,7 @@ std::vector<Event> update(Game& g, double now) {
     switch (r.phase) {
     case Phase::Room: {
         if (r.room.hidden_seconds <= 0) break; // a vite: nessun tempo da battere
-        double elapsed = r.room.clock.elapsed(now);
+        double elapsed = hidden_elapsed(r, now);
         if (r.final_boss || r.room.exam) { // come all'esame: finito il tempo si consegna (lo fa l'app, con la sveglia)
             if (elapsed >= r.room.hidden_seconds) events.push_back({EventType::ExamOver, r.room.hidden_seconds});
             break;
@@ -1689,7 +1734,7 @@ RoomResult clear_room(Game& g, double now) {
     room.clock.stop(end);
     res.actual_seconds = room.clock.elapsed(end);
     res.hidden_seconds = room.hidden_seconds;
-    res.beaten = room.kind == RoomKind::Lives || res.actual_seconds <= room.hidden_seconds;
+    res.beaten = room.kind == RoomKind::Lives || res.actual_seconds - room.blood_seconds <= room.hidden_seconds;
     res.kind = room.kind;
     res.boss = room.boss;
 
@@ -1764,10 +1809,11 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     RoomResult res;
     Run& r = g.run;
     if (r.phase != Phase::Correction) return res;
+    blood_settle(r, now);
     Room& room = r.room;
     res.actual_seconds = room.clock.elapsed(now);
     res.hidden_seconds = room.hidden_seconds;
-    res.beaten = room.kind == RoomKind::Lives || res.actual_seconds <= room.hidden_seconds;
+    res.beaten = room.kind == RoomKind::Lives || res.actual_seconds - room.blood_seconds <= room.hidden_seconds;
     res.questions = int(room.exercises.size());
     // Per ogni esercizio la parte azzeccata (le sue parti, o i punti dati nell'autocorrezione): senza, vale giusto/sbagliato
     std::vector<double> part;
@@ -1778,7 +1824,7 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
     double end = room.closed_at > 0 ? room.closed_at : now; // mentre si risponde sulla distrazione il tempo è fermo
     if (room.correction_seconds > 0) {
         res.correction_seconds = std::clamp(end - room.correction_start, 0.0, 3 * room.correction_seconds);
-        res.correction_study = correction_study_elapsed(r, end);
+        res.correction_study = correction_study_elapsed(r, end) + room.blood_correction; // il tempo del sangue è studio
     }
     if (room.not_studied) return not_studied_room(g, now, res);
     res.card.id = res.room = room_id(r);
@@ -1908,18 +1954,9 @@ void fill_node(Game& g) {
     }
     if (n.type == NodeType::Devil) {
         std::vector<std::string> owned = r.all_items();
-        Rng drng(r.seed, kSaltEvent + 50000 + salt);
         for (const auto& id : devil_choice(mix64(r.seed ^ (kSaltEvent + 7 + salt)), owned, r.seen_items)) {
             r.saw(id);
-            DevilDeal d;
-            d.item = id;
-            const ItemDef* def = item_def(id);
-            int rarity = def ? def->rarity : 1;
-            double x = drng.uniform();
-            if (x < 0.4) d.tokens = 1 + rarity;               // token
-            else if (x < 0.75) d.hearts = 2 * rarity;         // danno: uno o più cuori
-            else d.slots = 2;                                 // un contenitore di cuore
-            r.devil.push_back(d);
+            r.devil.push_back({id, false});
         }
     }
     if (n.type == NodeType::Shop) {
@@ -1970,6 +2007,17 @@ bool choose_node(Game& g, int index, double now) {
     const Node& n = r.floors[size_t(r.floor)][size_t(index)];
     bool room = n.type == NodeType::Enemy || n.type == NodeType::Boss;
     if (room && !room_material(g)) return false;
+    blood_settle(r, now);
+    // Com'era entrando: per Golden requiem, e tutta la run (con token e megatoken del profilo) per False redemption
+    r.mark_hearts = r.hearts, r.mark_deaths = r.deaths, r.mark_sigil = r.sigil_used;
+    r.mark_unlocked = r.score_unlocked, r.mark_locked = r.score_locked;
+    r.node_damage = 0;
+    r.node_snapshot.reset();
+    if (r.has("false_redemption")) {
+        auto snap = std::make_shared<Run>(r);
+        r.node_snapshot = snap;
+        r.snap_tokens = g.profile->tokens, r.snap_megatokens = g.profile->megatokens;
+    }
     r.node = index;
     r.node_done = false;
     r.nodes_entered++; // Holy mantle si riaccende
@@ -2055,7 +2103,7 @@ bool skip_break_room(Game& g) {
 
 int active_max_charge(const Run& r, int slot) {
     const ItemDef* d = item_def(r.slot_item(slot));
-    return d ? std::max(1, d->charge) : 0;
+    return d ? std::max(0, d->charge) : 0; // 0: senza carica (Blood thirst, una volta per piano)
 }
 
 int active_slots(const Run& r) { return r.has("zaino") ? 2 : 1; }
@@ -2459,32 +2507,31 @@ void aviator_settle(Game& g, double now) {
     r.mini = MiniGame::None, r.mini_bet = 0;
 }
 
-bool devil_take(Game& g, int deal, std::vector<Event>* events, int slot) {
+bool devil_can_pay(const Game& g, bool tokens) {
+    const Run& r = g.run;
+    if (tokens) return available_tokens(g) >= kDevilTokens;
+    return r.max_hearts - r.borrowed - kDevilHalves >= 2; // almeno un cuore massimo deve restare (quelli in prestito non contano)
+}
+
+bool devil_take(Game& g, int deal, std::vector<Event>* events, int slot, bool tokens) {
+    (void)events;
     Run& r = g.run;
     const Node* n = r.current_node();
     if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Devil || deal < 0 || deal >= int(r.devil.size())) return false;
     DevilDeal& d = r.devil[size_t(deal)];
-    if (d.taken || r.has(d.item)) return false; // un item già tuo non si paga
-    if (d.tokens > available_tokens(g)) return false;
-    if (d.slots && r.max_hearts - d.slots < 2) return false; // almeno un cuore deve restare
-    if (d.hearts && r.hearts <= d.hearts) return false;      // il diavolo non uccide: serve un margine
-    for (int i = 0; i < d.tokens; ++i) {
-        if (r.tokens_earned > 0) r.tokens_earned--;
-        else g.profile->tokens--;
-    }
-    std::vector<Event> local;
-    for (int i = 0; i < d.hearts; ++i) {
-        r.hearts--;
-        local.push_back({EventType::HalfHeartLost});
-    }
-    if (d.slots) {
-        r.max_hearts -= d.slots;
+    if (d.taken || r.has(d.item) || !devil_can_pay(g, tokens)) return false; // un item già tuo non si paga
+    if (tokens) {
+        for (int i = 0; i < kDevilTokens; ++i) {
+            if (r.tokens_earned > 0) r.tokens_earned--;
+            else g.profile->tokens--;
+        }
+    } else { // un cuore massimo per sempre, con il cuore che conteneva
+        r.max_hearts -= kDevilHalves;
         r.hearts = std::min(r.hearts, r.max_hearts);
     }
-    if (events) events->insert(events->end(), local.begin(), local.end());
     gain(g, {Goods::Item, d.item, 1}, nullptr, slot);
     d.taken = true;
-    g.log("devil_deal", {{"item", d.item}, {"tokens", d.tokens}, {"hearts", d.hearts}, {"slots", d.slots}});
+    g.log("devil_deal", {{"item", d.item}, {"tokens", tokens}});
     return true;
 }
 
@@ -2507,6 +2554,15 @@ void angel_leave(Game& g) {
     g.run.angel_taken = -1;
 }
 
+double blood_left(const Run& r, double now) { return r.blood_end > 0 ? std::max(0.0, r.blood_end - now) : 0; }
+
+namespace {
+// Dentro un nodo, prima di uscirne: in stanza, in autocorrezione, o in un nodo che non è una stanza
+bool inside_node(const Run& r) {
+    return r.phase == Phase::Room || r.phase == Phase::Correction || (r.phase == Phase::Intermezzo && !r.node_done && r.current_node());
+}
+} // namespace
+
 bool can_use_active(const Game& g, double now, int slot) {
     const Run& r = g.run;
     if (slot < 0 || slot >= active_slots(r)) return false;
@@ -2515,6 +2571,12 @@ bool can_use_active(const Game& g, double now, int slot) {
     // Ovunque nella run: in stanza, in autocorrezione, tra le stanze, in break
     bool anywhere = r.phase == Phase::Room || r.phase == Phase::Correction || r.phase == Phase::Intermezzo || r.phase == Phase::Break;
     if (id == "eucarestia") return anywhere && r.hearts < r.max_hearts;
+    if (id == "blood_thirst") return anywhere && r.hearts > 1; // l'ultimo mezzo cuore non si paga
+    if (id == "king_crimson") return anywhere && r.crimson_floor != r.floor;
+    if (id == "golden_requiem") return inside_node(r) && (r.node_damage > 0 || r.deaths > r.mark_deaths);
+    if (id == "false_redemption") // non sull'Enigmista: rifare un esame dopo averne visto i quesiti non vale
+        return inside_node(r) && r.node_snapshot && r.false_redemption_floor != r.floor && !(r.in_room && r.room.exam);
+    if (id == "redenzione") return (r.phase == Phase::Room && !r.room.exam && !r.final_boss) || (r.phase == Phase::Break && r.break_seconds > 0);
     if (r.phase != Phase::Room) return false;
     const Room& room = r.room;
     if (id == "clessidra") return room.hidden_seconds > 0 && !time_revealed(r);
@@ -2523,13 +2585,116 @@ bool can_use_active(const Game& g, double now, int slot) {
     return false;
 }
 
+namespace {
+
+// Redenzione: in stanza incassa il tempo già studiato (score dei minuti, minuti verso il token, studio nei cronometri e nel
+// ritmo) e la fa ripartire come appena entrati, con lo stesso contenuto; un break riparte dalla durata intera
+void redeem(Game& g, double now) {
+    Run& r = g.run;
+    if (r.phase == Phase::Break) {
+        r.break_start = now;
+        r.alarm_start = r.alarm_prompt = r.last_chance = 0;
+        r.blood_mark = std::max(r.blood_mark, now);
+        return;
+    }
+    Room& room = r.room;
+    blood_settle(r, now);
+    double secs = room.clock.elapsed(now);
+    double minutes = room.not_studied ? 0 : secs / 60.0;
+    if (room.est_minutes > 0) minutes = std::min(minutes, room.est_minutes * 2);
+    r.score_unlocked += minutes;
+    r.token_bank += minutes;
+    int tokens = int(r.token_bank / kMinutesPerToken);
+    r.token_bank -= tokens * kMinutesPerToken;
+    r.tokens_earned += tokens;
+    g.profile->total_study_seconds += secs;
+    r.study_seconds += secs;
+    g.log("room_interrupted", {{"world", r.world_dir}, {"seconds", secs}, {"redemption", true}, {"score", minutes}, {"tokens", tokens}});
+    room.clock.reset();
+    room.clock.start(now);
+    room.halves_lost = 0;
+    room.blood_seconds = 0;
+    room.revealed = false;
+    room.rate_weight = 0; // una stanza fatta in due pezzi non misura le velocità
+    if (r.blood_end > 0) r.blood_mark = now;
+}
+
+// Golden requiem: i mezzi cuori persi nel nodo tornano e lasciano il conto del piano (il boss torna senza danni); una morte
+// nel nodo si annulla, con lo score, le morti e il Sigillo di prima. Lo score guadagnato dopo l'ultima morte resta
+void requiem(Game& g) {
+    Run& r = g.run;
+    if (r.deaths > r.mark_deaths) {
+        r.score_unlocked = r.mark_unlocked + r.score_unlocked;
+        r.score_locked = r.mark_locked;
+        r.deaths = r.mark_deaths;
+        r.sigil_used = r.mark_sigil;
+        r.hearts = std::min(r.max_hearts, std::max(r.hearts, r.mark_hearts));
+    } else {
+        r.hearts = std::min(r.max_hearts, r.hearts + r.node_damage);
+    }
+    r.floor_damage = std::max(0, r.floor_damage - r.node_damage);
+    if (r.in_room && r.room.boss) r.room.damage = 0;
+    r.node_damage = 0;
+    r.mark_hearts = r.hearts, r.mark_deaths = r.deaths, r.mark_sigil = r.sigil_used;
+    r.mark_unlocked = r.score_unlocked, r.mark_locked = r.score_locked;
+}
+
+// False redemption: si torna al bivio di prima del nodo, e tutto quello che si è fatto nel nodo si cancella. Restano il
+// segno di questo piano, gli item già usciti, il tempo che corre e lo studio vero (come stanza interrotta, senza premi)
+void false_redeem(Game& g, double now) {
+    Run& r = g.run;
+    blood_settle(r, now);
+    double studied = r.in_room ? r.room.clock.elapsed(now) + correction_study_elapsed(r, now) + r.room.blood_correction : 0;
+    Run back = *r.node_snapshot;
+    back.node_snapshot.reset();
+    back.false_redemption_floor = r.floor;
+    back.seen_items = r.seen_items;
+    back.angel_offered = r.angel_offered;
+    back.between = r.between;
+    back.between_limit = r.between_limit;
+    back.alarm_start = r.alarm_start, back.alarm_prompt = r.alarm_prompt, back.alarm_typed_at = r.alarm_typed_at;
+    back.alarm_phase = r.alarm_phase, back.last_chance = r.last_chance, back.alarms = r.alarms;
+    back.absence_seconds = r.absence_seconds;
+    back.blood_end = r.blood_end, back.blood_mark = r.blood_end > 0 ? now : 0;
+    back.study_seconds = r.study_seconds + studied;
+    back.phase = Phase::Intermezzo;
+    back.between.start(now);
+    g.profile->tokens = r.snap_tokens;
+    g.profile->megatokens = r.snap_megatokens;
+    if (studied > 0) {
+        g.profile->total_study_seconds += studied;
+        g.log("room_interrupted", {{"world", r.world_dir}, {"seconds", studied}, {"false_redemption", true}});
+    }
+    r = back;
+}
+} // namespace
+
 bool use_active(Game& g, double now, int slot) {
     if (!can_use_active(g, now, slot)) return false;
     Run& r = g.run;
     Room& room = r.room;
     const std::string id = r.slot_item(slot);
+    g.log("active_used", {{"item", id}, {"slot", slot}});
+    if (id == "false_redemption") { // la run torna com'era: la carica e il segno del piano sono già a posto
+        false_redeem(g, now);
+        return true;
+    }
     if (id == "eucarestia") {
         r.hearts = std::min(r.max_hearts, r.hearts + 1);
+    } else if (id == "blood_thirst") { // mezzo cuore, come prezzo: niente Scudo, non è un danno
+        blood_settle(r, now);
+        r.hearts--;
+        if (r.blood_end > 0) r.blood_end += kBloodSeconds;
+        else r.blood_mark = now, r.blood_end = now + kBloodSeconds;
+    } else if (id == "king_crimson") {
+        r.max_hearts += kCrimsonHalves;
+        r.hearts += kCrimsonHalves;
+        r.borrowed += kCrimsonHalves;
+        r.crimson_floor = r.floor;
+    } else if (id == "golden_requiem") {
+        requiem(g);
+    } else if (id == "redenzione") {
+        redeem(g, now);
     } else if (id == "clessidra") {
         room.revealed = true;
     } else if (id == "orologio") {
@@ -2543,7 +2708,6 @@ bool use_active(Game& g, double now, int slot) {
         room.halves_lost = 0;
     }
     r.slot_charge(slot) = 0;
-    g.log("active_used", {{"item", id}, {"slot", slot}});
     return true;
 }
 

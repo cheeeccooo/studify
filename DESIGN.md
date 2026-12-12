@@ -367,7 +367,7 @@ Uno slot, due con lo **Zaino**, ognuno con la sua carica; ogni stanza finita li 
 
 ### 10.3 Diavolo
 
-Un nodo della mappa (mai nel primo piano, mai nei primi strati, al più uno per piano). Offre tre item del **suo pool** in cambio di token e/o cuori (come danno, o come slot per il resto della run); il prezzo cresce con la rarità. Un patto che lascerebbe a zero cuori non si può fare.
+Un nodo della mappa (mai nel primo piano, mai nei primi strati, al più uno per piano). Offre tre item del **suo pool**. Ogni patto costa **un cuore massimo** per il resto della run (con il cuore che conteneva) **oppure 5 token** del profilo; ogni carta ha i due tasti, e quello che non si può pagare è spento. Un patto in cuori che lascerebbe meno di un cuore massimo non si può fare (i cuori in prestito di King crimson non contano).
 
 | Item | Effetto |
 |---|---|
@@ -376,6 +376,9 @@ Un nodo della mappa (mai nel primo piano, mai nei primi strati, al più uno per 
 | Occhio del diavolo | Il tempo da battere è sempre visibile, e ce n'è il 15% in più |
 | Sigillo infernale | La prima morte della run non dimezza lo score |
 | Zoccolo caprino | I boss danno 2 token in più |
+| Blood thirst | Attivo, senza carica: ogni uso costa mezzo cuore (un prezzo: niente Scudo, non è un danno, mai l'ultimo) e aggiunge 5 minuti al **tempo del sangue**, che ferma tutti gli altri tempi (tempo nascosto, tra le stanze, break, autocorrezione, emergenza, allarme); in stanza e in autocorrezione conta come studio. Si usa ovunque nella run |
+| False redemption | Attivo, una volta per piano: dentro un nodo, riporta a prima di entrarci, e tutto quello che ci si è fatto si cancella (cuori, coins, chiavi, bombe, item, token del profilo). Restano il tempo che corre, gli item già usciti e lo studio vero, come stanza interrotta senza premi. Non sull'Enigmista |
+| King crimson | Attivo, una volta per piano: tre cuori massimi in più, pieni, fino alla fine del piano; finito il boss se ne vanno, con quello che contenevano |
 
 ### 10.4 Angel room
 
@@ -400,8 +403,8 @@ Offre **due scelte** (tre con More options), e se ne prende una; l'altra si speg
 | Piuma | Il primo mezzo cuore perso in ogni boss non conta |
 | Holy mantle | Il primo colpo preso in ogni nodo non conta, anche da un cuore intero; viene prima di Piuma e Scudo, e non para i prezzi (il mendicante del sangue) |
 | Eucarestia | Attivo, carica 3: cura mezzo cuore, ovunque nella run |
-| Golden requiem | Attivo, carica 4: annulla i danni presi nel nodo, morti comprese |
-| Redenzione | Attivo, carica 6: incassa il tempo studiato nella stanza e la fa ripartire; un break riparte intero |
+| Golden requiem | Attivo, carica 4, dentro il nodo: i mezzi cuori persi lì tornano e lasciano il conto del piano (un boss torna senza danni); una morte nel nodo si annulla, con lo score sbloccato, le morti e il Sigillo di prima, e lo score guadagnato dopo resta |
+| Redenzione | Attivo, carica 6: in una stanza incassa subito il tempo già studiato (score dei minuti, minuti verso il token, studio nei cronometri) e la fa ripartire come appena entrati, con lo stesso contenuto, senza misurare le velocità; un break riparte intero. Non nelle simulazioni d'esame |
 | Pace eterna | Ogni pausa dura il doppio, pasti compresi |
 
 ## 11. Eventi, pickup e azzardo

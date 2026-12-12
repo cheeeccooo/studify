@@ -1486,7 +1486,7 @@ static void test_seen_items_wait_for_the_pool() {
     auto second = devil_choice(6, {}, first);
     int fresh = 0;
     for (const auto& id : second) fresh += std::find(first.begin(), first.end(), id) == first.end();
-    CHECK(fresh == 2); // i due del pool (di cinque) non ancora usciti, più uno già visto
+    CHECK(fresh == 3); // il pool ne ha otto: tre mai usciti
     // Nella run: l'attivo sostituito non ricompare in vendita finché ce ne sono di nuovi
     Fixture f;
     start_run(f.g, 4, 0, f.t);
@@ -1735,21 +1735,161 @@ static void test_gamble_and_devil() {
     Run& rd = d.g.run;
     place_node(d, NodeType::Devil);
     CHECK(!rd.devil.empty());
-    // Si forza un patto in slot: perde un cuore di capienza
-    rd.devil[0].tokens = rd.devil[0].hearts = 0;
-    rd.devil[0].slots = 2;
+    // Un patto in cuori: un cuore massimo per sempre, con il cuore che conteneva
     int max = rd.max_hearts;
     CHECK(devil_take(d.g, 0, nullptr));
-    CHECK(rd.max_hearts == max - 2);
+    CHECK(rd.max_hearts == max - kDevilHalves && rd.hearts == rd.max_hearts);
     CHECK(rd.has(rd.devil[0].item));
     CHECK(!devil_take(d.g, 0, nullptr));
-    // Patto in token senza token: rifiutato
-    if (rd.devil.size() > 1) {
-        rd.devil[1].tokens = 3;
-        rd.devil[1].hearts = rd.devil[1].slots = 0;
-        rd.tokens_earned = 0;
-        CHECK(!devil_take(d.g, 1, nullptr));
+    // In token: 5 token, se ci sono
+    CHECK(rd.devil.size() == 3);
+    rd.tokens_earned = 0;
+    d.profile.tokens = kDevilTokens - 1;
+    CHECK(!devil_can_pay(d.g, true) && !devil_take(d.g, 1, nullptr, -1, true));
+    d.profile.tokens = kDevilTokens + 2;
+    CHECK(devil_take(d.g, 1, nullptr, -1, true));
+    CHECK(d.profile.tokens == 2 && rd.max_hearts == max - kDevilHalves);
+    // In cuori non si fa se resterebbe meno di un cuore massimo
+    rd.max_hearts = 3;
+    CHECK(!devil_can_pay(d.g, false) && !devil_take(d.g, 2, nullptr));
+    rd.max_hearts = 4;
+    CHECK(devil_take(d.g, 2, nullptr) && rd.max_hearts == 2);
+}
+
+// Golden requiem: i danni del nodo tornano (e lasciano il conto del piano), anche una morte; Redenzione incassa e fa
+// ripartire; King crimson presta tre cuori fino alla fine del piano
+static void test_requiem_redemption_crimson() {
+    Fixture f;
+    start_run(f.g, 4, 0, f.t);
+    Run& r = f.g.run;
+    gain(f.g, {Goods::Item, "golden_requiem", 1}, nullptr);
+    place_node(f, NodeType::Event);
+    CHECK(!can_use_active(f.g, f.t)); // senza danni non si usa
+    std::vector<Event> ev;
+    lose_hit(f.g, ev, 2);
+    CHECK(r.hearts == r.max_hearts - 2 && r.floor_damage == 2 && r.node_damage == 2);
+    CHECK(use_active(f.g, f.t));
+    CHECK(r.hearts == r.max_hearts && r.floor_damage == 0 && r.node_damage == 0);
+    leave_node(f.g);
+    // Una morte nel nodo: score, morti e Sigillo tornano com'erano; lo score guadagnato dopo resta
+    r.charge = active_max_charge(r);
+    r.items.push_back("sigillo");
+    r.score_unlocked = 40;
+    place_node(f, NodeType::Event);
+    r.hearts = 1;
+    lose_hit(f.g, ev, 1);
+    CHECK(r.deaths == 1 && r.sigil_used && r.score_unlocked == 0 && r.score_locked == 40);
+    r.score_unlocked = 5; // guadagnato dopo la morte
+    CHECK(use_active(f.g, f.t));
+    CHECK(r.deaths == 0 && !r.sigil_used && near(r.score_unlocked, 45) && near(r.score_locked, 0));
+    leave_node(f.g);
+    CHECK(!can_use_active(f.g, f.t)); // fuori dal nodo no
+
+    // King crimson: +3 cuori pieni, una volta per piano; finito il boss se ne vanno
+    Fixture k;
+    start_run(k.g, 4, 0, k.t);
+    Run& kr = k.g.run;
+    gain(k.g, {Goods::Item, "king_crimson", 1}, nullptr);
+    int max = kr.max_hearts;
+    CHECK(use_active(k.g, k.t));
+    CHECK(kr.max_hearts == max + kCrimsonHalves && kr.hearts == kr.max_hearts && kr.borrowed == kCrimsonHalves);
+    CHECK(!can_use_active(k.g, k.t));
+    // Il prestito non conta per i patti: un cuore massimo vero deve restare
+    kr.max_hearts = 2 + kCrimsonHalves;
+    CHECK(!devil_can_pay(k.g, false));
+    kr.max_hearts = max + kCrimsonHalves;
+    for (int guard = 0; guard < 60 && kr.floor == 0 && kr.phase != Phase::Completed; ++guard) {
+        if (!k.enter()) break;
+        k.tick(5 * 60);
+        RoomResult res = clear_room(k.g, k.t);
+        if (res.needs_correction) submit_correction(k.g, k.t, std::vector<bool>(kr.room.exercises.size(), true));
+        if (kr.angel) angel_leave(k.g);
     }
+    CHECK(kr.floor == 1 && kr.max_hearts == max && kr.borrowed == 0 && kr.hearts <= kr.max_hearts);
+    CHECK(can_use_active(k.g, k.t)); // piano nuovo: di nuovo
+
+    // Redenzione: in stanza incassa i minuti e riparte; in break riparte dalla durata intera
+    Fixture d;
+    start_run(d.g, 7, 0, d.t);
+    Run& dr = d.g.run;
+    gain(d.g, {Goods::Item, "redenzione", 1}, nullptr);
+    CHECK(d.enter());
+    d.tick(40 * 60);
+    double score = dr.score_unlocked, total = d.profile.total_study_seconds;
+    int tokens = dr.tokens_earned;
+    CHECK(use_active(d.g, d.t));
+    CHECK(dr.score_unlocked > score + 10 && dr.tokens_earned == tokens + 1);
+    CHECK(near(d.profile.total_study_seconds, total + 40 * 60) && near(room_elapsed(dr, d.t), 0) && dr.room.halves_lost == 0);
+    CHECK(dr.phase == Phase::Room && dr.charge == 0);
+    clear_room(d.g, d.t + 60);
+    dr.charge = active_max_charge(dr);
+    d.profile.megatokens = 1;
+    CHECK(use_megatoken(d.g, d.t + 100));
+    CHECK(use_active(d.g, d.t + 100 + 20 * 60));
+    CHECK(near(break_remaining(dr, d.t + 100 + 20 * 60), dr.break_seconds));
+}
+
+// Blood thirst: mezzo cuore per 5 minuti in cui tutti gli altri tempi sono fermi; in stanza conta come studio
+static void test_blood_thirst() {
+    Fixture f;
+    start_run(f.g, 7, 0, f.t);
+    Run& r = f.g.run;
+    gain(f.g, {Goods::Item, "blood_thirst", 1}, nullptr);
+    CHECK(active_max_charge(r) == 0 && can_use_active(f.g, f.t));
+    // Tra le stanze: il timer non scorre
+    double between = between_elapsed(r, f.t);
+    int hearts = r.hearts;
+    CHECK(use_active(f.g, f.t));
+    CHECK(r.hearts == hearts - 1 && r.floor_damage == 0 && near(blood_left(r, f.t), kBloodSeconds));
+    CHECK(use_active(f.g, f.t + 10)); // si sommano
+    CHECK(near(blood_left(r, f.t + 10), 2 * kBloodSeconds - 10));
+    f.tick(4 * 60);
+    CHECK(near(between_elapsed(r, f.t), between, 1));
+    f.tick(10 * 60); // finito il sangue (10 minuti in tutto), il timer riparte: 4 minuti sui 14 passati
+    CHECK(near(between_elapsed(r, f.t), between + 4 * 60, 1) && near(blood_left(r, f.t), 0));
+    // L'ultimo mezzo cuore non si paga
+    r.hearts = 1;
+    CHECK(!can_use_active(f.g, f.t));
+    r.hearts = r.max_hearts;
+    // In stanza: il tempo nascosto non scorre, ma è studio
+    CHECK(f.enter());
+    double hidden = r.room.hidden_seconds;
+    f.tick(hidden - 30);
+    CHECK(use_active(f.g, f.t));
+    auto ev = f.tick(4 * 60);
+    CHECK(count(ev, EventType::HalfHeartLost) == 0 && r.room.halves_lost == 0);
+    ev = f.tick(60 + 40); // finito il sangue, i 30 secondi che restavano passano
+    CHECK(r.room.halves_lost == 1);
+    RoomResult res = clear_room(f.g, f.t);
+    CHECK(near(res.actual_seconds, hidden - 30 + 5 * 60 + 40, 1)); // tutto studio
+}
+
+// False redemption: si torna al bivio di prima del nodo; una volta per piano; lo studio fatto resta, senza premi
+static void test_false_redemption() {
+    Fixture f;
+    start_run(f.g, 7, 0, f.t);
+    Run& r = f.g.run;
+    gain(f.g, {Goods::Item, "false_redemption", 1}, nullptr);
+    r.coins = 30;
+    f.profile.tokens = 4;
+    int node = r.node;
+    bool done = r.node_done;
+    CHECK(f.enter());
+    CHECK(r.node_snapshot != nullptr);
+    f.profile.tokens = 1; // spesi nel nodo
+    r.coins = 0;
+    r.keys = 7;
+    std::vector<Event> ev;
+    lose_hit(f.g, ev, 2);
+    f.tick(10 * 60);
+    double total = f.profile.total_study_seconds, study = r.study_seconds;
+    CHECK(use_active(f.g, f.t));
+    CHECK(r.phase == Phase::Intermezzo && r.node == node && r.node_done == done && !r.in_room);
+    CHECK(r.coins == 30 && r.keys == 1 && r.hearts == r.max_hearts && f.profile.tokens == 4);
+    CHECK(near(f.profile.total_study_seconds, total + 10 * 60) && near(r.study_seconds, study + 10 * 60));
+    CHECK(r.has("false_redemption") && r.false_redemption_floor == 0);
+    CHECK(f.enter());
+    CHECK(!can_use_active(f.g, f.t)); // una volta per piano
 }
 
 static void test_angel_room_after_flawless_boss() {
@@ -4025,6 +4165,9 @@ int main() {
     test_events();
     test_secret_room_from_bomb();
     test_gamble_and_devil();
+    test_requiem_redemption_crimson();
+    test_blood_thirst();
+    test_false_redemption();
     test_angel_room_after_flawless_boss();
     test_angel_offers();
     test_angel_chance();

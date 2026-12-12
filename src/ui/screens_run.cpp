@@ -62,7 +62,20 @@ static void draw_hud(double now) {
     // La sfida al Demiurgo non è una run: niente cuori, coins, chiavi e bombe; solo score, token e megatoken
     bool exam = r.final_boss || r.session;
     float shake = now < app->hurt_until ? std::sin(float(now) * 80) * 4 : 0;
-    if (!exam) ui::hearts_row(36 + shake, 28, 34, r.hearts, r.max_hearts);
+    if (!exam) {
+        // Holy mantle carico: uno scudo di luce intorno ai cuori
+        if (r.has("holy_mantle") && r.mantle_used != r.nodes_entered) {
+            float pulse = 0.18f + 0.08f * std::sin(float(now) * 3);
+            DrawRectangleRounded({26 + shake, 20, float((r.max_hearts + 1) / 2) * 39 + 12, 50}, 0.5f, 8, Fade(Color{255, 240, 170, 255}, pulse));
+            DrawRectangleRoundedLinesEx({26 + shake, 20, float((r.max_hearts + 1) / 2) * 39 + 12, 50}, 0.5f, 8, 2, Fade(Color{255, 240, 170, 255}, 0.7f));
+        }
+        ui::hearts_row(36 + shake, 28, 34, r.hearts, r.max_hearts);
+        // King crimson: i cuori in prestito, in fondo alla fila, con un bordo rosso scuro
+        if (r.borrowed > 0) {
+            float bx = 32 + shake + float((r.max_hearts - r.borrowed) / 2) * 39;
+            DrawRectangleRoundedLinesEx({bx, 24, float(r.borrowed / 2) * 39, 42}, 0.4f, 8, 3, Color{120, 10, 20, 255});
+        }
+    }
     if (r.deaths && !exam) ui::text("Morti: " + std::to_string(r.deaths), 38, 70, 18, col::dim);
     hud_target(Goods::Heart, {36 + float((r.max_hearts + 1) / 2) * 19, 45});
 
@@ -90,6 +103,19 @@ static void draw_hud(double now) {
         stat(Goods::Key, std::to_string(r.keys), r.keys ? col::text : col::dim, "Chiavi: aprono tesori e lucchetti", 30);
         x -= 20;
         stat(Goods::Bomb, std::to_string(r.bombs), r.bombs ? col::text : col::dim, "Bombe: fanno saltare muri e botole", 30);
+        // Blood thirst: il timer del sangue, in nero su una goccia rossa
+        if (r.has("blood_thirst")) {
+            double left = blood_left(r, now);
+            Vector2 at{x + 18, 56};
+            DrawCircleV({at.x, at.y + 4}, 16, Color{150, 12, 24, 255});
+            ui::triangle({at.x, at.y - 22}, {at.x - 13, at.y - 4}, {at.x + 13, at.y - 4}, Color{150, 12, 24, 255});
+            std::string tl = ui::fmt_left(left);
+            DrawRectangleRounded({x + 40, 38, ui::measure_clock(tl, 30) + 16, 40}, 0.3f, 6, left > 0 ? Color{150, 12, 24, 255} : col::panel_hi);
+            ui::clock(tl, x + 48, 42, 30, left > 0 ? BLACK : col::dim);
+            if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), {x, 30, 120, 56}))
+                ui::tooltip("Tempo del sangue: mentre scende tutti gli altri tempi sono fermi; in stanza conta come studio", x, 96);
+            x += ui::measure_clock(tl, 30) + 80;
+        }
     }
     // Finestra stretta: lo switch delle velocità non sta accanto al cartellino della stanza, sta qui
     if (app->rate_switch_in_hud && x + kRateSwitchW < W - 300) {

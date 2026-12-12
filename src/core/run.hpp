@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,10 @@ inline constexpr char kAlarmPhrase[] = "Ho finito il Brainrotting";
 constexpr double kMinRoomSeconds = 60;       // Cleared room disattivato prima di questo
 constexpr int kStartHalves = 6;              // 3 cuori
 constexpr double kMinutesPerToken = 30;      // un token (10 minuti di break) ogni 30 minuti di studio
+constexpr double kBloodSeconds = 5 * 60;     // Blood thirst: ogni uso, 5 minuti di tempo del sangue
+constexpr int kDevilTokens = 5;              // un patto col diavolo: 5 token...
+constexpr int kDevilHalves = 2;              // ...o un cuore massimo per sempre
+constexpr int kCrimsonHalves = 6;            // King crimson: tre cuori in prestito fino alla fine del piano
 
 // I valori sono salvati su disco: aggiungere solo in fondo.
 enum class NodeType { Enemy, Break, Boss, Shop, Treasure, Event, Gamble, Devil };
@@ -93,6 +98,8 @@ struct Room {
     bool exam = false;     // l'Enigmista di fine run: simulazione d'esame, il tempo è quello della consegna (ExamOver)
     int damage = 0;        // mezzi cuori persi davvero (l'angel room richiede zero nel boss)
     bool feather_used = false; // Piuma: il primo mezzo cuore di un boss l'ha già assorbito
+    double blood_seconds = 0;    // tempo del sangue passato nella stanza: è studio, ma il tempo nascosto non scorre
+    double blood_correction = 0; // ...e in autocorrezione
     bool hardcore = false; // meno tempo (o un cuore intero per errore), più premi
     std::vector<double> points; // boss finale: punti di ogni quesito (anche mezzi)
     double rate_weight = 1;        // quanto conta per le velocità personali (kRateFull/Low/None); il ripasso parte da 0
@@ -114,11 +121,9 @@ struct FinalBoss {
 };
 
 // Un patto col diavolo: un item in cambio di token, cuori (danno) o slot di cuore (§10.4)
+// Un patto col diavolo: l'item, per un cuore massimo per sempre o per kDevilTokens token
 struct DevilDeal {
     std::string item;
-    int tokens = 0;
-    int hearts = 0; // mezzi cuori di danno
-    int slots = 0;  // mezzi cuori di capienza persi per sempre nella run
     bool taken = false;
 };
 
@@ -170,6 +175,19 @@ struct Run {
     int floor_damage = 0;              // mezzi cuori persi davvero nel piano (per la chance dell'angel room)
     int nodes_entered = 0;             // nodi in cui si è entrati nella run
     int mantle_used = -1;              // Holy mantle: il nodo (nodes_entered) in cui ha già parato un colpo
+    // Blood thirst: il tempo del sangue. Mentre scende gli altri tempi sono fermi (in stanza è studio)
+    double blood_end = 0;              // >0: quando finisce
+    double blood_mark = 0;             // fin qui gli altri tempi sono già stati fermati
+    // Com'era entrando nel nodo: Golden requiem rimette cuori, score, morti e Sigillo; False redemption tutta la run
+    int mark_hearts = 0, mark_deaths = 0;
+    double mark_unlocked = 0, mark_locked = 0;
+    bool mark_sigil = false;
+    int node_damage = 0;               // mezzi cuori persi davvero nel nodo
+    std::shared_ptr<const Run> node_snapshot; // solo con False redemption
+    int snap_tokens = 0, snap_megatokens = 0; // token e megatoken del profilo entrando nel nodo
+    int false_redemption_floor = -1;   // usata in questo piano
+    int crimson_floor = -1;            // King crimson usato in questo piano
+    int borrowed = 0;                  // mezzi cuori di capienza in prestito fino alla fine del piano
     int plays = 0;                     // giocate in sala giochi (per estrazioni sempre diverse)
     bool sigil_used = false;           // Sigillo infernale: la prima morte non dimezza lo score
     // Mendicanti della sala giochi in cui ci si trova: dopo un numero casuale di donazioni regalano un
@@ -496,7 +514,9 @@ bool aviator_flown(const Run& r, double now); // l'aereo è già volato via
 int aviator_cashout(Game& g, double now, std::vector<Offer>* loot); // coins vinte (0 se è volato via)
 void aviator_settle(Game& g, double now);    // chiude la giocata persa
 // Diavolo
-bool devil_take(Game& g, int deal, std::vector<Event>* events, int slot = -1);
+// tokens: il patto si paga con kDevilTokens token, se no con un cuore massimo (mai sotto un cuore)
+bool devil_take(Game& g, int deal, std::vector<Event>* events, int slot = -1, bool tokens = false);
+bool devil_can_pay(const Game& g, bool tokens);
 // Angel room
 // L'angel room (§10.3): dopo il boss, sempre se il piano è senza danni, al 50% (62,5% con il Quadrifoglio) con danni
 // fuori dal boss, mai con danni nel boss
@@ -520,7 +540,10 @@ bool needs_slot_choice(const Run& r, const std::string& item);
 bool place_active(Game& g, int slot);
 
 // Item attivo
+// Gli attivi (§2): quelli di sempre dentro le stanze; Eucarestia, Blood thirst e King crimson ovunque nella run; Golden
+// requiem e False redemption dentro il nodo, prima di uscirne; Redenzione in stanza o in break
 bool can_use_active(const Game& g, double now, int slot = 0);
+double blood_left(const Run& r, double now); // secondi del tempo del sangue che restano (0: niente)
 bool use_active(Game& g, double now, int slot = 0);
 int active_max_charge(const Run& r, int slot = 0);
 bool use_megatoken(Game& g, double now);    // ovunque, anche in stanza
