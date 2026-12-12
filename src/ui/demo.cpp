@@ -182,6 +182,12 @@ void apply_demo(const std::string& d, double now) {
     } else if (d == "death") {
         app->overlay = Overlay::Death;
         app->death_lost = 41.5;
+    } else if (d.rfind("preview", 0) == 0) { // preview:<prova>[:<stato>]: TEST NEW FEATURE
+        size_t c1 = d.find(':'), c2 = c1 == std::string::npos ? c1 : d.find(':', c1 + 1);
+        int test = c1 == std::string::npos ? 0 : std::atoi(d.c_str() + c1 + 1);
+        int state = c2 == std::string::npos ? 0 : std::atoi(d.c_str() + c2 + 1);
+        preview_demo(test, state);
+        app->screen = Screen::Preview;
     } else if (d.rfind("map", 0) == 0 && d.find(':') != std::string::npos) {
         demo_map(d, now);
     } else if (d.rfind("final:", 0) == 0) {
