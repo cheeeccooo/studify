@@ -37,7 +37,7 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Title, Slots, Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Master, History, Summary, Monitor };
+enum class Screen { Title, Slots, Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Master, History, Summary, Monitor, Preview };
 struct Segment {
     std::string source;
     int first = 0, last = 0; // pagine fisiche del PDF (1 = prima)
@@ -562,6 +562,9 @@ void finish_correction(double now, const std::vector<bool>& ok, const std::vecto
 void draw_summary_mini(Rectangle r, double now);
 void draw_summary(double now);
 void draw_monitor(double now); // screens_menu.cpp: Monitoraggio (rates, gestisci run, progressi)
+void draw_preview(double now); // preview.cpp: TEST NEW FEATURE, le stanze 2.5D da provare
+void preview_demo(int test, int state); // la prova n, con uno stato già avviato (per gli screenshot)
+void draw_node_symbol(const Node& n, Vector2 c, float rad);
 void summary_demo(int period, int back);
 // La serie dei giorni di fila: il riquadro nel menu, e sopra tutto la festa o la scala dei traguardi
 void draw_streak_box(Rectangle r, double now);

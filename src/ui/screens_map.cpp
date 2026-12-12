@@ -310,6 +310,14 @@ void draw_node_icon(const Node& n, const NodeLook& l, Vector2 p, float rad, Colo
 
 } // namespace
 
+// Il simbolo di un nodo, nel suo cerchio colorato (le facce dei medaglioni della mappa 2.5D)
+void draw_node_symbol(const Node& n, Vector2 c, float rad) {
+    NodeLook l = look(n);
+    DrawCircleV(c, rad, l.color);
+    DrawRing(c, rad * 0.86f, rad, 0, 360, 48, ColorBrightness(l.color, -0.35f));
+    draw_node_icon(n, l, c, rad * 0.8f, l.color, false);
+}
+
 Rectangle map_area() {
     float W = app_width(), H = float(GetScreenHeight());
     return {356, 116, W - 372, H - 116 - 124};

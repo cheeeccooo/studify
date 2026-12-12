@@ -1198,6 +1198,7 @@ static void draw_frame(double now, float dt) {
         case Screen::History: draw_history(now); break;
         case Screen::Summary: draw_summary(now); break;
         case Screen::Monitor: draw_monitor(now); break;
+        case Screen::Preview: draw_preview(now); break;
         }
     if (topic_modal) {
         ui::set_input_enabled(!chat_blocks);

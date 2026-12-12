@@ -372,6 +372,9 @@ void draw_debug(double now) {
     y += 64;
     label("Run perse", s.debug ? "azzera solo il contatore" : "si attiva con la modalità debug");
     draw_reset_runs_lost({cx, y, 280, 44}, s.debug, now);
+    y += 64;
+    label("Test new feature", "le stanze 2.5D, in anteprima: non tocca run né salvataggi");
+    if (btn({cx, y, 280, 44}, "TEST NEW FEATURE", true, col::gold, 18)) go(Screen::Preview);
 }
 
 void draw_debug_rooms(double now) {
