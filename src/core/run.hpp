@@ -140,7 +140,12 @@ struct Run {
     int coins = 0, keys = 0, bombs = 0;
     double token_bank = 0; // minuti di studio non ancora convertiti in token (uno ogni kMinutesPerToken)
     std::vector<std::string> items; // passivi
-    std::string active;             // attivo (uno slot)
+    std::string active;             // attivo del primo slot
+    std::string active2;            // attivo del secondo slot, con lo Zaino
+    int charge2 = 0;
+    // Attivi ricevuti senza sceglierli (cassa, forziere, mendicante) con gli slot pieni: aspettano che si scelga quale
+    // sostituire, o che li si lasci (place_active)
+    std::vector<std::string> pending_active;
     // Item già usciti in questa run (in vendita, nel tesoro, dal diavolo, da un contenitore), presi o no: non escono di
     // nuovo finché nel loro pool ce ne sono di mai usciti. Resta nei victory lap
     std::vector<std::string> seen_items;
@@ -234,7 +239,12 @@ struct Run {
 
     double score() const { return score_unlocked + score_locked; }
     bool has(const std::string& item) const;
-    std::vector<std::string> all_items() const; // passivi più l'attivo, se c'è
+    std::vector<std::string> all_items() const; // passivi più gli attivi
+    // Lo slot attivo s (0 o 1) e la sua carica
+    std::string& slot_item(int s) { return s == 1 ? active2 : active; }
+    const std::string& slot_item(int s) const { return s == 1 ? active2 : active; }
+    int& slot_charge(int s) { return s == 1 ? charge2 : charge; }
+    int slot_charge(int s) const { return s == 1 ? charge2 : charge; }
     // Gli item che non possono uscire di nuovo: quelli posseduti e quelli già in offerta qui (shop, tesoro, diavolo),
     // così un contenitore o un mendicante non regala un item che si sta per comprare o scegliere
     std::vector<std::string> unavailable_items() const;
@@ -415,8 +425,9 @@ double token_minutes(const Run& r);
 bool skip_break_room(Game& g);
 
 // Shop e tesoro
-int buy(Game& g, int offer, std::vector<Offer>* loot = nullptr); // 0 ok, 1 coins insufficienti, 2 non disponibile
-bool take_treasure(Game& g, int choice);
+// slot: con gli slot attivi pieni, quale sostituire con un attivo comprato o scelto (§2); -1 se non serve
+int buy(Game& g, int offer, std::vector<Offer>* loot = nullptr, int slot = -1); // 0 ok, 1 coins insufficienti, 2 non disponibile
+bool take_treasure(Game& g, int choice, int slot = -1);
 // Un tesoro chiuso si apre solo con una chiave (un terzo dei tesori, deciso alla generazione)
 // Lucchetti (§5): shop e tesoro chiedono una chiave dal secondo piano, la sala giochi due. Si arriva al nodo e si sceglie
 // se aprirlo (unlock_node) o passare oltre (leave_node); il contenuto si estrae solo quando si apre, e finché il nodo è
@@ -473,17 +484,25 @@ bool aviator_flown(const Run& r, double now); // l'aereo è già volato via
 int aviator_cashout(Game& g, double now, std::vector<Offer>* loot); // coins vinte (0 se è volato via)
 void aviator_settle(Game& g, double now);    // chiude la giocata persa
 // Diavolo
-bool devil_take(Game& g, int deal, std::vector<Event>* events);
+bool devil_take(Game& g, int deal, std::vector<Event>* events, int slot = -1);
 // Angel room
 void angel_take(Game& g, std::vector<Offer>* loot);
 void angel_leave(Game& g);
 // Applica un guadagno (apre i contenitori). I contenuti ottenuti finiscono in loot.
-void gain(Game& g, const Offer& o, std::vector<Offer>* loot);
+// Un attivo nuovo va nel primo slot libero; con gli slot pieni sostituisce lo slot `slot`, o se è -1 aspetta in
+// pending_active che si scelga
+void gain(Game& g, const Offer& o, std::vector<Offer>* loot, int slot = -1);
+// Gli slot attivi: 1, 2 con lo Zaino
+int active_slots(const Run& r);
+// Prendere l'attivo `item` chiede di scegliere quale sostituire (gli slot sono pieni)
+bool needs_slot_choice(const Run& r, const std::string& item);
+// Il primo attivo in attesa va nello slot `slot`, al posto di quello che c'era; con -1 lo si lascia (resta già uscito)
+bool place_active(Game& g, int slot);
 
 // Item attivo
-bool can_use_active(const Game& g, double now);
-bool use_active(Game& g, double now);
-int active_max_charge(const Run& r);
+bool can_use_active(const Game& g, double now, int slot = 0);
+bool use_active(Game& g, double now, int slot = 0);
+int active_max_charge(const Run& r, int slot = 0);
 bool use_megatoken(Game& g, double now);    // ovunque, anche in stanza
 // Extra app: l'app è sparita dalle `since` a `now` (chiusa, crash, blackout, computer in stop, schermo spento o bloccato).
 // Tutti i tempi sono rimasti fermi da `since` (stanza, tra le stanze, break, emergenza, autocorrezione, allarme) e quel

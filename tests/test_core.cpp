@@ -1492,7 +1492,7 @@ static void test_seen_items_wait_for_the_pool() {
     start_run(f.g, 4, 0, f.t);
     Run& r = f.g.run;
     gain(f.g, {Goods::Item, "clessidra", 1}, nullptr);
-    gain(f.g, {Goods::Item, "dado", 1}, nullptr); // sostituisce la clessidra
+    gain(f.g, {Goods::Item, "dado", 1}, nullptr, 0); // sostituisce la clessidra
     CHECK(r.active == "dado");
     for (uint64_t seed = 1; seed < 200; ++seed)
         for (const auto& o : shop_stock(seed, r.all_items(), true, false, r.seen_items)) CHECK(o.item != "clessidra");
@@ -1541,12 +1541,61 @@ static void test_active_items() {
     gain(f.g, {Goods::Battery, "", 1}, nullptr);
     CHECK(r.charge == active_max_charge(r));
     // Orologio: tre minuti in più
-    gain(f.g, {Goods::Item, "orologio", 1}, nullptr);
+    gain(f.g, {Goods::Item, "orologio", 1}, nullptr, 0);
     CHECK(r.active == "orologio");
     f.enter();
     double hidden = r.room.hidden_seconds;
     CHECK(use_active(f.g, f.t));
     CHECK(near(r.room.hidden_seconds, hidden + 180));
+}
+
+// Un attivo nuovo con gli slot pieni chiede quale sostituire; con lo Zaino gli slot sono due, ricaricati tutti e due
+static void test_active_slots() {
+    Fixture f;
+    start_run(f.g, 4, 0, f.t);
+    Run& r = f.g.run;
+    gain(f.g, {Goods::Item, "clessidra", 1}, nullptr);
+    CHECK(active_slots(r) == 1 && needs_slot_choice(r, "dado") && !needs_slot_choice(r, "mappa"));
+    // Ricevuto senza sceglierlo (una cassa, un mendicante): aspetta
+    gain(f.g, {Goods::Item, "dado", 1}, nullptr);
+    CHECK(r.active == "clessidra" && r.pending_active.size() == 1 && !r.has("dado"));
+    CHECK(!place_active(f.g, 1)); // un secondo slot non c'è
+    // Lasciato lì è perso, ma conta come già uscito
+    CHECK(place_active(f.g, -1));
+    CHECK(r.pending_active.empty() && r.active == "clessidra" && !r.has("dado"));
+    CHECK(std::find(r.seen_items.begin(), r.seen_items.end(), "dado") != r.seen_items.end());
+    // Messo al posto della clessidra
+    gain(f.g, {Goods::Item, "orologio", 1}, nullptr);
+    CHECK(place_active(f.g, 0) && r.active == "orologio" && r.charge == active_max_charge(r, 0));
+    // Comprato: annullando non si paga; scegliendo lo slot sì
+    Fixture s;
+    start_run(s.g, 4, 0, s.t);
+    Run& sr = s.g.run;
+    gain(s.g, {Goods::Item, "clessidra", 1}, nullptr);
+    sr.shop = {{Goods::Item, "dado", 1, 40}};
+    sr.node_done = false;
+    sr.node = 0;
+    sr.floors[0][0].type = NodeType::Shop;
+    sr.coins = 100;
+    CHECK(buy(s.g, 0, nullptr, 0) == 0);
+    CHECK(sr.active == "dado" && sr.coins == 60 && sr.pending_active.empty());
+    // Zaino: due slot, ognuno con la sua carica; la stanza li ricarica tutti e due, la batteria il primo non pieno
+    gain(f.g, {Goods::Item, "zaino", 1}, nullptr);
+    CHECK(active_slots(r) == 2 && !needs_slot_choice(r, "clessidra"));
+    gain(f.g, {Goods::Item, "clessidra", 1}, nullptr);
+    CHECK(r.active == "orologio" && r.active2 == "clessidra" && r.pending_active.empty());
+    CHECK(r.has("clessidra") && r.all_items().size() == r.items.size() + 2);
+    CHECK(needs_slot_choice(r, "dado"));
+    f.enter();
+    CHECK(use_active(f.g, f.t, 0) && use_active(f.g, f.t, 1));
+    CHECK(r.charge == 0 && r.charge2 == 0);
+    f.tick(5 * 60);
+    clear_room(f.g, f.t);
+    CHECK(r.charge == 1 && r.charge2 == 1);
+    gain(f.g, {Goods::Battery, "", 1}, nullptr);
+    CHECK(r.charge == active_max_charge(r, 0) && r.charge2 == 1);
+    gain(f.g, {Goods::Battery, "", 1}, nullptr);
+    CHECK(r.charge2 == active_max_charge(r, 1));
 }
 
 static void test_victory_lap_keeps_inventory() {
@@ -3814,6 +3863,7 @@ int main() {
     test_seen_items_wait_for_the_pool();
     test_containers_and_items();
     test_active_items();
+    test_active_slots();
     test_victory_lap_keeps_inventory();
     test_platinum_and_dead_god();
     test_events();

@@ -54,6 +54,7 @@ static void demo_map(const std::string& d, double now) {
                   : kind == "mapbreak" ? NodeType::Break : kind == "mapevent" ? NodeType::Event
                   : kind == "mapgamble" || kind == "maplock" ? NodeType::Gamble : kind == "mapdevil" ? NodeType::Devil : NodeType::Enemy;
     if (kind == "mapangel") r.angel = true;
+    if (kind == "mapslot") gain(app->game, {Goods::Item, "dado", 1}, nullptr); // gli slot sono pieni: si sceglie
     if (kind == "map") // qualche stanza hardcore, per vederne la decorazione
         for (auto& n : r.floors[0])
             if (n.type == NodeType::Boss || (n.type == NodeType::Enemy && n.layer % 4 == 1)) n.hardcore = true;

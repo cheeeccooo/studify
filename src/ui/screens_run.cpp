@@ -98,7 +98,13 @@ static void draw_hud(double now) {
     }
     app->rate_switch_in_hud = false;
     // L'attivo si usa dentro le stanze: lì il tasto sta qui in alto
-    if (!r.active.empty() && (r.phase == Phase::Room) && x + 180 < W - 200) draw_active_button({x, 26, 180, 60}, now);
+    // Con lo Zaino due tasti, più stretti
+    if (r.phase == Phase::Room) {
+        bool two = !r.active2.empty();
+        float bw = two ? 120 : 180;
+        for (int s = 0; s < 2; ++s)
+            if (!r.slot_item(s).empty() && x + bw < W - 200) draw_active_button({x, 26, bw, 60}, now, s), x += bw + 10;
+    }
 
     // Totale e run scattano insieme al cronometro della stanza: i secondi già salvati (con le loro frazioni) e quelli
     // della stanza aperta si contano interi, ciascuno per conto suo

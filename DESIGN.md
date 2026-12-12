@@ -342,7 +342,7 @@ Gli item valgono per la run in corso e per i suoi victory lap. Le definizioni (n
 
 ### 10.1 Attivi
 
-Uno slot; si ricaricano completando stanze e con le batterie.
+Uno slot, due con lo **Zaino**, ognuno con la sua carica; ogni stanza finita li ricarica tutti, una batteria ricarica il primo non pieno. Un attivo nuovo con gli slot pieni chiede quale sostituire: comprato o scelto (shop, tesoro, diavolo) lo si chiede prima di pagare, e annullando non si paga; ricevuto senza sceglierlo (cassa, forziere, mendicante) aspetta la scelta, e si può lasciare lì: è perso, ma conta come già uscito.
 
 | Item | Effetto |
 |---|---|

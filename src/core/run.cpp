@@ -289,7 +289,8 @@ void finish_room(Game& g, double now, RoomResult& res) {
     if (!res.not_studied) {
         if (r.has("salvadanaio") && r.rooms_cleared % 4 == 0) r.tokens_earned++, res.tokens++;
         if (r.has("aureola") && r.hearts < r.max_hearts) r.hearts++;
-        if (!r.active.empty()) r.charge = std::min(active_max_charge(r), r.charge + 1);
+        for (int s = 0; s < 2; ++s) // ogni stanza ricarica tutti gli slot
+            if (!r.slot_item(s).empty()) r.slot_charge(s) = std::min(active_max_charge(r, s), r.slot_charge(s) + 1);
         g.profile->total_study_seconds += res.actual_seconds + res.correction_study;
         r.study_seconds += res.actual_seconds + res.correction_study;
         g.profile->rooms_cleared++;
@@ -364,12 +365,13 @@ void start_break(Run& r, BreakKind kind, double seconds, Phase back, double now)
 } // namespace
 
 bool Run::has(const std::string& item) const {
-    return active == item || std::find(items.begin(), items.end(), item) != items.end();
+    return active == item || active2 == item || std::find(items.begin(), items.end(), item) != items.end();
 }
 
 std::vector<std::string> Run::all_items() const {
     std::vector<std::string> out = items;
     if (!active.empty()) out.push_back(active);
+    if (!active2.empty()) out.push_back(active2);
     return out;
 }
 
@@ -384,6 +386,7 @@ std::vector<std::string> Run::unavailable_items() const {
     out.insert(out.end(), treasure.begin(), treasure.end());
     for (const DevilDeal& d : devil)
         if (!d.taken) out.push_back(d.item);
+    out.insert(out.end(), pending_active.begin(), pending_active.end());
     return out;
 }
 
@@ -719,6 +722,8 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Ru
         r.items = carry->items;
         r.active = carry->active;
         r.charge = carry->charge;
+        r.active2 = carry->active2;
+        r.charge2 = carry->charge2;
         r.max_hearts = carry->max_hearts;
         r.hearts = carry->max_hearts;
         r.study_seconds = carry->study_seconds; // il cronometro della run continua nei victory lap
@@ -1866,7 +1871,8 @@ void fill_node(Game& g) {
         }
     }
     if (n.type == NodeType::Shop) {
-        r.shop = shop_stock(mix64(r.seed ^ (kSaltShop + salt)), r.all_items(), !r.active.empty(), r.has("sconto"), r.seen_items);
+        r.shop = shop_stock(mix64(r.seed ^ (kSaltShop + salt)), r.all_items(), !r.active.empty() || !r.active2.empty(),
+                            r.has("sconto"), r.seen_items);
         for (const Offer& o : r.shop)
             if (o.kind == Goods::Item) r.saw(o.item);
     }
@@ -1987,12 +1993,46 @@ bool skip_break_room(Game& g) {
     return true;
 }
 
-int active_max_charge(const Run& r) {
-    const ItemDef* d = item_def(r.active);
+int active_max_charge(const Run& r, int slot) {
+    const ItemDef* d = item_def(r.slot_item(slot));
     return d ? std::max(1, d->charge) : 0;
 }
 
-void gain(Game& g, const Offer& o, std::vector<Offer>* loot) {
+int active_slots(const Run& r) { return r.has("zaino") ? 2 : 1; }
+
+namespace {
+int free_slot(const Run& r) {
+    for (int s = 0; s < active_slots(r); ++s)
+        if (r.slot_item(s).empty()) return s;
+    return -1;
+}
+void put_active(Run& r, int slot, const std::string& id) {
+    const ItemDef* d = item_def(id);
+    r.slot_item(slot) = id;
+    r.slot_charge(slot) = d ? d->charge : 0;
+}
+} // namespace
+
+bool needs_slot_choice(const Run& r, const std::string& item) {
+    const ItemDef* d = item_def(item);
+    return d && d->active && !r.has(item) && free_slot(r) < 0;
+}
+
+bool place_active(Game& g, int slot) {
+    Run& r = g.run;
+    if (r.pending_active.empty() || slot >= active_slots(r)) return false;
+    std::string id = r.pending_active.front();
+    r.pending_active.erase(r.pending_active.begin());
+    if (slot >= 0) {
+        g.log("active_replaced", {{"item", id}, {"old", r.slot_item(slot)}});
+        put_active(r, slot, id);
+    } else {
+        g.log("active_left", {{"item", id}});
+    }
+    return true;
+}
+
+void gain(Game& g, const Offer& o, std::vector<Offer>* loot, int slot) {
     Run& r = g.run;
     auto note = [&](const Offer& x) {
         if (loot) loot->push_back(x);
@@ -2003,8 +2043,11 @@ void gain(Game& g, const Offer& o, std::vector<Offer>* loot) {
         if (!d || r.has(o.item)) break;
         r.saw(o.item);
         if (d->active) {
-            r.active = o.item; // un solo slot: il nuovo sostituisce il vecchio
-            r.charge = d->charge;
+            int free = free_slot(r);
+            if (free >= 0) put_active(r, free, o.item);
+            else if (slot >= 0 && slot < active_slots(r)) put_active(r, slot, o.item);
+            else if (std::find(r.pending_active.begin(), r.pending_active.end(), o.item) == r.pending_active.end())
+                r.pending_active.push_back(o.item); // si sceglierà quale sostituire
         } else {
             r.items.push_back(o.item);
             if (o.item == "pane") r.max_hearts += 2, r.hearts += 2;
@@ -2015,7 +2058,14 @@ void gain(Game& g, const Offer& o, std::vector<Offer>* loot) {
     case Goods::Heart: r.hearts = std::min(r.max_hearts, r.hearts + 2 * o.amount), note(o); break;
     case Goods::Key: r.keys += o.amount, note(o); break;
     case Goods::Bomb: r.bombs += o.amount, note(o); break;
-    case Goods::Battery: r.charge = active_max_charge(r), note(o); break;
+    case Goods::Battery: // il primo slot non pieno
+        for (int s = 0; s < 2; ++s)
+            if (!r.slot_item(s).empty() && r.slot_charge(s) < active_max_charge(r, s)) {
+                r.slot_charge(s) = active_max_charge(r, s);
+                break;
+            }
+        note(o);
+        break;
     case Goods::Token: r.tokens_earned += o.amount, note(o); break;
     case Goods::Score: r.score_unlocked += o.amount, note(o); break;
     case Goods::Coins: r.coins += o.amount, note(o); break;
@@ -2033,7 +2083,7 @@ void gain(Game& g, const Offer& o, std::vector<Offer>* loot) {
     g.log("gain", {{"kind", int(o.kind)}, {"item", o.item}, {"amount", o.amount}});
 }
 
-int buy(Game& g, int offer, std::vector<Offer>* loot) {
+int buy(Game& g, int offer, std::vector<Offer>* loot, int slot) {
     Run& r = g.run;
     const Node* n = r.current_node();
     if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Shop || !r.node_open || offer < 0 || offer >= int(r.shop.size()))
@@ -2044,18 +2094,18 @@ int buy(Game& g, int offer, std::vector<Offer>* loot) {
     r.coins -= o.price;
     o.sold = true;
     Offer bought = o;
-    gain(g, bought, loot);
+    gain(g, bought, loot, slot);
     return 0;
 }
 
-bool take_treasure(Game& g, int choice) {
+bool take_treasure(Game& g, int choice, int slot) {
     Run& r = g.run;
     const Node* n = r.current_node();
     bool ok_node = n && (n->type == NodeType::Treasure || (n->type == NodeType::Event && r.secret));
     if (r.phase != Phase::Intermezzo || !ok_node || choice < 0 || choice >= int(r.treasure.size()) || r.treasure_taken >= 0)
         return false;
     if (r.has(r.treasure[size_t(choice)]) || !r.node_open) return false; // già tuo: si sceglie un altro
-    gain(g, {Goods::Item, r.treasure[size_t(choice)], 1}, nullptr);
+    gain(g, {Goods::Item, r.treasure[size_t(choice)], 1}, nullptr, slot);
     r.treasure_taken = choice; // le altre carte si spengono; si esce con ESCI
     return true;
 }
@@ -2350,7 +2400,7 @@ void aviator_settle(Game& g, double now) {
     r.mini = MiniGame::None, r.mini_bet = 0;
 }
 
-bool devil_take(Game& g, int deal, std::vector<Event>* events) {
+bool devil_take(Game& g, int deal, std::vector<Event>* events, int slot) {
     Run& r = g.run;
     const Node* n = r.current_node();
     if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Devil || deal < 0 || deal >= int(r.devil.size())) return false;
@@ -2373,7 +2423,7 @@ bool devil_take(Game& g, int deal, std::vector<Event>* events) {
         r.hearts = std::min(r.hearts, r.max_hearts);
     }
     if (events) events->insert(events->end(), local.begin(), local.end());
-    gain(g, {Goods::Item, d.item, 1}, nullptr);
+    gain(g, {Goods::Item, d.item, 1}, nullptr, slot);
     d.taken = true;
     g.log("devil_deal", {{"item", d.item}, {"tokens", d.tokens}, {"hearts", d.hearts}, {"slots", d.slots}});
     return true;
@@ -2389,25 +2439,28 @@ void angel_take(Game& g, std::vector<Offer>* loot) {
 
 void angel_leave(Game& g) { g.run.angel = false; }
 
-bool can_use_active(const Game& g, double now) {
+bool can_use_active(const Game& g, double now, int slot) {
     const Run& r = g.run;
-    if (r.active.empty() || r.charge < active_max_charge(r) || r.phase != Phase::Room) return false;
+    if (slot < 0 || slot >= active_slots(r)) return false;
+    const std::string& id = r.slot_item(slot);
+    if (id.empty() || r.slot_charge(slot) < active_max_charge(r, slot) || r.phase != Phase::Room) return false;
     const Room& room = r.room;
-    if (r.active == "clessidra") return room.hidden_seconds > 0 && !time_revealed(r);
-    if (r.active == "dado") return room.clock.elapsed(now) < 180;
-    if (r.active == "orologio") return room.hidden_seconds > 0;
+    if (id == "clessidra") return room.hidden_seconds > 0 && !time_revealed(r);
+    if (id == "dado") return room.clock.elapsed(now) < 180;
+    if (id == "orologio") return room.hidden_seconds > 0;
     return false;
 }
 
-bool use_active(Game& g, double now) {
-    if (!can_use_active(g, now)) return false;
+bool use_active(Game& g, double now, int slot) {
+    if (!can_use_active(g, now, slot)) return false;
     Run& r = g.run;
     Room& room = r.room;
-    if (r.active == "clessidra") {
+    const std::string id = r.slot_item(slot);
+    if (id == "clessidra") {
         room.revealed = true;
-    } else if (r.active == "orologio") {
+    } else if (id == "orologio") {
         room.hidden_seconds += 180;
-    } else if (r.active == "dado") {
+    } else if (id == "dado") {
         // Stessa stanza, contenuto nuovo; il tempo riparte
         Rng rng(r.seed, kSaltRoom + 50000 + uint64_t(r.rooms_generated++));
         build_room(g, room, rng, now);
@@ -2415,8 +2468,8 @@ bool use_active(Game& g, double now) {
         room.clock.start(now);
         room.halves_lost = 0;
     }
-    r.charge = 0;
-    g.log("active_used", {{"item", r.active}});
+    r.slot_charge(slot) = 0;
+    g.log("active_used", {{"item", id}, {"slot", slot}});
     return true;
 }
 

@@ -382,6 +382,9 @@ void save_run(const std::string& path, const Run& r) {
         {"active", r.active},
         {"seen_items", r.seen_items},
         {"charge", r.charge},
+        {"active2", r.active2},
+        {"charge2", r.charge2},
+        {"pending_active", r.pending_active},
         {"shield_floor", r.shield_floor},
         {"shop", shop},
         {"treasure", r.treasure},
@@ -487,6 +490,9 @@ std::optional<Run> load_run(const std::string& path) {
     r.seen_items = j.value("seen_items", std::vector<std::string>{});
     if (r.seen_items.empty()) r.seen_items = r.all_items(); // una run salvata prima: almeno quelli posseduti sono usciti
     r.charge = j.value("charge", 0);
+    r.active2 = j.value("active2", "");
+    r.charge2 = j.value("charge2", 0);
+    r.pending_active = j.value("pending_active", std::vector<std::string>{});
     r.shield_floor = j.value("shield_floor", -1);
     for (const auto& o : j.value("shop", json::array()))
         r.shop.push_back({Goods(o.value("kind", 0)), o.value("item", ""), o.value("amount", 1), o.value("price", 0),

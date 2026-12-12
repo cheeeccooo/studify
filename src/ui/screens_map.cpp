@@ -567,13 +567,19 @@ void draw_devil_panel(Rectangle a) {
         if (ui::input_enabled() && CheckCollisionPointRec(GetMousePosition(), b))
             ui::tooltip(d.tokens ? "Costa token" : d.hearts ? "Costa cuori di danno" : "Un cuore in meno per tutta la run", b.x, b.y + b.height + 6);
         if (clicked) {
-            std::vector<Event> events;
-            if (devil_take(app->game, i, &events)) {
-                handle_events(events);
-                loot_burst({Offer{Goods::Item, d.item, 1, 0, false}}, {c.x + c.width / 2, c.y + 70});
-                PlaySound(app->snd.death);
-                save_all();
-            }
+            std::string item = d.item;
+            Vector2 from{c.x + c.width / 2, c.y + 70};
+            auto deal = [i, item, from](int slot) {
+                std::vector<Event> events;
+                if (devil_take(app->game, i, &events, slot)) {
+                    handle_events(events);
+                    loot_burst({Offer{Goods::Item, item, 1, 0, false}}, from);
+                    PlaySound(app->snd.death);
+                    save_all();
+                }
+            };
+            if (needs_slot_choice(r, item)) ask_active_slot(item, deal);
+            else deal(-1);
         }
     }
     if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, col::panel_hi, 18) || back_pressed()) {
@@ -640,13 +646,19 @@ void draw_shop_panel(Rectangle a) {
             continue;
         }
         if (price_button({c.x + 12, c.y + c.height - 46, c.width - 24, 36}, o.price, r.coins >= o.price)) {
-            std::vector<Offer> loot;
             Offer bought = o;
-            if (buy(app->game, i, &loot) == 0) {
-                PlaySound(app->snd.coin);
-                loot_burst(loot.empty() ? std::vector<Offer>{bought} : loot, {c.x + c.width / 2, c.y + 60});
-                save_all();
-            }
+            Vector2 from{c.x + c.width / 2, c.y + 60};
+            auto pay = [i, bought, from](int slot) {
+                std::vector<Offer> loot;
+                if (buy(app->game, i, &loot, slot) == 0) {
+                    PlaySound(app->snd.coin);
+                    loot_burst(loot.empty() ? std::vector<Offer>{bought} : loot, from);
+                    save_all();
+                }
+            };
+            // Un attivo con gli slot pieni: prima si sceglie quale sostituire, e solo dopo si paga
+            if (o.kind == Goods::Item && needs_slot_choice(r, o.item)) ask_active_slot(o.item, pay);
+            else pay(-1);
         }
     }
     if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, col::panel_hi, 18) || back_pressed()) {
@@ -678,11 +690,15 @@ void draw_treasure_panel(Rectangle a) {
             continue;
         }
         if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, "PRENDI", true, col::green, 20)) {
-            if (d->active && !r.active.empty()) show_toast("Sostituisce " + item_def(r.active)->name);
-            if (!take_treasure(app->game, i)) return;
-            loot_burst({Offer{Goods::Item, id, 1, 0, false}}, {c.x + c.width / 2, c.y + 70});
-            PlaySound(app->snd.coin);
-            save_all();
+            Vector2 from{c.x + c.width / 2, c.y + 70};
+            auto take = [i, id, from](int slot) {
+                if (!take_treasure(app->game, i, slot)) return;
+                loot_burst({Offer{Goods::Item, id, 1, 0, false}}, from);
+                PlaySound(app->snd.coin);
+                save_all();
+            };
+            if (needs_slot_choice(r, id)) ask_active_slot(id, take);
+            else take(-1);
             return;
         }
     }
@@ -698,10 +714,11 @@ void draw_inventory(Rectangle a, double now) {
     Run& r = app->game.run;
     float x = a.x, y = a.y + 22, t = float(GetTime());
     hud_target(Goods::Item, {a.x + 40, y + 30});
-    if (!r.active.empty()) {
-        draw_active_button({x, y, 132, 58}, now);
-        x += 144;
-    }
+    for (int s = 0; s < 2; ++s)
+        if (!r.slot_item(s).empty()) {
+            draw_active_button({x, y, 132, 58}, now, s);
+            x += 144;
+        }
     for (size_t i = 0; i < r.items.size(); ++i) {
         const ItemDef* d = item_def(r.items[i]);
         if (!d || x + 52 > a.x + a.width) continue;
@@ -726,27 +743,29 @@ std::string loot_text(const std::vector<Offer>& loot) {
 }
 
 // L'item attivo: la sua icona su un tasto, con le tacche della carica sotto
-void draw_active_button(Rectangle r, double now) {
+void draw_active_button(Rectangle r, double now, int slot) {
     Run& run = app->game.run;
-    const ItemDef* d = item_def(run.active);
+    const std::string& id = run.slot_item(slot);
+    const ItemDef* d = item_def(id);
     if (!d) return;
-    bool ok = can_use_active(app->game, now);
-    int max = active_max_charge(run);
+    bool ok = can_use_active(app->game, now, slot);
+    int max = active_max_charge(run, slot);
+    int charge = run.slot_charge(slot);
     if (btn(r, "", ok, col::purple, 17)) {
-        if (use_active(app->game, now)) {
+        if (use_active(app->game, now, slot)) {
             PlaySound(app->snd.coin);
             show_toast(d->name + " usata");
             save_all();
         }
     }
-    draw_item_icon(run.active, {r.x + r.width / 2, r.y + r.height / 2 - 5}, r.height - 18, float(GetTime()));
+    draw_item_icon(id, {r.x + r.width / 2, r.y + r.height / 2 - 5}, r.height - 18, float(GetTime()));
     if (!ok) DrawRectangleRounded({r.x, r.y, r.width, r.height - 12}, 0.3f, 8, Fade(col::bg, 0.45f));
     float seg = (r.width - 16 - 4 * float(max - 1)) / float(std::max(1, max));
     for (int i = 0; i < max; ++i)
         DrawRectangle(int(r.x + 8 + float(i) * (seg + 4)), int(r.y + r.height - 9), int(seg), 5,
-                      i < run.charge ? col::gold : col::bg);
+                      i < charge ? col::gold : col::bg);
     if (CheckCollisionPointRec(GetMousePosition(), r)) {
-        std::string tip = d->name + ": " + d->desc + (run.charge < max ? "  (carica " + std::to_string(run.charge) + "/" + std::to_string(max) + ")" : "");
+        std::string tip = d->name + ": " + d->desc + (charge < max ? "  (carica " + std::to_string(charge) + "/" + std::to_string(max) + ")" : "");
         Vector2 m = ui::measure(tip, 16);
         float tx = std::min(r.x, app_width() - m.x - 40);
         DrawRectangleRounded({tx, r.y + r.height + 6, m.x + 24, 32}, 0.4f, 8, col::panel_hi);
@@ -831,6 +850,67 @@ bool price_button(Rectangle r, int price, bool enabled, Color base) {
     float w = ui::measure(label + "     ", 17, true).x;
     draw_goods_icon(Offer{Goods::Coins, "", 1, 0, false}, {r.x + r.width / 2 + w / 2 - 10, r.y + r.height / 2}, std::min(24.f, r.height - 10), float(GetTime()));
     return clicked;
+}
+
+// ---------------------------------------------------------------- scelta dello slot attivo
+
+void ask_active_slot(const std::string& item, std::function<void(int)> done) {
+    app->slot_item = item;
+    app->slot_done = std::move(done);
+}
+
+// Aperta per un attivo comprato o scelto, o per uno ricevuto senza sceglierlo (fuori dalle stanze, finiti i riepiloghi)
+bool active_choice_open() {
+    if (app->screen != Screen::Run || !app->has_run) return false;
+    const Run& r = app->game.run;
+    if (!app->slot_item.empty()) return true;
+    return !r.pending_active.empty() && app->overlay == Overlay::None &&
+           (r.phase == Phase::Intermezzo || r.phase == Phase::Completed || r.phase == Phase::Checkpoint);
+}
+
+void draw_active_choice(double now) {
+    (void)now;
+    if (!active_choice_open()) return;
+    Run& r = app->game.run;
+    bool pending = app->slot_item.empty();
+    std::string item = pending ? r.pending_active.front() : app->slot_item;
+    const ItemDef* d = item_def(item);
+    float W = app_width(), H = float(GetScreenHeight()), cx = W / 2, t = float(GetTime());
+    DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.7f));
+    int slots = active_slots(r);
+    float pw = 640, ph = 250 + 70 * float(slots + 1);
+    Rectangle p{cx - pw / 2, H / 2 - ph / 2, pw, ph};
+    ui::panel(p, col::panel);
+    DrawRectangleRoundedLinesEx(p, 0.06f, 8, 2, col::purple);
+    float y = p.y + 24;
+    ui::text_center(pending ? "UN ATTIVO NUOVO" : "QUALE SOSTITUIRE?", cx, y, 28, col::purple, true);
+    y += 50;
+    draw_item_icon(item, {cx, y + 40}, 76, t);
+    y += 92;
+    ui::text_center(d ? d->name : item, cx, y, 22, col::text, true);
+    y += 30;
+    if (d) y += ui::text_wrapped(d->desc, p.x + 40, y, pw - 80, 16, col::dim, 2);
+    y += 18;
+    auto finish = [&](int slot) {
+        if (pending) place_active(app->game, slot), save_all();
+        else {
+            auto done = std::move(app->slot_done);
+            app->slot_item.clear();
+            app->slot_done = nullptr;
+            if (slot >= 0 && done) done(slot);
+        }
+    };
+    float bw = pw - 120, bx = cx - bw / 2;
+    for (int s = 0; s < slots; ++s) {
+        const ItemDef* old = item_def(r.slot_item(s));
+        Rectangle b{bx, y, bw, 56};
+        if (btn(b, "AL POSTO DI " + (old ? old->name : r.slot_item(s)), true, col::purple, 20)) {
+            finish(s);
+            return;
+        }
+        y += 68;
+    }
+    if (btn({bx, y, bw, 52}, pending ? "LASCIALO QUI" : "ANNULLA", true, col::panel_hi, 19) || back_pressed()) finish(-1);
 }
 
 } // namespace sapp

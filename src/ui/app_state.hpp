@@ -303,6 +303,8 @@ struct App {
     std::string node_loot;
     std::vector<Offer> node_loot_items; // lo stesso, da disegnare in icone
     double node_loot_t0 = 0;
+    std::string slot_item;                 // attivo comprato o scelto in attesa dello slot da sostituire
+    std::function<void(int)> slot_done;    // cosa fare scelto lo slot
 
     // La sfida al Demiurgo (o all'Enigmista): la prova e la consegna dell'elaborato
     bool exam_pdf = true;            // la prova: nel PDF (true) o nell'interfaccia dell'app
@@ -606,7 +608,12 @@ void alarm_demo_typing(int letters, double now);
 
 // screens_map.cpp: la mappa del piano e i nodi che non sono stanze
 void draw_map_screen(double now);
-void draw_active_button(Rectangle r, double now);
+void draw_active_button(Rectangle r, double now, int slot = 0);
+// La scelta dello slot per un attivo nuovo con gli slot pieni (§2): comprato o scelto (ask_active_slot, si annulla senza
+// pagare) o ricevuto senza sceglierlo (pending_active della run, si lascia lì)
+void ask_active_slot(const std::string& item, std::function<void(int)> done);
+bool active_choice_open();
+void draw_active_choice(double now);
 // Una carta: l'icona in alto, il nome sotto, la descrizione sotto ancora (o, con tip, solo al passaggio del mouse)
 void draw_offer_card(Rectangle c, const std::string& title, const std::string& desc, Color accent,
                      const std::function<void(Vector2, float)>& icon = nullptr, bool tip = false);
