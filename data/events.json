@@ -6,8 +6,9 @@
     "choices": [
       { "label": "Usa una bomba", "cost": { "bombs": 1 },
         "outcomes": [
-          { "p": 0.55, "text": "Il muro crolla: dietro c'è una stanza segreta!", "secret": true },
-          { "p": 0.30, "text": "Tanta polvere e una moneta incastrata nel cemento.", "gain": [{ "kind": "coins", "amount": 4 }] },
+          { "p": 0.50, "text": "Il muro crolla: dietro c'è una stanza segreta!", "secret": true },
+          { "p": 0.15, "text": "Tra i calcinacci un buono per una pausa: un token!", "gain": [{ "kind": "token", "amount": 1 }] },
+          { "p": 0.20, "text": "Tanta polvere e una moneta incastrata nel cemento.", "gain": [{ "kind": "coins", "amount": 4 }] },
           { "p": 0.15, "text": "Un mattone ti rimbalza in testa.", "hearts": -1 }
         ] },
       { "label": "Prosegui", "outcomes": [{ "p": 1, "text": "Il muro resta lì. Forse un'altra volta." }] }
@@ -20,8 +21,9 @@
     "choices": [
       { "label": "Apri con una chiave", "cost": { "keys": 1 },
         "outcomes": [
-          { "p": 0.6, "text": "Appunti ordinatissimi e una cassa piena di roba.", "gain": [{ "kind": "chest" }] },
-          { "p": 0.4, "text": "Dentro c'è un sacchetto dimenticato.", "gain": [{ "kind": "sack" }, { "kind": "coins", "amount": 3 }] }
+          { "p": 0.5, "text": "Appunti ordinatissimi e una cassa piena di roba.", "gain": [{ "kind": "chest" }] },
+          { "p": 0.25, "text": "Tra gli appunti è infilato un buono per una pausa: un token!", "gain": [{ "kind": "token", "amount": 1 }] },
+          { "p": 0.25, "text": "Dentro c'è un sacchetto dimenticato.", "gain": [{ "kind": "sack" }, { "kind": "coins", "amount": 3 }] }
         ] },
       { "label": "Forza il lucchetto", "outcomes": [
           { "p": 0.35, "text": "Cede! Dentro qualche moneta.", "gain": [{ "kind": "coins", "amount": 6 }] },
@@ -69,7 +71,8 @@
         "outcomes": [
           { "p": 0.25, "text": "L'acqua brilla: ti senti in pace. Mezzo cuore torna.", "gain": [{ "kind": "heart" }] },
           { "p": 0.15, "text": "Dal fondo affiora un sacchetto.", "gain": [{ "kind": "sack" }] },
-          { "p": 0.60, "text": "Plin. Niente." }
+          { "p": 0.15, "text": "Il desiderio è esaudito: un token per una pausa.", "gain": [{ "kind": "token", "amount": 1 }] },
+          { "p": 0.45, "text": "Plin. Niente." }
         ] },
       { "label": "Ripesca qualche moneta", "outcomes": [
           { "p": 0.6, "text": "Nessuno ti ha visto.", "gain": [{ "kind": "coins", "amount": 5 }] },
@@ -86,7 +89,8 @@
       { "label": "Apri con una chiave", "cost": { "keys": 1 },
         "outcomes": [
           { "p": 0.5, "text": "Scale che scendono in una stanza segreta!", "secret": true },
-          { "p": 0.5, "text": "Un ripostiglio con delle provviste.", "gain": [{ "kind": "heart" }, { "kind": "coins", "amount": 5 }] }
+          { "p": 0.2, "text": "Un ripostiglio vuoto, tranne un buono per una pausa: un token!", "gain": [{ "kind": "token", "amount": 1 }] },
+          { "p": 0.3, "text": "Un ripostiglio con delle provviste.", "gain": [{ "kind": "heart" }, { "kind": "coins", "amount": 5 }] }
         ] },
       { "label": "Fai saltare la botola", "cost": { "bombs": 1 },
         "outcomes": [
@@ -127,8 +131,9 @@
     "choices": [
       { "label": "Compra per 8 coins", "cost": { "coins": 8 },
         "outcomes": [
-          { "p": 0.6, "text": "Sono davvero buoni.", "gain": [{ "kind": "score", "amount": 10 }] },
-          { "p": 0.4, "text": "Sono gli appunti di un altro corso. Ti restituisce metà.", "gain": [{ "kind": "coins", "amount": 4 }] }
+          { "p": 0.45, "text": "Sono davvero buoni.", "gain": [{ "kind": "score", "amount": 10 }] },
+          { "p": 0.2, "text": "Ti studi gli appunti in metà tempo: un token risparmiato.", "gain": [{ "kind": "token", "amount": 1 }] },
+          { "p": 0.35, "text": "Sono gli appunti di un altro corso. Ti restituisce metà.", "gain": [{ "kind": "coins", "amount": 4 }] }
         ] },
       { "label": "Prosegui", "outcomes": [{ "p": 1, "text": "Meglio i tuoi appunti." }] }
     ]

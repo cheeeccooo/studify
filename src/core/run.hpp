@@ -34,7 +34,7 @@ constexpr double kLastChance = 60;           // spento l'allarme, il tempo per a
 inline constexpr char kAlarmPhrase[] = "Ho finito il Brainrotting";
 constexpr double kMinRoomSeconds = 60;       // Cleared room disattivato prima di questo
 constexpr int kStartHalves = 6;              // 3 cuori
-constexpr double kMinutesPerToken = 20;      // un token (10 minuti di break) ogni 20 minuti di studio
+constexpr double kMinutesPerToken = 30;      // un token (10 minuti di break) ogni 30 minuti di studio
 
 // I valori sono salvati su disco: aggiungere solo in fondo.
 enum class NodeType { Enemy, Break, Boss, Shop, Treasure, Event, Gamble, Devil };

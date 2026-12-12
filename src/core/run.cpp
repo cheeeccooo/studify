@@ -239,9 +239,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
     res.tokens = int(r.token_bank / kMinutesPerToken);
     r.token_bank -= res.tokens * kMinutesPerToken;
     if (room.boss) res.tokens += r.has("zoccolo") ? 3 : 1;
-    if (room.hardcore) res.tokens++;
-    bool elite = !res.not_studied && room.size == RoomSize::Big && !room.boss; // la stanza grande è un'élite: un token e una cassa in più
-    if (elite) res.tokens++;
+    bool elite = !res.not_studied && room.size == RoomSize::Big && !room.boss; // la stanza grande è un'élite: una cassa in più
     if (r.final_boss) res.tokens = res.final_won ? 5 : 0; // la sfida al Demiurgo: 5 token e il megatoken se si vince
     // L'Enigmista: bocciati niente premi (restano i minuti di studio); promossi, premi a salire col voto (18: metà,
     // 30: una volta e mezzo, e la cassa assicurata)
@@ -250,8 +248,8 @@ void finish_room(Game& g, double now, RoomResult& res) {
         bool pass = res.grade >= kPassGrade - 1e-9;
         reward = pass ? 0.5 + (res.grade - kPassGrade) / (30 - kPassGrade) : 0;
         int boss_tokens = r.has("zoccolo") ? 3 : 1;
-        res.tokens -= boss_tokens + (room.hardcore ? 1 : 0); // i token del boss li dà il voto
-        if (pass) res.tokens += int(std::lround(boss_tokens * (1 + 2 * (res.grade - kPassGrade) / (30 - kPassGrade)))) + (room.hardcore ? 1 : 0);
+        res.tokens -= boss_tokens; // i token del boss li dà il voto
+        if (pass) res.tokens += int(std::lround(boss_tokens * (1 + 2 * (res.grade - kPassGrade) / (30 - kPassGrade))));
         if (!pass) r.token_bank += res.tokens * kMinutesPerToken, res.tokens = 0; // i minuti restano per i prossimi token
     }
     if (res.not_studied) reward = 0, res.tokens = 0;
@@ -415,7 +413,7 @@ namespace {
 double node_effort(const Node& n) { return n.type == NodeType::Enemy ? (n.size == RoomSize::Big ? 2 : 1) : 0; }
 double node_value(const Node& n) {
     switch (n.type) {
-    case NodeType::Enemy: return n.size == RoomSize::Big ? 3 : 0.5; // la grande è un'élite: cassa e token in più
+    case NodeType::Enemy: return n.size == RoomSize::Big ? 3 : 0.5; // la grande è un'élite: una cassa in più
     case NodeType::Treasure: return 2;
     case NodeType::Shop:
     case NodeType::Devil:

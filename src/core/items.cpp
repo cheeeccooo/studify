@@ -133,7 +133,7 @@ std::vector<Offer> open_container(Goods kind, uint64_t seed, bool lucky, const s
     case Goods::Chest: { // rara: più roba, token, score, a volte un item
         int n = rng.irange(3, 4);
         for (int i = 0; i < n; ++i) out.push_back(pickup(rng));
-        if (rng.chance(0.3)) out.push_back({Goods::Token, "", 1});
+        if (rng.chance(0.15)) out.push_back({Goods::Token, "", 1});
         if (rng.chance(0.5)) out.push_back({Goods::Score, "", rng.irange(5, 10)});
         if (rng.chance(lucky ? 0.45 : 0.3)) add_item(2);
         break;
@@ -164,11 +164,14 @@ std::vector<Offer> shop_stock(uint64_t seed, const std::vector<std::string>& own
     out.push_back({Goods::Heart, "", 1, 10});
     out.push_back(rng.chance(0.5) ? Offer{Goods::Key, "", 1, 9} : Offer{Goods::Bomb, "", 1, 9});
     if (has_active) out.push_back({Goods::Battery, "", 1, 14});
-    out.push_back({Goods::Token, "", 1, 25});
+    out.push_back({Goods::Token, "", 1, 20});
+    size_t token_at = out.size();
     out.push_back({Goods::Score, "", 10, 30});
     out.push_back({Goods::Sack, "", 1, 16});
     if (rng.chance(0.45)) out.push_back({Goods::Chest, "", 1, 40});
     if (rng.chance(0.06)) out.push_back({Goods::Vault, "", 1, 110});
+    // In un terzo scarso degli shop un secondo token, accanto al primo (tirato per ultimo: non sposta il resto)
+    if (rng.chance(0.3)) out.insert(out.begin() + long(token_at), Offer{Goods::Token, "", 1, 20});
     if (discount)
         for (auto& o : out) o.price = std::max(1, int(std::lround(o.price * 0.85)));
     return out;

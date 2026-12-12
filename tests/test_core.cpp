@@ -200,7 +200,7 @@ static void test_map_paths_differ() {
     CHECK(map_penalty(fake) > 0);
 }
 
-// La stanza grande è un'élite: un token e una cassa in più
+// La stanza grande è un'élite: una cassa in più, ma nessun token (§11 della V1.5)
 static void test_big_room_is_elite() {
     Fixture f;
     start_run(f.g, 3, 0, f.t);
@@ -210,7 +210,7 @@ static void test_big_room_is_elite() {
     CHECK(f.g.run.room.size == RoomSize::Big);
     f.tick(2 * 60); // pochi minuti: nessun token dal tempo
     RoomResult r = clear_room(f.g, f.t);
-    CHECK(r.tokens >= 1);
+    CHECK(r.tokens == 0);
     bool chest = false;
     for (const auto& o : r.loot) chest = chest || o.kind == Goods::Chest;
     CHECK(chest);
@@ -1058,7 +1058,7 @@ static void test_hardcore_rooms() {
     CHECK(hard > enemies / 20 && hard < enemies / 5);
     CHECK(hard_bosses > bosses / 10 && hard_bosses < bosses / 3);
 
-    // A vite e hardcore: un cuore intero per errore, più score e un token in più
+    // A vite e hardcore: un cuore intero per errore e più score
     Fixture f;
     f.keep_hardcore = true;
     add_exercises(f.world);
@@ -1091,7 +1091,7 @@ static void test_hardcore_rooms() {
     CHECK(b.g.run.room.hardcore && !a.g.run.room.hardcore);
     CHECK(near(b.g.run.room.hidden_seconds, a.g.run.room.hidden_seconds * 0.7, 1.0)); // a secondi interi
     RoomResult ra = clear_room(a.g, a.t + 20 * 60), rb = clear_room(b.g, b.t + 20 * 60);
-    CHECK(rb.tokens == ra.tokens + 1);
+    CHECK(rb.tokens == ra.tokens); // l'hardcore non dà token in più
     CHECK(near(rb.score_gain, ra.score_gain * 1.5, 1e-6));
 }
 
@@ -3332,15 +3332,34 @@ static void test_pause_during_correction() {
     CHECK(near(r.correction_seconds, 7 * 60));
 }
 
+// Lo shop vende il token a 20 coins, e in circa un terzo degli shop ce n'è un secondo, accanto al primo
+static void test_shop_tokens() {
+    int doubles = 0, n = 2000;
+    for (int seed = 1; seed <= n; ++seed) {
+        auto stock = shop_stock(uint64_t(seed), {}, false, false);
+        int tokens = 0, first = -1;
+        for (size_t i = 0; i < stock.size(); ++i)
+            if (stock[i].kind == Goods::Token) {
+                CHECK(stock[i].price == 20);
+                if (first < 0) first = int(i);
+                else CHECK(int(i) == first + tokens);
+                tokens++;
+            }
+        CHECK(tokens == 1 || tokens == 2);
+        doubles += tokens == 2;
+    }
+    CHECK(std::abs(doubles / double(n) - 0.3) < 0.04);
+}
+
 static void test_tokens_follow_study_time() {
     Fixture f;
     start_run(f.g, 7, 0, f.t);
     for (auto& fl : f.g.run.floors)
         for (auto& n : fl)
-            if (n.type == NodeType::Enemy) n.size = RoomSize::Normal; // le grandi danno un token in più
+            if (n.type == NodeType::Enemy) n.size = RoomSize::Normal; // solo stanze normali
     int total = 0;
     for (int m : {20, 20, 20, 10}) total += f.play_room(m * 60).tokens; // 70 minuti
-    CHECK(total == 3);                                                  // 3 token, 10 minuti da parte
+    CHECK(total == 2);                                                  // 2 token, 10 minuti da parte
     CHECK(near(f.g.run.token_bank, 10));
 }
 
@@ -3744,6 +3763,7 @@ int main() {
     test_inflation();
     test_normalize_date();
     test_tokens_follow_study_time();
+    test_shop_tokens();
     test_locked_treasure();
     test_core_set_platinum();
     test_enigmista_last_floor();

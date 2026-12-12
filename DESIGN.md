@@ -22,7 +22,7 @@ App personale di aiuto allo studio che trasforma lo studio in un roguelike alla 
 |---|---|---|---|
 | **Score** | Stanze e boss (minuti di studio) | Supermarket, fuori dalla run | Incassato solo a run finita |
 | **Coins** | Stanze, eventi, azzardo | Shop interno, mendicanti, azzardo | Solo dentro la run |
-| **Token** | Uno ogni 20 minuti di studio, uno per boss, uno per stanza hardcore, supermarket | Break room, patti col diavolo | Persistente |
+| **Token** | Uno ogni 30 minuti di studio, uno per boss, shop, eventi, contenitori, supermarket | Break room, patti col diavolo | Persistente |
 | **Megatoken** | Forzieri, drop raro, sfida al Demiurgo vinta | Break da 30 minuti in qualsiasi momento | Persistente |
 | **Batterie** | Ricompense, shop interno | Ricaricano l'item attivo | Solo dentro la run |
 | **Cuori** | Inizio run, pickup, cure | Si perdono con ritardi ed errori | Solo dentro la run |
@@ -221,13 +221,13 @@ Ogni stanza inizia entrando e finisce con **Cleared room** (o la conferma delle 
 ### 5.5 Boss di fine piano
 
 - Prova d'esame sullo scope studiato: i quesiti d'esame del world, scelti come gli esercizi.
-- **A tempo** o **a vite** alla pari, e a volte hardcore. Bonus di score del 25%, un token in più, cassa più probabile.
+- **A tempo** o **a vite** alla pari, e a volte hardcore. Bonus di score del 25%, cassa più probabile.
 - Se non si prendono danni nella stanza del boss, appare l'angel room (§10.4).
 - **L'Enigmista di fine run**: nelle run da due piani in su il boss dell'ultimo piano (nella partita rapida, il boss del piano finale) è una **simulazione d'esame** dentro l'app, sempre a tempo. Il tempo della consegna si vede dall'inizio; si può consegnare prima; allo scadere suona la sveglia e non si risponde più. L'autocorrezione dà un **voto in trentesimi**: 30 punti divisi tra i quesiti in proporzione al tempo stimato, e di ogni quesito vale la parte azzeccata. **Bocciati** (sotto il 18): niente token, coins, drop o bonus; restano i minuti di studio, che vanno ai token successivi. **Promossi**, i premi salgono con il voto: i token del boss da 1 (18) a 3 (30), coins e probabilità di contenitori e megatoken da metà (18) a una volta e mezzo (30), il bonus di score dal 25% al 100% dei minuti; con 30 la cassa è assicurata. Il riepilogo dice PROMOSSO, BOCCIATO o 30 E LODE, con il voto; suono allegro se promossi, triste se bocciati.
 
 ### 5.6 Taglia
 
-Le stanze nemico sono **normali** (15-25 minuti) o **grandi** (30-45; il boss 45-60). La stanza grande è un'**élite**: dà un token e una cassa in più, e sulla mappa lo dice.
+Le stanze nemico sono **normali** (15-25 minuti) o **grandi** (30-45; il boss 45-60). La stanza grande è un'**élite**: dà una cassa in più, e sulla mappa lo dice.
 
 ### 5.7 Hardcore
 
@@ -235,7 +235,7 @@ Un modificatore casuale su stanze nemico e boss (§4.2):
 
 - **Teoria ed esercizi a tempo**: il tempo nascosto è il 30% più corto.
 - **Esercizi a vite**: ogni errore costa un cuore intero.
-- **Premio**: +50% dello score della stanza e un token in più.
+- **Premio**: +50% dello score della stanza.
 - Entrando, accanto al titolo compare l'etichetta rossa **HARDCORE** (passandoci sopra si leggono le regole). Sulla mappa si vede con la Mappa o dopo l'evento della planimetria.
 
 ### 5.8 Tempo nascosto
@@ -311,7 +311,7 @@ Lo score si accumula durante la run e si incassa **solo se la run viene finita**
 
 ### 9.2 Token
 
-I token vengono dal tempo di studio: ogni stanza aggiunge i suoi minuti (al massimo il doppio della stima) a un salvadanaio della run, che dà un token ogni **20 minuti**. Il boss ne dà uno in più (3 con lo Zoccolo caprino), così ogni stanza hardcore e ogni stanza grande; il Salvadanaio uno ogni 4 stanze. I token di una run si spendono subito nelle sue break room; a fine run passano al profilo.
+I token vengono dal tempo di studio: ogni stanza aggiunge i suoi minuti (al massimo il doppio della stima) a un salvadanaio della run, che dà un token ogni **30 minuti**. Il boss ne dà uno in più (3 con lo Zoccolo caprino); il Salvadanaio uno ogni 4 stanze. Per il resto i token si comprano nello shop o si trovano: eventi, contenitori. I token di una run si spendono subito nelle sue break room; a fine run passano al profilo.
 
 ### 9.3 Coins e drop
 
@@ -323,14 +323,14 @@ I token vengono dal tempo di studio: ogni stanza aggiunge i suoi minuti (al mass
 | Contenitore | Contenuto |
 |---|---|
 | **Sacchetto** | 2-3 pickup (coins, cuori, chiavi, bombe, batterie) |
-| **Cassa** | 3-4 pickup; un token nel 30%, 5-10 score nel 50%, un item nel 30% (45% col Quadrifoglio) |
+| **Cassa** | 3-4 pickup; un token nel 15%, 5-10 score nel 50%, un item nel 30% (45% col Quadrifoglio) |
 | **Forziere** | Un megatoken, un item raro, 15-30 coins, un token, 10-20 score nel 50% |
 
 I contenuti si estraggono dal seed della run.
 
 ### 9.5 Shop interno
 
-Un nodo della mappa, si paga in coins. Vende 2 item, un cuore (10), una chiave o una bomba (9), una batteria se si ha un item attivo (14), un token (25), 10 score (30), un sacchetto (16), a volte una cassa (40) e raramente un forziere (110); -15% con la Tessera sconto. Le coins restano scarse perché ogni acquisto sia una scelta.
+Un nodo della mappa, si paga in coins. Vende 2 item, un cuore (10), una chiave o una bomba (9), una batteria se si ha un item attivo (14), un token (20; nel 30% degli shop due), 10 score (30), un sacchetto (16), a volte una cassa (40) e raramente un forziere (110); -15% con la Tessera sconto. Le coins restano scarse perché ogni acquisto sia una scelta.
 
 ## 10. Item
 
