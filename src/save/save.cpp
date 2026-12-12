@@ -313,7 +313,7 @@ json room_to_json(const Room& room) {
         {"from_page", room.from_page}, {"to_page", room.to_page}, {"pages", room.pages}, {"pages_read", room.pages_read}, {"size", int(room.size)},
         {"est_minutes", room.est_minutes}, {"hidden_seconds", room.hidden_seconds},
         {"calibration", room.calibration}, {"clock", timer_to_json(room.clock)},
-        {"halves_lost", room.halves_lost}, {"revealed", room.revealed}, {"exam", room.exam}, {"damage", room.damage}, {"feather_used", room.feather_used},
+        {"halves_lost", room.halves_lost}, {"revealed", room.revealed}, {"exam", room.exam}, {"damage", room.damage}, {"feather_used", room.feather_used}, {"erasers", room.erasers},
         {"blood_seconds", room.blood_seconds}, {"blood_correction", room.blood_correction},
         {"points", room.points}, {"hardcore", room.hardcore}, {"rate_weight", room.rate_weight},
         {"correction_start", room.correction_start}, {"correction_seconds", room.correction_seconds},
@@ -340,6 +340,7 @@ Room room_from_json(const json& room) {
     r.exam = room.value("exam", false);
     r.damage = room.value("damage", 0);
     r.feather_used = room.value("feather_used", false);
+    r.erasers = room.value("erasers", 0);
     r.blood_seconds = room.value("blood_seconds", 0.0);
     r.blood_correction = room.value("blood_correction", 0.0);
     r.points = room.value("points", std::vector<double>{});
@@ -419,6 +420,10 @@ static json run_to_json(const Run& r) {
         {"break_used", r.break_used},
         {"node_open", r.node_open},
         {"bed", r.bed},
+        {"crowbar", r.crowbar},
+        {"pact_free_used", r.pact_free_used},
+        {"compass_floor", r.compass_floor},
+        {"compass_layer", r.compass_layer},
         {"exploded", r.exploded},
         {"shop_factor", r.shop_factor},
         {"curses_next", r.curses_next},
@@ -562,6 +567,10 @@ static Run run_from_json(const json& j) {
     r.break_used = j.value("break_used", false);
     r.node_open = j.value("node_open", true);
     r.bed = j.value("bed", 0);
+    r.crowbar = j.value("crowbar", false);
+    r.pact_free_used = j.value("pact_free_used", false);
+    r.compass_floor = j.value("compass_floor", -1);
+    r.compass_layer = j.value("compass_layer", -1);
     r.exploded = j.value("exploded", std::vector<int>{});
     r.shop_factor = j.value("shop_factor", 1.0);
     r.curses_next = j.value("curses_next", 0);

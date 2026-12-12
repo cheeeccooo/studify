@@ -364,6 +364,19 @@ Uno slot, due con lo **Zaino**, ognuno con la sua carica; ogni stanza finita li 
 | Amaca | Ogni token speso vale 15 minuti invece di 10 |
 | Calamita | +50% coins dalle stanze |
 | Pagnotta | Un cuore in più, e lo riempie |
+| Zaino | Due item attivi invece di uno |
+| Bussola | Attivo, carica 1: sulla mappa rivela tipo e hardcore delle stanze dei prossimi due strati |
+| Gomma | Attivo, carica 3: nell'autocorrezione di una stanza a vite un errore non costa cuori |
+| Piede di porco | Attivo, carica 2: apre senza chiavi uno shop, un tesoro o una sala giochi chiusi, o paga una chiave o una bomba in un evento |
+| Campanello | Attivo, carica 2: nello shop la merce non venduta si rinnova |
+| Cuffie antirumore | Il bonus concentrazione raddoppia: +40% a 0 pallini, +20% a mezzo pallino |
+| Camomilla | Una stanza chiusa a 0 pallini di distrazione cura mezzo cuore |
+| Cuscino | Un break nella break room, o un sonno nella bedroom, cura mezzo cuore |
+| Lente | I tesori offrono 4 item invece di 3 |
+| Mazzo di chiavi | Shop e tesori si aprono senza chiave; la sala giochi con una sola |
+| Abaco | A fine piano una coin ogni 10 che si hanno, al più 5 |
+| Caricabatterie | Gli attivi con carica si ricaricano con una stanza in meno (almeno una) |
+| Rosario | I mendicanti regalano l'item due donazioni prima, almeno dopo una |
 
 ### 10.3 Diavolo
 
@@ -379,6 +392,9 @@ Un nodo della mappa (mai nel primo piano, mai nei primi strati, al più uno per 
 | Blood thirst | Attivo, senza carica: ogni uso costa mezzo cuore (un prezzo: niente Scudo, non è un danno, mai l'ultimo) e aggiunge 5 minuti al **tempo del sangue**, che ferma tutti gli altri tempi (tempo nascosto, tra le stanze, break, autocorrezione, emergenza, allarme); in stanza e in autocorrezione conta come studio. Si usa ovunque nella run |
 | False redemption | Attivo, una volta per piano: dentro un nodo, riporta a prima di entrarci, e tutto quello che ci si è fatto si cancella (cuori, coins, chiavi, bombe, item, token del profilo). Restano il tempo che corre, gli item già usciti e lo studio vero, come stanza interrotta senza premi. Non sull'Enigmista |
 | King crimson | Attivo, una volta per piano: tre cuori massimi in più, pieni, fino alla fine del piano; finito il boss se ne vanno, con quello che contenevano |
+| Teschio d'oro | A ogni morte una cassa, che resta anche se Golden requiem annulla la morte |
+| Anello del patto | In ogni stanza del diavolo il primo patto è gratis |
+| Fiamma eterna | Gli attivi con carica si ricaricano sempre dopo una sola stanza |
 
 ### 10.4 Angel room
 

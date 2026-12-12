@@ -25,7 +25,8 @@ bool floor_revealed() {
 }
 
 NodeLook look(const Node& n) {
-    bool known = floor_revealed();
+    const Run& run = app->game.run;
+    bool known = floor_revealed() || (run.compass_floor == run.floor && n.layer <= run.compass_layer); // la Bussola
     NodeLook l;
     switch (n.type) {
     case NodeType::Boss:
@@ -630,6 +631,7 @@ void draw_event_panel(Rectangle a) {
     float th = ui::text_wrapped(d->text, tx, y + 48, tw, 19, col::text, 5);
     y += std::max(icon, 48 + th) + 24;
     if (r.event_result.empty()) {
+        if (r.crowbar) ui::text("Il piede di porco paga una chiave o una bomba.", x, y - 18, 16, col::gold);
         for (int i = 0; i < int(d->choices.size()); ++i) {
             const EventChoice& c = d->choices[size_t(i)];
             bool ok = can_afford(r, c), costs = c.keys || c.bombs || c.coins;
@@ -695,7 +697,8 @@ void draw_devil_panel(Rectangle a) {
             bool tokens = k == 1;
             Rectangle b{c.x + 14, c.y + c.height - (tokens ? 50.f : 98.f), c.width - 28, 40};
             bool can = devil_can_pay(app->game, tokens);
-            std::string label = tokens ? std::to_string(kDevilTokens) + " TOKEN" : "1 CUORE MASSIMO";
+            std::string label = devil_free(r) ? "GRATIS" : tokens ? std::to_string(kDevilTokens) + " TOKEN" : "1 CUORE MASSIMO";
+            if (devil_free(r) && tokens) continue; // l'Anello del patto: un tasto solo
             if (btn(b, label, can, red, 16)) {
                 std::string item = d.item;
                 Vector2 from{c.x + c.width / 2, c.y + 70};

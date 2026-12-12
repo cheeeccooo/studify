@@ -368,7 +368,8 @@ static void draw_distraction_ask(double now) {
     y += 32;
     if (btn({cx - 110, y, 220, 40}, "NIENTE DISTRAZIONI", a.chosen != 0, col::panel_hi, 15)) a.chosen = 0;
     y += 54;
-    if (focus_bonus(shown) > 0) ui::text_center("Bonus concentrazione: +" + ui::fmt_num(focus_bonus(shown) * 100, 0) + "% di score", cx, y, 22, col::gold, true);
+    double fb = app->game.run.session ? focus_bonus(shown) : room_focus_bonus(app->game.run, shown);
+    if (fb > 0) ui::text_center("Bonus concentrazione: +" + ui::fmt_num(fb * 100, 0) + "% di score", cx, y, 22, col::gold, true);
     y += 40;
     if (btn({cx - 170, y, 340, 60}, "CONFERMA", true, col::green, 26)) {
         answer_distraction(now, a.chosen >= 0 ? a.chosen : a.predicted, false);

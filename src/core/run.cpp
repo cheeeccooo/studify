@@ -205,6 +205,7 @@ void complete(Game& g, double now) {
 
 void die(Game& g, std::vector<Event>& events) {
     Run& r = g.run;
+    if (r.has("teschio_oro")) gain(g, {Goods::Chest, "", 1}, nullptr); // resta anche se Golden requiem annulla la morte
     double lost = r.score_unlocked / 2;
     if (r.has("sigillo") && !r.sigil_used) {
         r.sigil_used = true; // il Sigillo infernale prende il colpo una volta per run
@@ -338,6 +339,7 @@ bool advance(Run& r) {
         r.node = -1;
         r.shop.clear();
         r.treasure.clear();
+        if (r.has("abaco")) r.coins += std::min(5, r.coins / 10); // gli interessi del piano
         // Le maledizioni prese nel piano colpiscono questo (all'ultimo piano si perdono)
         r.curses = r.curses_next;
         r.curses_next = 0;
@@ -368,7 +370,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
     res.hidden_seconds = room.hidden_seconds;
     res.not_studied = room.not_studied;
     // Non essersi distratti vale un bonus sullo score della stanza, che si somma agli altri (bocciati niente premi)
-    if (!(res.exam && res.grade < kPassGrade - 1e-9)) res.focus_bonus = res.score_gain * focus_bonus(room.distraction);
+    if (!(res.exam && res.grade < kPassGrade - 1e-9)) res.focus_bonus = res.score_gain * room_focus_bonus(r, room.distraction);
     // Hardcore e Patto di sangue: più score
     if (room.hardcore) res.bonus += res.score_gain * kHardcoreScoreBonus, res.score_gain *= 1 + kHardcoreScoreBonus;
     if (r.has("patto_sangue")) res.bonus += res.score_gain * kBloodPactBonus, res.score_gain *= 1 + kBloodPactBonus;
@@ -429,6 +431,7 @@ void finish_room(Game& g, double now, RoomResult& res) {
     if (!res.not_studied) {
         if (r.has("salvadanaio") && r.rooms_cleared % 4 == 0) r.tokens_earned++, res.tokens++;
         if (r.has("aureola") && r.hearts < r.max_hearts) r.hearts++;
+        if (r.has("camomilla") && r.room.distraction == 0 && r.hearts < r.max_hearts) r.hearts++; // stanza senza distrazioni
         for (int s = 0; s < 2; ++s) // ogni stanza ricarica tutti gli slot
             if (!r.slot_item(s).empty()) r.slot_charge(s) = std::min(active_max_charge(r, s), r.slot_charge(s) + 1);
         g.profile->total_study_seconds += res.actual_seconds + res.correction_study;
@@ -1931,6 +1934,7 @@ RoomResult submit_correction(Game& g, double now, const std::vector<bool>& corre
         // Ogni errore costa mezzo cuore, prima di incassare la stanza
         std::vector<Event> local;
         for (int i = 0; i < res.questions - res.correct; ++i) { // hardcore: un cuore intero per errore, un colpo solo
+            if (i < room.erasers) continue; // la Gomma l'ha cancellato
             room.halves_lost += room.hardcore ? 2 : 1;
             lose_hit(g, local, room.hardcore ? 2 : 1);
         }
@@ -2037,8 +2041,8 @@ NodeLock node_lock(const Run& r, const Node& n) {
     NodeLock l;
     switch (n.type) {
     case NodeType::Shop:
-    case NodeType::Treasure: l.keys = r.floor >= 1 ? 1 : 0; break; // aperti al primo piano
-    case NodeType::Gamble: l.keys = 2; break;
+    case NodeType::Treasure: l.keys = r.floor >= 1 && !r.has("mazzo_chiavi") ? 1 : 0; break; // aperti al primo piano
+    case NodeType::Gamble: l.keys = r.has("mazzo_chiavi") ? 1 : 2; break;
     case NodeType::Bedroom: l.bombs = 2; break;
     default: break;
     }
@@ -2089,6 +2093,8 @@ bool choose_node(Game& g, int index, double now) {
     r.bed = 0;
     r.exploded.clear();
     r.shop_factor = 1;
+    r.crowbar = false;
+    r.pact_free_used = false;
     r.event.clear();
     r.event_result.clear();
     r.secret = r.secret_door = false;
@@ -2118,6 +2124,8 @@ void leave_node(Game& g) {
     r.bed = 0;
     r.exploded.clear();
     r.shop_factor = 1;
+    r.crowbar = false;
+    r.pact_free_used = false;
     r.devil.clear();
     r.secret = r.secret_door = false;
     r.secret_offer.clear();
@@ -2133,6 +2141,7 @@ bool bed_sleep(Game& g, double now) {
     if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Bedroom || !r.node_open || r.bed != 0) return false;
     pause_current(r, now);
     r.bed = 1; // finito il sonno si torna nella bedroom
+    if (r.has("cuscino")) r.hearts = std::min(r.max_hearts, r.hearts + 1);
     start_break(r, BreakKind::Nap, nap_minutes(r) * 60, Phase::Intermezzo, now);
     g.log("break_started", {{"kind", "nap"}});
     return true;
@@ -2171,6 +2180,7 @@ bool take_break(Game& g, double now, int tokens) {
         else g.profile->tokens--;
     }
     r.break_used = true; // finito il break si torna qui, e da qui si esce
+    if (r.has("cuscino")) r.hearts = std::min(r.max_hearts, r.hearts + 1);
     start_break(r, BreakKind::Token, token_minutes(r) * 60 * tokens, Phase::Intermezzo, now);
     g.log("break_started", {{"kind", "token"}, {"tokens", tokens}});
     return true;
@@ -2184,6 +2194,7 @@ bool buy_break(Game& g, double now) {
     pause_current(r, now);
     r.coins -= kBarBreakPrice;
     r.break_used = true;
+    if (r.has("cuscino")) r.hearts = std::min(r.max_hearts, r.hearts + 1);
     start_break(r, BreakKind::Token, bar_minutes(r) * 60, Phase::Intermezzo, now);
     g.log("break_started", {{"kind", "coins"}});
     return true;
@@ -2198,7 +2209,9 @@ bool skip_break_room(Game& g) {
 
 int active_max_charge(const Run& r, int slot) {
     const ItemDef* d = item_def(r.slot_item(slot));
-    return d ? std::max(0, d->charge) : 0; // 0: senza carica (Blood thirst, una volta per piano)
+    if (!d || d->charge <= 0) return 0; // 0: senza carica (Blood thirst, una volta per piano)
+    if (r.has("fiamma_eterna")) return 1;                         // si ricarica sempre dopo una stanza
+    return r.has("caricabatterie") ? std::max(1, d->charge - 1) : d->charge; // una stanza in meno
 }
 
 int active_slots(const Run& r) { return r.has("zaino") ? 2 : 1; }
@@ -2338,8 +2351,21 @@ bool secret_take(Game& g, int choice, std::vector<Offer>* loot, int slot) {
     return true;
 }
 
+namespace {
+// Il costo di una scelta, tolto quello che paga il Piede di porco (una chiave, se no una bomba)
+std::pair<int, int> event_cost(const Run& r, const EventChoice& c) {
+    int keys = c.keys, bombs = c.bombs;
+    if (r.crowbar) {
+        if (keys > 0) keys--;
+        else if (bombs > 0) bombs--;
+    }
+    return {keys, bombs};
+}
+} // namespace
+
 bool can_afford(const Run& r, const EventChoice& c) {
-    return r.keys >= c.keys && r.bombs >= c.bombs && r.coins >= c.coins;
+    auto [keys, bombs] = event_cost(r, c);
+    return r.keys >= keys && r.bombs >= bombs && r.coins >= c.coins;
 }
 
 bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Event>* events) {
@@ -2351,8 +2377,10 @@ bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Eve
         return false;
     const EventChoice& c = d->choices[size_t(choice)];
     if (!can_afford(r, c)) return false;
-    r.keys -= c.keys;
-    r.bombs -= c.bombs;
+    auto [keys, bombs] = event_cost(r, c);
+    if (keys != c.keys || bombs != c.bombs) r.crowbar = false;
+    r.keys -= keys;
+    r.bombs -= bombs;
     r.coins -= c.coins;
     Rng rng(r.seed, kSaltEvent + 90000 + uint64_t(r.floor) * 100 + uint64_t(r.node) + uint64_t(choice) * 7);
     // Col Quadrifoglio gli esiti che danno qualcosa senza danni sono più probabili
@@ -2402,7 +2430,7 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
         if (!beggar_here(r, 1) || r.coins < kBeggarPrice) return "";
         r.coins -= kBeggarPrice;
         r.beggar_paid++;
-        if (r.beggar_paid >= r.beggar_need) {
+        if (r.beggar_paid >= beggar_need(r, r.beggar_need)) {
             std::vector<std::string> owned = r.unavailable_items();
             auto pick = treasure_choice(rng.next(), owned, r.seen_items);
             if (!pick.empty()) gain(g, {Goods::Item, pick[0], 1}, loot);
@@ -2424,7 +2452,7 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
         if (x < 0.55) text = "Ti dà delle monete.", gain(g, {Goods::Coins, "", rng.irange(4, 9)}, loot);
         else if (x < 0.8) text = "Ti dà un sacchetto.", gain(g, {Goods::Sack, "", 1}, loot);
         else text = "Ti dà una cassa!", gain(g, {Goods::Chest, "", 1}, loot);
-        if (r.blood_paid >= r.blood_need) {
+        if (r.blood_paid >= beggar_need(r, r.blood_need)) {
             std::vector<std::string> owned = r.unavailable_items();
             auto pick = treasure_choice(rng.next(), owned, r.seen_items);
             if (!pick.empty()) gain(g, {Goods::Item, pick[0], 1}, loot);
@@ -2439,7 +2467,7 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
         int& paid = keys ? r.key_paid : r.bomb_paid;
         paid++;
         bool lucky = r.has("quadrifoglio");
-        if (paid >= (keys ? r.key_need : r.bomb_need)) {
+        if (paid >= beggar_need(r, keys ? r.key_need : r.bomb_need)) {
             std::string id = pool_item(Pool::Treasure, rng.next(), r.unavailable_items(), r.seen_items);
             gain(g, id.empty() ? Offer{Goods::Chest, "", 1} : Offer{Goods::Item, id, 1}, loot);
             text = "Ti regala qualcosa e se ne va.";
@@ -2465,13 +2493,19 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
 bool beggar_here(const Run& r, int which) {
     static const Target who[] = {Target::Beggar, Target::Beggar, Target::BloodBeggar, Target::KeyBeggar, Target::BombBeggar};
     if (which >= 1 && which <= 4 && is_exploded(r, who[which])) return false; // al suo posto un cratere
-    if (which == 1) return r.beggar_need > 0 && r.beggar_paid < r.beggar_need;
-    if (which == 3) return r.key_need > 0 && r.key_paid < r.key_need;
-    if (which == 4) return r.bomb_need > 0 && r.bomb_paid < r.bomb_need;
-    return r.blood_need > 0 && r.blood_paid < r.blood_need;
+    if (which == 1) return r.beggar_need > 0 && r.beggar_paid < beggar_need(r, r.beggar_need);
+    if (which == 3) return r.key_need > 0 && r.key_paid < beggar_need(r, r.key_need);
+    if (which == 4) return r.bomb_need > 0 && r.bomb_paid < beggar_need(r, r.bomb_need);
+    return r.blood_need > 0 && r.blood_paid < beggar_need(r, r.blood_need);
 }
 
 // ---------------------------------------------------------------- le bombe (§9)
+
+int beggar_need(const Run& r, int need) { return r.has("rosario") ? std::max(1, need - 2) : need; }
+
+double room_focus_bonus(const Run& r, int distraction) { return focus_bonus(distraction) * (r.has("cuffie") ? 2 : 1); }
+
+bool devil_free(const Run& r) { return r.has("anello_patto") && !r.pact_free_used; }
 
 int shop_price(const Run& r, const Offer& o) { return std::max(1, int(std::lround(o.price * r.shop_factor))); }
 
@@ -2952,6 +2986,7 @@ void aviator_settle(Game& g, double now) {
 
 bool devil_can_pay(const Game& g, bool tokens) {
     const Run& r = g.run;
+    if (devil_free(r)) return true;
     if (tokens) return available_tokens(g) >= kDevilTokens;
     return r.max_hearts - r.borrowed - kDevilHalves >= 2; // almeno un cuore massimo deve restare (quelli in prestito non contano)
 }
@@ -2963,7 +2998,8 @@ bool devil_take(Game& g, int deal, std::vector<Event>* events, int slot, bool to
     if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Devil || deal < 0 || deal >= int(r.devil.size())) return false;
     DevilDeal& d = r.devil[size_t(deal)];
     if (d.taken || r.has(d.item) || !devil_can_pay(g, tokens)) return false; // un item già tuo non si paga
-    if (tokens) {
+    if (devil_free(r)) r.pact_free_used = true; // il primo patto della stanza: gratis
+    else if (tokens) {
         for (int i = 0; i < kDevilTokens; ++i) {
             if (r.tokens_earned > 0) r.tokens_earned--;
             else g.profile->tokens--;
@@ -3097,6 +3133,27 @@ bool can_use_active(const Game& g, double now, int slot) {
         return inside_node(r) && r.node_snapshot && r.false_redemption_floor != r.floor && !(r.in_room && r.room.exam);
     if (id == "redenzione") return (r.phase == Phase::Room && !r.room.exam && !r.final_boss) || (r.phase == Phase::Break && r.break_seconds > 0);
     if (id == "d6" || id == "void") return !open_cards(const_cast<Run&>(r), id == "d6").empty();
+    if (id == "bussola") { // sulla mappa, se i prossimi due strati non sono già rivelati
+        if (r.phase != Phase::Intermezzo || !r.node_done || r.angel || r.has("mappa") || r.revealed_floor == r.floor) return false;
+        int layer = r.node >= 0 && r.floor < int(r.floors.size()) ? r.floors[size_t(r.floor)][size_t(r.node)].layer : -1;
+        return !(r.compass_floor == r.floor && r.compass_layer >= layer + 2);
+    }
+    if (id == "gomma") return r.phase == Phase::Correction && r.room.kind == RoomKind::Lives && r.room.erasers < int(r.room.exercises.size());
+    if (id == "piede_porco") { // un nodo chiuso a chiave, o un evento ancora da scegliere che chiede chiavi o bombe
+        if (node_locked(r)) return node_lock(r, *r.current_node()).keys > 0;
+        const Node* n = r.current_node();
+        const EventDef* d = n && n->type == NodeType::Event && r.event_result.empty() ? event_def(r.event) : nullptr;
+        if (!d || r.crowbar || r.phase != Phase::Intermezzo) return false;
+        for (const auto& c : d->choices)
+            if (c.keys || c.bombs) return true;
+        return false;
+    }
+    if (id == "campanello") {
+        const Node* n = r.current_node();
+        bool unsold = false;
+        for (const auto& o : r.shop) unsold = unsold || !o.sold;
+        return r.phase == Phase::Intermezzo && n && n->type == NodeType::Shop && r.node_open && unsold;
+    }
     if (id == kEscItem) return (r.phase == Phase::Intermezzo || r.phase == Phase::Break) && !r.session && !r.final_boss;
     if (r.phase != Phase::Room) return false;
     const Room& room = r.room;
@@ -3225,6 +3282,30 @@ bool use_active(Game& g, double now, int slot, std::vector<Offer>* loot) {
         redeem(g, now);
     } else if (id == "d6") {
         reroll(g);
+    } else if (id == "bussola") {
+        int layer = r.node >= 0 ? r.floors[size_t(r.floor)][size_t(r.node)].layer : -1;
+        r.compass_floor = r.floor, r.compass_layer = layer + 2;
+    } else if (id == "gomma") {
+        r.room.erasers++;
+    } else if (id == "piede_porco") {
+        if (node_locked(r)) { // apre senza chiavi
+            r.node_open = true;
+            fill_node(g);
+        } else {
+            r.crowbar = true;
+        }
+    } else if (id == "campanello") { // la merce non venduta si rinnova
+        std::vector<Offer> fresh = shop_stock(mix64(r.seed ^ (kSaltRoll + 999 + uint64_t(r.rolls++))), r.all_items(),
+                                              !r.active.empty() || !r.active2.empty(), r.has("sconto"), r.seen_items, r.has("more_options") ? 3 : 2);
+        size_t k = 0;
+        std::vector<Offer> shop;
+        for (const auto& o : r.shop) {
+            if (o.sold) shop.push_back(o);
+            else if (k < fresh.size()) shop.push_back(fresh[k++]);
+        }
+        r.shop = shop;
+        for (const Offer& o : r.shop)
+            if (o.kind == Goods::Item) r.saw(o.item);
     } else if (id == "void") {
         absorb(g, loot);
     } else if (id == "clessidra") {

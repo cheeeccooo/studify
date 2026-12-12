@@ -102,6 +102,7 @@ struct Room {
     bool calibration = false;
     PausableTimer clock; // tempo effettivo nella stanza (fermo durante emergenza e megatoken)
     int halves_lost = 0;
+    int erasers = 0;       // Gomma: errori dell'autocorrezione a vite che non costano cuori
     bool revealed = false; // Clessidra: tempo da battere visibile
     bool exam = false;     // l'Enigmista di fine run: simulazione d'esame, il tempo è quello della consegna (ExamOver)
     int damage = 0;        // mezzi cuori persi davvero (l'angel room richiede zero nel boss)
@@ -171,6 +172,9 @@ struct Run {
     bool break_used = false;           // il break della break room è fatto: si resta, e il token non si rispende
     bool node_open = true;             // il nodo corrente è aperto (o non aveva lucchetti)
     int bed = 0;                       // bedroom: 0 letto da usare, 1 si è dormito, 2 si è preso il token, 3 bruciato
+    bool crowbar = false;              // Piede di porco in un evento: la prossima chiave o bomba è pagata
+    bool pact_free_used = false;       // Anello del patto: il primo patto di questa stanza del diavolo è già stato gratis
+    int compass_floor = -1, compass_layer = -1; // Bussola: in questo piano tipo e hardcore rivelati fino a questo strato
     std::vector<int> exploded;         // i bersagli già esplosi nel nodo (explode_key)
     double shop_factor = 1;            // i prezzi di questo shop: metà o +50% dopo la statua del gatto
     int curses_next = 0;               // maledizioni prese, per il piano successivo (Curse)
@@ -563,6 +567,11 @@ void aviator_settle(Game& g, double now);    // chiude la giocata persa
 // tokens: il patto si paga con kDevilTokens token, se no con un cuore massimo (mai sotto un cuore)
 bool devil_take(Game& g, int deal, std::vector<Event>* events, int slot = -1, bool tokens = false);
 bool devil_can_pay(const Game& g, bool tokens);
+bool devil_free(const Run& r); // Anello del patto: il prossimo patto è gratis
+// Rosario: i mendicanti regalano l'item due donazioni prima, almeno dopo una
+int beggar_need(const Run& r, int need);
+// Il bonus concentrazione di una stanza: raddoppia con le Cuffie antirumore
+double room_focus_bonus(const Run& r, int distraction);
 // Angel room
 // L'angel room (§10.3): dopo il boss, sempre se il piano è senza danni, al 50% (62,5% con il Quadrifoglio) con danni
 // fuori dal boss, mai con danni nel boss

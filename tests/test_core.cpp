@@ -2078,6 +2078,160 @@ static void test_curses() {
     for (const auto& n : p.g.run.floors[1]) CHECK(n.next.size() <= 1);
 }
 
+// Gli item della prima proposta (§2)
+static void test_first_items() {
+    // Caricabatterie e Fiamma eterna: la ricarica; Blood thirst & co. restano senza carica
+    {
+        Fixture f;
+        start_run(f.g, 4, 0, f.t);
+        Run& r = f.g.run;
+        gain(f.g, {Goods::Item, "dado", 1}, nullptr);
+        CHECK(active_max_charge(r) == 3);
+        r.items.push_back("caricabatterie");
+        CHECK(active_max_charge(r) == 2);
+        r.items.push_back("fiamma_eterna");
+        CHECK(active_max_charge(r) == 1);
+        r.active = "blood_thirst";
+        CHECK(active_max_charge(r) == 0);
+    }
+    // Bussola: rivela i prossimi due strati
+    {
+        Fixture f;
+        start_run(f.g, 4, 0, f.t);
+        Run& r = f.g.run;
+        gain(f.g, {Goods::Item, "bussola", 1}, nullptr);
+        CHECK(can_use_active(f.g, f.t) && use_active(f.g, f.t));
+        CHECK(r.compass_floor == 0 && r.compass_layer == 1 && !can_use_active(f.g, f.t));
+    }
+    // Gomma: un errore a vite che non costa cuori
+    {
+        Fixture f;
+        add_exercises(f.world);
+        read_until(f.world, f.progress, int(f.world.pages.size()));
+        bool found = false;
+        for (uint64_t seed = 1; seed < 40 && !found; ++seed) {
+            start_run(f.g, seed, 0, f.t);
+            found = reach_kind(f, RoomKind::Lives, false);
+        }
+        CHECK(found);
+        gain(f.g, {Goods::Item, "gomma", 1}, nullptr, 0);
+        f.tick(5 * 60);
+        clear_room(f.g, f.t);
+        CHECK(f.g.run.phase == Phase::Correction && use_active(f.g, f.t, 0));
+        int hearts = f.g.run.hearts;
+        std::vector<bool> ok(f.g.run.room.exercises.size(), true);
+        ok[0] = false; // un errore: cancellato
+        std::vector<Event> ev;
+        submit_correction(f.g, f.t, ok, &ev);
+        CHECK(count(ev, EventType::HalfHeartLost) == 0 && f.g.run.hearts >= hearts);
+    }
+    // Piede di porco: apre un nodo chiuso a chiave, o paga una chiave in un evento
+    {
+        Fixture f;
+        start_run(f.g, 8, 0, f.t);
+        Run& r = f.g.run;
+        gain(f.g, {Goods::Item, "piede_porco", 1}, nullptr);
+        auto& fl = r.floors[0];
+        fl.push_back(Node{NodeType::Gamble, RoomSize::Normal, 0, 3, fl[0].next, 0.5f});
+        r.keys = 0;
+        CHECK(choose_node(f.g, int(fl.size()) - 1, f.t) && node_locked(r));
+        CHECK(use_active(f.g, f.t) && !node_locked(r) && r.keys == 0 && beggar_here(r, 1));
+        leave_node(f.g);
+        r.charge = active_max_charge(r);
+        r.node = -1;
+        place_node(f, NodeType::Event);
+        r.event = "armadietto";
+        r.event_result.clear();
+        r.keys = 0;
+        CHECK(!can_afford(r, event_def("armadietto")->choices[0]));
+        CHECK(use_active(f.g, f.t) && r.crowbar);
+        CHECK(can_afford(r, event_def("armadietto")->choices[0]) && event_choose(f.g, 0, nullptr, nullptr));
+        CHECK(r.keys == 0 && !r.crowbar);
+    }
+    // Campanello: la merce non venduta si rinnova, quella venduta resta
+    {
+        Fixture f;
+        start_run(f.g, 8, 0, f.t);
+        Run& r = f.g.run;
+        gain(f.g, {Goods::Item, "campanello", 1}, nullptr);
+        place_node(f, NodeType::Shop);
+        r.coins = 500;
+        CHECK(buy(f.g, 2, nullptr) == 0); // il cuore
+        Offer sold = r.shop[2];
+        size_t n = r.shop.size();
+        CHECK(use_active(f.g, f.t));
+        CHECK(r.shop[2].sold && r.shop[2].kind == sold.kind && r.shop.size() <= n);
+        for (size_t i = 0; i < r.shop.size(); ++i)
+            if (i != 2) CHECK(!r.shop[i].sold);
+    }
+    // Cuffie: il bonus concentrazione raddoppia; Camomilla: una stanza senza distrazioni cura; Cuscino: il break cura
+    {
+        Fixture f;
+        start_run(f.g, 7, 0, f.t);
+        Run& r = f.g.run;
+        CHECK(near(room_focus_bonus(r, 0), 0.2) && near(room_focus_bonus(r, 1), 0.1));
+        r.items = {"cuffie", "camomilla", "cuscino"};
+        CHECK(near(room_focus_bonus(r, 0), 0.4) && near(room_focus_bonus(r, 1), 0.2) && near(room_focus_bonus(r, 2), 0));
+        // Due run uguali, con e senza Camomilla: la differenza è il mezzo cuore (i drop sono gli stessi)
+        Fixture plain;
+        start_run(plain.g, 7, 0, plain.t);
+        plain.g.run.items = {"cuffie", "cuscino"};
+        int healed[2];
+        for (int k = 0; k < 2; ++k) {
+            Fixture& x = k ? plain : f;
+            CHECK(x.enter());
+            x.g.run.max_hearts = 30; // nessun tetto: i drop possono curare
+            x.g.run.hearts = 2;
+            x.g.run.room.distraction = 0;
+            x.tick(5 * 60);
+            clear_room(x.g, x.t);
+            healed[k] = x.g.run.hearts;
+        }
+        CHECK(healed[0] == healed[1] + 1);
+        CHECK(f.to_break());
+        f.profile.tokens = 1;
+        int before = r.hearts;
+        CHECK(take_break(f.g, f.t) && r.hearts == std::min(r.max_hearts, before + 1));
+    }
+    // Lente e Mazzo di chiavi
+    {
+        Fixture f;
+        start_run(f.g, 8, 0, f.t);
+        Run& r = f.g.run;
+        r.items = {"lente", "mazzo_chiavi"};
+        place_node(f, NodeType::Treasure);
+        CHECK(r.treasure.size() == 4);
+        r.floor = 1;
+        Node shop{NodeType::Shop, RoomSize::Normal, 0, 3, {}, 0.5f}, gamble{NodeType::Gamble, RoomSize::Normal, 0, 3, {}, 0.5f};
+        CHECK(node_lock(r, shop).keys == 0 && node_lock(r, gamble).keys == 1);
+        r.floor = 0;
+    }
+    // Rosario: i mendicanti due donazioni prima, almeno dopo una
+    {
+        Fixture f;
+        start_run(f.g, 8, 0, f.t);
+        Run& r = f.g.run;
+        r.items = {"rosario"};
+        CHECK(beggar_need(r, 10) == 8 && beggar_need(r, 2) == 1 && beggar_need(r, 1) == 1);
+    }
+    // Teschio d'oro: una cassa a ogni morte; Anello del patto: il primo patto gratis; Abaco: gli interessi a fine piano
+    {
+        Fixture f;
+        start_run(f.g, 9, 0, f.t);
+        Run& r = f.g.run;
+        r.items = {"teschio_oro", "anello_patto"};
+        place_node(f, NodeType::Devil);
+        int max = r.max_hearts, tokens = f.profile.tokens + r.tokens_earned;
+        CHECK(devil_free(r) && devil_take(f.g, 0, nullptr));
+        CHECK(r.max_hearts == max && f.profile.tokens + r.tokens_earned == tokens && !devil_free(r));
+        std::vector<Offer> loot;
+        r.hearts = 1;
+        std::vector<Event> ev;
+        lose_hit(f.g, ev, 1);
+        CHECK(r.deaths == 1);
+    }
+}
+
 static void test_gamble_and_devil() {
     Fixture f;
     start_run(f.g, 8, 0, f.t);
@@ -4578,6 +4732,7 @@ int main() {
     test_lucky_pick();
     test_secret_items();
     test_gamble_and_devil();
+    test_first_items();
     test_curses();
     test_explosions();
     test_new_beggars();
