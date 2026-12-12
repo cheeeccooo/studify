@@ -305,6 +305,7 @@ struct App {
     double node_loot_t0 = 0;
     std::string slot_item;                 // attivo comprato o scelto in attesa dello slot da sostituire
     std::function<void(int)> slot_done;    // cosa fare scelto lo slot
+    int esc_slot = -1;                     // Esc key in attesa di conferma: il suo slot
 
     // La sfida al Demiurgo (o all'Enigmista): la prova e la consegna dell'elaborato
     bool exam_pdf = true;            // la prova: nel PDF (true) o nell'interfaccia dell'app

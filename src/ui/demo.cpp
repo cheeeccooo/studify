@@ -51,7 +51,7 @@ static void demo_map(const std::string& d, double now) {
     gain(app->game, {Goods::Item, "bar", 1}, nullptr);
     gain(app->game, {Goods::Item, "clessidra", 1}, nullptr);
     NodeType want = kind == "mapshop" ? NodeType::Shop : kind == "maptreasure" ? NodeType::Treasure
-                  : kind == "mapbreak" ? NodeType::Break : kind == "mapevent" ? NodeType::Event
+                  : kind == "mapbreak" ? NodeType::Break : kind == "mapevent" || kind == "mapsecret" ? NodeType::Event
                   : kind == "mapgamble" || kind == "maplock" ? NodeType::Gamble : kind == "mapbedroom" ? NodeType::Bedroom : kind == "mapdevil" ? NodeType::Devil : NodeType::Enemy;
     if (kind == "mapangel") open_angel_room(r);
     if (kind == "mapslot") gain(app->game, {Goods::Item, "dado", 1}, nullptr); // gli slot sono pieni: si sceglie
@@ -91,6 +91,11 @@ static void demo_map(const std::string& d, double now) {
             }
             break;
         }
+    }
+    if (kind == "mapsecret") { // la porta già aperta, e dentro: STUDIFY_SECRET=<seed> sceglie il contenuto
+        r.secret_door = true;
+        if (const char* seed = std::getenv("STUDIFY_SECRET")) r.seed = std::strtoull(seed, nullptr, 10);
+        enter_secret(app->game);
     }
     app->screen = Screen::Run;
     // STUDIFY_ALARM=<secondi>: l'allarme tra le stanze suona da tanti secondi (da 60 i serpenti); con STUDIFY_ALARM_PROMPT=1

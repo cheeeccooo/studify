@@ -1692,7 +1692,7 @@ static void test_events() {
 }
 
 static void test_secret_room_from_bomb() {
-    // Il muro crepato con una bomba apre una stanza segreta nel 55% dei casi: con abbastanza seed capita
+    // Il muro crepato con una bomba apre la porta di una secret room nel 50% dei casi: con abbastanza seed capita
     bool found = false;
     for (uint64_t seed = 1; seed < 80 && !found; ++seed) {
         Fixture f;
@@ -1702,17 +1702,170 @@ static void test_secret_room_from_bomb() {
         r.event = "muro";
         r.bombs = 1;
         CHECK(event_choose(f.g, 0, nullptr, nullptr));
-        CHECK(r.bombs == 0 || r.secret); // la cassa della stanza segreta può contenere bombe
-        if (r.secret) {
+        if (r.secret_door) {
             found = true;
-            CHECK(!r.treasure.empty());
-            CHECK(take_treasure(f.g, 0));
-            CHECK(!r.node_done); // si resta nella stanza segreta fino a ESCI
+            CHECK(!r.secret && r.bombs == 0);
+            CHECK(enter_secret(f.g) && r.secret && !enter_secret(f.g));
+            if (!r.secret_offer.empty()) {
+                CHECK(secret_take(f.g, 0, nullptr));
+                CHECK(!secret_take(f.g, 0, nullptr));
+            }
+            CHECK(!r.node_done); // si resta nella secret room fino a ESCI
             leave_node(f.g);
-            CHECK(r.node_done);
+            CHECK(r.node_done && !r.secret && !r.secret_door);
         }
     }
     CHECK(found);
+}
+
+// Il contenuto della secret room: item 25%, cassa 25%, niente 20%, chiave, bomba e 5 coins al 10%. I suoi item non escono
+// altrove; Esc key è un tiro a parte del 2%, mai forzato. Pool esaurito: una cassa
+static void test_secret_pool() {
+    int n = 6000, item = 0, chest = 0, empty = 0, key = 0, bomb = 0, coins = 0, esc = 0, items = 0;
+    for (int seed = 1; seed <= n; ++seed) {
+        auto o = secret_offers(uint64_t(seed), {}, {}, false);
+        if (o.empty()) {
+            empty++;
+            continue;
+        }
+        CHECK(o.size() == 1);
+        switch (o[0].kind) {
+        case Goods::Item:
+            item++;
+            CHECK(item_def(o[0].item)->in_secret);
+            break;
+        case Goods::Chest: chest++; break;
+        case Goods::Key: key++; break;
+        case Goods::Bomb: bomb++; break;
+        case Goods::Coins:
+            coins++;
+            CHECK(o[0].amount == 5);
+            break;
+        default: CHECK(false);
+        }
+    }
+    auto near_p = [&](int k, double p) { return std::abs(k / double(n) - p) < 0.025; };
+    CHECK(near_p(item, 0.25) && near_p(chest, 0.25) && near_p(empty, 0.20));
+    CHECK(near_p(key, 0.10) && near_p(bomb, 0.10) && near_p(coins, 0.10));
+    for (int seed = 1; seed <= n; ++seed) {
+        std::string id = secret_item(uint64_t(seed), {}, {});
+        esc += id == kEscItem;
+        items += !id.empty();
+    }
+    CHECK(std::abs(esc / double(items) - kEscChance) < 0.008);
+    // Esc key non si forza: con tutti gli altri già usciti escono quelli, non lei
+    std::vector<std::string> others = {"d6", "quadrifoglio", "more_options", "void"};
+    for (int seed = 1; seed <= 300; ++seed) {
+        std::string id = pool_item(Pool::Secret, uint64_t(seed), {}, others);
+        CHECK(id != kEscItem && !id.empty());
+    }
+    // Tutti posseduti: l'item diventa una cassa; More options: la scelta tra due
+    std::vector<std::string> all = others;
+    all.push_back(kEscItem);
+    for (int seed = 1; seed <= 200; ++seed) {
+        auto o = secret_offers(uint64_t(seed), all, all, false);
+        for (const auto& x : o) CHECK(x.kind != Goods::Item);
+        auto two = secret_offers(uint64_t(seed), {}, {}, true);
+        if (!two.empty() && two[0].kind == Goods::Item) CHECK(two.size() == 2 && two[0].item != two[1].item);
+    }
+    // I suoi item non sono in shop, tesori, forzieri e diavolo
+    for (int seed = 1; seed <= 300; ++seed) {
+        for (const auto& id : treasure_choice(uint64_t(seed), {})) CHECK(!item_def(id)->in_secret);
+        for (const auto& o : shop_stock(uint64_t(seed), {}, true, false)) CHECK(o.kind != Goods::Item || !item_def(o.item)->in_secret);
+        for (const auto& o : open_container(Goods::Vault, uint64_t(seed), false, {})) CHECK(o.kind != Goods::Item || !item_def(o.item)->in_secret);
+    }
+}
+
+// Il Quadrifoglio: gli esiti buoni 1,25 volte più probabili, presi dagli altri nelle stesse proporzioni
+static void test_lucky_pick() {
+    int n = 20000, good = 0, hurt = 0;
+    for (int i = 0; i < n; ++i) {
+        double x = (i + 0.5) / n;
+        int k = pick_outcome(x, {0.3, 0.5, 0.2}, {true, false, false}, true);
+        good += k == 0, hurt += k == 2;
+    }
+    CHECK(std::abs(good / double(n) - 0.375) < 0.002 && std::abs(hurt / double(n) - 0.2 * 0.625 / 0.7) < 0.002);
+    int plain = 0;
+    for (int i = 0; i < n; ++i) plain += pick_outcome((i + 0.5) / n, {0.3, 0.5, 0.2}, {true, false, false}, false) == 0;
+    CHECK(std::abs(plain / double(n) - 0.3) < 0.002);
+}
+
+// D6 cambia gli item in offerta (e il prezzo nello shop) e lascia le altre carte; Void assorbe tutto e dà il premio; More
+// options aggiunge una scelta; Esc key chiude la run come vinta
+static void test_secret_items() {
+    Fixture f;
+    start_run(f.g, 9, 0, f.t);
+    Run& r = f.g.run;
+    gain(f.g, {Goods::Item, "zaino", 1}, nullptr);
+    gain(f.g, {Goods::Item, "d6", 1}, nullptr);
+    gain(f.g, {Goods::Item, "void", 1}, nullptr);
+    CHECK(r.active == "d6" && r.active2 == "void");
+    CHECK(!can_use_active(f.g, f.t, 0)); // tra le stanze, senza carte
+    place_node(f, NodeType::Shop);
+    std::vector<std::string> before;
+    std::vector<Offer> stock = r.shop;
+    for (const auto& o : r.shop)
+        if (o.kind == Goods::Item) before.push_back(o.item);
+    CHECK(!before.empty() && use_active(f.g, f.t, 0));
+    for (size_t i = 0; i < r.shop.size(); ++i) {
+        if (r.shop[i].kind != Goods::Item) {
+            CHECK(r.shop[i].kind == stock[i].kind && r.shop[i].price == stock[i].price); // le altre carte restano
+            continue;
+        }
+        CHECK(std::find(before.begin(), before.end(), r.shop[i].item) == before.end());
+        CHECK(r.shop[i].price == item_def(r.shop[i].item)->price);
+    }
+    // Void: tutto lo shop, senza pagare
+    int coins = r.coins;
+    std::vector<Offer> loot;
+    CHECK(use_active(f.g, f.t, 1, &loot));
+    CHECK(loot.size() >= 1 && r.coins >= coins);
+    for (const auto& o : r.shop) CHECK(o.sold);
+    CHECK(!can_use_active(f.g, f.t, 1));
+    for (const auto& o : stock)
+        if (o.kind == Goods::Item) CHECK(!r.has(o.item) || o.item == loot[0].item);
+    // Punti e fasce
+    CHECK(void_points({Goods::Item, "clessidra", 1}) == 2 && void_points({Goods::Item, "dado", 1}) == 3);
+    CHECK(void_points({Goods::Item, "piuma", 1}) == 4 && void_points({Goods::Item, kPeaceItem, 1}) == 6);
+    CHECK(void_points({Goods::Score, "", 100}) == 3 && void_points({Goods::Token, "", 3}) == 3 && void_points({Goods::Key, "", 1}) == 1);
+    int angels = 0, m = 2000;
+    for (int seed = 1; seed <= m; ++seed) {
+        Offer p = void_prize(uint64_t(seed), 16, {}, {}, false);
+        angels += p.kind == Goods::Item && item_def(p.item)->in_angel;
+        Offer small = void_prize(uint64_t(seed), 3, {}, {}, false);
+        CHECK(small.kind != Goods::Vault && small.kind != Goods::Megatoken && !(small.kind == Goods::Item && item_def(small.item)->in_angel));
+    }
+    CHECK(std::abs(angels / double(m) - 0.75) < 0.04);
+    // More options: una scelta in più nel tesoro, nello shop, dal diavolo
+    Fixture o;
+    start_run(o.g, 9, 0, o.t);
+    o.g.run.items.push_back("more_options");
+    place_node(o, NodeType::Treasure);
+    CHECK(o.g.run.treasure.size() == 4);
+    leave_node(o.g);
+    o.g.run.node = -1;
+    place_node(o, NodeType::Shop);
+    int shop_items = 0;
+    for (const auto& x : o.g.run.shop) shop_items += x.kind == Goods::Item;
+    CHECK(shop_items == 3);
+    leave_node(o.g);
+    o.g.run.node = -1;
+    place_node(o, NodeType::Devil);
+    CHECK(o.g.run.devil.size() == 4);
+    // Esc key: tra le stanze sì, in una stanza di studio no; la run è vinta e l'item sparisce
+    Fixture e;
+    start_run(e.g, 9, 0, e.t);
+    gain(e.g, {Goods::Item, kEscItem, 1}, nullptr);
+    e.g.run.score_locked = 30;
+    CHECK(e.enter() && !can_use_active(e.g, e.t));
+    e.tick(5 * 60);
+    clear_room(e.g, e.t);
+    CHECK(e.g.run.phase == Phase::Intermezzo && can_use_active(e.g, e.t));
+    double score = e.g.run.score();
+    int completed = e.profile.runs_completed;
+    CHECK(use_active(e.g, e.t));
+    CHECK(e.g.run.phase == Phase::Completed && e.profile.runs_completed == completed + 1 && !e.g.run.has(kEscItem));
+    CHECK(near(e.profile.score, score));
 }
 
 static void test_gamble_and_devil() {
@@ -4211,6 +4364,9 @@ int main() {
     test_platinum_and_dead_god();
     test_events();
     test_secret_room_from_bomb();
+    test_secret_pool();
+    test_lucky_pick();
+    test_secret_items();
     test_gamble_and_devil();
     test_requiem_redemption_crimson();
     test_blood_thirst();

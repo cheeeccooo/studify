@@ -166,7 +166,11 @@ struct Run {
     std::string event;                 // evento del nodo corrente
     std::string event_result;          // esito della scelta fatta (vuoto: non ancora scelto)
     std::vector<std::string> seen_events;
-    bool secret = false;               // l'evento ha aperto una stanza segreta
+    bool secret_door = false;          // l'evento ha aperto la porta di una secret room (§7)
+    bool secret = false;               // ...e ci si è entrati
+    std::vector<Offer> secret_offer;   // il suo contenuto, estratto entrando
+    int secret_taken = -1;             // la carta presa: le altre si spengono
+    int rolls = 0;                     // D6 e Void usati nella run (per estrazioni sempre diverse)
     int revealed_floor = -1;           // un evento ha mostrato com'è fatto questo piano (come la Mappa)
     std::vector<DevilDeal> devil;
     bool angel = false;                // si è nell'angel room, dopo il boss (§10.3)
@@ -459,6 +463,10 @@ bool skip_break_room(Game& g);
 // slot: con gli slot attivi pieni, quale sostituire con un attivo comprato o scelto (§2); -1 se non serve
 int buy(Game& g, int offer, std::vector<Offer>* loot = nullptr, int slot = -1); // 0 ok, 1 coins insufficienti, 2 non disponibile
 bool take_treasure(Game& g, int choice, int slot = -1);
+// La secret room (§7): dalla porta aperta da un evento (o dalla Sfinge) si entra, nello stesso nodo; il contenuto si
+// estrae entrando. Si prende una carta, e si esce con ESCI
+bool enter_secret(Game& g);
+bool secret_take(Game& g, int choice, std::vector<Offer>* loot, int slot = -1);
 // La bedroom (§6): il letto si usa una volta, per un sonno gratis di kNapMinutes (una pausa, che Pace eterna raddoppia) o
 // per un token. Poi si resta nella stanza fino a ESCI
 constexpr double kNapMinutes = 5;
@@ -551,7 +559,7 @@ bool place_active(Game& g, int slot);
 // requiem e False redemption dentro il nodo, prima di uscirne; Redenzione in stanza o in break
 bool can_use_active(const Game& g, double now, int slot = 0);
 double blood_left(const Run& r, double now); // secondi del tempo del sangue che restano (0: niente)
-bool use_active(Game& g, double now, int slot = 0);
+bool use_active(Game& g, double now, int slot = 0, std::vector<Offer>* loot = nullptr); // loot: il premio di Void
 int active_max_charge(const Run& r, int slot = 0);
 bool use_megatoken(Game& g, double now);    // ovunque, anche in stanza
 // Extra app: l'app è sparita dalle `since` a `now` (chiusa, crash, blackout, computer in stop, schermo spento o bloccato).

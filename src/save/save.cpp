@@ -352,6 +352,18 @@ Room room_from_json(const json& room) {
     return r;
 }
 
+static json offers_json(const std::vector<Offer>& offers) {
+    json out = json::array();
+    for (const auto& o : offers) out.push_back({{"kind", int(o.kind)}, {"item", o.item}, {"amount", o.amount}});
+    return out;
+}
+
+static std::vector<Offer> offers_from_json(const json& j) {
+    std::vector<Offer> out;
+    for (const auto& o : j) out.push_back({Goods(o.value("kind", 0)), o.value("item", ""), o.value("amount", 1)});
+    return out;
+}
+
 static json run_to_json(const Run& r) {
     json floors = json::array();
     for (const auto& f : r.floors) {
@@ -400,6 +412,10 @@ static json run_to_json(const Run& r) {
         {"seen_events", r.seen_events},
         {"secret", r.secret},
         {"treasure_taken", r.treasure_taken},
+        {"secret_door", r.secret_door},
+        {"secret_offer", offers_json(r.secret_offer)},
+        {"secret_taken", r.secret_taken},
+        {"rolls", r.rolls},
         {"break_used", r.break_used},
         {"node_open", r.node_open},
         {"bed", r.bed},
@@ -530,6 +546,14 @@ static Run run_from_json(const json& j) {
     r.seen_events = j.value("seen_events", std::vector<std::string>{});
     r.secret = j.value("secret", false);
     r.treasure_taken = j.value("treasure_taken", -1);
+    r.secret_door = j.value("secret_door", r.secret);
+    r.secret_offer = offers_from_json(j.value("secret_offer", json::array()));
+    r.secret_taken = j.value("secret_taken", -1);
+    r.rolls = j.value("rolls", 0);
+    if (r.secret && !j.contains("secret_offer")) { // una stanza segreta di prima: i suoi item, come carte
+        for (const auto& id : r.treasure) r.secret_offer.push_back({Goods::Item, id, 1});
+        r.treasure.clear();
+    }
     r.break_used = j.value("break_used", false);
     r.node_open = j.value("node_open", true);
     r.bed = j.value("bed", 0); // una run di prima dei lucchetti: chi è dentro un nodo lo trova aperto

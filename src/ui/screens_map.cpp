@@ -535,11 +535,66 @@ void draw_cost_icons(const EventChoice& c, Rectangle b, bool ok) {
     one(Goods::Coins, c.coins), one(Goods::Bomb, c.bombs), one(Goods::Key, c.keys);
 }
 
-void draw_treasure_panel(Rectangle a);
+// Una porta nel muro, socchiusa, con la luce che filtra
+void draw_secret_door(Vector2 p, float s, float t) {
+    Color stone{70, 64, 72, 255}, dark{20, 16, 22, 255}, wood{110, 70, 40, 255};
+    DrawRectangleRounded({p.x - s * 0.45f, p.y - s * 0.6f, s * 0.9f, s * 1.2f}, 0.15f, 6, stone);
+    DrawRectangleRounded({p.x - s * 0.32f, p.y - s * 0.48f, s * 0.64f, s * 1.08f}, 0.35f, 8, dark);
+    float glow = 0.35f + 0.15f * std::sin(t * 2);
+    DrawRectangleRec({p.x - s * 0.32f, p.y - s * 0.2f, s * 0.1f, s * 0.8f}, Fade(Color{255, 220, 140, 255}, glow));
+    ui::triangle({p.x - s * 0.22f, p.y - s * 0.44f}, {p.x - s * 0.22f, p.y + s * 0.6f}, {p.x + s * 0.32f, p.y + s * 0.5f}, wood);
+    ui::triangle({p.x - s * 0.22f, p.y - s * 0.44f}, {p.x + s * 0.32f, p.y + s * 0.5f}, {p.x + s * 0.32f, p.y - s * 0.3f}, wood);
+    DrawCircleV({p.x + s * 0.22f, p.y + s * 0.08f}, s * 0.04f, col::gold);
+}
+
+// La secret room: quello che c'era dentro, come carte; se ne prende una, e si esce con ESCI
+void draw_secret_panel(Rectangle a) {
+    Run& r = app->game.run;
+    Color mist{170, 150, 210, 255};
+    ui::panel(a, Color{28, 24, 36, 255});
+    ui::text("SECRET ROOM", a.x + 24, a.y + 18, 36, mist, true);
+    float t = float(GetTime());
+    int n = int(r.secret_offer.size());
+    float gap = 16, cw = std::min(300.f, (a.width - 48 - gap * float(std::max(0, n - 1))) / float(std::max(1, n))), ch = 280;
+    float x0 = a.x + a.width / 2 - (cw * float(n) + gap * float(n - 1)) / 2;
+    for (int i = 0; i < n; ++i) {
+        const Offer o = r.secret_offer[size_t(i)];
+        Rectangle c{x0 + float(i) * (cw + gap), a.y + 100, cw, ch};
+        const ItemDef* d = o.kind == Goods::Item ? item_def(o.item) : nullptr;
+        draw_offer_card(c, goods_name(o), d ? d->desc : goods_tip(o), mist, [&](Vector2 p, float s) { draw_goods_icon(o, p, s, t + float(i)); });
+        if (r.secret_taken >= 0 || (d && r.has(o.item))) {
+            bool mine = r.secret_taken == i;
+            DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, mine ? 0.3f : 0.6f));
+            ui::text_center(mine ? "PRESO" : r.secret_taken >= 0 ? "" : "GIÀ TUO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22,
+                            mine ? col::green : col::dim, true);
+            continue;
+        }
+        if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, "PRENDI", true, col::green, 20)) {
+            Vector2 from{c.x + c.width / 2, c.y + 70};
+            auto take = [i, o, from](int slot) {
+                std::vector<Offer> loot;
+                if (!secret_take(app->game, i, &loot, slot)) return;
+                loot_burst(loot.empty() ? std::vector<Offer>{o} : loot, from);
+                PlaySound(app->snd.coin);
+                save_all();
+            };
+            if (o.kind == Goods::Item && needs_slot_choice(r, o.item)) ask_active_slot(o.item, take);
+            else take(-1);
+            return;
+        }
+    }
+    if (n == 0) ui::text_center("La stanza è vuota.", a.x + a.width / 2, a.y + a.height / 2 - 20, 26, mist);
+    if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, r.secret_taken >= 0 || n == 0 ? col::green : col::panel_hi, 18) ||
+        back_pressed()) {
+        leave_node(app->game);
+        save_all();
+    }
+}
+
 void draw_event_panel(Rectangle a) {
     Run& r = app->game.run;
     if (r.secret) {
-        draw_treasure_panel(a);
+        draw_secret_panel(a);
         return;
     }
     const EventDef* d = event_def(r.event);
@@ -580,7 +635,19 @@ void draw_event_panel(Rectangle a) {
     } else {
         y += ui::text_wrapped(r.event_result, x, y, w, 22, col::gold, 4) + 16;
         if (!app->node_loot.empty()) draw_loot_row(app->node_loot_items, x, y, 52, app->node_loot_t0, w);
-        if (btn({x, a.y + a.height - 80, 260, 56}, "ESCI", true, col::green, 20) || enter_pressed()) {
+        // La porta della secret room: si entra con ENTRA, nello stesso nodo
+        if (r.secret_door) {
+            draw_secret_door({x + w - 90, a.y + a.height - 150}, 130, float(GetTime()));
+            if (btn({x + 280, a.y + a.height - 80, 260, 56}, "ENTRA", true, col::purple, 20)) {
+                app->node_loot.clear();
+                enter_secret(app->game);
+                PlaySound(app->snd.click);
+                save_all();
+                return;
+            }
+        }
+        if (btn({x, a.y + a.height - 80, 260, 56}, "ESCI", true, r.secret_door ? col::panel_hi : col::green, 20) ||
+            (!r.secret_door && enter_pressed())) {
             app->node_loot.clear();
             leave_node(app->game);
             save_all();
@@ -737,11 +804,10 @@ void draw_shop_panel(Rectangle a) {
 void draw_treasure_panel(Rectangle a) {
     Run& r = app->game.run;
     ui::panel(a, col::panel);
-    bool secret = r.secret;
     float t = float(GetTime());
-    std::string title = secret ? "STANZA SEGRETA" : "TESORO";
-    ui::text(title, a.x + 24, a.y + 18, 36, col::green, true);
-    float gap = 16, cw = (a.width - 48 - gap * 2) / 3, ch = 270;
+    ui::text("TESORO", a.x + 24, a.y + 18, 36, col::green, true);
+    int cards = std::max(3, int(r.treasure.size())); // quattro o cinque con Lente e More options
+    float gap = 16, cw = (a.width - 48 - gap * float(cards - 1)) / float(cards), ch = 270;
     for (int i = 0; i < int(r.treasure.size()); ++i) {
         const ItemDef* d = item_def(r.treasure[size_t(i)]);
         if (!d) continue;
@@ -819,10 +885,15 @@ void draw_active_button(Rectangle r, double now, int slot) {
     int max = active_max_charge(run, slot);
     int charge = run.slot_charge(slot);
     if (btn(r, "", ok, col::purple, 17)) {
-        if (use_active(app->game, now, slot)) {
-            PlaySound(app->snd.coin);
-            show_toast(d->name + " usata");
-            save_all();
+        if (id == kEscItem) app->esc_slot = slot; // chiede conferma
+        else {
+            std::vector<Offer> loot;
+            if (use_active(app->game, now, slot, &loot)) {
+                PlaySound(app->snd.coin);
+                if (!loot.empty()) loot_burst(loot, {r.x + r.width / 2, r.y + r.height / 2});
+                show_toast(d->name + " usata");
+                save_all();
+            }
         }
     }
     draw_item_icon(id, {r.x + r.width / 2, r.y + r.height / 2 - 5}, r.height - 18, float(GetTime()));
@@ -939,15 +1010,36 @@ void ask_active_slot(const std::string& item, std::function<void(int)> done) {
 bool active_choice_open() {
     if (app->screen != Screen::Run || !app->has_run) return false;
     const Run& r = app->game.run;
-    if (!app->slot_item.empty()) return true;
+    if (!app->slot_item.empty() || app->esc_slot >= 0) return true;
     return !r.pending_active.empty() && app->overlay == Overlay::None &&
            (r.phase == Phase::Intermezzo || r.phase == Phase::Completed || r.phase == Phase::Checkpoint);
 }
 
 void draw_active_choice(double now) {
-    (void)now;
     if (!active_choice_open()) return;
     Run& r = app->game.run;
+    if (app->esc_slot >= 0) { // Esc key: si chiude la run come vinta?
+        float W = app_width(), H = float(GetScreenHeight()), cx = W / 2;
+        DrawRectangle(0, 0, int(W), int(H), Fade(BLACK, 0.7f));
+        Rectangle p{cx - 320, H / 2 - 160, 640, 320};
+        ui::panel(p, col::panel);
+        DrawRectangleRoundedLinesEx(p, 0.06f, 8, 2, col::gold);
+        draw_item_icon(kEscItem, {cx, p.y + 70}, 80, float(GetTime()));
+        ui::text_center("CHIUDERE LA RUN COME VINTA?", cx, p.y + 124, 26, col::gold, true);
+        ui::text_center("Le stanze e i boss non fatti non danno niente. Esc key sparisce.", cx, p.y + 164, 17, col::dim);
+        if (btn({cx - 250, p.y + 220, 240, 56}, "SÌ, HO VINTO", true, col::gold, 20)) {
+            int slot = app->esc_slot;
+            app->esc_slot = -1;
+            if (use_active(app->game, now, slot)) {
+                PlaySound(app->snd.fanfare);
+                spawn_confetti(180);
+                save_all();
+            }
+            return;
+        }
+        if (btn({cx + 10, p.y + 220, 240, 56}, "ANNULLA", true, col::panel_hi, 20) || back_pressed()) app->esc_slot = -1;
+        return;
+    }
     bool pending = app->slot_item.empty();
     std::string item = pending ? r.pending_active.front() : app->slot_item;
     const ItemDef* d = item_def(item);

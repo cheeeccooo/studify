@@ -157,9 +157,8 @@ std::optional<bool> test_node(const std::string& what, double now) {
     if (what == "angel") return open_angel_room(r), true;
     if (what == "segreta") {
         if (!place(NodeType::Event, now)) return false;
-        r.secret = true;
-        r.treasure = treasure_choice(r.seed ^ 0x5eC2e7, r.all_items());
-        return true;
+        r.secret_door = true;
+        return enter_secret(app->game);
     }
     if (what.rfind("evento:", 0) == 0) {
         if (!place(NodeType::Event, now)) return false;

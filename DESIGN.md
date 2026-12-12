@@ -132,7 +132,7 @@ Mappa a nodi con bivi, nello stile di *Slay the Spire*: si vede il percorso e si
 | **Sala giochi** | Azzardo e mendicanti (§11.3) |
 | **Diavolo** | Patti (§10.3) |
 | **Angel room** | Non è sulla mappa: può apparire dopo il boss, secondo i danni presi nel piano (§10.4) |
-| **Stanza segreta** | Non è sulla mappa: si apre da certi eventi |
+| **Secret room** | Non è sulla mappa: la porta si apre da certi eventi (§10.5) |
 
 Ogni piano ha 10 strati da sinistra a destra: una sola stanza di partenza (di calibrazione, §5.8), 2 o 3 **strade** che non si toccano fino alla break room finale, poi il boss. Dentro una strada ci può essere un **rombo** (un bivio che si richiude dopo 2-3 nodi). Chi sceglie la strada facile non può raggiungere i premi di quella difficile.
 
@@ -279,7 +279,7 @@ Il boss finale di un world è **il Demiurgo di quella materia**: l'AI che ha cos
 - 1 token = 10 minuti (15 con l'Amaca). Parte un timer; alla scadenza suona l'allarme (§4.5).
 - Il break non dà punti e non conta nei cronometri. Finito il break si torna nella break room, da cui si esce (ESCI) o si guarda la mappa (GUARDA LA MAPPA); il token si spende una volta sola. La break room si può anche lasciare senza break.
 
-**Si esce quando si vuole.** Le stanze che non sono di studio (shop, tesoro, evento, sala giochi, diavolo, break room, bedroom, angel room, stanza segreta) si chiudono solo con **ESCI**, mentre il timer tra le stanze corre. Nel tesoro e nella stanza segreta, preso l'item, le altre carte si spengono; nell'evento l'esito resta a schermo.
+**Si esce quando si vuole.** Le stanze che non sono di studio (shop, tesoro, evento, sala giochi, diavolo, break room, bedroom, angel room, secret room) si chiudono solo con **ESCI**, mentre il timer tra le stanze corre. Nel tesoro, nell'angel room e nella secret room, presa una carta, le altre carte si spengono; nell'evento l'esito resta a schermo.
 
 **Lucchetti.** Dal secondo piano shop e tesoro sono chiusi da una chiave; la sala giochi, sempre, da due; la bedroom da due bombe. Si arriva al nodo e si sceglie: **APRI** o **PASSA OLTRE**, che lascia il nodo senza entrare (senza chiavi la mappa non blocca mai). Quello che c'è dentro si decide solo aprendo, e gli item mai visti non contano come usciti. Sulla mappa i nodi chiusi hanno un lucchetto per ogni chiave e una bomba per ogni bomba.
 
@@ -359,7 +359,6 @@ Uno slot, due con lo **Zaino**, ognuno con la sua carica; ogni stanza finita li 
 | Scudo | Il primo mezzo cuore perso in ogni piano non conta |
 | Salvadanaio | Un token in più ogni 4 stanze |
 | Tessera sconto | Shop a -15% |
-| Quadrifoglio | Megatoken e contenitori più frequenti |
 | Tessera del bar | Nelle break room si può comprare un break con le coins |
 | Doppio espresso | Nelle break room si possono spendere 2 token |
 | Amaca | Ogni token speso vale 15 minuti invece di 10 |
@@ -408,11 +407,44 @@ Offre **due scelte** (tre con More options), e se ne prende una; l'altra si speg
 | Redenzione | Attivo, carica 6: in una stanza incassa subito il tempo già studiato (score dei minuti, minuti verso il token, studio nei cronometri) e la fa ripartire come appena entrati, con lo stesso contenuto, senza misurare le velocità; un break riparte intero. Non nelle simulazioni d'esame |
 | Pace eterna | Ogni pausa dura il doppio, pasti compresi |
 
+### 10.5 Secret room
+
+Non è sulla mappa: certi esiti degli eventi aprono una porta, e con **ENTRA** si passa nella secret room, nello stesso nodo; si esce con ESCI. Il contenuto si estrae entrando:
+
+| Contenuto | Probabilità |
+|---|---|
+| Un item del suo pool (la scelta tra due con More options) | 25% |
+| Una cassa | 25% |
+| Niente: la stanza è vuota | 20% |
+| 1 chiave, 1 bomba o 5 coins | 10% ciascuno |
+
+Se nel pool non resta niente da proporre, l'item diventa una cassa. I suoi item escono solo qui (e da Void e dalla statua della secret), con la regola dei già usciti; ogni item estratto dal pool è **Esc key** nel 2% dei casi, se non la si ha: un tiro a parte, mai forzato.
+
+| Item | Effetto |
+|---|---|
+| D6 | Attivo, carica 6: nello shop, nel tesoro, dal diavolo, nell'angel room e nella secret room, ogni item in offerta e non preso diventa un altro dello stesso pool; nello shop il prezzo segue l'item nuovo. Le altre carte restano, Pace eterna pure |
+| Quadrifoglio | Ogni esito buono è 1,25 volte più probabile, preso dagli esiti di danno e dal niente nelle stesse proporzioni: contenitori e megatoken, sala giochi, esiti degli eventi che danno qualcosa senza danni, esplosioni e statue, Void, l'angel room con danni fuori dal boss (62,5%) |
+| More options | Una scelta in più: tesoro, shop (un item), diavolo, angel room (tre scelte), secret room (l'item diventa la scelta tra due) |
+| Void | Attivo, carica 6: nelle stesse stanze del D6 assorbe tutte le carte da prendere, senza pagarle (gli item contano come usciti e non si hanno), e le trasforma in un premio secondo i punti |
+| Esc key | Attivo, una volta sola: tra le stanze o in break, dopo una conferma, chiude la run come vinta (score bloccato sbloccato, victory lap possibile); le stanze e i boss non fatti non danno niente |
+
+**Void.** Punti: item di rarità 1, 2, 3 e 4 valgono 2, 3, 4 e 6; chiave, bomba, batteria, cuore, sacchetto, token e coins 1; le 100 score e i 3 token dell'angelo, e il megatoken, 3; cassa 2, forziere 4. Il premio:
+
+| Esito | 1-4 | 5-8 | 9-13 | 14-15 | 16 e più |
+|---|---|---|---|---|---|
+| coins | 50%, 5-15 | 30%, 10-30 | 20%, 20-40 | 15%, 25-45 | 5%, 30-50 |
+| una cassa | 30% | 25% | 10% | 5% | — |
+| token | 15%, 1 | 20%, 1 | 20%, 2 | 20%, 2 | 5%, 3 |
+| un forziere | — | 10% | 15% | 15% | 5% |
+| un item del tesoro mai uscito (se no una cassa) | 5% | 10% | 20% | 15% | 5% |
+| un megatoken | — | 5% | 10% | 10% | 5% |
+| un item dell'angelo mai uscito (se resta solo Pace eterna è lei; se no un forziere) | — | — | 5% | 20% | 75% |
+
 ## 11. Eventi, pickup e azzardo
 
 ### 11.1 Eventi
 
-Intermezzi tra le stanze, nello stile di *Mewgenics*: una scena a testo e alcune scelte, a volte con un costo (chiavi, bombe, coins) ed esiti con probabilità, guadagni, danno, la planimetria del piano o una **stanza segreta** (la scelta tra tre item migliori, più una cassa). Stanno in `data/events.json`; nella stessa run un evento non si ripete finché non sono stati visti tutti.
+Intermezzi tra le stanze, nello stile di *Mewgenics*: una scena a testo e alcune scelte, a volte con un costo (chiavi, bombe, coins) ed esiti con probabilità, guadagni, danno, la planimetria del piano o la porta di una **secret room** (§10.5), in cui si entra con ENTRA. Stanno in `data/events.json`; nella stessa run un evento non si ripete finché non sono stati visti tutti.
 
 ### 11.2 Pickup
 
