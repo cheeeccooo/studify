@@ -1406,6 +1406,81 @@ static void test_shop_and_treasure() {
     CHECK(r.node_done);
 }
 
+// Gli item già posseduti non escono di nuovo: né l'attivo nello shop, né da un contenitore un item in offerta
+static void test_owned_items_dont_repeat() {
+    Fixture f;
+    start_run(f.g, 4, 0, f.t);
+    Run& r = f.g.run;
+    r.active = "clessidra";
+    for (uint64_t seed = 1; seed < 400; ++seed)
+        for (const auto& o : shop_stock(seed, r.all_items(), true, false)) CHECK(o.item != "clessidra");
+    // Uno shop che offre un item: le casse aperte lì non lo regalano
+    r.shop = {{Goods::Item, "mappa", 1, 30}};
+    for (int i = 0; i < 200; ++i) {
+        r.coins = i; // cambia il seed della cassa
+        std::vector<Offer> loot;
+        gain(f.g, {Goods::Vault, "", 1}, &loot);
+        CHECK(!r.has("mappa"));
+        for (const auto& o : loot) CHECK(o.item != "mappa" && o.item != "clessidra");
+        r.items.clear();
+        r.active = "clessidra"; // un attivo nuovo l'avrebbe sostituita
+    }
+    // Un item già tuo rimasto in offerta (una run salvata prima): non si paga
+    r.items = {"mappa"};
+    r.floors[0].push_back({NodeType::Shop, RoomSize::Normal, 0, 3, {}, 0});
+    int shop = int(r.floors[0].size()) - 1;
+    r.node = -1;
+    CHECK(choose_node(f.g, shop, f.t));
+    r.shop = {{Goods::Item, "mappa", 1, 30}};
+    r.coins = 100;
+    CHECK(buy(f.g, 0, nullptr) == 2);
+    CHECK(r.coins == 100);
+}
+
+// Un item già uscito nella run (preso o no) non esce di nuovo finché il suo pool ha item mai usciti
+static void test_seen_items_wait_for_the_pool() {
+    // Tesoro: un item già uscito ritorna solo quando tutti gli altri del pool sono usciti (o sono in questa scelta)
+    std::vector<std::vector<std::string>> picks;
+    std::vector<std::string> seen, all;
+    for (uint64_t seed = 1; seed < 300; ++seed) {
+        picks.push_back(treasure_choice(seed, {}, seen));
+        for (const auto& id : picks.back()) {
+            if (std::find(all.begin(), all.end(), id) == all.end()) all.push_back(id);
+            if (std::find(seen.begin(), seen.end(), id) == seen.end()) seen.push_back(id);
+        }
+    }
+    CHECK(all.size() > 6);
+    seen.clear();
+    int repeats = 0;
+    for (const auto& out : picks) {
+        std::vector<std::string> before = seen;
+        for (const auto& id : out) {
+            if (std::find(before.begin(), before.end(), id) != before.end()) {
+                repeats++;
+                for (const auto& other : all) // il pool era esaurito
+                    CHECK(std::find(seen.begin(), seen.end(), other) != seen.end());
+            }
+            if (std::find(seen.begin(), seen.end(), id) == seen.end()) seen.push_back(id);
+        }
+    }
+    CHECK(repeats > 0); // esaurito il pool, gli item tornano
+    // Il diavolo: prima i suoi item mai usciti, poi quelli già visti
+    auto first = devil_choice(5, {}, {});
+    auto second = devil_choice(6, {}, first);
+    int fresh = 0;
+    for (const auto& id : second) fresh += std::find(first.begin(), first.end(), id) == first.end();
+    CHECK(fresh == 2); // i due del pool (di cinque) non ancora usciti, più uno già visto
+    // Nella run: l'attivo sostituito non ricompare in vendita finché ce ne sono di nuovi
+    Fixture f;
+    start_run(f.g, 4, 0, f.t);
+    Run& r = f.g.run;
+    gain(f.g, {Goods::Item, "clessidra", 1}, nullptr);
+    gain(f.g, {Goods::Item, "dado", 1}, nullptr); // sostituisce la clessidra
+    CHECK(r.active == "dado");
+    for (uint64_t seed = 1; seed < 200; ++seed)
+        for (const auto& o : shop_stock(seed, r.all_items(), true, false, r.seen_items)) CHECK(o.item != "clessidra");
+}
+
 static void test_containers_and_items() {
     Fixture f;
     start_run(f.g, 4, 0, f.t);
@@ -3474,6 +3549,8 @@ int main() {
     test_map_choices_and_floor_change();
     test_coins_and_drops();
     test_shop_and_treasure();
+    test_owned_items_dont_repeat();
+    test_seen_items_wait_for_the_pool();
     test_containers_and_items();
     test_active_items();
     test_victory_lap_keeps_inventory();

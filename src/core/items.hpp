@@ -14,10 +14,11 @@ struct ItemDef {
     bool active = false;
     int charge = 0; // stanze per ricaricare un attivo
     int price = 20; // in coins
-    int rarity = 1; // 1 comune, 2 raro, 3 leggendario
+    int rarity = 1; // 1 comune, 2 raro, 3 leggendario, 4 unico (Pace eterna)
     bool in_shop = true;
     bool in_treasure = true;
     bool in_devil = false; // gli item del diavolo non si trovano altrove
+    bool in_angel = false; // quelli dell'angel room, idem
 };
 
 // Carica data/items.json. Ritorna false (e lascia le definizioni vuote) se manca o non è valido.
@@ -38,13 +39,21 @@ struct Offer {
 
 std::string goods_name(const Offer& o); // "3 coins", "Cuore", "Cassa", "Clessidra", ...
 
-// Contenuto di un contenitore, estratto dal seed. owned: item già posseduti (non si ripetono).
-std::vector<Offer> open_container(Goods kind, uint64_t seed, bool lucky, const std::vector<std::string>& owned);
+// owned: item che non possono uscire (posseduti o già in offerta). seen: item già usciti nella run, presi o no: tornano
+// solo quando nel pool non resta nessun item mai uscito.
+// Contenuto di un contenitore, estratto dal seed.
+std::vector<Offer> open_container(Goods kind, uint64_t seed, bool lucky, const std::vector<std::string>& owned,
+                                  const std::vector<std::string>& seen = {});
 // Merce di uno shop. has_active: c'è un item attivo da ricaricare (allora si vendono batterie).
-std::vector<Offer> shop_stock(uint64_t seed, const std::vector<std::string>& owned, bool has_active, bool discount);
+std::vector<Offer> shop_stock(uint64_t seed, const std::vector<std::string>& owned, bool has_active, bool discount,
+                              const std::vector<std::string>& seen = {});
 // Tre item tra cui scegliere in una stanza del tesoro.
-std::vector<std::string> treasure_choice(uint64_t seed, const std::vector<std::string>& owned);
+std::vector<std::string> treasure_choice(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen = {});
+// L'item dell'angel room: Pace eterna nel kPeaceChance dei casi (se non la si ha già), se no uno degli altri del suo
+// pool, prima quelli mai usciti. "" se li si ha tutti (allora una cassa)
+constexpr double kPeaceChance = 0.03;
+std::string angel_choice(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen);
 // Tre item del diavolo (solo dal suo pool; se finisce, item rari).
-std::vector<std::string> devil_choice(uint64_t seed, const std::vector<std::string>& owned);
+std::vector<std::string> devil_choice(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen = {});
 
 } // namespace st

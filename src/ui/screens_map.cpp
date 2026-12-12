@@ -481,9 +481,9 @@ void draw_devil_panel(Rectangle a) {
         draw_offer_card(c, def->name, def->desc, red, [&](Vector2 p, float s) { draw_item_icon(d.item, p, s, t); });
         bool ok = !d.taken && d.tokens <= available_tokens(app->game) && (!d.slots || r.max_hearts - d.slots >= 2) &&
                   (!d.hearts || r.hearts > d.hearts);
-        if (d.taken) {
+        if (d.taken || r.has(d.item)) {
             DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, 0.6f));
-            ui::text_center("PRESO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22, col::dim, true);
+            ui::text_center(d.taken ? "PRESO" : "GIÀ TUO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22, col::dim, true);
             continue;
         }
         // Il prezzo: token, cuori di danno, o un cuore per sempre (con il meno)
@@ -563,9 +563,9 @@ void draw_shop_panel(Rectangle a) {
         const Offer& o = r.shop[size_t(i)];
         Rectangle c{a.x + 24 + float(i % cols) * (cw + gap), a.y + 76 + float(i / cols) * (ch + gap), cw, ch};
         draw_offer_card(c, goods_name(o), goods_tip(o), goods_color(o), [&](Vector2 p, float s) { draw_goods_icon(o, p, s, t + float(i)); }, true);
-        if (o.sold) {
+        if (o.sold || (o.kind == Goods::Item && r.has(o.item))) { // già tuo (in una run salvata prima): non si ricompra
             DrawRectangleRounded(c, 0.08f, 8, Fade(col::bg, 0.7f));
-            ui::text_center("VENDUTO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22, col::dim, true);
+            ui::text_center(o.sold ? "VENDUTO" : "GIÀ TUO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22, col::dim, true);
             continue;
         }
         if (price_button({c.x + 12, c.y + c.height - 46, c.width - 24, 36}, o.price, r.coins >= o.price)) {
@@ -605,10 +605,15 @@ void draw_treasure_panel(Rectangle a) {
         Rectangle c{a.x + 24 + float(i) * (cw + gap), a.y + 90, cw, ch};
         draw_offer_card(c, d->name, d->desc, d->rarity >= 3 ? col::gold : d->rarity == 2 ? col::purple : col::green,
                         [&](Vector2 p, float s) { draw_item_icon(id, p, s, t + float(i)); });
+        if (r.has(id)) { // già tuo (in una run salvata prima): si sceglie un altro
+            DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, 0.6f));
+            ui::text_center("GIÀ TUO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22, col::dim, true);
+            continue;
+        }
         if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, locked ? "APRI E PRENDI" : "PRENDI", !locked || r.keys > 0,
                  col::green, 20)) {
             if (d->active && !r.active.empty()) show_toast("Sostituisce " + item_def(r.active)->name);
-            take_treasure(app->game, i);
+            if (!take_treasure(app->game, i)) return;
             loot_burst({Offer{Goods::Item, id, 1, 0, false}}, {c.x + c.width / 2, c.y + 70});
             PlaySound(app->snd.coin);
             save_all();

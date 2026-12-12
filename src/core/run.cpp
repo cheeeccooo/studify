@@ -374,6 +374,20 @@ std::vector<std::string> Run::all_items() const {
     return out;
 }
 
+void Run::saw(const std::string& item) {
+    if (!item.empty() && std::find(seen_items.begin(), seen_items.end(), item) == seen_items.end()) seen_items.push_back(item);
+}
+
+std::vector<std::string> Run::unavailable_items() const {
+    std::vector<std::string> out = all_items();
+    for (const Offer& o : shop)
+        if (o.kind == Goods::Item && !o.sold) out.push_back(o.item);
+    out.insert(out.end(), treasure.begin(), treasure.end());
+    for (const DevilDeal& d : devil)
+        if (!d.taken) out.push_back(d.item);
+    return out;
+}
+
 std::string room_id(const Run& r) { return std::to_string(r.seed) + "_" + std::to_string(r.rooms_generated); }
 
 const Node* Run::current_node() const {
@@ -710,6 +724,7 @@ void start_run(Game& g, uint64_t seed, int lap, double now, bool quick, const Ru
         r.hearts = carry->max_hearts;
         r.study_seconds = carry->study_seconds; // il cronometro della run continua nei victory lap
         r.read_exercises = carry->read_exercises;
+        r.seen_items = carry->seen_items;
         r.theory_only = carry->theory_only;
     }
     if (!carry) r.keys = r.bombs = 1; // per avere subito un'occasione di usarle
@@ -1851,7 +1866,8 @@ bool choose_node(Game& g, int index, double now) {
     if (n.type == NodeType::Devil) {
         std::vector<std::string> owned = r.all_items();
         Rng drng(r.seed, kSaltEvent + 50000 + salt);
-        for (const auto& id : devil_choice(mix64(r.seed ^ (kSaltEvent + 7 + salt)), owned)) {
+        for (const auto& id : devil_choice(mix64(r.seed ^ (kSaltEvent + 7 + salt)), owned, r.seen_items)) {
+            r.saw(id);
             DevilDeal d;
             d.item = id;
             const ItemDef* def = item_def(id);
@@ -1863,10 +1879,15 @@ bool choose_node(Game& g, int index, double now) {
             r.devil.push_back(d);
         }
     }
-    if (n.type == NodeType::Shop) r.shop = shop_stock(mix64(r.seed ^ (kSaltShop + salt)), r.items, !r.active.empty(), r.has("sconto"));
+    if (n.type == NodeType::Shop) {
+        r.shop = shop_stock(mix64(r.seed ^ (kSaltShop + salt)), r.all_items(), !r.active.empty(), r.has("sconto"), r.seen_items);
+        for (const Offer& o : r.shop)
+            if (o.kind == Goods::Item) r.saw(o.item);
+    }
     if (n.type == NodeType::Treasure) {
         std::vector<std::string> owned = r.all_items();
-        r.treasure = treasure_choice(mix64(r.seed ^ (kSaltShop + salt)), owned);
+        r.treasure = treasure_choice(mix64(r.seed ^ (kSaltShop + salt)), owned, r.seen_items);
+        for (const auto& id : r.treasure) r.saw(id);
     }
     g.log("node_chosen", {{"floor", r.floor}, {"node", index}, {"type", int(n.type)}});
     if (room) return enter_room(g, now);
@@ -1938,6 +1959,7 @@ void gain(Game& g, const Offer& o, std::vector<Offer>* loot) {
     case Goods::Item: {
         const ItemDef* d = item_def(o.item);
         if (!d || r.has(o.item)) break;
+        r.saw(o.item);
         if (d->active) {
             r.active = o.item; // un solo slot: il nuovo sostituisce il vecchio
             r.charge = d->charge;
@@ -1960,9 +1982,9 @@ void gain(Game& g, const Offer& o, std::vector<Offer>* loot) {
     case Goods::Chest:
     case Goods::Vault: {
         note(o);
-        std::vector<std::string> owned = r.all_items();
+        std::vector<std::string> owned = r.unavailable_items();
         uint64_t seed = mix64(r.seed ^ (kSaltLoot + uint64_t(r.rooms_generated) * 31 + uint64_t(r.coins) + (loot ? loot->size() : 0)));
-        for (const Offer& x : open_container(o.kind, seed, r.has("quadrifoglio"), owned)) gain(g, x, loot);
+        for (const Offer& x : open_container(o.kind, seed, r.has("quadrifoglio"), owned, r.seen_items)) gain(g, x, loot);
         break;
     }
     }
@@ -1974,7 +1996,7 @@ int buy(Game& g, int offer, std::vector<Offer>* loot) {
     const Node* n = r.current_node();
     if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Shop || offer < 0 || offer >= int(r.shop.size())) return 2;
     Offer& o = r.shop[size_t(offer)];
-    if (o.sold) return 2;
+    if (o.sold || (o.kind == Goods::Item && r.has(o.item))) return 2; // un item già tuo non si paga
     if (r.coins < o.price) return 1;
     r.coins -= o.price;
     o.sold = true;
@@ -1993,6 +2015,7 @@ bool take_treasure(Game& g, int choice) {
     const Node* n = r.current_node();
     bool ok_node = n && (n->type == NodeType::Treasure || (n->type == NodeType::Event && r.secret));
     if (r.phase != Phase::Intermezzo || !ok_node || choice < 0 || choice >= int(r.treasure.size())) return false;
+    if (r.has(r.treasure[size_t(choice)])) return false; // già tuo: si sceglie un altro
     if (treasure_locked(r)) {
         if (r.keys < 1) return false;
         r.keys--;
@@ -2043,7 +2066,8 @@ bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Eve
             // Stanza segreta: item migliori tra cui scegliere, più una cassa
             r.secret = true;
             std::vector<std::string> owned = r.all_items();
-            r.treasure = treasure_choice(mix64(r.seed ^ (kSaltEvent + 333 + uint64_t(r.floor))), owned);
+            r.treasure = treasure_choice(mix64(r.seed ^ (kSaltEvent + 333 + uint64_t(r.floor))), owned, r.seen_items);
+            for (const auto& id : r.treasure) r.saw(id);
             gain(g, {Goods::Chest, "", 1}, loot);
         }
     }
@@ -2078,8 +2102,8 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
         r.coins -= kBeggarPrice;
         r.beggar_paid++;
         if (r.beggar_paid >= r.beggar_need) {
-            std::vector<std::string> owned = r.all_items();
-            auto pick = treasure_choice(rng.next(), owned);
+            std::vector<std::string> owned = r.unavailable_items();
+            auto pick = treasure_choice(rng.next(), owned, r.seen_items);
             if (!pick.empty()) gain(g, {Goods::Item, pick[0], 1}, loot);
             else gain(g, {Goods::Chest, "", 1}, loot);
             text = "Il mendicante ti regala qualcosa e se ne va.";
@@ -2100,8 +2124,8 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
         else if (x < 0.8) text = "Ti dà un sacchetto.", gain(g, {Goods::Sack, "", 1}, loot);
         else text = "Ti dà una cassa!", gain(g, {Goods::Chest, "", 1}, loot);
         if (r.blood_paid >= r.blood_need) {
-            std::vector<std::string> owned = r.all_items();
-            auto pick = treasure_choice(rng.next(), owned);
+            std::vector<std::string> owned = r.unavailable_items();
+            auto pick = treasure_choice(rng.next(), owned, r.seen_items);
             if (!pick.empty()) gain(g, {Goods::Item, pick[0], 1}, loot);
             text += " Poi ti lascia un regalo e sparisce.";
         }
@@ -2298,7 +2322,7 @@ bool devil_take(Game& g, int deal, std::vector<Event>* events) {
     const Node* n = r.current_node();
     if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Devil || deal < 0 || deal >= int(r.devil.size())) return false;
     DevilDeal& d = r.devil[size_t(deal)];
-    if (d.taken) return false;
+    if (d.taken || r.has(d.item)) return false; // un item già tuo non si paga
     if (d.tokens > available_tokens(g)) return false;
     if (d.slots && r.max_hearts - d.slots < 2) return false; // almeno un cuore deve restare
     if (d.hearts && r.hearts <= d.hearts) return false;      // il diavolo non uccide: serve un margine

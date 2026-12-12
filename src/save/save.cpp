@@ -370,6 +370,7 @@ void save_run(const std::string& path, const Run& r) {
         {"bombs", r.bombs},
         {"items", r.items},
         {"active", r.active},
+        {"seen_items", r.seen_items},
         {"charge", r.charge},
         {"shield_floor", r.shield_floor},
         {"shop", shop},
@@ -470,6 +471,8 @@ std::optional<Run> load_run(const std::string& path) {
     r.bombs = j.value("bombs", 0);
     r.items = j.value("items", std::vector<std::string>{});
     r.active = j.value("active", "");
+    r.seen_items = j.value("seen_items", std::vector<std::string>{});
+    if (r.seen_items.empty()) r.seen_items = r.all_items(); // una run salvata prima: almeno quelli posseduti sono usciti
     r.charge = j.value("charge", 0);
     r.shield_floor = j.value("shield_floor", -1);
     for (const auto& o : j.value("shop", json::array()))

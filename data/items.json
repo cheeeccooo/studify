@@ -26,8 +26,15 @@
     "desc": "+50% coins dalle stanze." },
   { "id": "pane",          "name": "Pagnotta",        "price": 40, "rarity": 1,
     "desc": "Un cuore in più, e lo riempie." },
-  { "id": "aureola",       "name": "Aureola",         "price": 0,  "rarity": 3, "shop": false, "treasure": false,
+  { "id": "zaino",         "name": "Zaino",           "price": 60, "rarity": 3,
+    "desc": "Due item attivi invece di uno, ognuno con la sua carica." },
+
+  { "id": "aureola",       "name": "Aureola",         "price": 0,  "rarity": 3, "angel": true,
     "desc": "Cura mezzo cuore dopo ogni stanza nemico." },
+  { "id": "piuma",         "name": "Piuma",           "price": 0,  "rarity": 3, "angel": true,
+    "desc": "Il primo mezzo cuore perso in ogni boss non conta." },
+  { "id": "pace_eterna",   "name": "Pace eterna",     "price": 0,  "rarity": 4, "angel": true,
+    "desc": "Ogni pausa dura il doppio." },
 
   { "id": "patto_sangue",   "name": "Patto di sangue",       "price": 0, "rarity": 3, "devil": true,
     "desc": "+30% score da ogni stanza." },

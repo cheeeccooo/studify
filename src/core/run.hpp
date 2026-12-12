@@ -139,6 +139,9 @@ struct Run {
     double token_bank = 0; // minuti di studio non ancora convertiti in token (uno ogni kMinutesPerToken)
     std::vector<std::string> items; // passivi
     std::string active;             // attivo (uno slot)
+    // Item già usciti in questa run (in vendita, nel tesoro, dal diavolo, da un contenitore), presi o no: non escono di
+    // nuovo finché nel loro pool ce ne sono di mai usciti. Resta nei victory lap
+    std::vector<std::string> seen_items;
     int charge = 0;
     int shield_floor = -1;          // Scudo già usato in questo piano
     std::vector<Offer> shop;        // merce dello shop in cui ci si trova
@@ -227,6 +230,10 @@ struct Run {
     double score() const { return score_unlocked + score_locked; }
     bool has(const std::string& item) const;
     std::vector<std::string> all_items() const; // passivi più l'attivo, se c'è
+    // Gli item che non possono uscire di nuovo: quelli posseduti e quelli già in offerta qui (shop, tesoro, diavolo),
+    // così un contenitore o un mendicante non regala un item che si sta per comprare o scegliere
+    std::vector<std::string> unavailable_items() const;
+    void saw(const std::string& item); // segna un item come uscito
     // Il nodo dove ci si trova, se non ancora risolto (stanza in corso, break room, shop, tesoro)
     const Node* current_node() const;
     // Nodi tra cui scegliere (indici nel piano corrente)

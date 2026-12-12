@@ -18,15 +18,21 @@ bool owned_has(const std::vector<std::string>& owned, const std::string& id) {
     return std::find(owned.begin(), owned.end(), id) != owned.end();
 }
 
-// Item a caso da un pool, pesati per rarità, senza quelli già posseduti o già scelti.
-std::string random_item(Rng& rng, bool shop, int max_rarity, const std::vector<std::string>& exclude) {
+// Item a caso da un pool, pesati per rarità, senza quelli già posseduti o già scelti. Quelli già usciti nella run (seen)
+// tornano solo quando nel pool non ne resta nessuno mai uscito
+std::string random_item(Rng& rng, bool shop, int max_rarity, const std::vector<std::string>& exclude,
+                        const std::vector<std::string>& seen) {
     std::vector<std::pair<const ItemDef*, double>> pool;
     double total = 0;
-    for (const auto& d : defs) {
-        if (d.in_devil || (shop ? !d.in_shop : !d.in_treasure) || d.rarity > max_rarity || owned_has(exclude, d.id)) continue;
-        double w = d.rarity == 1 ? 3 : d.rarity == 2 ? 1.5 : 0.5;
-        pool.emplace_back(&d, w);
-        total += w;
+    for (bool fresh_only : {true, false}) {
+        for (const auto& d : defs) {
+            if (d.in_devil || d.in_angel || (shop ? !d.in_shop : !d.in_treasure) || d.rarity > max_rarity || owned_has(exclude, d.id)) continue;
+            if (fresh_only && owned_has(seen, d.id)) continue;
+            double w = d.rarity == 1 ? 3 : d.rarity == 2 ? 1.5 : 0.5;
+            pool.emplace_back(&d, w);
+            total += w;
+        }
+        if (!pool.empty()) break;
     }
     if (pool.empty()) return "";
     double x = rng.uniform() * total;
@@ -64,8 +70,10 @@ bool load_item_defs(const std::string& path) {
             d.rarity = j.value("rarity", 1);
             d.in_shop = j.value("shop", true);
             d.in_devil = j.value("devil", false);
-            d.in_shop = d.in_devil ? false : d.in_shop;
-            d.in_treasure = d.in_devil ? false : j.value("treasure", true);
+            d.in_angel = j.value("angel", false);
+            bool elsewhere = d.in_devil || d.in_angel; // i pool del diavolo e dell'angelo sono solo loro
+            d.in_shop = elsewhere ? false : d.in_shop;
+            d.in_treasure = elsewhere ? false : j.value("treasure", true);
             defs.push_back(d);
         }
     } catch (const nlohmann::json::exception&) {
@@ -106,12 +114,13 @@ std::string goods_name(const Offer& o) {
     return "";
 }
 
-std::vector<Offer> open_container(Goods kind, uint64_t seed, bool lucky, const std::vector<std::string>& owned) {
+std::vector<Offer> open_container(Goods kind, uint64_t seed, bool lucky, const std::vector<std::string>& owned,
+                                  const std::vector<std::string>& seen) {
     Rng rng(seed, 77);
     std::vector<Offer> out;
     std::vector<std::string> taken = owned;
     auto add_item = [&](int max_rarity) {
-        std::string id = random_item(rng, false, max_rarity, taken);
+        std::string id = random_item(rng, false, max_rarity, taken, seen);
         if (id.empty()) out.push_back({Goods::Coins, "", rng.irange(10, 20)});
         else out.push_back({Goods::Item, id, 1}), taken.push_back(id);
     };
@@ -141,12 +150,13 @@ std::vector<Offer> open_container(Goods kind, uint64_t seed, bool lucky, const s
     return out;
 }
 
-std::vector<Offer> shop_stock(uint64_t seed, const std::vector<std::string>& owned, bool has_active, bool discount) {
+std::vector<Offer> shop_stock(uint64_t seed, const std::vector<std::string>& owned, bool has_active, bool discount,
+                              const std::vector<std::string>& seen) {
     Rng rng(seed, 91);
     std::vector<Offer> out;
     std::vector<std::string> taken = owned;
     for (int i = 0; i < 2; ++i) {
-        std::string id = random_item(rng, true, 2, taken);
+        std::string id = random_item(rng, true, 2, taken, seen);
         if (id.empty()) continue;
         taken.push_back(id);
         out.push_back({Goods::Item, id, 1, item_def(id)->price});
@@ -164,19 +174,21 @@ std::vector<Offer> shop_stock(uint64_t seed, const std::vector<std::string>& own
     return out;
 }
 
-std::vector<std::string> devil_choice(uint64_t seed, const std::vector<std::string>& owned) {
+std::vector<std::string> devil_choice(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen) {
     Rng rng(seed, 66);
-    std::vector<std::string> pool, out, taken = owned;
+    std::vector<std::string> fresh, again, out, taken = owned;
+    // Prima quelli mai usciti; quelli già visti solo quando gli altri del pool sono usciti tutti
     for (const auto& d : defs)
-        if (d.in_devil && !owned_has(owned, d.id)) pool.push_back(d.id);
-    for (int i = 0; i < 3 && !pool.empty(); ++i) {
-        size_t k = size_t(rng.irange(0, int(pool.size()) - 1));
-        out.push_back(pool[k]);
-        taken.push_back(pool[k]);
-        pool.erase(pool.begin() + long(k));
-    }
+        if (d.in_devil && !owned_has(owned, d.id)) (owned_has(seen, d.id) ? again : fresh).push_back(d.id);
+    for (auto* pool : {&fresh, &again})
+        while (out.size() < 3 && !pool->empty()) {
+            size_t k = size_t(rng.irange(0, int(pool->size()) - 1));
+            out.push_back((*pool)[k]);
+            taken.push_back((*pool)[k]);
+            pool->erase(pool->begin() + long(k));
+        }
     while (out.size() < 3) { // pool esaurito: item rari
-        std::string id = random_item(rng, false, 3, taken);
+        std::string id = random_item(rng, false, 3, taken, seen);
         if (id.empty()) break;
         out.push_back(id);
         taken.push_back(id);
@@ -184,11 +196,29 @@ std::vector<std::string> devil_choice(uint64_t seed, const std::vector<std::stri
     return out;
 }
 
-std::vector<std::string> treasure_choice(uint64_t seed, const std::vector<std::string>& owned) {
+std::string angel_choice(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen) {
+    Rng rng(seed, 44);
+    // Pace eterna è il premio più raro del gioco: un tiro a parte, che la regola dei già usciti non forza mai
+    bool peace = rng.chance(kPeaceChance);
+    std::vector<std::string> fresh, again;
+    for (const auto& d : defs) {
+        if (!d.in_angel || owned_has(owned, d.id)) continue;
+        if (d.rarity >= 4) {
+            if (peace) return d.id;
+            continue;
+        }
+        (owned_has(seen, d.id) ? again : fresh).push_back(d.id);
+    }
+    const auto& pool = fresh.empty() ? again : fresh;
+    if (pool.empty()) return "";
+    return pool[size_t(rng.irange(0, int(pool.size()) - 1))];
+}
+
+std::vector<std::string> treasure_choice(uint64_t seed, const std::vector<std::string>& owned, const std::vector<std::string>& seen) {
     Rng rng(seed, 53);
     std::vector<std::string> out, taken = owned;
     for (int i = 0; i < 3; ++i) {
-        std::string id = random_item(rng, false, 3, taken);
+        std::string id = random_item(rng, false, 3, taken, seen);
         if (id.empty()) break;
         out.push_back(id);
         taken.push_back(id);
