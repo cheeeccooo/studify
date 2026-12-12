@@ -432,6 +432,7 @@ static json run_to_json(const Run& r) {
         {"sigil_used", r.sigil_used},
         {"beggar_paid", r.beggar_paid}, {"beggar_need", r.beggar_need}, {"blood_paid", r.blood_paid},
         {"blood_need", r.blood_need},
+        {"key_paid", r.key_paid}, {"key_need", r.key_need}, {"bomb_paid", r.bomb_paid}, {"bomb_need", r.bomb_need},
         {"mini", int(r.mini)}, {"mini_bet", r.mini_bet}, {"mini_lane", r.mini_lane}, {"mini_crash", r.mini_crash},
         {"mini_start", r.mini_start},
         {"run_topic", r.run_topic},
@@ -576,6 +577,10 @@ static Run run_from_json(const json& j) {
     r.beggar_need = j.value("beggar_need", 0);
     r.blood_paid = j.value("blood_paid", 0);
     r.blood_need = j.value("blood_need", 0);
+    r.key_paid = j.value("key_paid", 0);
+    r.key_need = j.value("key_need", 0);
+    r.bomb_paid = j.value("bomb_paid", 0);
+    r.bomb_need = j.value("bomb_need", 0);
     r.mini = MiniGame(j.value("mini", 0));
     r.mini_bet = j.value("mini_bet", 0);
     r.mini_lane = j.value("mini_lane", 0);

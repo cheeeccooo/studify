@@ -198,6 +198,8 @@ struct Run {
     // Mendicanti della sala giochi in cui ci si trova: dopo un numero casuale di donazioni regalano un
     // item e se ne vanno (need 0: nessuna sala giochi)
     int beggar_paid = 0, beggar_need = 0;
+    int key_paid = 0, key_need = 0;   // il mendicante delle chiavi
+    int bomb_paid = 0, bomb_need = 0; // il mendicante delle bombe
     int blood_paid = 0, blood_need = 0;
     MiniGame mini = MiniGame::None; // minigioco in corso in sala giochi
     int mini_bet = 0;
@@ -492,7 +494,12 @@ bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Eve
 constexpr int kSlotPrice = 5, kBeggarPrice = 5;
 std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Event>* events, int* outcome = nullptr);
 // Mendicanti: false se se n'è già andato
-bool beggar_here(const Run& r, int which); // 1 mendicante, 2 mendicante del sangue
+// Quante donazioni prima che un mendicante regali l'item: da 1 a 20, triangolare (i valori centrali sono i più probabili,
+// 1 e 20 escono circa una volta su 110)
+class Rng;
+int beggar_donations(Rng& rng);
+// 1 mendicante, 2 mendicante del sangue, 3 delle chiavi, 4 delle bombe (le giocate 1-4 di gamble)
+bool beggar_here(const Run& r, int which);
 // La roulette russa: un proiettile in sei camere, il tamburo gira una volta sola. Ogni colpo a vuoto alza il
 // moltiplicatore; BANG fa perdere la puntata e un cuore intero (si può morire).
 constexpr int kRouletteChambers = 6;

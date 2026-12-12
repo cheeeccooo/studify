@@ -372,10 +372,13 @@ void draw_item_icon(const std::string& id, Vector2 c, float s, float t) { item_i
 void draw_goods_icon(const Offer& o, Vector2 c, float s, float t) { goods_icon(o, Box{c, s}, t); }
 void draw_event_icon(const std::string& id, Vector2 c, float s, float t) { event_icon(id, Box{c, s}, t); }
 
-// Un mendicante: incappucciato, con la ciotola; quello del sangue è rosso e chiede cuori. gone: se n'è andato
-void draw_beggar_icon(Vector2 c, float s, float t, bool blood, bool gone) {
+// Un mendicante: incappucciato, con la ciotola; quello del sangue è rosso e chiede cuori, quello delle chiavi blu notte con
+// gli occhi d'oro, quello delle bombe verde oliva con la miccia accesa. gone: se n'è andato
+void draw_beggar_icon(Vector2 c, float s, float t, int kind, bool gone) {
     Box b{c, s};
-    Color robe = gone ? Color{60, 54, 54, 255} : blood ? Color{120, 26, 30, 255} : Color{110, 84, 60, 255};
+    bool blood = kind == 1;
+    Color robes[] = {{110, 84, 60, 255}, {120, 26, 30, 255}, {44, 58, 98, 255}, {78, 88, 50, 255}};
+    Color robe = gone ? Color{60, 54, 54, 255} : robes[std::clamp(kind, 0, 3)];
     float bob = gone ? 0 : std::sin(t * 1.6f) * 0.015f;
     b.tri(-0.3f, 0.42f, 0.3f, 0.42f, 0, -0.2f + bob, robe);
     b.circle(0, -0.18f + bob, 0.2f, robe);
@@ -386,6 +389,8 @@ void draw_beggar_icon(Vector2 c, float s, float t, bool blood, bool gone) {
     float q = std::fmod(t * 0.6f, 1.4f);
     if (blood) {
         if (q < 1) b.circle(0.24f, -0.1f + q * 0.28f, 0.035f, Fade(col::red, 1 - q * 0.3f));
+    } else if (kind == 2 || kind == 3) { // una chiave o una bomba che cade nella ciotola
+        if (q < 1) draw_goods_icon(Offer{kind == 2 ? Goods::Key : Goods::Bomb, "", 1, 0, false}, b.p(0.24f, -0.1f + q * 0.28f), b.s * 0.16f, t);
     } else if (q < 1) {
         coin(b, 0.24f, -0.1f + q * 0.28f, 0.05f, 0);
     }
@@ -502,6 +507,8 @@ void draw_icons_demo() {
         cell(id, [&](Vector2 c) { draw_event_icon(id, c, s, t); });
     cell("mendicante", [&](Vector2 c) { draw_beggar_icon(c, s, t, false, false); });
     cell("del sangue", [&](Vector2 c) { draw_beggar_icon(c, s, t, true, false); });
+    cell("delle chiavi", [&](Vector2 c) { draw_beggar_icon(c, s, t, 2, false); });
+    cell("delle bombe", [&](Vector2 c) { draw_beggar_icon(c, s, t, 3, false); });
     cell("andato", [&](Vector2 c) { draw_beggar_icon(c, s, t, false, true); });
 }
 

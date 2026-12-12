@@ -459,7 +459,14 @@ Si gioca quante volte si vuole mentre il timer tra le stanze corre. Gli esiti so
 - **L'aereo** (tipo Aviator): il moltiplicatore cresce col tempo (×2 dopo circa 8 secondi) finché l'aereo non vola via, in un punto estratto con il 4% al banco (P(oltre x) = 0,96/x). Bisogna incassare prima.
 - **Roulette** europea (0-36): fiches da 1, 3, 5 o 10 su numeri (35 a 1), dozzine (2 a 1), rosso/nero, pari/dispari, 1-18/19-36 (1 a 1); lo 0 fa perdere le chance semplici. Le fiches restano sul tavolo da un giro all'altro finché non si tolgono.
 - **Roulette russa**: un colpo in sei camere, il tamburo gira una volta sola. Ogni colpo a vuoto alza il moltiplicatore (da 1,14× a 5,70×, 5% al banco); il BANG fa perdere la puntata e **un cuore intero**: con l'ultimo si muore.
-- **Mendicante** (5 coins a donazione; tra la 3ª e la 7ª regala un item e se ne va) e **mendicante del sangue** (mezzo cuore alla volta, anche l'ultimo: dà coins o contenitori e tra la 2ª e la 5ª volta un item, poi sparisce).
+- Quattro **mendicanti**, sempre presenti. Ognuno regala un item dopo un numero di donazioni da 1 a 20 che non si sa (i valori centrali sono i più probabili, 1 e 20 i più rari), poi se ne va:
+
+  | Mendicante | Donazione | A ogni donazione |
+  |---|---|---|
+  | Mendicante | 5 coins | 25% una moneta |
+  | Del sangue | mezzo cuore, anche l'ultimo | coins, un sacchetto o una cassa |
+  | Delle chiavi | 1 chiave | 30% un sacchetto, 15% una cassa |
+  | Delle bombe | 1 bomba | 35% 3-7 coins, 20% una chiave, 10% un sacchetto |
 
 ## 12. Supermarket
 

@@ -561,7 +561,8 @@ bool streak_party_active();
 void draw_item_icon(const std::string& id, Vector2 c, float s, float t);
 void draw_goods_icon(const Offer& o, Vector2 c, float s, float t);
 void draw_event_icon(const std::string& id, Vector2 c, float s, float t);
-void draw_beggar_icon(Vector2 c, float s, float t, bool blood, bool gone);
+// kind: 0 il mendicante, 1 del sangue, 2 delle chiavi, 3 delle bombe
+void draw_beggar_icon(Vector2 c, float s, float t, int kind, bool gone);
 std::string goods_tip(const Offer& o); // "Chiave: apre tesori e lucchetti"
 void draw_goods_badge(const Offer& o, Vector2 c, float s, float t, bool tip); // con la quantità e il nome al passaggio del mouse
 float draw_loot_row(const std::vector<Offer>& loot, float x, float y, float size, double t0, float max_w = 0);

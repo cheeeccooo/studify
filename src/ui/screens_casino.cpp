@@ -1048,20 +1048,24 @@ void draw_lobby(Rectangle a) {
     }
     // I mendicanti
     struct Beggar { const char* name; const char* desc; std::string price; bool ok; Color accent; };
-    bool here1 = beggar_here(r, 1), here2 = beggar_here(r, 2);
+    bool here[4] = {beggar_here(r, 1), beggar_here(r, 2), beggar_here(r, 3), beggar_here(r, 4)};
     Beggar beggars[] = {
         {"Mendicante", "Dagli qualche moneta: prima o poi ti regala un item e se ne va.",
-         here1 ? std::to_string(kBeggarPrice) + " coins" : "se n'è andato", here1 && r.coins >= kBeggarPrice, col::orange},
-        {"Mendicante del sangue", "Mezzo cuore alla volta, anche l'ultimo: ti può uccidere. Coins o contenitori, poi un item.",
-         !here2 ? "se n'è andato" : r.hearts <= 1 ? "mezzo cuore: L'ULTIMO" : "mezzo cuore", here2, col::red},
+         here[0] ? std::to_string(kBeggarPrice) + " coins" : "se n'è andato", here[0] && r.coins >= kBeggarPrice, col::orange},
+        {"Del sangue", "Il mendicante del sangue: mezzo cuore alla volta, anche l'ultimo: ti può uccidere. Coins o contenitori, poi un item.",
+         !here[1] ? "se n'è andato" : r.hearts <= 1 ? "mezzo cuore: L'ULTIMO" : "mezzo cuore", here[1], col::red},
+        {"Delle chiavi", "Il mendicante delle chiavi: una chiave alla volta: sacchetti e casse, poi un item.",
+         here[2] ? "1 chiave" : "se n'è andato", here[2] && r.keys > 0, Color{90, 120, 200, 255}},
+        {"Delle bombe", "Il mendicante delle bombe: una bomba alla volta: monete, chiavi e sacchetti, poi un item.",
+         here[3] ? "1 bomba" : "se n'è andato", here[3] && r.bombs > 0, Color{130, 150, 70, 255}},
     };
-    float bw = (a.width - 48 - gap) / 2, bh = 172, by = a.y + 96 + chh + 16;
-    for (int i = 0; i < 2; ++i) {
+    float bw = (a.width - 48 - gap * 3) / 4, bh = 172, by = a.y + 96 + chh + 16;
+    for (int i = 0; i < 4; ++i) {
         Rectangle card{a.x + 24 + float(i) * (bw + gap), by, bw, bh};
-        bool here = i == 0 ? here1 : here2;
+        bool is_here = here[i];
         draw_offer_card(card, beggars[i].name, beggars[i].desc, beggars[i].accent,
-                        [&](Vector2 p, float z) { draw_beggar_icon(p, z, float(GetTime()), i == 1, !here); }, true);
-        if (!here) DrawRectangleRounded(card, 0.08f, 8, Fade(BLACK, 0.5f));
+                        [&](Vector2 p, float z) { draw_beggar_icon(p, z, float(GetTime()), i, !is_here); }, true);
+        if (!is_here) DrawRectangleRounded(card, 0.08f, 8, Fade(BLACK, 0.5f));
         if (btn({card.x + 14, card.y + card.height - 54, card.width - 28, 42}, beggars[i].price, beggars[i].ok, col::green, 18)) {
             std::vector<Offer> loot;
             std::vector<Event> events;

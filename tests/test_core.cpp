@@ -14,6 +14,7 @@
 #include "core/inflation.hpp"
 #include "core/paths.hpp"
 #include "save/archive.hpp"
+#include "core/rng.hpp"
 #include "core/run.hpp"
 #include "core/summary.hpp"
 #include "save/save.hpp"
@@ -1225,8 +1226,8 @@ static void test_beggars_and_roulettes() {
     start_run(f.g, 8, 0, f.t);
     Run& r = f.g.run;
     place_node(f, NodeType::Gamble);
-    CHECK(r.beggar_need >= 3 && r.beggar_need <= 7);
-    CHECK(r.blood_need >= 2 && r.blood_need <= 5);
+    CHECK(r.beggar_need >= 1 && r.beggar_need <= 20);
+    CHECK(r.blood_need >= 1 && r.blood_need <= 20);
     // Il mendicante: dopo need donazioni regala un item e se ne va
     r.coins = 100;
     size_t items = r.items.size() + (r.active.empty() ? 0 : 1);
@@ -1866,6 +1867,37 @@ static void test_secret_items() {
     CHECK(use_active(e.g, e.t));
     CHECK(e.g.run.phase == Phase::Completed && e.profile.runs_completed == completed + 1 && !e.g.run.has(kEscItem));
     CHECK(near(e.profile.score, score));
+}
+
+// I mendicanti delle chiavi e delle bombe; per tutti l'item arriva dopo 1-20 donazioni, più spesso a metà
+static void test_new_beggars() {
+    int counts[21] = {0}, n = 20000;
+    for (int seed = 1; seed <= n; ++seed) {
+        Rng rng(uint64_t(seed), 5);
+        int k = beggar_donations(rng);
+        CHECK(k >= 1 && k <= 20);
+        counts[std::clamp(k, 0, 20)]++;
+    }
+    CHECK(counts[1] > 0 && counts[20] > 0);
+    CHECK(counts[1] * 5 < counts[10] && counts[20] * 5 < counts[11] && counts[5] < counts[10]);
+    Fixture f;
+    start_run(f.g, 8, 0, f.t);
+    Run& r = f.g.run;
+    place_node(f, NodeType::Gamble);
+    CHECK(beggar_here(r, 3) && beggar_here(r, 4));
+    r.keys = 0;
+    CHECK(gamble(f.g, 3, nullptr, nullptr).empty()); // senza chiavi niente
+    r.keys = 30, r.bombs = 30;
+    int need = r.key_need;
+    size_t items = r.items.size() + (r.active.empty() ? 0 : 1) + r.pending_active.size();
+    for (int i = 0; i < need; ++i) CHECK(!gamble(f.g, 3, nullptr, nullptr).empty());
+    CHECK(!beggar_here(r, 3) && r.keys >= 30 - need);
+    CHECK(gamble(f.g, 3, nullptr, nullptr).empty()); // se n'è andato
+    size_t after = r.items.size() + (r.active.empty() ? 0 : 1) + (r.active2.empty() ? 0 : 1) + r.pending_active.size();
+    CHECK(after >= items); // l'item, o una cassa se il pool è finito
+    int bombs = r.bombs;
+    CHECK(!gamble(f.g, 4, nullptr, nullptr).empty());
+    CHECK(r.bombs <= bombs - 1 + 1);
 }
 
 static void test_gamble_and_devil() {
@@ -4368,6 +4400,7 @@ int main() {
     test_lucky_pick();
     test_secret_items();
     test_gamble_and_devil();
+    test_new_beggars();
     test_requiem_redemption_crimson();
     test_blood_thirst();
     test_false_redemption();

@@ -1927,6 +1927,12 @@ int available_megatokens(const Game& g) { return (run_over(g.run) ? 0 : g.run.me
 
 namespace {
 // Il contenuto del nodo in cui si è entrati: l'evento, i patti, la merce, gli item del tesoro, i mendicanti
+} // namespace
+
+int beggar_donations(Rng& rng) { return 1 + rng.irange(0, 9) + rng.irange(0, 10); }
+
+namespace {
+
 int treasure_count(const Run& r) { return 3 + (r.has("lente") ? 1 : 0) + (r.has("more_options") ? 1 : 0); }
 
 void fill_node(Game& g) {
@@ -1935,8 +1941,10 @@ void fill_node(Game& g) {
     uint64_t salt = uint64_t(r.floor) * 100 + uint64_t(r.node);
     if (n.type == NodeType::Gamble) { // quante donazioni prima del regalo: non si sa
         Rng brng(r.seed, kSaltEvent + 60000 + salt);
-        r.beggar_need = brng.irange(3, 7);
-        r.blood_need = brng.irange(2, 5);
+        r.beggar_need = beggar_donations(brng);
+        r.blood_need = beggar_donations(brng);
+        r.key_need = beggar_donations(brng);
+        r.bomb_need = beggar_donations(brng);
     }
     if (n.type == NodeType::Event && !event_defs().empty()) {
         // Un evento non ancora visto in questa run (finiti quelli nuovi, si ricomincia)
@@ -2042,8 +2050,8 @@ bool choose_node(Game& g, int index, double now) {
     r.secret_offer.clear();
     r.secret_taken = -1;
     r.devil.clear();
-    r.beggar_paid = r.blood_paid = 0;
-    r.beggar_need = r.blood_need = 0;
+    r.beggar_paid = r.blood_paid = r.key_paid = r.bomb_paid = 0;
+    r.beggar_need = r.blood_need = r.key_need = r.bomb_need = 0;
     // Shop, tesoro e sala giochi possono essere chiusi (§5): il contenuto si estrae solo quando si apre
     NodeLock lock = node_lock(r, n);
     r.node_open = lock.keys == 0 && lock.bombs == 0;
@@ -2375,6 +2383,29 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
         }
         for (const auto& e : local)
             if (e.type == EventType::Death) text = "Il mendicante del sangue ha preso troppo: sei morto. " + text;
+    } else if (game == 3 || game == 4) { // i mendicanti delle chiavi e delle bombe: una alla volta, poi un item
+        bool keys = game == 3;
+        if (!beggar_here(r, game) || (keys ? r.keys : r.bombs) < 1) return "";
+        (keys ? r.keys : r.bombs)--;
+        int& paid = keys ? r.key_paid : r.bomb_paid;
+        paid++;
+        bool lucky = r.has("quadrifoglio");
+        if (paid >= (keys ? r.key_need : r.bomb_need)) {
+            std::string id = pool_item(Pool::Treasure, rng.next(), r.unavailable_items(), r.seen_items);
+            gain(g, id.empty() ? Offer{Goods::Chest, "", 1} : Offer{Goods::Item, id, 1}, loot);
+            text = "Ti regala qualcosa e se ne va.";
+        } else if (keys) {
+            int k = pick_outcome(rng.uniform(), {0.30, 0.15, 0.55}, {true, true, false}, lucky);
+            if (k == 0) text = "Ti dà un sacchetto.", gain(g, {Goods::Sack, "", 1}, loot);
+            else if (k == 1) text = "Ti dà una cassa!", gain(g, {Goods::Chest, "", 1}, loot);
+            else text = "Si mette la chiave in tasca e ti ringrazia.";
+        } else {
+            int k = pick_outcome(rng.uniform(), {0.35, 0.20, 0.10, 0.35}, {true, true, true, false}, lucky);
+            if (k == 0) text = "Ti dà delle monete.", gain(g, {Goods::Coins, "", rng.irange(3, 7)}, loot);
+            else if (k == 1) text = "Ti dà una chiave.", gain(g, {Goods::Key, "", 1}, loot);
+            else if (k == 2) text = "Ti dà un sacchetto.", gain(g, {Goods::Sack, "", 1}, loot);
+            else text = "Si mette la bomba in tasca, con cura.";
+        }
     } else {
         return "";
     }
@@ -2384,6 +2415,8 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
 
 bool beggar_here(const Run& r, int which) {
     if (which == 1) return r.beggar_need > 0 && r.beggar_paid < r.beggar_need;
+    if (which == 3) return r.key_need > 0 && r.key_paid < r.key_need;
+    if (which == 4) return r.bomb_need > 0 && r.bomb_paid < r.bomb_need;
     return r.blood_need > 0 && r.blood_paid < r.blood_need;
 }
 
