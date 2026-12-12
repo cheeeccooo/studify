@@ -1607,6 +1607,13 @@ static int place_node(Fixture& f, NodeType type) {
     r.node_done = true;
     int idx = int(r.floors[0].size()) - 1;
     CHECK(choose_node(f.g, idx, f.t));
+    if (node_locked(r)) { // un nodo chiuso (la sala giochi): le chiavi per aprirlo, senza toccare le altre
+        NodeLock l = node_lock(r, n);
+        int keys = r.keys, bombs = r.bombs;
+        r.keys = l.keys, r.bombs = l.bombs;
+        CHECK(unlock_node(f.g));
+        r.keys = keys, r.bombs = bombs;
+    }
     return idx;
 }
 
@@ -3379,20 +3386,58 @@ static void test_tokens_follow_study_time() {
     CHECK(near(f.g.run.token_bank, 10));
 }
 
-static void test_locked_treasure() {
+// Lucchetti: shop e tesoro aperti al primo piano e con una chiave dopo; la sala giochi sempre con due
+static void test_node_locks() {
     Fixture f;
     start_run(f.g, 4, 0, f.t);
     Run& r = f.g.run;
     CHECK(r.keys == 1 && r.bombs == 1); // si parte con una chiave e una bomba
-    Node n{NodeType::Treasure, RoomSize::Normal, 0, 3, r.floors[0][0].next, 0.1f}; // roll basso: chiuso
-    r.floors[0].push_back(n);
-    CHECK(choose_node(f.g, int(r.floors[0].size()) - 1, f.t));
-    CHECK(treasure_locked(r));
-    r.keys = 0;
+    auto put = [&](NodeType type) {
+        auto& fl = r.floors[size_t(r.floor)];
+        Node n{type, RoomSize::Normal, 0, 3, fl[0].next, 0.5f};
+        fl.push_back(n);
+        r.node = -1;
+        r.node_done = true;
+        r.phase = Phase::Intermezzo;
+        return choose_node(f.g, int(fl.size()) - 1, f.t);
+    };
+    // Primo piano: shop e tesoro aperti, contenuto già estratto
+    CHECK(put(NodeType::Shop) && !node_locked(r) && !r.shop.empty());
+    leave_node(f.g);
+    r.floor = 0;
+    CHECK(put(NodeType::Treasure) && !node_locked(r) && !r.treasure.empty());
+    leave_node(f.g);
+    r.floor = 0;
+    // La sala giochi chiede due chiavi: con una non si apre, e senza aprirla non si gioca
+    CHECK(put(NodeType::Gamble) && node_locked(r));
+    CHECK(node_lock(r, *r.current_node()).keys == 2);
+    r.coins = 50;
+    CHECK(gamble(f.g, 0, nullptr, nullptr, nullptr).empty());
+    CHECK(!chicken_start(f.g, 5));
+    CHECK(!unlock_node(f.g) && r.keys == 1);
+    // Senza chiavi si passa oltre: la mappa non blocca mai
+    leave_node(f.g);
+    CHECK(r.node_done && r.keys == 1);
+    // Dal secondo piano shop e tesoro chiedono una chiave; il contenuto si estrae solo aprendo
+    r.floor = 1;
+    std::vector<std::string> seen = r.seen_items;
+    CHECK(put(NodeType::Treasure) && node_locked(r) && r.treasure.empty());
+    CHECK(r.seen_items == seen); // gli item mai visti non contano come usciti
     CHECK(!take_treasure(f.g, 0));
-    r.keys = 1;
+    CHECK(unlock_node(f.g) && r.keys == 0 && !node_locked(r) && r.treasure.size() == 3);
+    CHECK(!unlock_node(f.g)); // già aperto
     CHECK(take_treasure(f.g, 0));
-    CHECK(r.keys == 0);
+    leave_node(f.g);
+    r.floor = 1;
+    CHECK(put(NodeType::Shop) && node_locked(r) && r.shop.empty());
+    CHECK(buy(f.g, 0, nullptr) == 2);
+    CHECK(!unlock_node(f.g)); // nessuna chiave
+    r.keys = 3;
+    CHECK(unlock_node(f.g) && r.keys == 2 && !r.shop.empty());
+    // Eventi, diavolo e break room non hanno lucchetti
+    leave_node(f.g);
+    r.floor = 1;
+    CHECK(put(NodeType::Event) && !node_locked(r));
 }
 
 // L'Enigmista è il boss dell'ultimo piano, solo nelle run da due piani in su
@@ -3780,7 +3825,7 @@ int main() {
     test_normalize_date();
     test_tokens_follow_study_time();
     test_shop_tokens();
-    test_locked_treasure();
+    test_node_locks();
     test_core_set_platinum();
     test_enigmista_last_floor();
     test_enigmista_rewards();

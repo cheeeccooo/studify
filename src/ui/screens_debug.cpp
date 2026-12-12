@@ -141,7 +141,11 @@ std::optional<bool> test_node(const std::string& what, double now) {
     Run& r = app->game.run;
     if (what == "shop") return place(NodeType::Shop, now);
     if (what == "tesoro") return place(NodeType::Treasure, now, 0.9f);
-    if (what == "tesoro_chiuso") return place(NodeType::Treasure, now, 0.1f);
+    if (what == "tesoro_chiuso") { // dal secondo piano il tesoro chiede una chiave
+        if (r.floors.size() < 2) r.floors.push_back(r.floors[0]); // la prova ha un piano solo: un secondo uguale
+        r.floor = 1;
+        return place(NodeType::Treasure, now);
+    }
     if (what == "giochi") return place(NodeType::Gamble, now);
     if (what == "diavolo") return place(NodeType::Devil, now);
     if (what == "break") return place(NodeType::Break, now);

@@ -150,6 +150,7 @@ struct Run {
     std::vector<std::string> treasure; // item tra cui scegliere nel tesoro (o nella stanza segreta)
     int treasure_taken = -1;           // quello preso: le altre carte si spengono, e si resta finché non si esce
     bool break_used = false;           // il break della break room è fatto: si resta, e il token non si rispende
+    bool node_open = true;             // il nodo corrente è aperto (o non aveva lucchetti)
     std::string event;                 // evento del nodo corrente
     std::string event_result;          // esito della scelta fatta (vuoto: non ancora scelto)
     std::vector<std::string> seen_events;
@@ -417,7 +418,15 @@ bool skip_break_room(Game& g);
 int buy(Game& g, int offer, std::vector<Offer>* loot = nullptr); // 0 ok, 1 coins insufficienti, 2 non disponibile
 bool take_treasure(Game& g, int choice);
 // Un tesoro chiuso si apre solo con una chiave (un terzo dei tesori, deciso alla generazione)
-bool treasure_locked(const Run& r);
+// Lucchetti (§5): shop e tesoro chiedono una chiave dal secondo piano, la sala giochi due. Si arriva al nodo e si sceglie
+// se aprirlo (unlock_node) o passare oltre (leave_node); il contenuto si estrae solo quando si apre, e finché il nodo è
+// chiuso non si compra, non si prende e non si gioca
+struct NodeLock {
+    int keys = 0, bombs = 0;
+};
+NodeLock node_lock(const Run& r, const Node& n);
+bool node_locked(const Run& r); // si è davanti a un nodo ancora chiuso
+bool unlock_node(Game& g);
 
 // Eventi: false se la scelta non è disponibile (costo non pagabile). L'esito finisce in run.event_result.
 bool can_afford(const Run& r, const EventChoice& c);

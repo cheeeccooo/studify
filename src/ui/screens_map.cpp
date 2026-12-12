@@ -47,7 +47,7 @@ NodeLook look(const Node& n) {
     case NodeType::Enemy: {
         bool big = n.size == RoomSize::Big;
         l = {big ? col::orange : col::red, "", big ? "Stanza grande" : "Stanza nemico",
-             big ? "Obiettivo doppio  ·  premio: una cassa e un token in più" : "Studio vero: token in base ai minuti"};
+             big ? "Obiettivo doppio  ·  premio: una cassa in più" : "Studio vero: token in base ai minuti"};
         break;
     }
     }
@@ -70,6 +70,29 @@ NodeLook look(const Node& n) {
     }
     if (n.hardcore) l.info += "  ·  HARDCORE";
     return l;
+}
+
+// Un lucchetto piccolo: l'arco e il corpo con il buco della chiave
+void draw_padlock(Vector2 p, float s, bool dim) {
+    Color metal = dim ? Color{120, 110, 90, 255} : Color{235, 190, 70, 255}, ink{28, 20, 22, 255};
+    DrawRing({p.x, p.y - s * 0.12f}, s * 0.22f, s * 0.34f, 180, 360, 16, metal);
+    DrawRectangleRounded({p.x - s * 0.42f, p.y - s * 0.12f, s * 0.84f, s * 0.62f}, 0.25f, 4, metal);
+    DrawCircleV({p.x, p.y + s * 0.1f}, s * 0.09f, ink);
+    DrawRectangleRec({p.x - s * 0.04f, p.y + s * 0.12f, s * 0.08f, s * 0.2f}, ink);
+}
+
+// Il segno dei nodi chiusi (§5): un lucchetto per chiave, una bomba per bomba, in basso a destra del nodo
+void draw_lock_marks(const Node& n, Vector2 p, float rad, bool dim) {
+    NodeLock l = node_lock(app->game.run, n);
+    int count = l.keys + l.bombs;
+    if (count == 0) return;
+    float s = 15, x = p.x + rad * 0.75f, y = p.y + rad * 0.75f;
+    DrawRectangleRounded({x - s * 0.7f, y - s * 0.75f, s * (0.9f * float(count) + 0.5f), s * 1.5f}, 0.5f, 6, Fade(col::bg, 0.85f));
+    for (int i = 0; i < count; ++i) {
+        Vector2 q{x + float(i) * s * 0.9f, y};
+        if (i < l.keys) draw_padlock(q, s, dim);
+        else draw_goods_icon(Offer{Goods::Bomb, "", 1, 0, false}, q, s * 1.1f, float(GetTime()));
+    }
 }
 
 
@@ -315,6 +338,7 @@ void draw_map(double now) {
         if (i == r.node) DrawCircleV(p, rad + 6, col::text);
         DrawCircleV(p, rad, c);
         draw_node_icon(n, l, p, rad, c, past);
+        if (!past && i != r.node) draw_lock_marks(n, p, rad, false);
         if (!l.label.empty())
             ui::text_center(l.label, p.x, p.y + rad + (l.hardcore ? 14 : 4), 14, past ? col::dim : col::text);
         if (ui::input_enabled() && CheckCollisionPointCircle(GetMousePosition(), p, rad + 4)) hovered = i;
@@ -390,6 +414,50 @@ void draw_break_panel(double now, Rectangle a) {
     }
     y += 68;
     if (btn({bx, y, bw, 56}, "GUARDA LA MAPPA", true, col::panel_hi, 20)) break_peek = break_key(r); // e poi si torna qui
+}
+
+// Davanti a un nodo chiuso (§5): cosa serve per aprirlo e quanto se ne ha; APRI o PASSA OLTRE
+void draw_lock_panel(Rectangle a) {
+    Run& r = app->game.run;
+    const Node* n = r.current_node();
+    if (!n) return;
+    NodeLook l = look(*n);
+    NodeLock lock = node_lock(r, *n);
+    ui::panel(a, col::panel);
+    float cx = a.x + a.width / 2, y = a.y + 40, t = float(GetTime());
+    ui::text_center(l.title, cx, y, 40, l.color, true);
+    y += 64;
+    ui::text_center(n->type == NodeType::Gamble ? "È chiusa." : "È chiuso.", cx, y, 22, col::dim);
+    y += 56;
+    // Il lucchetto (o le bombe) grandi, con quante se ne hanno
+    int need = lock.keys + lock.bombs;
+    float s = 64, x0 = cx - (float(need) * s * 1.2f) / 2 + s * 0.6f;
+    for (int i = 0; i < need; ++i) {
+        Vector2 q{x0 + float(i) * s * 1.2f, y + s / 2};
+        if (i < lock.keys) draw_padlock(q, s, false);
+        else draw_goods_icon(Offer{Goods::Bomb, "", 1, 0, false}, q, s, t);
+    }
+    y += s + 30;
+    bool keys = lock.keys > 0;
+    int have = keys ? r.keys : r.bombs, cost = keys ? lock.keys : lock.bombs;
+    draw_goods_icon(Offer{keys ? Goods::Key : Goods::Bomb, "", 1, 0, false}, {cx - 40, y + 16}, 34, t);
+    ui::text(std::to_string(have), cx - 14, y + 2, 28, have >= cost ? col::gold : col::red, true);
+    y += 60;
+    float bw = 360, bx = cx - bw / 2;
+    std::string what = keys ? (cost == 1 ? "1 CHIAVE" : std::to_string(cost) + " CHIAVI") : (cost == 1 ? "1 BOMBA" : std::to_string(cost) + " BOMBE");
+    bool can = r.keys >= lock.keys && r.bombs >= lock.bombs;
+    if (btn({bx, y, bw, 64}, "APRI (" + what + ")", can, col::green, 22) || (can && enter_pressed())) {
+        if (unlock_node(app->game)) {
+            PlaySound(app->snd.coin);
+            save_all();
+        }
+        return;
+    }
+    y += 76;
+    if (btn({bx, y, bw, 56}, "PASSA OLTRE", true, col::panel_hi, 20) || back_pressed()) {
+        leave_node(app->game);
+        save_all();
+    }
 }
 
 // Dopo aver preso qualcosa: l'elenco in icone, e le icone che volano alla barra in alto
@@ -591,15 +659,9 @@ void draw_treasure_panel(Rectangle a) {
     Run& r = app->game.run;
     ui::panel(a, col::panel);
     bool secret = r.secret;
-    bool locked = treasure_locked(r);
     float t = float(GetTime());
-    std::string title = secret ? "STANZA SEGRETA" : locked ? "TESORO CHIUSO" : "TESORO";
+    std::string title = secret ? "STANZA SEGRETA" : "TESORO";
     ui::text(title, a.x + 24, a.y + 18, 36, col::green, true);
-    if (locked) { // serve una chiave: quante se ne hanno
-        float kx = a.x + 24 + ui::measure(title, 36, true).x + 30;
-        draw_goods_icon(Offer{Goods::Key, "", 1, 0, false}, {kx, a.y + 38}, 34, t);
-        ui::text(std::to_string(r.keys), kx + 22, a.y + 26, 24, r.keys ? col::gold : col::red, true);
-    }
     float gap = 16, cw = (a.width - 48 - gap * 2) / 3, ch = 270;
     for (int i = 0; i < int(r.treasure.size()); ++i) {
         const ItemDef* d = item_def(r.treasure[size_t(i)]);
@@ -615,8 +677,7 @@ void draw_treasure_panel(Rectangle a) {
                             mine ? col::green : col::dim, true);
             continue;
         }
-        if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, locked ? "APRI E PRENDI" : "PRENDI", !locked || r.keys > 0,
-                 col::green, 20)) {
+        if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, "PRENDI", true, col::green, 20)) {
             if (d->active && !r.active.empty()) show_toast("Sostituisce " + item_def(r.active)->name);
             if (!take_treasure(app->game, i)) return;
             loot_burst({Offer{Goods::Item, id, 1, 0, false}}, {c.x + c.width / 2, c.y + 70});
@@ -732,6 +793,7 @@ void draw_map_screen(double now) {
     Rectangle a = map_area();
     const Node* n = r.current_node();
     if (r.angel) draw_angel_panel(a);
+    else if (node_locked(r)) draw_lock_panel(a);
     else if (n && n->type == NodeType::Break && break_peek == break_key(r)) { // la mappa, solo da guardare
         draw_map(now);
         if (btn({a.x + a.width / 2 - 180, a.y + a.height - 76, 360, 56}, "TORNA ALLA BREAK ROOM", true, col::blue, 20) || back_pressed()) break_peek.clear();

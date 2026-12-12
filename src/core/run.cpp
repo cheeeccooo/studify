@@ -20,6 +20,7 @@ namespace {
 
 // La run su argomento: più sotto
 bool material_over(const Game& g);
+void fill_node(Game& g);
 int next_topic_page(const World& w, const WorldProgress& p, const std::string& topic);
 std::vector<int> topic_pool(const Game& g, bool with_reserve);
 void plan_topic_map(Game& g);
@@ -1814,27 +1815,12 @@ static bool run_over(const Run& r) { return r.phase == Phase::Completed || r.pha
 int available_tokens(const Game& g) { return (run_over(g.run) ? 0 : g.run.tokens_earned) + g.profile->tokens; }
 int available_megatokens(const Game& g) { return (run_over(g.run) ? 0 : g.run.megatokens_earned) + g.profile->megatokens; }
 
-bool choose_node(Game& g, int index, double now) {
+namespace {
+// Il contenuto del nodo in cui si è entrati: l'evento, i patti, la merce, gli item del tesoro, i mendicanti
+void fill_node(Game& g) {
     Run& r = g.run;
-    if (r.phase != Phase::Intermezzo || r.angel) return false;
-    auto ch = r.choices();
-    if (std::find(ch.begin(), ch.end(), index) == ch.end()) return false;
-    const Node& n = r.floors[size_t(r.floor)][size_t(index)];
-    bool room = n.type == NodeType::Enemy || n.type == NodeType::Boss;
-    if (room && !room_material(g)) return false;
-    r.node = index;
-    r.node_done = false;
-    r.shop.clear();
-    r.treasure.clear();
-    r.treasure_taken = -1;
-    r.break_used = false;
-    r.event.clear();
-    r.event_result.clear();
-    r.secret = false;
-    r.devil.clear();
-    uint64_t salt = uint64_t(r.floor) * 100 + uint64_t(index);
-    r.beggar_paid = r.blood_paid = 0;
-    r.beggar_need = r.blood_need = 0;
+    const Node& n = r.floors[size_t(r.floor)][size_t(r.node)];
+    uint64_t salt = uint64_t(r.floor) * 100 + uint64_t(r.node);
     if (n.type == NodeType::Gamble) { // quante donazioni prima del regalo: non si sa
         Rng brng(r.seed, kSaltEvent + 60000 + salt);
         r.beggar_need = brng.irange(3, 7);
@@ -1889,6 +1875,59 @@ bool choose_node(Game& g, int index, double now) {
         r.treasure = treasure_choice(mix64(r.seed ^ (kSaltShop + salt)), owned, r.seen_items);
         for (const auto& id : r.treasure) r.saw(id);
     }
+}
+} // namespace
+
+NodeLock node_lock(const Run& r, const Node& n) {
+    NodeLock l;
+    switch (n.type) {
+    case NodeType::Shop:
+    case NodeType::Treasure: l.keys = r.floor >= 1 ? 1 : 0; break; // aperti al primo piano
+    case NodeType::Gamble: l.keys = 2; break;
+    default: break;
+    }
+    return l;
+}
+
+bool node_locked(const Run& r) { return r.phase == Phase::Intermezzo && r.current_node() && !r.node_open; }
+
+bool unlock_node(Game& g) {
+    Run& r = g.run;
+    if (!node_locked(r)) return false;
+    NodeLock l = node_lock(r, *r.current_node());
+    if (r.keys < l.keys || r.bombs < l.bombs) return false;
+    r.keys -= l.keys;
+    r.bombs -= l.bombs;
+    r.node_open = true;
+    fill_node(g);
+    g.log("node_unlocked", {{"keys", l.keys}, {"bombs", l.bombs}});
+    return true;
+}
+
+bool choose_node(Game& g, int index, double now) {
+    Run& r = g.run;
+    if (r.phase != Phase::Intermezzo || r.angel) return false;
+    auto ch = r.choices();
+    if (std::find(ch.begin(), ch.end(), index) == ch.end()) return false;
+    const Node& n = r.floors[size_t(r.floor)][size_t(index)];
+    bool room = n.type == NodeType::Enemy || n.type == NodeType::Boss;
+    if (room && !room_material(g)) return false;
+    r.node = index;
+    r.node_done = false;
+    r.shop.clear();
+    r.treasure.clear();
+    r.treasure_taken = -1;
+    r.break_used = false;
+    r.event.clear();
+    r.event_result.clear();
+    r.secret = false;
+    r.devil.clear();
+    r.beggar_paid = r.blood_paid = 0;
+    r.beggar_need = r.blood_need = 0;
+    // Shop, tesoro e sala giochi possono essere chiusi (§5): il contenuto si estrae solo quando si apre
+    NodeLock lock = node_lock(r, n);
+    r.node_open = lock.keys == 0 && lock.bombs == 0;
+    if (r.node_open) fill_node(g);
     g.log("node_chosen", {{"floor", r.floor}, {"node", index}, {"type", int(n.type)}});
     if (room) return enter_room(g, now);
     return true;
@@ -1997,7 +2036,8 @@ void gain(Game& g, const Offer& o, std::vector<Offer>* loot) {
 int buy(Game& g, int offer, std::vector<Offer>* loot) {
     Run& r = g.run;
     const Node* n = r.current_node();
-    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Shop || offer < 0 || offer >= int(r.shop.size())) return 2;
+    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Shop || !r.node_open || offer < 0 || offer >= int(r.shop.size()))
+        return 2;
     Offer& o = r.shop[size_t(offer)];
     if (o.sold || (o.kind == Goods::Item && r.has(o.item))) return 2; // un item già tuo non si paga
     if (r.coins < o.price) return 1;
@@ -2008,22 +2048,13 @@ int buy(Game& g, int offer, std::vector<Offer>* loot) {
     return 0;
 }
 
-bool treasure_locked(const Run& r) {
-    const Node* n = r.current_node();
-    return n && n->type == NodeType::Treasure && n->roll < 0.35f;
-}
-
 bool take_treasure(Game& g, int choice) {
     Run& r = g.run;
     const Node* n = r.current_node();
     bool ok_node = n && (n->type == NodeType::Treasure || (n->type == NodeType::Event && r.secret));
     if (r.phase != Phase::Intermezzo || !ok_node || choice < 0 || choice >= int(r.treasure.size()) || r.treasure_taken >= 0)
         return false;
-    if (r.has(r.treasure[size_t(choice)])) return false; // già tuo: si sceglie un altro
-    if (treasure_locked(r)) {
-        if (r.keys < 1) return false;
-        r.keys--;
-    }
+    if (r.has(r.treasure[size_t(choice)]) || !r.node_open) return false; // già tuo: si sceglie un altro
     gain(g, {Goods::Item, r.treasure[size_t(choice)], 1}, nullptr);
     r.treasure_taken = choice; // le altre carte si spengono; si esce con ESCI
     return true;
@@ -2080,7 +2111,7 @@ bool event_choose(Game& g, int choice, std::vector<Offer>* loot, std::vector<Eve
 std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Event>* events, int* outcome) {
     Run& r = g.run;
     const Node* n = r.current_node();
-    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Gamble) return "";
+    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Gamble || !r.node_open) return "";
     // Ogni giocata ha il suo stream casuale: si gioca quante volte si vuole
     Rng rng(r.seed, kSaltEvent + 200000 + uint64_t(r.plays++) * 7919 + uint64_t(r.floor) * 101 + uint64_t(r.node));
     std::string text;
@@ -2161,7 +2192,7 @@ double chicken_multiplier(int lanes) {
 namespace {
 bool in_gamble_room(const Run& r) {
     const Node* n = r.current_node();
-    return r.phase == Phase::Intermezzo && n && n->type == NodeType::Gamble;
+    return r.phase == Phase::Intermezzo && n && n->type == NodeType::Gamble && r.node_open;
 }
 } // namespace
 
