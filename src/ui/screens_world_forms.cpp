@@ -69,11 +69,11 @@ static void draw_material_pickers(NewWorldForm& f, float x, float y) {
     bool picking = app->picker.valid();
     if (btn({x, y, 118, 44}, "Cartella...", !picking, col::blue, 17)) {
         app->picker_folder = true;
-        app->picker = open_picker(true, false, &app->picker_cancel);
+        app->picker = open_picker(true, proc::Pick::Material, &app->picker_cancel);
     }
     if (btn({x + 126, y, 118, 44}, "File...", !picking, col::blue, 17)) {
         app->picker_folder = false;
-        app->picker = open_picker(false, false, &app->picker_cancel);
+        app->picker = open_picker(false, proc::Pick::Material, &app->picker_cancel);
     }
     if (picking && app->picker.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         auto chosen = app->picker.get();
@@ -118,7 +118,7 @@ static std::string evoke_world(NewWorldForm& f) {
     }
     meta.target_grade = std::atoi(f.target_grade.text.c_str());
     meta.cfu = std::atoi(f.cfu.text.c_str());
-    std::string dir = ai::create_world(app->data_dir + (f.quick ? "/quick" : "/worlds"), meta, &f.error);
+    std::string dir = ai::create_world(app->slot_dir + (f.quick ? "/quick" : "/worlds"), meta, &f.error);
     if (dir.empty()) return "";
     start_demiurge(dir);
     app->form = NewWorldForm{};
@@ -348,11 +348,11 @@ void draw_world_edit(double now) {
     bool picking = app->picker.valid();
     if (btn({fx, y + 3, 130, 44}, "Cartella...", !picking, col::blue, 17)) {
         app->picker_folder = true;
-        app->picker = open_picker(true, false, &app->picker_cancel);
+        app->picker = open_picker(true, proc::Pick::Material, &app->picker_cancel);
     }
     if (btn({fx + 140, y + 3, 130, 44}, "File...", !picking, col::blue, 17)) {
         app->picker_folder = false;
-        app->picker = open_picker(false, false, &app->picker_cancel);
+        app->picker = open_picker(false, proc::Pick::Material, &app->picker_cancel);
     }
     if (picking) ui::text("Scegli nella finestra che si è aperta...", fx + 290, y + 14, 16, col::dim);
     else if (f.material.empty()) ui::text("libri, dispense, esami, soluzioni, foto", fx + 290, y + 14, 16, col::dim);

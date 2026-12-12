@@ -26,13 +26,22 @@ Result run(const std::vector<std::string>& argv, const std::string& cwd, const s
 // L'app si chiude: ogni processo avviato con run (Claude, pdflatex, finestre di sistema) si termina subito, così i
 // lavori in sottofondo non la tengono aperta
 void request_quit();
+// Si chiude il file di salvataggio (si torna al menu principale): i processi avviati fin qui si terminano, quelli
+// avviati dopo no
+void cancel_running();
 
 // Apre un file con l'applicazione predefinita del sistema (PDF -> lettore PDF), senza aspettare.
 void open_with_system(const std::string& path);
 
+// Mostra il file nella sua cartella (Finder, Esplora file; su Linux si apre la cartella), senza aspettare.
+void reveal_in_system(const std::string& path);
+
+// Cosa si sceglie: il materiale di un world, la foto o il PDF dello svolgimento, un archivio .zip da importare (uno)
+enum class Pick { Material, Exam, Archive };
+
 // Finestra di sistema per scegliere una cartella o più file (Esplora file, Finder, zenity/kdialog).
 // Blocca finché l'utente non sceglie: va chiamata fuori dal thread grafico. Vuoto se annullata.
-// exam: foto o PDF dello svolgimento. cancel: chiude la finestra (si è usciti dalla consegna o dall'app)
-std::vector<std::string> pick_paths(bool folder, bool exam = false, std::atomic<bool>* cancel = nullptr);
+// cancel: chiude la finestra (si è usciti dalla consegna o dall'app)
+std::vector<std::string> pick_paths(bool folder, Pick kind = Pick::Material, std::atomic<bool>* cancel = nullptr);
 
 } // namespace st::proc

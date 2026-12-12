@@ -2,6 +2,7 @@
 //
 //   studify_demiurge new <cartella_materiale> "<Nome materia>" [AAAA-MM-GG]
 //   studify_demiurge quick <cartella_materiale> "<Nome>"   partita rapida, preparata dall'Enigmista
+//     (nell'ultimo file di salvataggio aperto nell'app; STUDIFY_SLOT=2 per sceglierne un altro)
 //   studify_demiurge run <cartella_world>
 //   studify_demiurge boss <cartella_world> [lacune]   prova della sfida al Demiurgo, o esercizi per le lacune
 //   studify_demiurge grade <cartella_world> <foto o pdf>...   corregge un elaborato della prova del boss finale
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <string>
@@ -62,8 +64,10 @@ int main(int argc, char** argv) {
         meta.quick = quick;
         if (argc >= 5) meta.exam_date = argv[4];
         std::string error;
-        // Nella stessa cartella dei dati dell'app (core/paths.hpp)
-        std::string dir = ai::create_world(user_data_dir() + (quick ? "/quick" : "/worlds"), meta, &error);
+        // Nei dati dell'app (core/paths.hpp): l'ultimo file aperto, o quello di STUDIFY_SLOT
+        std::string data = user_data_dir();
+        int slot = std::getenv("STUDIFY_SLOT") ? std::clamp(std::atoi(std::getenv("STUDIFY_SLOT")), 1, kSaveSlots) : last_slot(data);
+        std::string dir = ai::create_world(slot_dir(data, slot) + (quick ? "/quick" : "/worlds"), meta, &error);
         if (dir.empty()) {
             std::fprintf(stderr, "%s\n", error.c_str());
             return 1;

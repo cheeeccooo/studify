@@ -65,7 +65,7 @@ void draw_start(double now) {
     float W = app_width(), H = float(GetScreenHeight());
     if (streak_party_active()) ui::set_input_enabled(false); // sotto la festa (o la scala dei traguardi) il menu non reagisce
     ui::text("STUDIFY", 60, 50, 92, col::gold, true);
-    ui::text("studio roguelike  ·  " STUDIFY_VERSION, 66, 150, 22, col::dim);
+    ui::text("File " + std::to_string(app->slot) + "  ·  studio roguelike  ·  " STUDIFY_VERSION, 66, 150, 22, col::dim);
 
     float x = 60, y = 200, w = 380, h = 54, gap = 62;
     if (run_active()) {
@@ -84,7 +84,7 @@ void draw_start(double now) {
     y += gap;
     if (btn({x, y, w, h}, "SETTINGS", true, col::panel_hi, 26)) go(Screen::Settings);
     y += gap;
-    if (btn({x, y, w, h}, "ESCI", true, col::panel_hi, 26)) app->quit = true;
+    if (btn({x, y, w, h}, "MENU PRINCIPALE", true, col::panel_hi, 24)) app->close_slot = true; // si salva e si chiude il file
 
     float px = std::max(500.f, W - 480);
     draw_streak_box({px, 40, W - px - 40, 58}, now);       // i giorni di fila: un clic apre i traguardi
@@ -166,9 +166,10 @@ static void draw_world_cards(const std::vector<const WorldEntry*>& list, float t
         // MODIFICA accanto alla x: le impostazioni (nome, esame o data obiettivo, materiale da aggiungere)
         bool editable = w.built && !confirming;
         Rectangle er{r.x + r.width - 176, r.y + 10, 120, 36};
+        Rectangle xpr{r.x + r.width - 306, r.y + 10, 120, 36}; // ESPORTA: lo zip con tutto dentro, in Download
         bool mouse_in = ui::input_enabled() && GetMousePosition().y > top;
         bool hover_x = mouse_in && CheckCollisionPointRec(GetMousePosition(), xr);
-        bool hover_e = editable && mouse_in && CheckCollisionPointRec(GetMousePosition(), er);
+        bool hover_e = editable && mouse_in && (CheckCollisionPointRec(GetMousePosition(), er) || CheckCollisionPointRec(GetMousePosition(), xpr));
         bool hover = mouse_in && CheckCollisionPointRec(GetMousePosition(), r) && !hover_x && !hover_e;
         ui::panel(r, hover ? col::panel_hi : col::panel);
         if (confirming) {
@@ -190,7 +191,8 @@ static void draw_world_cards(const std::vector<const WorldEntry*>& list, float t
             app->detail_dir = w.dir;
             go(Screen::WorldEdit);
         }
-        float rx = r.x + r.width - (confirming ? 252 : editable ? 190 : 60); // margine destro libero dai tasti
+        if (editable && btn(xpr, "ESPORTA", !app->world_job.running(), col::panel_hi, 16)) export_world_async(w.dir);
+        float rx = r.x + r.width - (confirming ? 252 : editable ? 320 : 60); // margine destro libero dai tasti
         ui::text(w.name, r.x + 24, r.y + 16, 30, col::text, true);
         if (w.built) {
             float pct = float(w.platinum_progress);
@@ -241,23 +243,37 @@ static void draw_world_cards(const std::vector<const WorldEntry*>& list, float t
     }
 }
 
+// IMPORTA sotto il tasto per crearne uno nuovo; un .zip trascinato sulla finestra vale lo stesso
+static void draw_import_button(float W, bool quick) {
+    bool free = !app->world_job.running() && !app->archive_picker.valid() && app->import_zip.empty();
+    float w = quick ? 340 : 300;
+    if (btn({W - 180 - w, 94, w, 36}, "IMPORTA DA .ZIP", free, col::panel_hi, 16)) pick_world_archive(quick);
+    if (IsFileDropped()) {
+        FilePathList files = LoadDroppedFiles();
+        std::string path = files.count > 0 ? files.paths[0] : "";
+        UnloadDroppedFiles(files);
+        if (free && fs::path(path).extension() == ".zip") import_world_archive(path, quick);
+    }
+}
+
 void draw_worlds(double /*now*/) {
     float W = app_width(), H = float(GetScreenHeight());
     refresh_worlds();
     draw_title("WORLDS");
     draw_back(W);
     if (btn({W - 520, 36, 300, 50}, "+ CREA NUOVO WORLD", true, col::green, 20)) go(Screen::NewWorld);
+    draw_import_button(W, false);
 
     std::vector<const WorldEntry*> list;
     for (const auto& w : app->worlds)
         if (!w.quick) list.push_back(&w);
     if (list.empty()) {
         ui::text_center("Nessun world, per ora.", W / 2, H / 2 - 60, 30, col::text, true);
-        ui::text_center("Creane uno con il materiale del corso.", W / 2, H / 2 - 14, 20, col::dim);
-        return;
+        ui::text_center("Creane uno con il materiale del corso, o importane uno da un .zip.", W / 2, H / 2 - 14, 20, col::dim);
+    } else {
+        draw_world_cards(list, 140, W, H);
     }
-
-    draw_world_cards(list, 140, W, H);
+    draw_world_archive_status(W, H);
 }
 
 void draw_quick_play(double /*now*/) {
@@ -270,15 +286,17 @@ void draw_quick_play(double /*now*/) {
         app->form.quick = true;
         go(Screen::NewWorld);
     }
+    draw_import_button(W, true);
     std::vector<const WorldEntry*> list;
     for (const auto& w : app->worlds)
         if (w.quick) list.push_back(&w);
     if (list.empty()) {
         ui::text_center("Nessuna partita rapida, per ora.", W / 2, H / 2 - 60, 30, col::text, true);
         ui::text_center("Poco materiale o un capitolo solo: una run unica, con checkpoint.", W / 2, H / 2 - 14, 20, col::dim);
-        return;
+    } else {
+        draw_world_cards(list, 140, W, H);
     }
-    draw_world_cards(list, 140, W, H);
+    draw_world_archive_status(W, H);
 }
 
 // ---------------------------------------------------------------- settings

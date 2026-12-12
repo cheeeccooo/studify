@@ -165,7 +165,7 @@ void save_room_ui() {
 }
 
 void save_all() {
-    if (app->sandbox) return; // durante i test delle stanze non si tocca niente su disco
+    if (app->sandbox || !app->slot) return; // durante i test delle stanze non si tocca niente su disco
     save_profile(app->profile_path, app->profile);
     if (app->has_world) {
         save_progress(app->world.dir, app->progress);
@@ -178,7 +178,9 @@ void save_all() {
     app->last_save = now_s();
 }
 
-void save_settings_now() { save_settings(app->settings_path, app->settings); }
+void save_settings_now() {
+    if (app->slot) save_settings(app->settings_path, app->settings); // senza un file aperto le settings non sono di nessuno
+}
 
 bool open_world(const std::string& dir) {
     if (app->has_world && app->world.dir == dir) return true;
@@ -201,7 +203,7 @@ bool open_world(const std::string& dir) {
 static void migrate_all_worlds() {
     for (const char* sub : {"worlds", "quick"}) {
         std::error_code ec;
-        for (const auto& e : fs::directory_iterator(fs::path(app->data_dir) / sub, ec)) {
+        for (const auto& e : fs::directory_iterator(fs::path(app->slot_dir) / sub, ec)) {
             if (!fs::exists(e.path() / "world.json") || !fs::exists(e.path() / "progress.json")) continue;
             try {
                 World w = load_world(e.path().string());
@@ -226,7 +228,7 @@ void refresh_worlds(bool force) {
     app->worlds.clear();
     std::vector<std::pair<fs::path, bool>> dirs;
     for (bool quick : {false, true}) {
-        fs::path root = fs::path(app->data_dir) / (quick ? "quick" : "worlds");
+        fs::path root = fs::path(app->slot_dir) / (quick ? "quick" : "worlds");
         if (!fs::exists(root)) continue;
         std::vector<fs::path> found;
         for (const auto& e : fs::directory_iterator(root))
@@ -743,7 +745,7 @@ bool reset_everything(std::string* error) {
     std::error_code ec;
     std::vector<fs::path> dirs;
     for (const char* sub : {"worlds", "quick"}) {
-        fs::path root = fs::path(app->data_dir) / sub;
+        fs::path root = fs::path(app->slot_dir) / sub;
         if (!fs::exists(root)) continue;
         for (const auto& e : fs::directory_iterator(root))
             if (e.is_directory() && fs::exists(e.path() / "progress.json")) dirs.push_back(e.path());
@@ -893,28 +895,19 @@ std::string world_name(const std::string& dir) {
 
 // ---------------------------------------------------------------- la finestra e il ciclo di un frame
 
-// Cartelle, settings, profilo, dati di gioco; e la run lasciata aperta, se c'è
-static void load_state(double now) {
+// Ciò che non dipende dal file di salvataggio: le cartelle, i dati del gioco, e le impostazioni dell'ultimo file aperto
+// per la finestra (schermo intero, volume) finché non se ne sceglie uno
+static void load_globals() {
     extend_path();
     app->root = find_root();
     app->data_dir = st::user_data_dir();
-    // Fino alla V1.1 i dati stavano nella cartella del progetto: la prima volta si copiano in quella dell'app
-    std::string error;
-    if (st::migrate_legacy_data(STUDIFY_ROOT, app->data_dir, &error))
-        std::fprintf(stderr, "Studify: dati copiati da %s a %s\n", STUDIFY_ROOT, app->data_dir.c_str());
-    else if (!error.empty())
-        std::fprintf(stderr, "Studify: non ho copiato i dati vecchi (%s)\n", error.c_str());
+    // I dati delle versioni di prima (nella cartella del progetto, o direttamente in quella dell'app) vanno nel file 1
+    std::string error, done = st::migrate_data_layout(STUDIFY_ROOT, app->data_dir, &error);
+    if (!done.empty()) std::fprintf(stderr, "Studify: %s\n", done.c_str());
+    else if (!error.empty()) std::fprintf(stderr, "Studify: non ho portato i dati vecchi nel file 1 (%s)\n", error.c_str());
     std::error_code ec;
     fs::create_directories(app->data_dir, ec);
-    // STUDIFY_SAVE_DIR permette di provare l'app senza toccare i salvataggi veri
-    app->save_dir = std::getenv("STUDIFY_SAVE_DIR") ? std::getenv("STUDIFY_SAVE_DIR") : app->data_dir + "/save";
-    app->profile_path = app->save_dir + "/profile.json";
-    app->run_path = app->save_dir + "/run.json";
-    app->log_path = app->save_dir + "/log.jsonl";
-    app->settings_path = app->save_dir + "/settings.json";
-    app->settings = load_settings(app->settings_path);
-    app->claude_field.text = app->settings.claude_command;
-    app->profile = load_profile(app->profile_path);
+    app->settings = load_settings(st::slot_dir(app->data_dir, st::last_slot(app->data_dir)) + "/save/settings.json");
     load_item_defs(app->root + "/data/items.json");
     load_event_defs(app->root + "/data/events.json");
     try {
@@ -922,6 +915,34 @@ static void load_state(double now) {
     } catch (const std::exception& e) {
         app->shop_error = e.what();
     }
+}
+
+static void resume_demiurge();
+
+// Un file di salvataggio: le sue settings, il profilo, il log, i world; e la run lasciata aperta, se c'è
+void open_slot(int slot, double now) {
+    app->slot = slot;
+    app->slot_dir = st::slot_dir(app->data_dir, slot);
+    app->save_dir = app->slot_dir + "/save";
+    std::error_code ec;
+    for (const char* sub : {"save", "worlds", "quick"}) fs::create_directories(fs::path(app->slot_dir) / sub, ec);
+    st::set_last_slot(app->data_dir, slot);
+    app->profile_path = app->save_dir + "/profile.json";
+    app->run_path = app->save_dir + "/run.json";
+    app->log_path = app->save_dir + "/log.jsonl";
+    app->settings_path = app->save_dir + "/settings.json";
+    bool fullscreen = app->settings.fullscreen;
+    app->settings = load_settings(app->settings_path);
+    // Le impostazioni del file: un file nuovo tiene lo schermo com'è adesso
+    if (!fs::exists(app->settings_path)) app->settings.fullscreen = fullscreen, save_settings_now();
+    SetMasterVolume(app->settings.volume);
+    if (app->settings.fullscreen != fullscreen) set_fullscreen(app->settings.fullscreen);
+    ui::pdf_set_spread(app->settings.pdf_spread, [](bool on) {
+        app->settings.pdf_spread = on;
+        save_settings_now();
+    });
+    app->claude_field.text = app->settings.claude_command;
+    app->profile = load_profile(app->profile_path);
     app->game.profile = &app->profile;
     app->game.debug = app->settings.debug;
     // Ogni riga di una run dice di che run è: così la si ritrova tutta (Gestisci run) e si toglie tutta (run scartata)
@@ -935,23 +956,60 @@ static void load_state(double now) {
     app->game.card = [](const RoomCard& c) { save_room_card(c); };
     ai::purge_orphan_chats(app->save_dir);
     migrate_all_worlds();
+    app->screen = Screen::Start;
 
     // Una run lasciata aperta continua: si torna al menu con "Riprendi run"
     auto saved = load_run(app->run_path);
-    if (!saved || !open_world(saved->world_dir)) return;
-    app->game.run = *saved;
-    app->has_run = true;
-    try {
-        std::ifstream in(fs::path(app->run_path).parent_path() / "room_ui.json");
-        if (in) app->room_ui = nlohmann::json::parse(in);
-        if (!app->room_ui.is_object()) app->room_ui = nlohmann::json::object(); // value() vuole un oggetto
-    } catch (const nlohmann::json::exception&) {
+    if (saved && open_world(saved->world_dir)) {
+        app->game.run = *saved;
+        app->has_run = true;
+        try {
+            std::ifstream in(fs::path(app->run_path).parent_path() / "room_ui.json");
+            if (in) app->room_ui = nlohmann::json::parse(in);
+            if (!app->room_ui.is_object()) app->room_ui = nlohmann::json::object(); // value() vuole un oggetto
+        } catch (const nlohmann::json::exception&) {
+        }
+        // Il file era chiuso (o l'app è caduta): quel tempo è un'assenza, prima di far scorrere qualsiasi timer
+        if (saved->alive_at > 0) {
+            std::vector<Event> events;
+            if (absence(app->game, saved->alive_at, now, &events)) app->absence_notice = true, app->screen = Screen::Run;
+        }
     }
-    // L'app era chiusa (o è caduta): quel tempo è un'assenza, prima di far scorrere qualsiasi timer
-    if (saved->alive_at > 0) {
-        std::vector<Event> events;
-        if (absence(app->game, saved->alive_at, now, &events)) app->absence_notice = true, app->screen = Screen::Run;
-    }
+    refresh_worlds(true);
+    refresh_inflation();
+    if (app->has_run) handle_events(update(app->game, now)); // ciò che è successo mentre il file era chiuso (cuori persi, run scadute)
+    resume_demiurge();
+}
+
+static std::unique_ptr<App> g_app;
+
+// Si torna al menu principale: il file si salva, i lavori in sottofondo si fermano (il Demiurgo riprenderà alla
+// prossima apertura) e lo stato riparte da zero, tranne ciò che non dipende dal file
+static void close_slot_now() {
+    app->close_slot = false;
+    if (!app->slot) return;
+    picker_watch(true);
+    archive_watch(true);
+    save_all();
+    st::proc::cancel_running(); // Claude, pdflatex: si fermano subito, non si aspettano
+    if (app->demiurge) app->demiurge->stop();
+    if (app->forge) app->forge->stop();
+    if (app->master_cancel) app->master_cancel->store(true);
+    chat_shutdown();
+    ui::pdf_shutdown(); // le viste dei PDF stanno nello stato che si butta
+    ui::pdf_init();
+    auto fresh = std::make_unique<App>();
+    fresh->root = app->root;
+    fresh->data_dir = app->data_dir;
+    fresh->settings = app->settings; // la finestra resta com'è finché non si apre un altro file
+    fresh->shop = app->shop;
+    fresh->shop_error = app->shop_error;
+    fresh->claude_version = app->claude_version;
+    fresh->pdf_problem = app->pdf_problem;
+    fresh->snd = app->snd;
+    fresh->screen = Screen::Title;
+    g_app = std::move(fresh); // il vecchio stato aspetta qui i lavori rimasti, già fermati
+    app = g_app.get();
 }
 
 static void open_window() {
@@ -1114,6 +1172,8 @@ static void draw_frame(double now, float dt) {
     else if (icons_demo_active()) draw_icons_demo();
     else
         switch (app->screen) {
+        case Screen::Title: draw_title_screen(now); break;
+        case Screen::Slots: draw_slots(now); break;
         case Screen::Start: draw_start(now); break;
         case Screen::Worlds: draw_worlds(now); break;
         case Screen::WorldDetail: draw_world_detail(now); break;
@@ -1149,8 +1209,10 @@ static void draw_frame(double now, float dt) {
     update_particles(dt);
     ui::set_input_enabled(true);
     draw_debug_save_prompt();
-    chat_grab_if_pending(); // lo screenshot per la chat: il frame com'è adesso, senza la finestra della chat
-    draw_chat(now);
+    if (app->slot) { // la chat è del file di salvataggio: nel menu principale non c'è
+        chat_grab_if_pending(); // lo screenshot per la chat: il frame com'è adesso, senza la finestra della chat
+        draw_chat(now);
+    }
     draw_alarm_banner(now);
     draw_toast(now);
     alarm_grab();
@@ -1161,6 +1223,7 @@ static void draw_frame(double now, float dt) {
 static void shutdown() {
     st::proc::request_quit(); // Claude, pdflatex, finestre di sistema: si fermano subito, l'app non li aspetta
     picker_watch(true);       // le finestre per scegliere i file, se aperte, si chiudono con l'app
+    archive_watch(true);
     save_all();
     if (app->demiurge) app->demiurge->stop(); // riprenderà al prossimo avvio
     if (app->forge) app->forge->stop();
@@ -1181,22 +1244,25 @@ static void shutdown() {
 using namespace sapp;
 
 int main() {
-    App state;
-    app = &state;
+    g_app = std::make_unique<App>();
+    app = g_app.get();
     double now = now_s();
-    load_state(now);
+    load_globals();
     auto claude_check = std::async(std::launch::async, [cmd = app->settings.claude_command] { return ai::claude_version(cmd); });
     auto pdf_check = std::async(std::launch::async, [] { return ai::pdf_render_problem(); });
-    refresh_worlds(true);
-    refresh_inflation();
     open_window();
-    if (app->has_run) handle_events(update(app->game, now)); // ciò che è successo mentre l'app era chiusa (cuori persi, run scadute)
-    resume_demiurge();
 
-    // STUDIFY_SHOT=file.png: salva uno screenshot dopo 2 secondi (o STUDIFY_SHOT_AT) ed esce, per controllare le schermate
+    // STUDIFY_SHOT=file.png: salva uno screenshot dopo 2 secondi (o STUDIFY_SHOT_AT) ed esce, per controllare le schermate.
+    // Per le prove (e le demo) il file si apre da solo: STUDIFY_SLOT, o l'ultimo usato; STUDIFY_DEMO=title e =slots no
     const char* shot = std::getenv("STUDIFY_SHOT");
     double shot_at = now + (std::getenv("STUDIFY_SHOT_AT") ? std::atof(std::getenv("STUDIFY_SHOT_AT")) : 2.0);
-    if (const char* demo = std::getenv("STUDIFY_DEMO")) apply_demo(demo, now);
+    const char* demo = std::getenv("STUDIFY_DEMO");
+    const char* slot_env = std::getenv("STUDIFY_SLOT");
+    std::string demo_s = demo ? demo : "";
+    if (slot_env || (demo && demo_s != "title" && demo_s != "slots"))
+        open_slot(std::clamp(slot_env ? std::atoi(slot_env) : st::last_slot(app->data_dir), 1, st::kSaveSlots), now);
+    if (demo_s == "slots") go(Screen::Slots);
+    else if (demo && demo_s != "title") apply_demo(demo, now);
 
     std::string last_title;
     while (!WindowShouldClose()) {
@@ -1206,6 +1272,7 @@ int main() {
         ui::begin_frame();
         pump_originals(); // le trascrizioni 1:1 delle soluzioni in coda vanno avanti anche fuori dalle stanze
         picker_watch(false);
+        archive_watch(false);
         fullscreen_sync();
         if (claude_check.valid() && claude_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             app->claude_version = claude_check.get();
@@ -1233,8 +1300,10 @@ int main() {
             TakeScreenshot(shot);
             break;
         }
-        if (app->screen == Screen::Start && IsKeyPressed(KEY_Q) && (IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_LEFT_CONTROL))) break;
+        bool menu = app->screen == Screen::Start || app->screen == Screen::Title || app->screen == Screen::Slots;
+        if (menu && IsKeyPressed(KEY_Q) && (IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_LEFT_CONTROL))) break;
         if (app->quit) break;
+        if (app->close_slot) close_slot_now();
     }
     shutdown();
     return 0;

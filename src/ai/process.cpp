@@ -11,8 +11,10 @@ namespace fs = std::filesystem;
 namespace st::proc {
 namespace {
 std::atomic<bool> g_quit{false}; // l'app si chiude: i processi in corso si terminano
+std::atomic<int> g_epoch{0};     // cresce quando si chiude un file di salvataggio: i processi di prima si terminano
 } // namespace
 void request_quit() { g_quit = true; }
+void cancel_running() { g_epoch++; }
 } // namespace st::proc
 
 #ifdef _WIN32
@@ -114,13 +116,14 @@ Result run(const std::vector<std::string>& argv, const std::string& cwd, const s
     }
     res.started = true;
     auto start = std::chrono::steady_clock::now();
+    const int epoch = g_epoch;
     while (WaitForSingleObject(pi.hProcess, 200) == WAIT_TIMEOUT) {
         double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-        if ((cancel && *cancel) || g_quit || (timeout_seconds > 0 && el > timeout_seconds)) {
+        if ((cancel && *cancel) || g_quit || g_epoch != epoch || (timeout_seconds > 0 && el > timeout_seconds)) {
             TerminateProcess(pi.hProcess, 1);
             WaitForSingleObject(pi.hProcess, 5000);
             res.cancelled = true;
-            if (!(cancel && *cancel) && !g_quit) res.error = "tempo massimo superato";
+            if (!(cancel && *cancel) && !g_quit && g_epoch == epoch) res.error = "tempo massimo superato";
             break;
         }
     }
@@ -201,6 +204,7 @@ Result run(const std::vector<std::string>& argv, const std::string& cwd, const s
     }
     res.started = true;
     auto start = std::chrono::steady_clock::now();
+    const int epoch = g_epoch;
     int status = 0;
     while (true) {
         pid_t w = waitpid(pid, &status, WNOHANG);
@@ -210,11 +214,11 @@ Result run(const std::vector<std::string>& argv, const std::string& cwd, const s
             return res;
         }
         double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-        if ((cancel && *cancel) || g_quit || (timeout_seconds > 0 && el > timeout_seconds)) {
+        if ((cancel && *cancel) || g_quit || g_epoch != epoch || (timeout_seconds > 0 && el > timeout_seconds)) {
             kill(pid, SIGTERM);
             waitpid(pid, &status, 0);
             res.cancelled = true;
-            if (!(cancel && *cancel) && !g_quit) res.error = "tempo massimo superato";
+            if (!(cancel && *cancel) && !g_quit && g_epoch == epoch) res.error = "tempo massimo superato";
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -229,9 +233,10 @@ Result run(const std::vector<std::string>& argv, const std::string& cwd, const s
 
 namespace st::proc {
 
-std::vector<std::string> pick_paths(bool folder, bool exam, std::atomic<bool>* cancel) {
+std::vector<std::string> pick_paths(bool folder, Pick kind, std::atomic<bool>* cancel) {
     std::vector<std::string> argv;
-    std::string title = exam ? "Foto o PDF dello svolgimento" : "File del materiale";
+    bool exam = kind == Pick::Exam, archive = kind == Pick::Archive;
+    std::string title = archive ? "Archivio di Studify da importare (.zip)" : exam ? "Foto o PDF dello svolgimento" : "File del materiale";
 #if defined(_WIN32)
     std::string ps =
         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; ";
@@ -239,16 +244,19 @@ std::vector<std::string> pick_paths(bool folder, bool exam, std::atomic<bool>* c
         ps += "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Cartella del materiale'; "
               "if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }";
     else
-        ps += std::string("$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; ") + "$d.Title = '" + title +
-              "'; $d.Filter = '" +
-              (exam ? "Svolgimento (foto, PDF)|*.pdf;*.jpg;*.jpeg;*.png;*.webp"
-                    : "Materiale (PDF, LaTeX, testo, foto)|*.pdf;*.tex;*.md;*.txt;*.jpg;*.jpeg;*.png;*.heic") +
+        ps += std::string("$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $") + (archive ? "false" : "true") +
+              "; $d.Title = '" + title + "'; $d.Filter = '" +
+              (archive ? "Archivio di Studify (.zip)|*.zip"
+               : exam  ? "Svolgimento (foto, PDF)|*.pdf;*.jpg;*.jpeg;*.png;*.webp"
+                       : "Materiale (PDF, LaTeX, testo, foto)|*.pdf;*.tex;*.md;*.txt;*.jpg;*.jpeg;*.png;*.heic") +
               "|Tutti i file|*.*'; if ($d.ShowDialog() -eq 'OK') { $d.FileNames -join \"`n\" }";
     argv = {find_executable("powershell"), "-NoProfile", "-STA", "-Command", ps};
 #elif defined(__APPLE__)
     // activate: la finestra davanti a tutto, anche all'app a schermo intero
     if (folder)
         argv = {"/usr/bin/osascript", "-e", "activate", "-e", "POSIX path of (choose folder with prompt \"Cartella del materiale\")"};
+    else if (archive)
+        argv = {"/usr/bin/osascript", "-e", "activate", "-e", "POSIX path of (choose file with prompt \"" + title + "\" of type {\"zip\", \"public.zip-archive\"})"};
     else
         argv = {"/usr/bin/osascript", "-e", "activate", "-e", "set fs to choose file with prompt \"" + title + "\" with multiple selections allowed",
                 "-e", "set out to \"\"", "-e", "repeat with f in fs", "-e", "set out to out & POSIX path of f & linefeed",
@@ -257,10 +265,12 @@ std::vector<std::string> pick_paths(bool folder, bool exam, std::atomic<bool>* c
     std::string zenity = find_executable("zenity"), kdialog = find_executable("kdialog");
     if (!zenity.empty())
         argv = folder ? std::vector<std::string>{zenity, "--file-selection", "--directory", "--title=Cartella del materiale"}
-                      : std::vector<std::string>{zenity, "--file-selection", "--multiple", "--separator=\n", "--title=" + title};
+                      : archive ? std::vector<std::string>{zenity, "--file-selection", "--file-filter=*.zip", "--title=" + title}
+                                : std::vector<std::string>{zenity, "--file-selection", "--multiple", "--separator=\n", "--title=" + title};
     else if (!kdialog.empty())
         argv = folder ? std::vector<std::string>{kdialog, "--getexistingdirectory", "."}
-                      : std::vector<std::string>{kdialog, "--getopenfilename", ".", "--multiple", "--separate-output"};
+                      : archive ? std::vector<std::string>{kdialog, "--getopenfilename", ".", "*.zip"}
+                                : std::vector<std::string>{kdialog, "--getopenfilename", ".", "--multiple", "--separate-output"};
 #endif
     std::vector<std::string> out;
     if (argv.empty() || argv[0].empty()) return out;
@@ -280,6 +290,21 @@ std::vector<std::string> pick_paths(bool folder, bool exam, std::atomic<bool>* c
     for (auto& p : out)
         if (p.size() > 1 && (p.back() == '/' || p.back() == '\\')) p.pop_back();
     return out;
+}
+
+void reveal_in_system(const std::string& path) {
+#if defined(_WIN32)
+    std::vector<std::string> argv = {find_executable("explorer"), "/select," + fs::path(path).make_preferred().string()};
+#elif defined(__APPLE__)
+    std::vector<std::string> argv = {"/usr/bin/open", "-R", path};
+#else
+    std::vector<std::string> argv = {find_executable("xdg-open"), fs::path(path).parent_path().string()};
+#endif
+    if (argv[0].empty()) return;
+    std::thread([argv] {
+        fs::path null_out = fs::temp_directory_path() / "studify_open.log";
+        run(argv, "", "", null_out.string(), null_out.string(), nullptr, 60);
+    }).detach();
 }
 
 void open_with_system(const std::string& path) {

@@ -113,8 +113,8 @@ if [ -d /Applications/Studify.app ]; then
     if ask "  $d. La tolgo?"; then plan_remove "$d" "rm -rf /Applications/Studify.app"; else plan_keep "$d"; fi
 fi
 if [ -d "$DATA" ]; then
-    n_worlds=$(find "$DATA/worlds" "$DATA/quick" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ' || true)
-    d="I tuoi dati in $DATA ($(size "$DATA")): $n_worlds world e partite rapide, profilo, statistiche, impostazioni, chat"
+    n_worlds=$(find "$DATA"/slot*/worlds "$DATA"/slot*/quick "$DATA/worlds" "$DATA/quick" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ' || true)
+    d="I tuoi dati in $DATA ($(size "$DATA")): i tre file di salvataggio, con $n_worlds world e partite rapide, profili, statistiche, impostazioni, chat"
     if ask "  $d. Li cancello? (non si recuperano)"; then
         if ask "  Prima ne faccio una copia in ~/Studify-dati-$(date +%Y-%m-%d)?"; then
             backup="$HOME/Studify-dati-$(date +%Y-%m-%d)"

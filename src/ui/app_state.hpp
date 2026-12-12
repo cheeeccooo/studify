@@ -19,9 +19,12 @@
 #include "ai/demiurge.hpp"
 #include "ai/forge.hpp"
 #include "ai/master.hpp"
+#include "ai/process.hpp"
 #include "core/inflation.hpp"
+#include "core/paths.hpp"
 #include "core/run.hpp"
 #include "core/settings.hpp"
+#include "save/archive.hpp"
 #include "world/history.hpp"
 #include "world/registry.hpp"
 #include "ui/audio.hpp"
@@ -34,7 +37,7 @@ namespace sapp {
 using namespace st;
 namespace col = ui::col;
 
-enum class Screen { Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Master, History, Summary, Monitor };
+enum class Screen { Title, Slots, Start, Worlds, WorldDetail, WorldEdit, NewWorld, QuickPlay, Settings, Shop, Run, Library, Debug, DebugRooms, DebugRates, DebugRuns, DebugProgress, Stats, Master, History, Summary, Monitor };
 struct Segment {
     std::string source;
     int first = 0, last = 0; // pagine fisiche del PDF (1 = prima)
@@ -157,6 +160,40 @@ struct ChatState {
     bool grab_pending = false;     // la spunta è stata premuta: al prossimo frame si ritaglia lo schermo
 };
 
+// Un export o un import in sottofondo: un file di salvataggio intero o un world (screens_files.cpp)
+struct ArchiveResult {
+    bool ok = false;
+    std::string path;  // lo zip scritto, o la cartella del world importato
+    std::string error;
+};
+struct ArchiveJob {
+    std::string label; // "Esporto il file 2..."
+    std::shared_ptr<st::ArchiveProgress> progress;
+    std::future<ArchiveResult> job;
+    bool running() const { return job.valid(); }
+};
+
+// La schermata dei tre file di salvataggio
+struct SlotSummary {
+    bool empty = true;
+    int worlds = 0, quick = 0;
+    double score = 0, study_seconds = 0;
+    int runs = 0;
+    double last = 0; // l'ultima volta che è stato salvato
+};
+struct SlotsState {
+    bool loaded = false;
+    SlotSummary slots[st::kSaveSlots];
+    ArchiveJob job;
+    int job_slot = 0;
+    bool job_import = false;
+    std::future<std::vector<std::string>> picker; // l'archivio da importare
+    std::shared_ptr<std::atomic<bool>> picker_cancel;
+    int picker_slot = 0;
+    std::string replace_zip; // un archivio da importare in un file che non è vuoto: si chiede prima
+    int replace_slot = 0;
+};
+
 struct Particle { // i coriandoli
     Vector2 p, v;
     Color c;
@@ -168,8 +205,12 @@ struct Particle { // i coriandoli
 struct App {
     // Cartelle e file
     std::string root;     // le risorse del gioco, di sola lettura (data/, assets/, microtex/)
-    std::string data_dir; // i dati di chi gioca: worlds/, quick/, save/ (core/paths.hpp)
-    std::string save_dir; // save/ (o STUDIFY_SAVE_DIR)
+    std::string data_dir; // i dati di chi gioca: i tre file di salvataggio (core/paths.hpp)
+    int slot = 0;         // il file di salvataggio aperto (1..3; 0 nessuno: menu principale e scelta del file)
+    std::string slot_dir; // la sua cartella: save/, worlds/, quick/
+    std::string save_dir; // slot_dir/save: profilo, statistiche, impostazioni, log, run, chat
+    bool close_slot = false; // si torna al menu principale: il file si chiude alla fine del frame
+    SlotsState slots;
     std::string profile_path, run_path, log_path, settings_path;
 
     // Ciò che sopravvive alle run
@@ -275,7 +316,7 @@ struct App {
     std::shared_ptr<std::atomic<bool>> exam_picker_cancel;  // chiude la finestra se si esce dalla consegna o dall'app
 
     // Le schermate fuori dalla run
-    Screen screen = Screen::Start;
+    Screen screen = Screen::Title;
     float scroll = 0;                   // lo scorrimento della schermata (elenchi, settings, test)
     float detail_scroll[3] = {0, 0, 0}; // riquadri del dettaglio del world: argomenti, Demiurgo, quanto manca
     NewWorldForm form;
@@ -303,6 +344,13 @@ struct App {
     bool picker_folder = false;
     std::shared_ptr<std::atomic<bool>> picker_cancel; // la finestra del materiale: si chiude con l'app
     bool picker_left_fullscreen = false;              // lo schermo intero tolto per la finestra, da rimettere
+    std::future<std::vector<std::string>> archive_picker; // l'archivio di un world da importare
+    std::shared_ptr<std::atomic<bool>> archive_picker_cancel;
+    bool archive_picker_quick = false;
+    ArchiveJob world_job;          // export o import di un world
+    bool world_job_import = false;
+    std::string import_zip;        // un world con la stessa cartella c'è già: SOSTITUISCI o COME COPIA
+    std::string import_name, import_dir;
     double fullscreen_pending_until = 0;              // schermo intero chiesto: la transizione non è ancora finita
 
     // Sopra tutto: riepilogo di fine stanza, morte, avvisi, coriandoli
@@ -413,7 +461,7 @@ void draw_math_demo(); // STUDIFY_DEMO=math: un campione di testo con formule
 // La finestra di sistema per scegliere file (materiale o elaborato). Su macOS il pannello nativo, modale: il risultato
 // è pronto subito. Altrove in sottofondo, togliendo lo schermo intero finché è aperta (picker_watch lo rimette);
 // *cancel la chiude
-std::future<std::vector<std::string>> open_picker(bool folder, bool exam, std::shared_ptr<std::atomic<bool>>* cancel);
+std::future<std::vector<std::string>> open_picker(bool folder, st::proc::Pick kind, std::shared_ptr<std::atomic<bool>>* cancel);
 void picker_watch(bool closing); // ogni frame, e alla chiusura dell'app
 // Lo schermo intero: su macOS quello di sistema (un desktop suo, si passa scorrendo con le dita), altrove senza bordi
 void set_fullscreen(bool on);
@@ -422,6 +470,14 @@ void fullscreen_sync();
 
 // ---------------------------------------------------------------- schermate fuori dalla run
 
+void open_slot(int slot, double now); // app.cpp: carica il file di salvataggio e va alla home
+void draw_title_screen(double now);   // screens_files.cpp: il menu principale e la scelta del file
+void draw_slots(double now);
+void export_world_async(const std::string& dir); // le schede dei world: ESPORTA
+void pick_world_archive(bool quick);             // IMPORTA
+void import_world_archive(const std::string& zip, bool quick); // anche trascinato sulla finestra
+void draw_world_archive_status(float W, float H); // l'export o l'import in corso, e la domanda se il world c'è già
+void archive_watch(bool closing);                 // ogni frame: i lavori in sottofondo e le finestre dei file
 void draw_start(double now);      // screens_menu.cpp
 void draw_worlds(double now);
 void draw_quick_play(double now);

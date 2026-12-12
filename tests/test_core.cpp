@@ -12,6 +12,7 @@
 #include "ai/types.hpp"
 #include "core/inflation.hpp"
 #include "core/paths.hpp"
+#include "save/archive.hpp"
 #include "core/run.hpp"
 #include "core/summary.hpp"
 #include "save/save.hpp"
@@ -3473,37 +3474,121 @@ static void test_world_lookups() {
     CHECK(all.size() == 2 && all[0] == "calamita" && all[1] == "dado");
 }
 
-// I dati della vecchia cartella del progetto si copiano una volta sola nella cartella dell'app, con i percorsi riscritti
+// I dati delle versioni di prima finiscono nel file 1: copiati dalla cartella del progetto, o spostati se stavano
+// direttamente nella cartella dell'app; i percorsi nei JSON si riscrivono, quelli fuori dai dati no
 void test_legacy_data_migration() {
     namespace fs = std::filesystem;
     fs::path base = fs::path(temp_path("studify_migration_test"));
     fs::remove_all(base);
-    fs::path old_root = base / "progetto", data = base / "dati";
+    auto read = [](const fs::path& p) { std::ifstream in(p); return std::string(std::istreambuf_iterator<char>(in), {}); };
+    fs::path old_root = base / "progetto", data = base / "dati", slot1 = slot_dir(data.string(), 1);
     fs::create_directories(old_root / "worlds" / "fisica");
     fs::create_directories(old_root / "save");
-    std::string old_world = (old_root / "worlds" / "fisica").string(), new_world = (data / "worlds" / "fisica").string();
-    nlohmann::json profile = {{"selected_world", old_world}, {"altro", "invariato"}};
-    { std::ofstream(old_root / "save" / "profile.json") << profile.dump(); }
-    { std::ofstream(old_root / "save" / "log.jsonl") << nlohmann::json({{"world", old_world}}).dump() << "\n"; }
+    std::string old_world = (old_root / "worlds" / "fisica").string(), new_world = (slot1 / "worlds" / "fisica").string();
+    std::string material = (old_root / "docs" / "libro.pdf").string();
+    nlohmann::json profile = {{"selected_world", old_world}, {"material", material}, {"altro", "invariato"}};
+    { std::ofstream(old_root / "save" / "profile.json") << profile.dump(2); }
+    { std::ofstream(old_root / "save" / "log.jsonl") << nlohmann::json({{"data", {{"world", old_world}}}}).dump() << "\n"; }
     { std::ofstream(old_root / "worlds" / "fisica" / "note.txt") << old_world; }
 
     std::string error;
-    CHECK(migrate_legacy_data(old_root.string(), data.string(), &error));
+    CHECK(!migrate_data_layout(old_root.string(), data.string(), &error).empty());
     CHECK(error.empty());
-    auto read = [](const fs::path& p) { std::ifstream in(p); return std::string(std::istreambuf_iterator<char>(in), {}); };
-    auto j = nlohmann::json::parse(read(data / "save" / "profile.json"));
+    auto j = nlohmann::json::parse(read(slot1 / "save" / "profile.json"));
     CHECK(j["selected_world"] == new_world && j["altro"] == "invariato");
-    CHECK(nlohmann::json::parse(read(data / "save" / "log.jsonl"))["world"] == new_world);
-    CHECK(read(data / "worlds" / "fisica" / "note.txt") == old_world); // solo i JSON si riscrivono
-    CHECK(fs::exists(old_root / "save" / "profile.json"));            // la vecchia cartella resta com'era
-    CHECK(!fs::exists(fs::path(data.string() + ".migrating")));
+    CHECK(j["material"] == material); // il materiale originale non sta nei dati: resta com'era
+    CHECK(nlohmann::json::parse(read(slot1 / "save" / "log.jsonl"))["data"]["world"] == new_world);
+    CHECK(read(slot1 / "worlds" / "fisica" / "note.txt") == old_world); // solo i JSON si riscrivono
+    CHECK(fs::exists(old_root / "save" / "profile.json"));             // la vecchia cartella resta com'era
+    CHECK(!fs::exists(fs::path(slot1.string() + ".migrating")));
+    CHECK(!slot_is_empty(slot1.string()) && slot_is_empty(slot_dir(data.string(), 2)));
+    // Una seconda volta non tocca niente
+    CHECK(migrate_data_layout(old_root.string(), data.string(), &error).empty());
 
-    // Una seconda volta non tocca niente: la cartella dell'app ha già i suoi dati
-    { std::ofstream(data / "save" / "profile.json") << "{}"; }
-    CHECK(!migrate_legacy_data(old_root.string(), data.string(), &error));
-    CHECK(read(data / "save" / "profile.json") == "{}");
+    // Dati direttamente nella cartella dell'app (la V1.5 per un momento): si spostano nel file 1
+    fs::path flat = base / "piatta";
+    fs::create_directories(flat / "worlds" / "chimica");
+    fs::create_directories(flat / "save");
+    { std::ofstream(flat / "save" / "profile.json") << nlohmann::json({{"selected_world", (flat / "worlds" / "chimica").string()}}).dump(); }
+    CHECK(!migrate_data_layout("", flat.string(), &error).empty());
+    fs::path f1 = slot_dir(flat.string(), 1);
+    CHECK(!fs::exists(flat / "save") && fs::exists(f1 / "worlds" / "chimica"));
+    CHECK(nlohmann::json::parse(read(f1 / "save" / "profile.json"))["selected_world"] == (f1 / "worlds" / "chimica").string());
     // Senza dati vecchi non si crea niente
-    CHECK(!migrate_legacy_data((base / "vuota").string(), (base / "dati2").string(), &error) && !fs::exists(base / "dati2"));
+    CHECK(migrate_data_layout((base / "vuota").string(), (base / "dati2").string(), &error).empty() && !fs::exists(base / "dati2"));
+    fs::remove_all(base);
+}
+
+// Un percorso scritto su Windows si riporta alla cartella di qui
+void test_rewrite_windows_paths() {
+    nlohmann::json j = {{"world", "C:\\Users\\A\\AppData\\Roaming\\Studify\\slot2\\worlds\\fisica"},
+                        {"other", "C:\\Users\\A\\Documents\\libro.pdf"}};
+    CHECK(rewrite_paths(j, "C:\\Users\\A\\AppData\\Roaming\\Studify\\slot2", "/home/b/studify/slot1"));
+    CHECK(j["world"] == (std::filesystem::path("/home/b/studify/slot1") / "worlds" / "fisica").string());
+    CHECK(j["other"] == "C:\\Users\\A\\Documents\\libro.pdf");
+}
+
+// Un file di salvataggio esportato e reimportato in un altro slot è uguale, con i percorsi del suo nuovo posto. Un world
+// esportato si reimporta con le sue righe del log; come copia, accanto e senza righe
+void test_export_import() {
+    namespace fs = std::filesystem;
+    fs::path base = fs::path(temp_path("studify_archive_test"));
+    fs::remove_all(base);
+    auto read = [](const fs::path& p) { std::ifstream in(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(in), {}); };
+    fs::path s1 = base / "slot1", s2 = base / "slot2";
+    fs::path w = s1 / "worlds" / "fisica";
+    fs::create_directories(w / "library");
+    fs::create_directories(s1 / "save");
+    std::string pdf(200000, '\0');
+    for (size_t i = 0; i < pdf.size(); ++i) pdf[i] = char(i * 31 % 251);
+    { std::ofstream(w / "library" / "libro.pdf", std::ios::binary) << pdf; }
+    { std::ofstream(w / "world.json") << nlohmann::json({{"name", "Fisica"}}).dump(2); }
+    { std::ofstream(w / "demiurge_lock_check.txt") << "x"; }
+    { std::ofstream(s1 / "save" / "profile.json") << nlohmann::json({{"selected_world", w.string()}}).dump(2); }
+    {
+        std::ofstream log(s1 / "save" / "log.jsonl");
+        log << nlohmann::json({{"type", "run_started"}, {"data", {{"world", w.string()}, {"seed", 7}, {"run", 7}}}}).dump() << "\n";
+        log << nlohmann::json({{"type", "gain"}, {"data", {{"run", 7}}}}).dump() << "\n";
+        log << nlohmann::json({{"type", "run_started"}, {"data", {{"world", "altro"}, {"seed", 8}, {"run", 8}}}}).dump() << "\n";
+    }
+
+    // Tutto il file
+    std::string error, zip = (base / "file1.zip").string();
+    ArchiveProgress progress;
+    CHECK(export_slot(s1.string(), zip, "prova", &progress, &error));
+    CHECK(progress.done == progress.total && progress.total == 5);
+    CHECK(read_archive(zip, &error).kind == ArchiveKind::Slot);
+    CHECK(import_slot(zip, s2.string(), &progress, &error));
+    CHECK(read(s2 / "worlds" / "fisica" / "library" / "libro.pdf") == pdf);
+    CHECK(nlohmann::json::parse(read(s2 / "save" / "profile.json"))["selected_world"] == (s2 / "worlds" / "fisica").string());
+    CHECK(!fs::exists(base / "slot2.import") && !fs::exists(base / "slot2.old"));
+    // Un world non va dove ci vuole un file intero, e viceversa
+    std::string wzip = (base / "fisica.zip").string();
+    CHECK(export_world(w.string(), (s1 / "save" / "log.jsonl").string(), "prova", wzip, &progress, &error));
+    CHECK(!import_slot(wzip, (base / "slot3").string(), &progress, &error) && !fs::exists(base / "slot3"));
+    CHECK(import_world(zip, s2.string(), (s2 / "save" / "log.jsonl").string(), false, &progress, &error).empty());
+
+    // Il world in un file vuoto: arriva con le righe della sua run, e solo quelle
+    fs::path s3 = base / "slot3";
+    fs::create_directories(s3 / "save");
+    std::string log3 = (s3 / "save" / "log.jsonl").string();
+    std::string got = import_world(wzip, s3.string(), log3, false, &progress, &error);
+    CHECK(got == (s3 / "worlds" / "fisica").string());
+    CHECK(read(fs::path(got) / "library" / "libro.pdf") == pdf);
+    std::string rows = read(log3);
+    CHECK(rows.find(got) != std::string::npos && rows.find("\"gain\"") != std::string::npos && rows.find("altro") == std::string::npos);
+    // Di nuovo: c'è già, e senza as_copy non si tocca niente
+    error.clear();
+    CHECK(import_world(wzip, s3.string(), log3, false, &progress, &error).empty() && error == "exists");
+    // Come copia: accanto, col nome cambiato, senza righe nuove nel log
+    std::string copy = import_world(wzip, s3.string(), log3, true, &progress, &error);
+    CHECK(copy == (s3 / "worlds" / "fisica-2").string());
+    CHECK(nlohmann::json::parse(read(fs::path(copy) / "world.json"))["name"] == "Fisica (copia)");
+    CHECK(read(log3) == rows);
+    // Uno zip qualsiasi non è un archivio di Studify
+    { std::ofstream(base / "non.zip") << "niente"; }
+    CHECK(read_archive((base / "non.zip").string(), &error).kind == ArchiveKind::Unknown && !error.empty());
+    CHECK(safe_file_name("a/b:c?") == "a b c");
     fs::remove_all(base);
 }
 
@@ -3516,6 +3601,8 @@ int main() {
         return EXIT_FAILURE;
     }
     test_legacy_data_migration();
+    test_rewrite_windows_paths();
+    test_export_import();
     test_seed_is_deterministic();
     test_break_room_every_few_nodes();
     test_map_paths_differ();

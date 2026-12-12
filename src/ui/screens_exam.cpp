@@ -305,7 +305,7 @@ static void draw_delivery(float x, float y, float w, double now) {
          12;
     bool picking = app->exam_picker.valid();
     if (btn({x, y, w, 44}, picking ? "SCEGLI NELLA FINESTRA..." : "AGGIUNGI FOTO O PDF", !picking && !grading, col::blue, 17))
-        app->exam_picker = open_picker(false, true, &app->exam_picker_cancel);
+        app->exam_picker = open_picker(false, proc::Pick::Exam, &app->exam_picker_cancel);
     y += 54;
     for (size_t i = 0; i < app->exam_files.size() && y < H - 260; ++i) {
         std::string name = fs::path(app->exam_files[i]).filename().string();

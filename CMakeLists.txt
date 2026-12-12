@@ -95,6 +95,20 @@ else()
 endif()
 set(STUDIFY_MICROTEX_RES ${microtex_SOURCE_DIR}/res)
 
+# miniz (licenza MIT): gli zip per esportare e importare file di salvataggio e world (src/save/archive.cpp)
+FetchContent_Declare(miniz
+    URL https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR no-cmake-here) # la versione in un file solo: si compila qui
+FetchContent_MakeAvailable(miniz)
+add_library(miniz STATIC ${miniz_SOURCE_DIR}/miniz.c)
+target_include_directories(miniz SYSTEM PUBLIC ${miniz_SOURCE_DIR})
+if(MSVC)
+    target_compile_options(miniz PRIVATE /w)
+else()
+    target_compile_options(miniz PRIVATE -w)
+endif()
+
 function(studify_warnings target)
     if(MSVC)
         # /utf-8: i sorgenti contengono testo italiano con accenti
@@ -118,6 +132,7 @@ add_library(studify_core STATIC
     src/world/knowledge.cpp
     src/world/history.cpp
     src/save/save.cpp
+    src/save/archive.cpp
     src/world/registry.cpp
     src/ai/common.cpp
     src/ai/process.cpp
@@ -132,13 +147,14 @@ add_library(studify_core STATIC
 )
 target_include_directories(studify_core PUBLIC src)
 find_package(Threads REQUIRED)
-target_link_libraries(studify_core PUBLIC nlohmann_json::nlohmann_json Threads::Threads)
+target_link_libraries(studify_core PUBLIC nlohmann_json::nlohmann_json Threads::Threads PRIVATE miniz)
 studify_warnings(studify_core)
 
 add_executable(studify
     src/ui/app.cpp
     src/ui/demo.cpp
     src/ui/platform.cpp
+    src/ui/screens_files.cpp
     src/ui/screens_menu.cpp
     src/ui/screens_world.cpp
     src/ui/screens_world_forms.cpp

@@ -3,11 +3,13 @@
 #include <string>
 #include <vector>
 
+#include "ai/process.hpp"
+
 namespace sapp::macos {
 
 // Il pannello di sistema per scegliere file o una cartella, modale sulla finestra dell'app: si apre subito, sullo
 // stesso desktop, sopra l'app, e finché è aperto l'app non risponde. Vuoto se annullato. Va chiamato dal thread grafico.
-std::vector<std::string> pick_paths(void* window, bool folder, bool exam);
+std::vector<std::string> pick_paths(void* window, bool folder, st::proc::Pick kind);
 
 // Lo schermo intero di macOS: l'app su un desktop suo, tra cui si passa scorrendo con le dita (Mission Control).
 // off: torna in finestra.

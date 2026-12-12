@@ -108,8 +108,8 @@ if (Ask "  Tutta la cartella di Studify ($Root, $(Size $Root)): codice e gioco c
     }
 }
 if (Test-Path $Data) {
-    $worlds = @(Get-ChildItem (Join-Path $Data 'worlds'), (Join-Path $Data 'quick') -Directory -ErrorAction SilentlyContinue)
-    $what = "I tuoi dati in $Data ($(Size $Data)): $($worlds.Count) world e partite rapide, profilo, statistiche, impostazioni, chat"
+    $worlds = @(Get-ChildItem (Join-Path $Data 'slot*\worlds'), (Join-Path $Data 'slot*\quick'), (Join-Path $Data 'worlds'), (Join-Path $Data 'quick') -Directory -ErrorAction SilentlyContinue)
+    $what = "I tuoi dati in $Data ($(Size $Data)): i tre file di salvataggio, con $($worlds.Count) world e partite rapide, profili, statistiche, impostazioni, chat"
     if (Ask "  $what. Li cancello? (non si recuperano)") {
         $dest = Join-Path $HOME "Studify-dati-$(Get-Date -Format 'yyyy-MM-dd')"
         if (Ask "  Prima ne faccio una copia in $($dest)?") {

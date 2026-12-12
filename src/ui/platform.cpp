@@ -10,17 +10,17 @@
 
 namespace sapp {
 
-std::future<std::vector<std::string>> open_picker(bool folder, bool exam, std::shared_ptr<std::atomic<bool>>* cancel) {
+std::future<std::vector<std::string>> open_picker(bool folder, proc::Pick kind, std::shared_ptr<std::atomic<bool>>* cancel) {
     *cancel = std::make_shared<std::atomic<bool>>(false);
 #ifdef __APPLE__
     // Il pannello di sistema, modale sulla finestra: subito, sullo stesso desktop, e l'app non risponde finché è aperto
     std::promise<std::vector<std::string>> done;
-    done.set_value(macos::pick_paths(GetWindowHandle(), folder, exam));
+    done.set_value(macos::pick_paths(GetWindowHandle(), folder, kind));
     return done.get_future();
 #else
     // A schermo intero la finestra di sistema finirebbe sotto l'app: lo schermo intero si toglie finché è aperta
     if (app->settings.fullscreen && !app->picker_left_fullscreen) ToggleBorderlessWindowed(), app->picker_left_fullscreen = true;
-    return std::async(std::launch::async, [folder, exam, c = *cancel] { return proc::pick_paths(folder, exam, c.get()); });
+    return std::async(std::launch::async, [folder, kind, c = *cancel] { return proc::pick_paths(folder, kind, c.get()); });
 #endif
 }
 
@@ -70,7 +70,8 @@ void picker_watch(bool closing) {
         return;
     }
     exam_picker_watch(false);
-    if (app->picker_left_fullscreen && !app->picker.valid() && !app->exam_picker.valid()) {
+    if (app->picker_left_fullscreen && !app->picker.valid() && !app->exam_picker.valid() && !app->archive_picker.valid() &&
+        !app->slots.picker.valid()) {
         set_fullscreen(true);
         app->picker_left_fullscreen = false;
     }

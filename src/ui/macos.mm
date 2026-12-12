@@ -5,18 +5,22 @@
 
 namespace sapp::macos {
 
-std::vector<std::string> pick_paths(void* window, bool folder, bool exam) {
+std::vector<std::string> pick_paths(void* window, bool folder, st::proc::Pick kind) {
     std::vector<std::string> out;
+    bool exam = kind == st::proc::Pick::Exam, archive = kind == st::proc::Pick::Archive;
     @autoreleasepool {
         NSOpenPanel* panel = [NSOpenPanel openPanel];
         panel.canChooseDirectories = folder;
         panel.canChooseFiles = !folder;
-        panel.allowsMultipleSelection = !folder;
-        panel.message = folder ? @"Cartella del materiale" : exam ? @"Foto o PDF dello svolgimento" : @"File del materiale";
-        panel.prompt = @"Scegli";
+        panel.allowsMultipleSelection = !folder && !archive;
+        panel.message = folder ? @"Cartella del materiale"
+                      : archive ? @"Archivio di Studify da importare (.zip)"
+                      : exam ? @"Foto o PDF dello svolgimento" : @"File del materiale";
+        panel.prompt = archive ? @"Importa" : @"Scegli";
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
         if (exam) panel.allowedFileTypes = @[ @"pdf", @"jpg", @"jpeg", @"png", @"heic", @"webp" ];
+        if (archive) panel.allowedFileTypes = @[ @"zip" ];
 #pragma clang diagnostic pop
         NSWindow* win = (__bridge NSWindow*)window;
         [NSApp activateIgnoringOtherApps:YES];

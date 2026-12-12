@@ -192,7 +192,9 @@ std::string situation(double now) {
     auto floor = [&] { return r.rapid ? std::string("in una run rapida") : "al piano " + std::to_string(r.floor + 1); };
     auto topic = [&](const std::string& t) { return t.empty() ? std::string() : " L'argomento aperto è «" + t + "»."; };
     switch (app->screen) {
-    case Screen::Start: return "Nel menu principale dell'app.";
+    case Screen::Title:
+    case Screen::Slots: return "Nel menu principale dell'app, prima di scegliere il file di salvataggio.";
+    case Screen::Start: return "Nella home dell'app.";
     case Screen::Worlds: return "Nell'elenco dei world.";
     case Screen::QuickPlay: return "Nell'elenco delle partite rapide.";
     case Screen::NewWorld: return "Sta creando un world nuovo.";

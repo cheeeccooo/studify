@@ -27,14 +27,16 @@ struct Data {
     std::vector<StudyItem> items;
     StudyEvents events;
     double first = 0; // la voce più vecchia
+    std::string log;  // di quale file di salvataggio
 };
 
 // Le schede di tutti i world e il registro: si rileggono ogni tanto (una stanza appena finita deve comparire)
 Data& data(double now) {
     static Data d;
-    if (now - d.at < 20) return d;
+    if (now - d.at < 20 && d.log == app->log_path) return d;
     d = Data{};
     d.at = now;
+    d.log = app->log_path;
     for (const auto& w : app->worlds) {
         if (!w.built) continue;
         for (const char* kind : {kHistoryRooms, kHistoryExams})
