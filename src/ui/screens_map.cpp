@@ -358,13 +358,16 @@ void draw_break_panel(double now, Rectangle a) {
     int tk = available_tokens(app->game);
     int mins = int(token_minutes(r));
     float bw = 360, bx = cx - bw / 2;
-    if (btn({bx, y, bw, 64}, "1 TOKEN  ·  " + std::to_string(mins) + " MIN", tk >= 1, col::blue, 22) || (tk > 0 && enter_pressed())) {
+    if (r.break_used) { // break fatto: si esce, o si guarda la mappa prima
+        ui::text_center("Break fatto. Quando vuoi, si riparte.", cx, y, 22, col::dim);
+        y += 60;
+    } else if (btn({bx, y, bw, 64}, "1 TOKEN  ·  " + std::to_string(mins) + " MIN", tk >= 1, col::blue, 22) || (tk > 0 && enter_pressed())) {
         take_break(app->game, now, 1);
         save_all();
         return;
     }
-    y += 76;
-    if (max_break_tokens(r) >= 2) {
+    if (!r.break_used) y += 76;
+    if (!r.break_used && max_break_tokens(r) >= 2) {
         if (btn({bx, y, bw, 64}, "2 TOKEN  ·  " + std::to_string(mins * 2) + " MIN", tk >= 2, col::blue, 22)) {
             take_break(app->game, now, 2);
             save_all();
@@ -372,7 +375,7 @@ void draw_break_panel(double now, Rectangle a) {
         }
         y += 76;
     }
-    if (r.has("bar")) {
+    if (!r.break_used && r.has("bar")) {
         if (btn({bx, y, bw, 64}, "AL BAR  ·  " + std::to_string(mins) + " MIN  ·  " + price_label(kBarBreakPrice), r.coins >= kBarBreakPrice, col::gold, 20)) {
             buy_break(app->game, now);
             save_all();
@@ -380,7 +383,7 @@ void draw_break_panel(double now, Rectangle a) {
         }
         y += 76;
     }
-    if (btn({bx, y, bw, 56}, "PROSEGUI", true, col::panel_hi, 20)) {
+    if (btn({bx, y, bw, 56}, "ESCI", true, r.break_used ? col::green : col::panel_hi, 20)) {
         skip_break_room(app->game);
         save_all();
         return;
@@ -425,7 +428,7 @@ void draw_event_panel(Rectangle a) {
     float x = a.x + 30, w = a.width - 60, y = a.y + 24;
     if (!d) {
         ui::text("Un corridoio vuoto.", x, y, 26, col::text, true);
-        if (btn({x, a.y + a.height - 80, 260, 56}, "PROSEGUI", true, col::panel_hi, 20)) leave_node(app->game), save_all();
+        if (btn({x, a.y + a.height - 80, 260, 56}, "ESCI", true, col::panel_hi, 20)) leave_node(app->game), save_all();
         return;
     }
     // L'evento: la sua figura a sinistra, il racconto accanto
@@ -458,7 +461,7 @@ void draw_event_panel(Rectangle a) {
     } else {
         y += ui::text_wrapped(r.event_result, x, y, w, 22, col::gold, 4) + 16;
         if (!app->node_loot.empty()) draw_loot_row(app->node_loot_items, x, y, 52, app->node_loot_t0, w);
-        if (btn({x, a.y + a.height - 80, 260, 56}, "PROSEGUI", true, col::green, 20) || enter_pressed()) {
+        if (btn({x, a.y + a.height - 80, 260, 56}, "ESCI", true, col::green, 20) || enter_pressed()) {
             app->node_loot.clear();
             leave_node(app->game);
             save_all();
@@ -605,9 +608,11 @@ void draw_treasure_panel(Rectangle a) {
         Rectangle c{a.x + 24 + float(i) * (cw + gap), a.y + 90, cw, ch};
         draw_offer_card(c, d->name, d->desc, d->rarity >= 3 ? col::gold : d->rarity == 2 ? col::purple : col::green,
                         [&](Vector2 p, float s) { draw_item_icon(id, p, s, t + float(i)); });
-        if (r.has(id)) { // già tuo (in una run salvata prima): si sceglie un altro
-            DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, 0.6f));
-            ui::text_center("GIÀ TUO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22, col::dim, true);
+        if (r.treasure_taken >= 0 || r.has(id)) { // preso questo o un altro; o già tuo (in una run salvata prima)
+            bool mine = r.treasure_taken == i;
+            DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, mine ? 0.3f : 0.6f));
+            ui::text_center(mine ? "PRESO" : r.treasure_taken >= 0 ? "" : "GIÀ TUO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22,
+                            mine ? col::green : col::dim, true);
             continue;
         }
         if (btn({c.x + 14, c.y + c.height - 54, c.width - 28, 42}, locked ? "APRI E PRENDI" : "PRENDI", !locked || r.keys > 0,
@@ -620,7 +625,8 @@ void draw_treasure_panel(Rectangle a) {
             return;
         }
     }
-    if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "LASCIA", true, col::panel_hi, 18)) {
+    if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, r.treasure_taken >= 0 ? col::green : col::panel_hi, 18) ||
+        back_pressed()) {
         leave_node(app->game);
         save_all();
     }

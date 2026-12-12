@@ -407,6 +407,15 @@ static void test_break_needs_token_and_only_in_break_room() {
     f.profile.tokens = 1;
     CHECK(take_break(f.g, f.t));
     CHECK(f.profile.tokens == 0);
+    // Finito il break si torna nella break room: il token si spende una volta sola, e si esce quando si vuole
+    end_break(f.g, f.t + 10 * 60);
+    const Node* n = f.g.run.current_node();
+    CHECK(f.g.run.phase == Phase::Intermezzo && n && n->type == NodeType::Break && f.g.run.break_used);
+    f.profile.tokens = 1;
+    CHECK(!take_break(f.g, f.t + 11 * 60));
+    CHECK(f.profile.tokens == 1);
+    CHECK(skip_break_room(f.g));
+    CHECK(f.g.run.node_done && !f.g.run.break_used);
 }
 
 static void test_megatoken_freezes_room() {
@@ -1406,7 +1415,12 @@ static void test_shop_and_treasure() {
     std::string pick = r.treasure[0];
     CHECK(take_treasure(f.g, 0));
     CHECK(r.has(pick));
-    CHECK(r.node_done);
+    // Preso l'item si resta nel tesoro, con le altre carte spente, finché non si esce
+    CHECK(!r.node_done && r.treasure_taken == 0);
+    CHECK(!take_treasure(f.g, 1));
+    CHECK(!r.has(r.treasure[1]));
+    leave_node(f.g);
+    CHECK(r.node_done && r.treasure_taken == -1);
 }
 
 // Gli item già posseduti non escono di nuovo: né l'attivo nello shop, né da un contenitore un item in offerta
@@ -1637,6 +1651,8 @@ static void test_secret_room_from_bomb() {
             found = true;
             CHECK(!r.treasure.empty());
             CHECK(take_treasure(f.g, 0));
+            CHECK(!r.node_done); // si resta nella stanza segreta fino a ESCI
+            leave_node(f.g);
             CHECK(r.node_done);
         }
     }

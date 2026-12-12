@@ -276,7 +276,9 @@ Il boss finale di un world è **il Demiurgo di quella materia**: l'AI che ha cos
 
 - I token si spendono **solo** nelle break room della mappa, uno per break room (2 con il Doppio espresso); con la Tessera del bar il break si compra con 25 coins.
 - 1 token = 10 minuti (15 con l'Amaca). Parte un timer; alla scadenza suona l'allarme (§4.5).
-- Il break non dà punti e non conta nei cronometri. La break room si può anche saltare, o si guarda la mappa (GUARDA LA MAPPA) e si torna a scegliere.
+- Il break non dà punti e non conta nei cronometri. Finito il break si torna nella break room, da cui si esce (ESCI) o si guarda la mappa (GUARDA LA MAPPA); il token si spende una volta sola. La break room si può anche lasciare senza break.
+
+**Si esce quando si vuole.** Le stanze che non sono di studio (shop, tesoro, evento, sala giochi, diavolo, break room, stanza segreta) si chiudono solo con **ESCI**, mentre il timer tra le stanze corre. Nel tesoro e nella stanza segreta, preso l'item, le altre carte si spengono; nell'evento l'esito resta a schermo.
 
 ### 8.2 Megatoken
 

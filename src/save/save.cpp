@@ -389,6 +389,8 @@ void save_run(const std::string& path, const Run& r) {
         {"event_result", r.event_result},
         {"seen_events", r.seen_events},
         {"secret", r.secret},
+        {"treasure_taken", r.treasure_taken},
+        {"break_used", r.break_used},
         {"revealed_floor", r.revealed_floor},
         {"devil", devil},
         {"angel", r.angel},
@@ -493,6 +495,8 @@ std::optional<Run> load_run(const std::string& path) {
     r.event_result = j.value("event_result", "");
     r.seen_events = j.value("seen_events", std::vector<std::string>{});
     r.secret = j.value("secret", false);
+    r.treasure_taken = j.value("treasure_taken", -1);
+    r.break_used = j.value("break_used", false);
     r.revealed_floor = j.value("revealed_floor", -1);
     for (const auto& d : j.value("devil", json::array()))
         r.devil.push_back({d.value("item", ""), d.value("tokens", 0), d.value("hearts", 0), d.value("slots", 0), d.value("taken", false)});

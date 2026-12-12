@@ -1826,6 +1826,8 @@ bool choose_node(Game& g, int index, double now) {
     r.node_done = false;
     r.shop.clear();
     r.treasure.clear();
+    r.treasure_taken = -1;
+    r.break_used = false;
     r.event.clear();
     r.event_result.clear();
     r.secret = false;
@@ -1899,6 +1901,8 @@ void leave_node(Game& g) {
     r.mini = MiniGame::None, r.mini_bet = 0; // un minigioco lasciato a metà: la puntata è persa
     r.shop.clear();
     r.treasure.clear();
+    r.treasure_taken = -1;
+    r.break_used = false;
     r.devil.clear();
     r.secret = false;
     advance(r);
@@ -1911,14 +1915,14 @@ bool take_break(Game& g, double now, int tokens) {
     Run& r = g.run;
     const Node* n = r.current_node();
     tokens = std::clamp(tokens, 1, max_break_tokens(r));
-    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Break || available_tokens(g) < tokens) return false;
+    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Break || r.break_used || available_tokens(g) < tokens) return false;
     pause_current(r, now);
     // Prima i token di questa run: sono quelli che si perderebbero abbandonando.
     for (int i = 0; i < tokens; ++i) {
         if (r.tokens_earned > 0) r.tokens_earned--;
         else g.profile->tokens--;
     }
-    advance(r);
+    r.break_used = true; // finito il break si torna qui, e da qui si esce
     start_break(r, BreakKind::Token, token_minutes(r) * 60 * tokens, Phase::Intermezzo, now);
     g.log("break_started", {{"kind", "token"}, {"tokens", tokens}});
     return true;
@@ -1927,10 +1931,11 @@ bool take_break(Game& g, double now, int tokens) {
 bool buy_break(Game& g, double now) {
     Run& r = g.run;
     const Node* n = r.current_node();
-    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Break || !r.has("bar") || r.coins < kBarBreakPrice) return false;
+    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Break || r.break_used || !r.has("bar") || r.coins < kBarBreakPrice)
+        return false;
     pause_current(r, now);
     r.coins -= kBarBreakPrice;
-    advance(r);
+    r.break_used = true;
     start_break(r, BreakKind::Token, kTokenMinutes * 60, Phase::Intermezzo, now);
     g.log("break_started", {{"kind", "coins"}});
     return true;
@@ -1939,7 +1944,7 @@ bool buy_break(Game& g, double now) {
 bool skip_break_room(Game& g) {
     const Node* n = g.run.current_node();
     if (g.run.phase != Phase::Intermezzo || !n || n->type != NodeType::Break) return false;
-    advance(g.run);
+    leave_node(g);
     return true;
 }
 
@@ -2012,16 +2017,15 @@ bool take_treasure(Game& g, int choice) {
     Run& r = g.run;
     const Node* n = r.current_node();
     bool ok_node = n && (n->type == NodeType::Treasure || (n->type == NodeType::Event && r.secret));
-    if (r.phase != Phase::Intermezzo || !ok_node || choice < 0 || choice >= int(r.treasure.size())) return false;
+    if (r.phase != Phase::Intermezzo || !ok_node || choice < 0 || choice >= int(r.treasure.size()) || r.treasure_taken >= 0)
+        return false;
     if (r.has(r.treasure[size_t(choice)])) return false; // già tuo: si sceglie un altro
     if (treasure_locked(r)) {
         if (r.keys < 1) return false;
         r.keys--;
     }
     gain(g, {Goods::Item, r.treasure[size_t(choice)], 1}, nullptr);
-    r.treasure.clear();
-    r.secret = false;
-    advance(r);
+    r.treasure_taken = choice; // le altre carte si spengono; si esce con ESCI
     return true;
 }
 

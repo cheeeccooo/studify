@@ -148,6 +148,8 @@ struct Run {
     int shield_floor = -1;          // Scudo già usato in questo piano
     std::vector<Offer> shop;        // merce dello shop in cui ci si trova
     std::vector<std::string> treasure; // item tra cui scegliere nel tesoro (o nella stanza segreta)
+    int treasure_taken = -1;           // quello preso: le altre carte si spengono, e si resta finché non si esce
+    bool break_used = false;           // il break della break room è fatto: si resta, e il token non si rispende
     std::string event;                 // evento del nodo corrente
     std::string event_result;          // esito della scelta fatta (vuoto: non ancora scelto)
     std::vector<std::string> seen_events;
