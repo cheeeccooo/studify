@@ -51,6 +51,12 @@ enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoi
 enum class RoomKind { Theory, Exercises, Lives, Reading };
 enum class BreakKind { Token, Megatoken, Lunch, Dinner, Nap };
 enum class Meal { None, Lunch, Dinner };
+// Le maledizioni (§10): si prendono dalle statue e dal letto già usato, e colpiscono il piano successivo. Bit di una maschera
+enum Curse { kCurseRush = 1, kCursePenitence = 2, kCurseRestless = 4, kCurseFamine = 8, kCurseBlindness = 16 };
+// I bersagli delle bombe (§9): i giochi e i mendicanti della sala giochi, il letto, la statua della stanza
+enum class Target { Slot, Chicken, Aviator, Roulette, Russian, Beggar, BloodBeggar, KeyBeggar, BombBeggar, Bed, Statue };
+// Le statue, una per stanza che non è di studio
+enum class Statue { None, Angel, Cat, Dragon, Sphinx, Goddess, Idol, Thinker, Morpheus, Keeper };
 // Minigioco della sala giochi a metà (la giocata resta salvata con la run)
 enum class MiniGame { None, Chicken, Aviator, Roulette };
 
@@ -162,7 +168,11 @@ struct Run {
     int treasure_taken = -1;           // quello preso: le altre carte si spengono, e si resta finché non si esce
     bool break_used = false;           // il break della break room è fatto: si resta, e il token non si rispende
     bool node_open = true;             // il nodo corrente è aperto (o non aveva lucchetti)
-    int bed = 0;                       // bedroom: 0 letto da usare, 1 si è dormito, 2 si è preso il token
+    int bed = 0;                       // bedroom: 0 letto da usare, 1 si è dormito, 2 si è preso il token, 3 bruciato
+    std::vector<int> exploded;         // i bersagli già esplosi nel nodo (explode_key)
+    double shop_factor = 1;            // i prezzi di questo shop: metà o +50% dopo la statua del gatto
+    int curses_next = 0;               // maledizioni prese, per il piano successivo (Curse)
+    int curses = 0;                    // quelle del piano in corso
     std::string event;                 // evento del nodo corrente
     std::string event_result;          // esito della scelta fatta (vuoto: non ancora scelto)
     std::vector<std::string> seen_events;
@@ -468,6 +478,18 @@ bool take_treasure(Game& g, int choice, int slot = -1);
 // La secret room (§7): dalla porta aperta da un evento (o dalla Sfinge) si entra, nello stesso nodo; il contenuto si
 // estrae entrando. Si prende una carta, e si esce con ESCI
 bool enter_secret(Game& g);
+
+// Le bombe trascinate (§9): ogni esplosione consuma una bomba (l'idolo del diavolo due), l'esito si estrae dal seed
+// della run, del nodo e del bersaglio. I giochi esplosi sono fuori servizio, i mendicanti se ne vanno, il letto brucia, la
+// statua resta in macerie, per il resto del nodo
+Statue statue_here(const Run& r);
+int bombs_for(const Run& r, Target t);
+bool is_exploded(const Run& r, Target t);
+bool can_explode(const Run& r, Target t);
+// Il testo dell'esito ("" se non si può)
+std::string explode(Game& g, Target t, double now, std::vector<Offer>* loot = nullptr, std::vector<Event>* events = nullptr);
+// Il prezzo di un'offerta nello shop in cui si è (la statua del gatto può dimezzarli o alzarli)
+int shop_price(const Run& r, const Offer& o);
 bool secret_take(Game& g, int choice, std::vector<Offer>* loot, int slot = -1);
 // La bedroom (§6): il letto si usa una volta, per un sonno gratis di kNapMinutes (una pausa, che Pace eterna raddoppia) o
 // per un token. Poi si resta nella stanza fino a ESCI

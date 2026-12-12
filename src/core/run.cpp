@@ -28,8 +28,9 @@ void plan_topic_map(Game& g);
 
 // Salt dei vari stream casuali, così aggiungere un uso del seed non sposta gli altri.
 constexpr uint64_t kSaltFloors = 1;
-constexpr uint64_t kSaltAngel = 700000;
-constexpr uint64_t kSaltRoll = 800000;
+constexpr uint64_t kSaltAngel = 2500000;
+constexpr uint64_t kSaltRoll = 2600000;
+constexpr uint64_t kSaltBoom = 2700000;
 constexpr uint64_t kSaltRoom = 1000;
 constexpr uint64_t kSaltTopicMap = 5000;
 constexpr uint64_t kSaltRapidMap = 6000;
@@ -276,6 +277,7 @@ namespace {
 void open_angel(Run& r) {
     r.angel = true;
     r.angel_taken = -1;
+    r.exploded.clear(); // la statua dell'angelo è intera
     int count = r.has("more_options") ? 3 : 2;
     r.angel_offer = angel_offers(mix64(r.seed ^ (kSaltAngel + uint64_t(r.floor))), r.all_items(), r.seen_items, r.angel_offered, count);
     for (const Offer& o : r.angel_offer) {
@@ -2044,6 +2046,8 @@ bool choose_node(Game& g, int index, double now) {
     r.treasure_taken = -1;
     r.break_used = false;
     r.bed = 0;
+    r.exploded.clear();
+    r.shop_factor = 1;
     r.event.clear();
     r.event_result.clear();
     r.secret = r.secret_door = false;
@@ -2071,6 +2075,8 @@ void leave_node(Game& g) {
     r.treasure_taken = -1;
     r.break_used = false;
     r.bed = 0;
+    r.exploded.clear();
+    r.shop_factor = 1;
     r.devil.clear();
     r.secret = r.secret_door = false;
     r.secret_offer.clear();
@@ -2245,8 +2251,9 @@ int buy(Game& g, int offer, std::vector<Offer>* loot, int slot) {
         return 2;
     Offer& o = r.shop[size_t(offer)];
     if (o.sold || (o.kind == Goods::Item && r.has(o.item))) return 2; // un item già tuo non si paga
-    if (r.coins < o.price) return 1;
-    r.coins -= o.price;
+    int price = shop_price(r, o);
+    if (r.coins < price) return 1;
+    r.coins -= price;
     o.sold = true;
     Offer bought = o;
     gain(g, bought, loot, slot);
@@ -2335,7 +2342,7 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
     Rng rng(r.seed, kSaltEvent + 200000 + uint64_t(r.plays++) * 7919 + uint64_t(r.floor) * 101 + uint64_t(r.node));
     std::string text;
     if (game == 0) { // slot machine
-        if (r.coins < kSlotPrice) return "";
+        if (r.coins < kSlotPrice || is_exploded(r, Target::Slot)) return "";
         r.coins -= kSlotPrice;
         int k = pick_outcome(rng.uniform(), {0.50, 0.25, 0.13, 0.08, 0.04}, {false, true, true, true, true}, r.has("quadrifoglio"));
         int out = 0;
@@ -2414,10 +2421,314 @@ std::string gamble(Game& g, int game, std::vector<Offer>* loot, std::vector<Even
 }
 
 bool beggar_here(const Run& r, int which) {
+    static const Target who[] = {Target::Beggar, Target::Beggar, Target::BloodBeggar, Target::KeyBeggar, Target::BombBeggar};
+    if (which >= 1 && which <= 4 && is_exploded(r, who[which])) return false; // al suo posto un cratere
     if (which == 1) return r.beggar_need > 0 && r.beggar_paid < r.beggar_need;
     if (which == 3) return r.key_need > 0 && r.key_paid < r.key_need;
     if (which == 4) return r.bomb_need > 0 && r.bomb_paid < r.bomb_need;
     return r.blood_need > 0 && r.blood_paid < r.blood_need;
+}
+
+// ---------------------------------------------------------------- le bombe (§9)
+
+int shop_price(const Run& r, const Offer& o) { return std::max(1, int(std::lround(o.price * r.shop_factor))); }
+
+Statue statue_here(const Run& r) {
+    if (r.phase != Phase::Intermezzo) return Statue::None;
+    if (r.angel) return Statue::Angel;
+    const Node* n = r.current_node();
+    if (!n || !r.node_open) return Statue::None;
+    switch (n->type) {
+    case NodeType::Shop: return Statue::Cat;
+    case NodeType::Treasure: return Statue::Dragon;
+    case NodeType::Event: return r.secret ? Statue::Keeper : Statue::Sphinx;
+    case NodeType::Gamble: return Statue::Goddess;
+    case NodeType::Devil: return Statue::Idol;
+    case NodeType::Break: return Statue::Thinker;
+    case NodeType::Bedroom: return Statue::Morpheus;
+    default: return Statue::None;
+    }
+}
+
+namespace {
+int explode_key(const Run& r, Target t) { return t == Target::Statue ? 100 + int(statue_here(r)) : int(t); }
+} // namespace
+
+int bombs_for(const Run& r, Target t) { return t == Target::Statue && statue_here(r) == Statue::Idol ? 2 : 1; }
+
+bool is_exploded(const Run& r, Target t) {
+    return std::find(r.exploded.begin(), r.exploded.end(), explode_key(r, t)) != r.exploded.end();
+}
+
+bool can_explode(const Run& r, Target t) {
+    if (r.phase != Phase::Intermezzo || r.bombs < bombs_for(r, t) || is_exploded(r, t)) return false;
+    if (t == Target::Statue) return statue_here(r) != Statue::None;
+    const Node* n = r.current_node();
+    if (r.angel || !n || !r.node_open || r.node_done) return false;
+    switch (t) {
+    case Target::Slot: case Target::Chicken: case Target::Aviator: case Target::Roulette: case Target::Russian:
+        return n->type == NodeType::Gamble;
+    case Target::Beggar: return n->type == NodeType::Gamble && beggar_here(r, 1);
+    case Target::BloodBeggar: return n->type == NodeType::Gamble && beggar_here(r, 2);
+    case Target::KeyBeggar: return n->type == NodeType::Gamble && beggar_here(r, 3);
+    case Target::BombBeggar: return n->type == NodeType::Gamble && beggar_here(r, 4);
+    case Target::Bed: return n->type == NodeType::Bedroom && r.bed != 3;
+    default: return false;
+    }
+}
+
+namespace {
+// Le statue (§9.2): una per stanza, si fa esplodere una volta. Un item da una statua è sempre mai uscito nel suo pool
+std::string explode_statue(Game& g, Statue s, Rng& rng, double now, std::vector<Offer>* loot, std::vector<Event>& local) {
+    Run& r = g.run;
+    bool lucky = r.has("quadrifoglio");
+    bool full = r.hearts >= r.max_hearts;
+    auto give = [&](Offer o) { gain(g, o, loot); };
+    auto coins = [&](int a, int b) { give({Goods::Coins, "", rng.irange(a, b)}); };
+    auto hit = [&](int halves) { lose_hit(g, local, halves); };
+    auto fresh = [&](Pool pool) {
+        std::string id = fresh_item(pool, rng.next(), r.unavailable_items(), r.seen_items);
+        if (!id.empty()) r.saw(id);
+        give(id.empty() ? Offer{Goods::Chest, "", 1} : Offer{Goods::Item, id, 1});
+    };
+    auto curse = [&](int c, const char* name) {
+        r.curses_next |= c;
+        return std::string("La statua ti maledice: ") + name + ".";
+    };
+    auto pick = [&](std::vector<double> p, std::vector<bool> good) { return pick_outcome(rng.uniform(), std::move(p), good, lucky); };
+    switch (s) {
+    case Statue::Angel: {
+        // Prima di scegliere rende di più, ma le scelte spariscono: gli esiti buoni raddoppiano, coins 25-50, danni e niente
+        // si dividono il resto. A vita piena la cura passa alle coins
+        bool before = r.angel_taken < 0 && !r.angel_offer.empty();
+        if (before) r.angel_offer.clear();
+        std::vector<double> p = before ? std::vector<double>{0.30, 0.30, 0.20, 0.10, 0.0375, 0.025, 0.0125, 0.025}
+                                       : std::vector<double>{0.30, 0.15, 0.10, 0.05, 0.15, 0.10, 0.05, 0.10};
+        if (full) p[0] += p[1], p[1] = 0;
+        int k = pick(p, {false, true, true, true, false, false, false, false}); // le coins sono neutre
+        switch (k) {
+        case 0: before ? coins(25, 50) : coins(1, 50); return "Monete dalle ali di marmo.";
+        case 1: r.hearts = r.max_hearts; return "Una luce ti avvolge: tutta la vita torna.";
+        case 2: give({Goods::Megatoken, "", 1}); return "Nell'aureola c'era un MEGATOKEN!";
+        case 3: fresh(Pool::Angel); return "Tra le macerie, un dono dell'angelo.";
+        case 4: hit(2); return "Le ali crollano su di te.";
+        case 5: return curse(kCurseRush, "curse of rush");
+        case 6: return curse(kCursePenitence, "curse of penitence");
+        default: return "Il marmo si sbriciola. Niente.";
+        }
+    }
+    case Statue::Cat: {
+        int k = pick({0.30, 0.10, 0.05, 0.15, 0.10, 0.05, 0.25}, {true, true, true, false, false, false, false});
+        switch (k) {
+        case 0: coins(5, 30); return "Dalla pancia del gatto piovono monete.";
+        case 1:
+            r.shop = shop_stock(rng.next(), r.all_items(), !r.active.empty() || !r.active2.empty(), r.has("sconto"), r.seen_items,
+                                r.has("more_options") ? 3 : 2);
+            for (const Offer& o : r.shop)
+                if (o.kind == Goods::Item) r.saw(o.item);
+            return "Il mercante corre a rifornire gli scaffali: merce nuova.";
+        case 2: r.shop_factor = 0.5; return "Il mercante si spaventa: tutto a metà prezzo.";
+        case 3: r.shop_factor = 1.5; return "Il mercante si offende: prezzi +50%.";
+        case 4: hit(1); return "Una zampa d'oro ti colpisce.";
+        case 5: return curse(kCurseFamine, "curse of famine");
+        default: return "Il gatto smette di salutare. Niente.";
+        }
+    }
+    case Statue::Dragon: {
+        int k = pick({0.20, 0.15, 0.05, 0.15, 0.05, 0.40}, {true, true, true, false, false, false});
+        switch (k) {
+        case 0: coins(5, 20); return "Il mucchio d'oro è vero, almeno in parte.";
+        case 1: give({Goods::Key, "", 1}); return "Tra le scaglie, una chiave.";
+        case 2: fresh(Pool::Treasure); return "Il drago custodiva un tesoro in più!";
+        case 3: hit(2); return "La coda di pietra ti travolge.";
+        case 4: return curse(kCurseRush, "curse of rush");
+        default: return "Pietra e polvere. Niente.";
+        }
+    }
+    case Statue::Sphinx: {
+        int k = pick({0.15, 0.10, 0.05, 0.15, 0.05, 0.05, 0.05, 0.40}, {true, true, true, false, false, false, false, false});
+        switch (k) {
+        case 0: give({rng.chance(0.5) ? Goods::Key : Goods::Bomb, "", 1}); return "La sfinge lascia cadere qualcosa.";
+        case 1: r.revealed_floor = r.floor; return "Sotto la sabbia, la planimetria del piano.";
+        case 2: r.secret_door = true; return "Dietro la sfinge si apre una porta!";
+        case 3: hit(1); return "La sabbia ti graffia.";
+        case 4: return curse(kCursePenitence, "curse of penitence");
+        case 5: return curse(kCurseFamine, "curse of famine");
+        case 6: return curse(kCurseBlindness, "curse of blindness");
+        default: return "L'enigma resta un enigma. Niente.";
+        }
+    }
+    case Statue::Goddess: {
+        int k = pick({0.20, 0.05, 0.02, 0.15, 0.10, 0.05, 0.43}, {true, true, true, false, false, false, false});
+        switch (k) {
+        case 0: coins(10, 40); return "La ruota della fortuna gira per te!";
+        case 1: give({Goods::Chest, "", 1}); return "Dalla ruota rotola una cassa.";
+        case 2: give({Goods::Vault, "", 1}); return "La dea ti lascia un forziere!";
+        case 3: r.coins -= r.coins / 2; return "La fortuna gira: perdi metà delle coins.";
+        case 4: hit(1); return "La benda ti frusta in faccia.";
+        case 5: return curse(kCurseBlindness, "curse of blindness");
+        default: return "La dea resta bendata. Niente.";
+        }
+    }
+    case Statue::Idol: { // alto rischio, alta ricompensa
+        int k = pick({0.15, 0.10, 0.10, 0.05, 0.20, 0.15, 0.10, 0.10, 0.05}, {true, true, true, true, false, false, false, false, false});
+        switch (k) {
+        case 0: fresh(Pool::Devil); return "L'idolo ti cede un patto, gratis.";
+        case 1: give({Goods::Token, "", 5}); return "Dagli occhi rossi escono 5 token.";
+        case 2: r.max_hearts += 2, r.hearts += 2; return "Un cuore in più, per sempre.";
+        case 3: give({Goods::Megatoken, "", 2}); return "Due MEGATOKEN nell'ossidiana!";
+        case 4:
+            if (r.max_hearts - r.borrowed > 2) r.max_hearts -= 2, r.hearts = std::min(r.hearts, r.max_hearts);
+            return "L'idolo si prende un tuo cuore, per sempre.";
+        case 5: hit(4); return "L'ossidiana esplode: due cuori.";
+        case 6: return curse(kCursePenitence, "curse of penitence");
+        case 7: return curse(kCurseRush, "curse of rush");
+        default: return "L'idolo tace. Niente.";
+        }
+    }
+    case Statue::Thinker: {
+        int k = pick({0.15, 0.03, 0.15, 0.10, 0.10, 0.47}, {true, true, true, false, false, false});
+        switch (k) {
+        case 0: give({Goods::Token, "", 1}); return "Il Pensatore aveva in mano un token.";
+        case 1: give({Goods::Megatoken, "", 1}); return "Un MEGATOKEN, pensato a lungo.";
+        case 2: coins(3, 10); return "Monete di bronzo.";
+        case 3: hit(1); return "Una scheggia di bronzo ti colpisce.";
+        case 4: return curse(kCurseRestless, "curse of restless");
+        default: return "Il Pensatore continua a pensare. Niente.";
+        }
+    }
+    case Statue::Morpheus: {
+        int k = pick({0.10, 0.10, 0.10, 0.10, 0.10, 0.50}, {true, true, true, false, false, false});
+        switch (k) {
+        case 0: give({Goods::Token, "", 1}); return "Il papavero nascondeva un token.";
+        case 1:
+            pause_current(r, now);
+            start_break(r, BreakKind::Nap, nap_minutes(r) * 60, Phase::Intermezzo, now);
+            return "Morfeo ti addormenta: un sonno gratis.";
+        case 2:
+            if (full) {
+                coins(3, 8);
+                return "Sogni d'oro: monete.";
+            }
+            r.hearts = std::min(r.max_hearts, r.hearts + 2);
+            return "Un sogno ti rimette in forze.";
+        case 3: hit(1); return "Un incubo ti morde.";
+        case 4: return curse(kCurseRestless, "curse of restless");
+        default: return "Morfeo dorme ancora. Niente.";
+        }
+    }
+    case Statue::Keeper: {
+        int k = pick({0.25, 0.10, 0.05, 0.10, 0.05, 0.10, 0.35}, {true, true, true, false, false, false, false});
+        switch (k) {
+        case 0: coins(5, 20); return "Il Custode lascia cadere delle monete.";
+        case 1: give({Goods::Bomb, "", 2}); return "Sotto il cappuccio, 2 bombe.";
+        case 2: fresh(Pool::Secret); return "Il Custode custodiva un segreto.";
+        case 3: hit(1); return "Il dito sulle labbra ti colpisce.";
+        case 4: hit(2); return "Il Custode crolla su di te.";
+        case 5: return curse(kCurseBlindness, "curse of blindness");
+        default: return "Il Custode non dice niente.";
+        }
+    }
+    case Statue::None: break;
+    }
+    return "";
+}
+} // namespace
+
+std::string explode(Game& g, Target t, double now, std::vector<Offer>* loot, std::vector<Event>* events) {
+    Run& r = g.run;
+    if (!can_explode(r, t)) return "";
+    Statue statue = t == Target::Statue ? statue_here(r) : Statue::None;
+    r.bombs -= bombs_for(r, t);
+    int key = explode_key(r, t);
+    r.exploded.push_back(key);
+    Rng rng(r.seed, kSaltBoom + uint64_t(r.lap) * 1000003 + uint64_t(r.floor) * 10007 + uint64_t(std::max(0, r.node)) * 101 +
+                        uint64_t(key) * 7 + (r.angel ? 50000 : 0));
+    bool lucky = r.has("quadrifoglio");
+    std::vector<Event> local;
+    auto give = [&](Offer o) { gain(g, o, loot); };
+    auto coins = [&](int a, int b) { give({Goods::Coins, "", rng.irange(a, b)}); };
+    auto hit = [&](int halves) { lose_hit(g, local, halves); };
+    bool full = r.hearts >= r.max_hearts;
+    auto heal = [&](int halves) { r.hearts = std::min(r.max_hearts, r.hearts + halves); };
+    auto curse = [&](int c) { r.curses_next |= c; };
+    // Il minigioco in corso su quel gioco è perso
+    MiniGame mini = t == Target::Chicken ? MiniGame::Chicken : t == Target::Aviator ? MiniGame::Aviator
+                  : t == Target::Russian ? MiniGame::Roulette : MiniGame::None;
+    if (mini != MiniGame::None && r.mini == mini) r.mini = MiniGame::None, r.mini_bet = 0, r.mini_lane = 0;
+    bool bed_used = r.bed != 0; // il letto già usato può maledire il riposo
+    if (t == Target::Bed) r.bed = 3;
+    auto pick = [&](std::vector<double> p, std::vector<bool> good) { return pick_outcome(rng.uniform(), std::move(p), good, lucky); };
+    std::string text = "Il fumo si dirada: niente.";
+    switch (t) {
+    case Target::Slot: {
+        int k = pick({0.12, 0.03, 0.15, 0.70}, {true, true, false, false});
+        if (k == 0) text = "Il cassetto delle monete salta fuori!", coins(10, 25);
+        else if (k == 1) text = "Tra i rottami c'è una cassa!", give({Goods::Chest, "", 1});
+        else if (k == 2) text = "Una scheggia di vetro ti colpisce.", hit(1);
+        break;
+    }
+    case Target::Chicken: {
+        int k = pick({0.15, 0.10, 0.75}, {true, false, false});
+        if (k == 0 && full) text = "Pollo arrosto, ma sei sazio: lo rivendi.", coins(3, 8);
+        else if (k == 0) text = "Pollo arrosto: ti rimetti in forze.", heal(2);
+        else if (k == 1) text = "Ti becca un'ultima volta.", hit(1);
+        break;
+    }
+    case Target::Aviator: {
+        int k = pick({0.10, 0.04, 0.15, 0.71}, {true, true, false, false});
+        if (k == 0) text = "Il carico si sparge: monete ovunque!", coins(8, 20);
+        else if (k == 1) text = "Dalla stiva cade una cassa!", give({Goods::Chest, "", 1});
+        else if (k == 2) text = "Un pezzo di fusoliera ti colpisce.", hit(1);
+        break;
+    }
+    case Target::Roulette: {
+        int k = pick({0.12, 0.12, 0.76}, {true, false, false});
+        if (k == 0) text = "Le fiches del banco sono tue!", coins(8, 20);
+        else if (k == 1) text = "La ruota si spacca e una scheggia ti colpisce.", hit(1);
+        break;
+    }
+    case Target::Russian: {
+        int k = pick({0.10, 0.25, 0.65}, {true, false, false});
+        if (k == 0) text = "Recuperi i proiettili: 2 bombe!", give({Goods::Bomb, "", 2});
+        else if (k == 1) text = "BANG! Parte un colpo.", hit(2);
+        break;
+    }
+    case Target::Beggar: case Target::BloodBeggar: case Target::KeyBeggar: case Target::BombBeggar: {
+        double good2 = t == Target::Beggar || t == Target::KeyBeggar ? 0.14 : t == Target::BloodBeggar ? 0.10 : 0.20;
+        double hurt = t == Target::Beggar || t == Target::KeyBeggar ? 0.15 : t == Target::BloodBeggar ? 0.20 : 0.30;
+        int k = pick({0.06, good2, hurt, 1 - 0.06 - good2 - hurt}, {true, true, false, false});
+        if (k == 0) {
+            text = "Il mendicante sparisce, ma il suo regalo resta.";
+            std::string id = pool_item(Pool::Treasure, rng.next(), r.unavailable_items(), r.seen_items);
+            give(id.empty() ? Offer{Goods::Chest, "", 1} : Offer{Goods::Item, id, 1});
+        } else if (k == 1) {
+            if (t == Target::Beggar) text = "Le sue monete rotolano da te.", coins(4, 10);
+            else if (t == Target::KeyBeggar) text = "Due chiavi cadono dal mantello.", give({Goods::Key, "", 2});
+            else if (t == Target::BombBeggar) text = "Le sue bombe sono intatte: 3 bombe!", give({Goods::Bomb, "", 3});
+            else if (full) text = "Il sangue si cristallizza in monete.", coins(3, 8);
+            else text = "Il sangue torna a te: un cuore.", heal(2);
+        } else if (k == 2) {
+            if (t == Target::BombBeggar) text = "Reazione a catena!", hit(2);
+            else text = "L'esplosione ti travolge.", hit(1);
+        } else text = "Al suo posto resta un cratere fumante.";
+        break;
+    }
+    case Target::Bed: {
+        int k = bed_used ? pick({0.05, 0.10, 0.15, 0.10, 0.60}, {true, true, false, false, false})
+                         : pick({0.05, 0.10, 0.15, 0.70}, {true, true, false, false});
+        if (k == 0) text = "Sotto il materasso c'era un MEGATOKEN!", give({Goods::Megatoken, "", 1});
+        else if (k == 1) text = "Monete tra i cuscini.", coins(3, 8);
+        else if (k == 2) text = "Una molla impazzita ti colpisce.", hit(1);
+        else if (k == 3 && bed_used) text = "Non riuscirai più a riposare: curse of restless.", curse(kCurseRestless);
+        else text = "Il letto brucia. Niente.";
+        break;
+    }
+    case Target::Statue: text = explode_statue(g, statue, rng, now, loot, local); break;
+    }
+    if (events) events->insert(events->end(), local.begin(), local.end());
+    g.log("explode", {{"target", int(t)}, {"statue", int(statue)}, {"result", text}});
+    return text;
 }
 
 double roulette_multiplier(int pulls) {
@@ -2442,6 +2753,7 @@ bool in_gamble_room(const Run& r) {
 
 bool chicken_start(Game& g, int bet) {
     Run& r = g.run;
+    if (is_exploded(r, Target::Chicken)) return false;
     if (!in_gamble_room(r) || r.mini != MiniGame::None || bet <= 0 || r.coins < bet) return false;
     r.coins -= bet;
     r.mini = MiniGame::Chicken, r.mini_bet = bet, r.mini_lane = 0;
@@ -2500,6 +2812,7 @@ int wheel_spin(Game& g, const std::vector<WheelBet>& bets, int* number, std::vec
     Run& r = g.run;
     int total = 0;
     for (const auto& b : bets) total += std::max(0, b.amount);
+    if (is_exploded(r, Target::Roulette)) return -1;
     if (!in_gamble_room(r) || r.mini != MiniGame::None || total <= 0 || r.coins < total) return -1;
     r.coins -= total;
     r.plays++;
@@ -2515,6 +2828,7 @@ int wheel_spin(Game& g, const std::vector<WheelBet>& bets, int* number, std::vec
 
 bool roulette_start(Game& g, int bet) {
     Run& r = g.run;
+    if (is_exploded(r, Target::Russian)) return false;
     if (!in_gamble_room(r) || r.mini != MiniGame::None || bet <= 0 || r.coins < bet) return false;
     r.coins -= bet;
     r.plays++;
@@ -2554,6 +2868,7 @@ double aviator_multiplier(double seconds) { return std::exp(0.09 * std::max(0.0,
 
 bool aviator_start(Game& g, int bet, double now) {
     Run& r = g.run;
+    if (is_exploded(r, Target::Aviator)) return false;
     if (!in_gamble_room(r) || r.mini != MiniGame::None || bet <= 0 || r.coins < bet) return false;
     r.coins -= bet;
     r.plays++;
@@ -2636,6 +2951,7 @@ bool angel_take(Game& g, int choice, std::vector<Offer>* loot, int slot) {
 
 void angel_leave(Game& g) {
     g.run.angel = false;
+    g.run.exploded.clear();
     g.run.angel_offer.clear();
     g.run.angel_taken = -1;
 }

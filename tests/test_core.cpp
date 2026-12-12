@@ -1900,6 +1900,129 @@ static void test_new_beggars() {
     CHECK(r.bombs <= bombs - 1 + 1);
 }
 
+// Le bombe trascinate: una bomba (l'idolo due), solo sui bersagli presenti; giochi fuori servizio, mendicanti via,
+// statue di ogni stanza, item delle statue sempre mai usciti, letto prima e dopo l'uso, frequenze vicine alle tabelle
+static void test_explosions() {
+    Fixture f;
+    start_run(f.g, 8, 0, f.t);
+    Run& r = f.g.run;
+    CHECK(!can_explode(r, Target::Statue)); // tra le stanze niente
+    place_node(f, NodeType::Gamble);
+    r.bombs = 0;
+    CHECK(!can_explode(r, Target::Slot) && explode(f.g, Target::Slot, f.t).empty());
+    r.bombs = 10;
+    CHECK(can_explode(r, Target::Slot) && !can_explode(r, Target::Bed) && statue_here(r) == Statue::Goddess);
+    CHECK(!explode(f.g, Target::Slot, f.t).empty() && r.bombs == 9);
+    CHECK(!can_explode(r, Target::Slot)); // una volta
+    r.coins = 50;
+    CHECK(gamble(f.g, 0, nullptr, nullptr).empty()); // fuori servizio
+    CHECK(!explode(f.g, Target::Chicken, f.t).empty() && !chicken_start(f.g, 5));
+    CHECK(!explode(f.g, Target::KeyBeggar, f.t).empty() && !beggar_here(r, 3) && !can_explode(r, Target::KeyBeggar));
+    r.keys = 3;
+    CHECK(gamble(f.g, 3, nullptr, nullptr).empty());
+    CHECK(!explode(f.g, Target::Statue, f.t).empty() && !can_explode(r, Target::Statue));
+    leave_node(f.g);
+    // Una statua per ogni stanza che non è di studio; l'idolo chiede due bombe
+    struct Room { NodeType type; Statue statue; };
+    for (Room x : {Room{NodeType::Shop, Statue::Cat}, Room{NodeType::Treasure, Statue::Dragon}, Room{NodeType::Event, Statue::Sphinx},
+                   Room{NodeType::Devil, Statue::Idol}, Room{NodeType::Break, Statue::Thinker}, Room{NodeType::Bedroom, Statue::Morpheus}}) {
+        r.node = -1;
+        place_node(f, x.type);
+        CHECK(statue_here(r) == x.statue);
+        r.bombs = 1;
+        CHECK(can_explode(r, Target::Statue) == (x.statue != Statue::Idol));
+        r.bombs = 2;
+        CHECK(!explode(f.g, Target::Statue, f.t).empty() && r.bombs == (x.statue == Statue::Idol ? 0 : 1));
+        if (r.phase == Phase::Break) end_break(f.g, f.t + 600); // Morfeo può addormentare
+        leave_node(f.g);
+    }
+    open_angel_room(r);
+    CHECK(statue_here(r) == Statue::Angel);
+    r.bombs = 1;
+    CHECK(!explode(f.g, Target::Statue, f.t).empty() && r.angel_offer.empty()); // prima della scelta: le scelte spariscono
+    angel_leave(f.g);
+    // La secret room ha la sua statua, diversa dalla sfinge dello stesso nodo
+    r.node = -1;
+    place_node(f, NodeType::Event);
+    r.bombs = 2;
+    CHECK(!explode(f.g, Target::Statue, f.t).empty());
+    r.secret_door = true;
+    CHECK(enter_secret(f.g) && statue_here(r) == Statue::Keeper && can_explode(r, Target::Statue));
+    leave_node(f.g);
+
+    // Frequenze: la slot machine (12% coins, 3% cassa, 15% mezzo cuore) e il drago (5% un item del tesoro mai uscito)
+    Fixture q;
+    start_run(q.g, 3, 0, q.t);
+    Run& qr = q.g.run;
+    place_node(q, NodeType::Gamble);
+    int n = 3000, hurt = 0, coins = 0;
+    for (int i = 0; i < n; ++i) {
+        qr.seed = uint64_t(1000 + i);
+        qr.exploded.clear();
+        qr.bombs = 1;
+        qr.hearts = qr.max_hearts;
+        qr.items.clear();
+        int before = qr.coins;
+        std::vector<Event> ev;
+        explode(q.g, Target::Slot, q.t, nullptr, &ev);
+        hurt += count(ev, EventType::HalfHeartLost) + count(ev, EventType::ShieldUsed) + count(ev, EventType::Death) > 0;
+        coins += qr.coins >= before + 10;
+    }
+    CHECK(std::abs(hurt / double(n) - 0.15) < 0.025 && std::abs(coins / double(n) - 0.12) < 0.025);
+    leave_node(q.g);
+    qr.node = -1;
+    place_node(q, NodeType::Treasure);
+    // Le casse della slot hanno fatto uscire mezzo pool: si riparte da una run in cui non è uscito niente
+    qr.seen_items = qr.treasure;
+    qr.items.clear();
+    qr.active.clear(), qr.active2.clear(), qr.pending_active.clear();
+    int items = 0;
+    for (int i = 0; i < n; ++i) {
+        qr.seed = uint64_t(5000 + i);
+        qr.exploded.clear();
+        qr.bombs = 1;
+        qr.hearts = qr.max_hearts;
+        std::vector<std::string> seen = qr.seen_items, owned = qr.unavailable_items();
+        std::vector<Offer> loot;
+        explode(q.g, Target::Statue, q.t, &loot);
+        bool chest = false; // una cassa (pool finito): il suo contenuto segue la regola normale
+        for (const auto& o : loot) chest = chest || o.kind == Goods::Chest;
+        if (!chest)
+            for (const auto& o : loot)
+            if (o.kind == Goods::Item && item_def(o.item)->in_treasure && o.item != "" && std::find(owned.begin(), owned.end(), o.item) == owned.end()) {
+                items++;
+                CHECK(std::find(seen.begin(), seen.end(), o.item) == seen.end()); // sempre mai uscito
+            }
+    }
+    CHECK(items > 0 && items < n / 10);
+    // Pool finito: al posto dell'item una cassa
+    std::vector<std::string> all;
+    for (int seed = 1; seed < 400; ++seed)
+        for (const auto& id : treasure_choice(uint64_t(seed), {}, {}, 10)) all.push_back(id);
+    CHECK(fresh_item(Pool::Treasure, 1, {}, all).empty());
+
+    // Il letto: prima di usarlo non maledice; dopo, a volte la curse of restless
+    Fixture b;
+    start_run(b.g, 3, 0, b.t);
+    Run& br = b.g.run;
+    place_node(b, NodeType::Bedroom);
+    int cursed_before = 0, cursed_after = 0;
+    for (int i = 0; i < 1000; ++i) {
+        br.seed = uint64_t(9000 + i);
+        br.hearts = br.max_hearts;
+        for (int used = 0; used < 2; ++used) {
+            br.exploded.clear();
+            br.bed = used ? 2 : 0;
+            br.curses_next = 0;
+            br.bombs = 1;
+            CHECK(!explode(b.g, Target::Bed, b.t).empty() && br.bed == 3);
+            (used ? cursed_after : cursed_before) += (br.curses_next & kCurseRestless) != 0;
+        }
+    }
+    CHECK(cursed_before == 0 && std::abs(cursed_after / 1000.0 - 0.10) < 0.03);
+    CHECK(!bed_sleep(b.g, b.t)); // bruciato
+}
+
 static void test_gamble_and_devil() {
     Fixture f;
     start_run(f.g, 8, 0, f.t);
@@ -4400,6 +4523,7 @@ int main() {
     test_lucky_pick();
     test_secret_items();
     test_gamble_and_devil();
+    test_explosions();
     test_new_beggars();
     test_requiem_redemption_crimson();
     test_blood_thirst();
