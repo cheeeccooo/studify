@@ -127,6 +127,7 @@ Mappa a nodi con bivi, nello stile di *Slay the Spire*: si vede il percorso e si
 | **Break room** | Unico posto dove spendere token (§8) |
 | **Shop** | Item, pickup, batterie, token, score e contenitori in cambio di coins (§9.5) |
 | **Tesoro** | Scelta di un item |
+| **Bedroom** | Un letto, da usare una volta: un sonno gratis di 5 minuti (una pausa: Pace eterna la raddoppia) o un token. Dal terzo strato, con la frequenza della sala giochi; vale quanto un evento nei bivi |
 | **Evento** | Scena con scelte (§11.1) |
 | **Sala giochi** | Azzardo e mendicanti (§11.3) |
 | **Diavolo** | Patti (§10.3) |
@@ -278,9 +279,9 @@ Il boss finale di un world è **il Demiurgo di quella materia**: l'AI che ha cos
 - 1 token = 10 minuti (15 con l'Amaca). Parte un timer; alla scadenza suona l'allarme (§4.5).
 - Il break non dà punti e non conta nei cronometri. Finito il break si torna nella break room, da cui si esce (ESCI) o si guarda la mappa (GUARDA LA MAPPA); il token si spende una volta sola. La break room si può anche lasciare senza break.
 
-**Si esce quando si vuole.** Le stanze che non sono di studio (shop, tesoro, evento, sala giochi, diavolo, break room, stanza segreta) si chiudono solo con **ESCI**, mentre il timer tra le stanze corre. Nel tesoro e nella stanza segreta, preso l'item, le altre carte si spengono; nell'evento l'esito resta a schermo.
+**Si esce quando si vuole.** Le stanze che non sono di studio (shop, tesoro, evento, sala giochi, diavolo, break room, bedroom, angel room, stanza segreta) si chiudono solo con **ESCI**, mentre il timer tra le stanze corre. Nel tesoro e nella stanza segreta, preso l'item, le altre carte si spengono; nell'evento l'esito resta a schermo.
 
-**Lucchetti.** Dal secondo piano shop e tesoro sono chiusi da una chiave; la sala giochi, sempre, da due. Si arriva al nodo e si sceglie: **APRI** o **PASSA OLTRE**, che lascia il nodo senza entrare (senza chiavi la mappa non blocca mai). Quello che c'è dentro si decide solo aprendo, e gli item mai visti non contano come usciti. Sulla mappa i nodi chiusi hanno un lucchetto per ogni chiave.
+**Lucchetti.** Dal secondo piano shop e tesoro sono chiusi da una chiave; la sala giochi, sempre, da due; la bedroom da due bombe. Si arriva al nodo e si sceglie: **APRI** o **PASSA OLTRE**, che lascia il nodo senza entrare (senza chiavi la mappa non blocca mai). Quello che c'è dentro si decide solo aprendo, e gli item mai visti non contano come usciti. Sulla mappa i nodi chiusi hanno un lucchetto per ogni chiave e una bomba per ogni bomba.
 
 ### 8.2 Megatoken
 

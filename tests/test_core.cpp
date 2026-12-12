@@ -1892,6 +1892,51 @@ static void test_false_redemption() {
     CHECK(!can_use_active(f.g, f.t)); // una volta per piano
 }
 
+// La bedroom: compare nelle mappe dal terzo strato, più spesso salendo, mai due di fila; chiusa da due bombe; il letto si
+// usa una volta, per un sonno o per un token, e si resta
+static void test_bedroom() {
+    int beds[3] = {0, 0, 0};
+    for (uint64_t seed = 0; seed < 80; ++seed)
+        for (int fl = 0; fl < 3; ++fl) {
+            const auto f = generate_floors(seed, 1, fl)[0];
+            CHECK(map_penalty(f) == 0);
+            for (const auto& n : f)
+                if (n.type == NodeType::Bedroom) {
+                    beds[fl]++;
+                    CHECK(n.layer >= 2);
+                    for (int k : n.next) CHECK(f[size_t(k)].type != NodeType::Bedroom);
+                }
+        }
+    CHECK(beds[0] + beds[1] + beds[2] > 20 && beds[2] >= beds[0]);
+    Fixture f;
+    start_run(f.g, 7, 0, f.t);
+    Run& r = f.g.run;
+    auto& fl = r.floors[0];
+    fl.push_back(Node{NodeType::Bedroom, RoomSize::Normal, 0, 3, fl[0].next, 0.5f});
+    r.bombs = 1;
+    CHECK(choose_node(f.g, int(fl.size()) - 1, f.t) && node_locked(r));
+    CHECK(node_lock(r, fl.back()).bombs == 2 && !unlock_node(f.g) && !bed_sleep(f.g, f.t));
+    r.bombs = 3;
+    CHECK(unlock_node(f.g) && r.bombs == 1);
+    // Sonno: una pausa di 5 minuti, poi si torna nella bedroom; il letto è usato
+    CHECK(bed_sleep(f.g, f.t));
+    CHECK(r.phase == Phase::Break && r.break_kind == BreakKind::Nap && near(r.break_seconds, kNapMinutes * 60));
+    end_break(f.g, f.t + 5 * 60);
+    CHECK(r.phase == Phase::Intermezzo && r.bed == 1 && !r.node_done);
+    CHECK(!bed_token(f.g) && !bed_sleep(f.g, f.t + 400));
+    leave_node(f.g);
+    CHECK(r.node_done && r.bed == 0);
+    // Il token, in un'altra bedroom; con Pace eterna il sonno dura il doppio
+    r.node = -1;
+    fl.push_back(Node{NodeType::Bedroom, RoomSize::Normal, 0, 4, fl[0].next, 0.5f});
+    r.bombs = 2;
+    CHECK(choose_node(f.g, int(fl.size()) - 1, f.t) && unlock_node(f.g));
+    int tokens = r.tokens_earned;
+    CHECK(bed_token(f.g) && r.tokens_earned == tokens + 1 && r.bed == 2);
+    r.items.push_back(kPeaceItem);
+    CHECK(near(nap_minutes(r), 2 * kNapMinutes));
+}
+
 static void test_angel_room_after_flawless_boss() {
     Fixture f;
     add_exercises(f.world);
@@ -2479,6 +2524,8 @@ static void test_correction_speed_is_measured() {
         found = reach_kind(f, RoomKind::Exercises, false);
     }
     CHECK(found);
+    // Le stanze a vite di prima, chiuse senza tempo, l'hanno abbassata: si misura da quella iniziale
+    f.progress.correction_speed = WorldProgress{}.correction_speed;
     f.tick(10 * 60);
     clear_room(f.g, f.t);
     double budget = f.g.run.room.correction_seconds, before = f.progress.correction_speed;
@@ -4168,6 +4215,7 @@ int main() {
     test_requiem_redemption_crimson();
     test_blood_thirst();
     test_false_redemption();
+    test_bedroom();
     test_angel_room_after_flawless_boss();
     test_angel_offers();
     test_angel_chance();

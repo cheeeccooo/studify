@@ -52,7 +52,7 @@ static void demo_map(const std::string& d, double now) {
     gain(app->game, {Goods::Item, "clessidra", 1}, nullptr);
     NodeType want = kind == "mapshop" ? NodeType::Shop : kind == "maptreasure" ? NodeType::Treasure
                   : kind == "mapbreak" ? NodeType::Break : kind == "mapevent" ? NodeType::Event
-                  : kind == "mapgamble" || kind == "maplock" ? NodeType::Gamble : kind == "mapdevil" ? NodeType::Devil : NodeType::Enemy;
+                  : kind == "mapgamble" || kind == "maplock" ? NodeType::Gamble : kind == "mapbedroom" ? NodeType::Bedroom : kind == "mapdevil" ? NodeType::Devil : NodeType::Enemy;
     if (kind == "mapangel") open_angel_room(r);
     if (kind == "mapslot") gain(app->game, {Goods::Item, "dado", 1}, nullptr); // gli slot sono pieni: si sceglie
     if (kind == "map") // qualche stanza hardcore, per vederne la decorazione
@@ -84,10 +84,10 @@ static void demo_map(const std::string& d, double now) {
             choose_node(app->game, i, now);
             // La sala giochi è chiusa da due chiavi: la demo la mostra aperta, con kind "maplock" il lucchetto
             if (node_locked(r) && kind != "maplock") {
-                int keys = r.keys;
-                r.keys = node_lock(r, fl[size_t(i)]).keys;
+                int keys = r.keys, bombs = r.bombs;
+                r.keys = node_lock(r, fl[size_t(i)]).keys, r.bombs = node_lock(r, fl[size_t(i)]).bombs;
                 unlock_node(app->game);
-                r.keys = keys;
+                r.keys = keys, r.bombs = bombs;
             }
             break;
         }

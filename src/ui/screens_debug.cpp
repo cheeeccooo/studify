@@ -147,6 +147,11 @@ std::optional<bool> test_node(const std::string& what, double now) {
         return place(NodeType::Treasure, now);
     }
     if (what == "giochi") return place(NodeType::Gamble, now);
+    if (what == "bedroom") { // chiusa da due bombe: le bombe per aprirla
+        if (!place(NodeType::Bedroom, now)) return false;
+        r.bombs = std::max(r.bombs, 2);
+        return true;
+    }
     if (what == "diavolo") return place(NodeType::Devil, now);
     if (what == "break") return place(NodeType::Break, now);
     if (what == "angel") return open_angel_room(r), true;
@@ -436,6 +441,7 @@ void draw_debug_rooms(double now) {
                   {"Tesoro chiuso", "tesoro_chiuso", col::panel_hi},
                   {"Stanza segreta", "segreta", col::panel_hi},
                   {"Sala giochi", "giochi", col::panel_hi},
+                  {"Bedroom", "bedroom", col::panel_hi},
                   {"Diavolo", "diavolo", col::panel_hi},
                   {"Angel room", "angel", col::panel_hi},
                   {"Break room", "break", col::panel_hi},

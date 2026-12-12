@@ -520,6 +520,7 @@ double node_value(const Node& n) {
     case NodeType::Devil:
     case NodeType::Gamble: return 1.5; // la sala giochi vale più di un evento: si gioca quanto si vuole
     case NodeType::Event:
+    case NodeType::Bedroom: // vale quanto un evento
     case NodeType::Break: return 1;
     case NodeType::Boss: return 0;
     }
@@ -741,12 +742,14 @@ std::vector<Node> generate_floor(Rng& rng, int floor) {
                           {NodeType::Treasure, false, 0.06 * loot},
                           {NodeType::Shop, false, 0.05},
                           {NodeType::Gamble, false, 0.05 * loot},
-                          {NodeType::Devil, false, 0.03 * loot}};
+                          {NodeType::Devil, false, 0.03 * loot},
+                          {NodeType::Bedroom, false, 0.05 * loot}}; // come la sala giochi
     auto allowed = [&](const Kind& k, int L) {
         if (k.type == NodeType::Break && (L < 2 || L > kMapRest - 2)) return false; // non subito, non prima della pausa finale
         if (k.type == NodeType::Enemy && L == kMapRest - 1) return false;           // prima della pausa finale, un premio
         if (k.type == NodeType::Shop && L < 2) return false;
         if (k.type == NodeType::Devil && (floor == 0 || L < 3)) return false;      // niente diavolo al primo piano
+        if (k.type == NodeType::Bedroom && L < 2) return false;                     // dal terzo strato
         return true;
     };
     auto draw = [&](Node& n) {
@@ -1979,6 +1982,7 @@ NodeLock node_lock(const Run& r, const Node& n) {
     case NodeType::Shop:
     case NodeType::Treasure: l.keys = r.floor >= 1 ? 1 : 0; break; // aperti al primo piano
     case NodeType::Gamble: l.keys = 2; break;
+    case NodeType::Bedroom: l.bombs = 2; break;
     default: break;
     }
     return l;
@@ -2025,6 +2029,7 @@ bool choose_node(Game& g, int index, double now) {
     r.treasure.clear();
     r.treasure_taken = -1;
     r.break_used = false;
+    r.bed = 0;
     r.event.clear();
     r.event_result.clear();
     r.secret = false;
@@ -2049,9 +2054,33 @@ void leave_node(Game& g) {
     r.treasure.clear();
     r.treasure_taken = -1;
     r.break_used = false;
+    r.bed = 0;
     r.devil.clear();
     r.secret = false;
     advance(r);
+}
+
+double nap_minutes(const Run& r) { return kNapMinutes * pause_factor(r); }
+
+bool bed_sleep(Game& g, double now) {
+    Run& r = g.run;
+    const Node* n = r.current_node();
+    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Bedroom || !r.node_open || r.bed != 0) return false;
+    pause_current(r, now);
+    r.bed = 1; // finito il sonno si torna nella bedroom
+    start_break(r, BreakKind::Nap, nap_minutes(r) * 60, Phase::Intermezzo, now);
+    g.log("break_started", {{"kind", "nap"}});
+    return true;
+}
+
+bool bed_token(Game& g) {
+    Run& r = g.run;
+    const Node* n = r.current_node();
+    if (r.phase != Phase::Intermezzo || !n || n->type != NodeType::Bedroom || !r.node_open || r.bed != 0) return false;
+    r.bed = 2;
+    r.tokens_earned++;
+    g.log("bed_token", {});
+    return true;
 }
 
 int max_break_tokens(const Run& r) { return r.has("espresso") ? 2 : 1; }

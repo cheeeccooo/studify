@@ -42,14 +42,14 @@ constexpr int kDevilHalves = 2;              // ...o un cuore massimo per sempre
 constexpr int kCrimsonHalves = 6;            // King crimson: tre cuori in prestito fino alla fine del piano
 
 // I valori sono salvati su disco: aggiungere solo in fondo.
-enum class NodeType { Enemy, Break, Boss, Shop, Treasure, Event, Gamble, Devil };
+enum class NodeType { Enemy, Break, Boss, Shop, Treasure, Event, Gamble, Devil, Bedroom };
 enum class RoomSize { Normal, Big };
 enum class Phase { Intermezzo, Room, Break, Emergency, Completed, Lost, Checkpoint, Correction, SessionEnd };
 // Il tipo si scopre entrando: i nodi nemico non lo dicono (§4.3)
 // Lives: esercizi a vite (senza tempo, ogni errore costa cuori). Reading: esercizi da leggere con la soluzione, senza
 // autocorrezione e senza toccare il loro stato (lo switch della run)
 enum class RoomKind { Theory, Exercises, Lives, Reading };
-enum class BreakKind { Token, Megatoken, Lunch, Dinner };
+enum class BreakKind { Token, Megatoken, Lunch, Dinner, Nap };
 enum class Meal { None, Lunch, Dinner };
 // Minigioco della sala giochi a metà (la giocata resta salvata con la run)
 enum class MiniGame { None, Chicken, Aviator, Roulette };
@@ -162,6 +162,7 @@ struct Run {
     int treasure_taken = -1;           // quello preso: le altre carte si spengono, e si resta finché non si esce
     bool break_used = false;           // il break della break room è fatto: si resta, e il token non si rispende
     bool node_open = true;             // il nodo corrente è aperto (o non aveva lucchetti)
+    int bed = 0;                       // bedroom: 0 letto da usare, 1 si è dormito, 2 si è preso il token
     std::string event;                 // evento del nodo corrente
     std::string event_result;          // esito della scelta fatta (vuoto: non ancora scelto)
     std::vector<std::string> seen_events;
@@ -458,6 +459,12 @@ bool skip_break_room(Game& g);
 // slot: con gli slot attivi pieni, quale sostituire con un attivo comprato o scelto (§2); -1 se non serve
 int buy(Game& g, int offer, std::vector<Offer>* loot = nullptr, int slot = -1); // 0 ok, 1 coins insufficienti, 2 non disponibile
 bool take_treasure(Game& g, int choice, int slot = -1);
+// La bedroom (§6): il letto si usa una volta, per un sonno gratis di kNapMinutes (una pausa, che Pace eterna raddoppia) o
+// per un token. Poi si resta nella stanza fino a ESCI
+constexpr double kNapMinutes = 5;
+double nap_minutes(const Run& r);
+bool bed_sleep(Game& g, double now);
+bool bed_token(Game& g);
 // Un tesoro chiuso si apre solo con una chiave (un terzo dei tesori, deciso alla generazione)
 // Lucchetti (§5): shop e tesoro chiedono una chiave dal secondo piano, la sala giochi due. Si arriva al nodo e si sceglie
 // se aprirlo (unlock_node) o passare oltre (leave_node); il contenuto si estrae solo quando si apre, e finché il nodo è

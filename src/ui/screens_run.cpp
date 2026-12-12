@@ -373,7 +373,7 @@ static void draw_break(double now, float top) {
     float W = app_width(), cx = W / 2;
     double rem = break_remaining(r, now);
     std::string kind = r.break_kind == BreakKind::Megatoken ? "MEGATOKEN" : r.break_kind == BreakKind::Lunch ? "PRANZO"
-                       : r.break_kind == BreakKind::Dinner ? "CENA" : "TOKEN";
+                       : r.break_kind == BreakKind::Dinner ? "CENA" : r.break_kind == BreakKind::Nap ? "SONNO" : "TOKEN";
     if (rem > 0) {
         ui::text_center("BREAK  ·  " + kind, cx, top + 10, 30, col::blue, true);
         ui::clock_center(ui::fmt_left(rem), cx, top + 56, 120, col::blue);

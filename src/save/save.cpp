@@ -402,6 +402,7 @@ static json run_to_json(const Run& r) {
         {"treasure_taken", r.treasure_taken},
         {"break_used", r.break_used},
         {"node_open", r.node_open},
+        {"bed", r.bed},
         {"revealed_floor", r.revealed_floor},
         {"devil", devil},
         {"angel", r.angel},
@@ -530,7 +531,8 @@ static Run run_from_json(const json& j) {
     r.secret = j.value("secret", false);
     r.treasure_taken = j.value("treasure_taken", -1);
     r.break_used = j.value("break_used", false);
-    r.node_open = j.value("node_open", true); // una run di prima dei lucchetti: chi è dentro un nodo lo trova aperto
+    r.node_open = j.value("node_open", true);
+    r.bed = j.value("bed", 0); // una run di prima dei lucchetti: chi è dentro un nodo lo trova aperto
     r.revealed_floor = j.value("revealed_floor", -1);
     for (const auto& d : j.value("devil", json::array()))
         r.devil.push_back({d.value("item", ""), d.value("taken", false)}); // i prezzi di prima non servono più

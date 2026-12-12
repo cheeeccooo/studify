@@ -44,6 +44,7 @@ NodeLook look(const Node& n) {
     case NodeType::Event: return {Color{60, 170, 170, 255}, "", "Evento", "Una scena e qualche scelta: chiavi e bombe tornano utili"};
     case NodeType::Gamble: return {Color{200, 110, 60, 255}, "", "Sala giochi", "Slot machine e mendicanti"};
     case NodeType::Devil: return {Color{120, 20, 24, 255}, "", "Diavolo", "Item che non trovi altrove, in cambio di token o cuori"};
+    case NodeType::Bedroom: return {Color{90, 70, 140, 255}, "", "Bedroom", "Un letto: un sonno di 5 minuti o un token"};
     case NodeType::Enemy: {
         bool big = n.size == RoomSize::Big;
         l = {big ? col::orange : col::red, "", big ? "Stanza grande" : "Stanza nemico",
@@ -240,6 +241,21 @@ void draw_devil(Vector2 p, float s, Color face, Color ink) {
     ui::triangle({p.x - s * 0.13f, p.y + s * 0.62f}, {p.x + s * 0.13f, p.y + s * 0.62f}, {p.x, p.y + s * 0.98f}, ink);
 }
 
+// Un letto visto di lato: testiera, materasso, cuscino e coperta. burnt: bruciato dopo un'esplosione
+void draw_bed(Vector2 p, float s, bool dim, bool burnt) {
+    Color wood = dim ? Color{90, 80, 70, 255} : burnt ? Color{40, 30, 26, 255} : Color{130, 84, 50, 255};
+    Color sheet = dim ? Color{150, 150, 150, 255} : burnt ? Color{60, 54, 50, 255} : Color{240, 236, 226, 255};
+    Color blanket = dim ? Color{110, 110, 120, 255} : burnt ? Color{50, 40, 40, 255} : Color{70, 110, 200, 255};
+    DrawRectangleRec({p.x - s * 0.85f, p.y - s * 0.7f, s * 0.16f, s * 1.25f}, wood);  // testiera
+    DrawRectangleRec({p.x + s * 0.72f, p.y - s * 0.15f, s * 0.13f, s * 0.7f}, wood);  // pediera
+    DrawRectangleRec({p.x - s * 0.72f, p.y + s * 0.18f, s * 1.45f, s * 0.2f}, wood);  // telaio
+    DrawRectangleRounded({p.x - s * 0.7f, p.y - s * 0.12f, s * 1.42f, s * 0.32f}, 0.4f, 6, sheet);
+    DrawRectangleRounded({p.x - s * 0.66f, p.y - s * 0.32f, s * 0.42f, s * 0.24f}, 0.6f, 6, sheet); // cuscino
+    DrawRectangleRounded({p.x - s * 0.2f, p.y - s * 0.2f, s * 0.9f, s * 0.32f}, 0.4f, 6, blanket);
+    DrawRectangleRec({p.x - s * 0.8f, p.y + s * 0.38f, s * 0.1f, s * 0.2f}, wood); // gambe
+    DrawRectangleRec({p.x + s * 0.72f, p.y + s * 0.38f, s * 0.1f, s * 0.2f}, wood);
+}
+
 void draw_chest(Vector2 p, float s, Color c, Color ink) {
     DrawRectangleRounded({p.x - s * 0.75f, p.y - s * 0.55f, s * 1.5f, s * 0.6f}, 0.6f, 6, ColorBrightness(c, -0.15f));
     DrawRectangleRec({p.x - s * 0.75f, p.y - s * 0.05f, s * 1.5f, s * 0.7f}, c);
@@ -287,6 +303,7 @@ void draw_node_icon(const Node& n, const NodeLook& l, Vector2 p, float rad, Colo
     case NodeType::Devil: draw_devil(p, s, past ? col::dim : Color{230, 70, 50, 255}, ink); break;
     case NodeType::Treasure: draw_chest(p, s, past ? col::dim : Color{150, 95, 45, 255}, ink); break;
     case NodeType::Gamble: draw_die(p, s, bone, ink); break;
+    case NodeType::Bedroom: draw_bed(p, s * 1.2f, past, false); break;
     }
 }
 
@@ -427,7 +444,7 @@ void draw_lock_panel(Rectangle a) {
     float cx = a.x + a.width / 2, y = a.y + 40, t = float(GetTime());
     ui::text_center(l.title, cx, y, 40, l.color, true);
     y += 64;
-    ui::text_center(n->type == NodeType::Gamble ? "È chiusa." : "È chiuso.", cx, y, 22, col::dim);
+    ui::text_center(n->type == NodeType::Gamble || n->type == NodeType::Bedroom ? "È chiusa." : "È chiuso.", cx, y, 22, col::dim);
     y += 56;
     // Il lucchetto (o le bombe) grandi, con quante se ne hanno
     int need = lock.keys + lock.bombs;
@@ -455,6 +472,40 @@ void draw_lock_panel(Rectangle a) {
     }
     y += 76;
     if (btn({bx, y, bw, 56}, "PASSA OLTRE", true, col::panel_hi, 20) || back_pressed()) {
+        leave_node(app->game);
+        save_all();
+    }
+}
+
+// La bedroom: un letto, per un sonno di 5 minuti o per un token; usato il letto si resta, e si esce con ESCI
+void draw_bedroom_panel(double now, Rectangle a) {
+    Run& r = app->game.run;
+    Color violet{150, 120, 220, 255};
+    ui::panel(a, Color{36, 30, 48, 255});
+    float cx = a.x + a.width / 2, y = a.y + 30;
+    ui::text("BEDROOM", a.x + 24, a.y + 18, 36, violet, true);
+    draw_bed({cx, y + 130}, 150, r.bed != 0, false);
+    y += 250;
+    float bw = 360, bx = cx - bw / 2;
+    if (r.bed == 0) {
+        if (btn({bx, y, bw, 60}, "DORMI " + std::to_string(int(nap_minutes(r))) + " MIN", true, col::blue, 22)) {
+            bed_sleep(app->game, now);
+            save_all();
+            return;
+        }
+        y += 72;
+        if (btn({bx, y, bw, 60}, "PRENDI UN TOKEN", true, col::gold, 22)) {
+            if (bed_token(app->game)) {
+                loot_burst({Offer{Goods::Token, "", 1, 0, false}}, {cx, y});
+                PlaySound(app->snd.coin);
+                save_all();
+            }
+            return;
+        }
+    } else {
+        ui::text_center(r.bed == 1 ? "Hai dormito. Quando vuoi, si riparte." : "Il token è tuo. Il letto resta lì.", cx, y + 10, 22, col::dim);
+    }
+    if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, r.bed ? col::green : col::panel_hi, 18) || back_pressed()) {
         leave_node(app->game);
         save_all();
     }
@@ -846,6 +897,7 @@ void draw_map_screen(double now) {
     else if (n && n->type == NodeType::Devil) draw_devil_panel(a);
     else if (n && n->type == NodeType::Shop) draw_shop_panel(a);
     else if (n && n->type == NodeType::Treasure) draw_treasure_panel(a);
+    else if (n && n->type == NodeType::Bedroom) draw_bedroom_panel(now, a);
     else draw_map(now);
     draw_inventory({a.x, H - 108, a.width, 100}, now);
 }
