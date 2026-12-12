@@ -362,6 +362,10 @@ void draw_map(double now) {
     }
 
     ui::text("Piano " + std::to_string(r.floor + 1), a.x + 16, a.y + 12, 20, col::dim, true);
+    if (r.curses || r.curses_next) { // le maledizioni del piano, e quelle prese per il prossimo
+        float cx = draw_curses(r.curses, a.x + 110, a.y + 8, 28, false);
+        draw_curses(r.curses_next, cx + 6, a.y + 8, 28, true);
+    }
     if (hovered >= 0) {
         const Node& n = nodes[size_t(hovered)];
         NodeLook l = look(n);
@@ -567,7 +571,11 @@ void draw_secret_panel(Rectangle a) {
         const Offer o = r.secret_offer[size_t(i)];
         Rectangle c{x0 + float(i) * (cw + gap), a.y + 100, cw, ch};
         const ItemDef* d = o.kind == Goods::Item ? item_def(o.item) : nullptr;
-        draw_offer_card(c, goods_name(o), d ? d->desc : goods_tip(o), mist, [&](Vector2 p, float s) { draw_goods_icon(o, p, s, t + float(i)); });
+        bool hidden = d && blind(r) && r.secret_taken != i;
+        draw_offer_card(c, hidden ? "???" : goods_name(o), hidden ? "" : d ? d->desc : goods_tip(o), mist, [&](Vector2 p, float s) {
+            if (hidden) draw_item_icon("???", p, s, t);
+            else draw_goods_icon(o, p, s, t + float(i));
+        });
         if (r.secret_taken >= 0 || (d && r.has(o.item))) {
             bool mine = r.secret_taken == i;
             DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, mine ? 0.3f : 0.6f));
@@ -675,7 +683,8 @@ void draw_devil_panel(Rectangle a) {
         const ItemDef* def = item_def(d.item);
         if (!def) continue;
         Rectangle c{a.x + 24 + float(i) * (cw + gap), a.y + 84, cw, ch};
-        draw_offer_card(c, def->name, def->desc, red, [&](Vector2 p, float s) { draw_item_icon(d.item, p, s, t); });
+        bool hidden = blind(r) && !d.taken;
+        draw_offer_card(c, hidden ? "???" : def->name, hidden ? "" : def->desc, red, [&](Vector2 p, float s) { draw_item_icon(hidden ? "???" : d.item, p, s, t); });
         if (d.taken || r.has(d.item)) {
             DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, 0.6f));
             ui::text_center(d.taken ? "PRESO" : "GIÀ TUO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22, col::dim, true);
@@ -728,7 +737,11 @@ void draw_angel_panel(Rectangle a) {
         const Offer o = r.angel_offer[size_t(i)];
         Rectangle c{x0 + float(i) * (cw + gap), a.y + 100, cw, ch};
         const ItemDef* d = o.kind == Goods::Item ? item_def(o.item) : nullptr;
-        draw_offer_card(c, goods_name(o), d ? d->desc : goods_tip(o), light, [&](Vector2 p, float s) { draw_goods_icon(o, p, s, t + float(i)); });
+        bool hidden = d && blind(r) && r.angel_taken != i;
+        draw_offer_card(c, hidden ? "???" : goods_name(o), hidden ? "" : d ? d->desc : goods_tip(o), light, [&](Vector2 p, float s) {
+            if (hidden) draw_item_icon("???", p, s, t);
+            else draw_goods_icon(o, p, s, t + float(i));
+        });
         if (r.angel_taken >= 0 || (d && r.has(o.item))) { // presa questa o l'altra; o già tua
             bool mine = r.angel_taken == i;
             DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, mine ? 0.3f : 0.6f));
@@ -784,7 +797,11 @@ void draw_shop_panel(Rectangle a) {
     for (int i = 0; i < int(r.shop.size()); ++i) {
         const Offer& o = r.shop[size_t(i)];
         Rectangle c{a.x + 24 + float(i % cols) * (cw + gap), a.y + 76 + float(i / cols) * (ch + gap), cw, ch};
-        draw_offer_card(c, goods_name(o), goods_tip(o), goods_color(o), [&](Vector2 p, float s) { draw_goods_icon(o, p, s, t + float(i)); }, true);
+        bool hidden = o.kind == Goods::Item && blind(r) && !o.sold;
+        draw_offer_card(c, hidden ? "???" : goods_name(o), hidden ? "" : goods_tip(o), goods_color(o), [&](Vector2 p, float s) {
+            if (hidden) draw_item_icon("???", p, s, t);
+            else draw_goods_icon(o, p, s, t + float(i));
+        }, true);
         if (o.sold || (o.kind == Goods::Item && r.has(o.item))) { // già tuo (in una run salvata prima): non si ricompra
             DrawRectangleRounded(c, 0.08f, 8, Fade(col::bg, 0.7f));
             ui::text_center(o.sold ? "VENDUTO" : "GIÀ TUO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22, col::dim, true);
@@ -825,8 +842,10 @@ void draw_treasure_panel(Rectangle a) {
         if (!d) continue;
         std::string id = r.treasure[size_t(i)];
         Rectangle c{a.x + 24 + float(i) * (cw + gap), a.y + 90, cw, ch};
-        draw_offer_card(c, d->name, d->desc, d->rarity >= 3 ? col::gold : d->rarity == 2 ? col::purple : col::green,
-                        [&](Vector2 p, float s) { draw_item_icon(id, p, s, t + float(i)); });
+        bool hidden = blind(r) && r.treasure_taken != i;
+        draw_offer_card(c, hidden ? "???" : d->name, hidden ? "" : d->desc,
+                        hidden ? col::green : d->rarity >= 3 ? col::gold : d->rarity == 2 ? col::purple : col::green,
+                        [&](Vector2 p, float s) { draw_item_icon(hidden ? "???" : id, p, s, t + float(i)); });
         if (r.treasure_taken >= 0 || r.has(id)) { // preso questo o un altro; o già tuo (in una run salvata prima)
             bool mine = r.treasure_taken == i;
             DrawRectangleRounded(c, 0.08f, 8, Fade(BLACK, mine ? 0.3f : 0.6f));

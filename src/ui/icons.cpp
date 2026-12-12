@@ -396,6 +396,74 @@ void draw_beggar_icon(Vector2 c, float s, float t, int kind, bool gone) {
     }
 }
 
+std::string curse_name(int curse) {
+    switch (curse) {
+    case kCurseRush: return "Curse of rush";
+    case kCursePenitence: return "Curse of penitence";
+    case kCurseRestless: return "Curse of restless";
+    case kCurseFamine: return "Curse of famine";
+    case kCurseBlindness: return "Curse of blindness";
+    default: return "";
+    }
+}
+
+std::string curse_desc(int curse) {
+    switch (curse) {
+    case kCurseRush: return "Il tempo nascosto delle stanze è il 25% più corto, boss compreso";
+    case kCursePenitence: return "Il piano è una linea retta di stanze nemico, con due break room";
+    case kCurseRestless: return "Ogni pausa dura la metà (pranzo e cena no)";
+    case kCurseFamine: return "Pranzo e cena non si possono usare";
+    case kCurseBlindness: return "Gli item non ancora presi sono un punto interrogativo";
+    default: return "";
+    }
+}
+
+void draw_curse_icon(int curse, Vector2 c, float s, float t) {
+    Box b{c, s};
+    Color bg{70, 20, 60, 255}, fg{230, 120, 210, 255};
+    b.circle(0, 0, 0.48f, bg);
+    b.ring(0, 0, 0.44f, 0.05f, Fade(fg, 0.7f + 0.3f * std::sin(t * 2)));
+    switch (curse) {
+    case kCurseRush: // una clessidra che corre
+        b.tri(-0.18f, -0.24f, 0.18f, -0.24f, 0, 0, fg), b.tri(-0.18f, 0.24f, 0.18f, 0.24f, 0, 0, fg);
+        b.line(-0.36f, -0.1f, -0.24f, -0.1f, 0.04f, fg), b.line(-0.38f, 0.06f, -0.24f, 0.06f, 0.04f, fg);
+        break;
+    case kCursePenitence: // una catena
+        b.ring(-0.12f, 0, 0.12f, 0.05f, fg), b.ring(0.12f, 0, 0.12f, 0.05f, fg);
+        break;
+    case kCurseRestless: // un occhio sbarrato, che non dorme
+        DrawEllipse(int(c.x), int(c.y), b.s * 0.3f, b.s * 0.16f, fg);
+        b.circle(0, 0, 0.1f, bg);
+        b.line(-0.3f, -0.24f, -0.2f, -0.14f, 0.03f, fg), b.line(0.3f, -0.24f, 0.2f, -0.14f, 0.03f, fg), b.line(0, -0.3f, 0, -0.18f, 0.03f, fg);
+        break;
+    case kCurseFamine: // un piatto vuoto con una crepa
+        b.ring(0, 0.02f, 0.26f, 0.05f, fg), b.ring(0, 0.02f, 0.14f, 0.03f, Fade(fg, 0.6f));
+        b.line(-0.05f, -0.2f, 0.08f, 0.1f, 0.03f, fg);
+        break;
+    case kCurseBlindness: // un occhio barrato
+        DrawEllipse(int(c.x), int(c.y), b.s * 0.3f, b.s * 0.16f, fg);
+        b.circle(0, 0, 0.1f, bg);
+        b.line(-0.3f, 0.26f, 0.3f, -0.26f, 0.06f, fg);
+        break;
+    default: break;
+    }
+}
+
+float draw_curses(int mask, float x, float y, float s, bool dim) {
+    for (int c : kCurses) {
+        if (!(mask & c)) continue;
+        Vector2 at{x + s / 2, y + s / 2};
+        draw_curse_icon(c, at, s, float(GetTime()));
+        if (dim) DrawCircleV(at, s * 0.5f, Fade(col::bg, 0.5f));
+        if (ui::input_enabled() && CheckCollisionPointCircle(GetMousePosition(), at, s / 2))
+            ui::tooltip(curse_name(c) + (dim ? " (dal prossimo piano)" : "") + ": " + curse_desc(c), x, y + s + 6);
+        x += s + 6;
+    }
+    return x;
+}
+
+bool blind(const Run& r) { return (r.curses & kCurseBlindness) != 0; }
+
 void draw_smoke(Vector2 c, float s, float t) {
     for (int i = 0; i < 5; ++i) {
         float q = std::fmod(t * 0.35f + float(i) * 0.2f, 1.f);

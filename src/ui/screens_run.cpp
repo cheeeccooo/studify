@@ -77,6 +77,11 @@ static void draw_hud(double now) {
         }
     }
     if (r.deaths && !exam) ui::text("Morti: " + std::to_string(r.deaths), 38, 70, 18, col::dim);
+    // Le maledizioni del piano, sotto i cuori (quelle del prossimo piano più scure)
+    if (!exam && (r.curses || r.curses_next)) {
+        float cx = draw_curses(r.curses, r.deaths ? 120.f : 38.f, 70, 24, false);
+        draw_curses(r.curses_next, cx + 4, 70, 24, true);
+    }
     hud_target(Goods::Heart, {36 + float((r.max_hearts + 1) / 2) * 19, 45});
 
     // Ogni risorsa è la sua icona con il numero accanto; cos'è lo dice passando con il mouse
@@ -187,6 +192,7 @@ void draw_secondary_actions(double now, float y, bool allow_megatoken, float x, 
     std::string mins = std::to_string(int(meal_minutes(r))) + " MIN";
     std::string label;
     if (confirming) label = "SICURO? PAUSA DI " + mins;
+    else if (meal.famine) label = "NIENTE PASTI: CURSE OF FAMINE";
     else if (meal.now != Meal::None) label = std::string(meal.now == Meal::Lunch ? "PRANZO" : "CENA") + ": " + mins;
     else {
         char at[8];

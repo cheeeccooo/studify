@@ -502,6 +502,18 @@ A vita piena le cure diventano 3-8 coins.
 | Bedroom | Morfeo | 10% un token · 10% un sonno gratis · 10% cura un cuore · 10% mezzo cuore · 10% *restless* · 50% niente |
 | Secret room | Il Custode | 25% 5-20 coins · 10% 2 bombe · 5% un item della secret · 10% mezzo cuore · 5% un cuore intero · 10% *blindness* · 35% niente |
 
+### 11.5 Maledizioni
+
+Si prendono dalle statue e dal letto già usato (§11.4) e colpiscono **il piano successivo**; una presa all'ultimo piano si perde. Due uguali non si sommano. Si vedono sotto i cuori e sulla mappa, con il nome e l'effetto al passaggio del mouse; quelle per il prossimo piano sono più scure.
+
+| Maledizione | Effetto |
+|---|---|
+| Curse of rush | Il tempo nascosto delle stanze del piano è il 25% più corto, boss compreso; si somma all'hardcore |
+| Curse of penitence | Il piano è una linea retta di 5 o 6 stanze nemico, con una break room a metà e quella di sempre prima del boss |
+| Curse of restless | Ogni pausa dura la metà (break, bar, megatoken, sonno), pranzo e cena no; con Pace eterna le due si annullano |
+| Curse of famine | Pranzo e cena non si possono usare; la finestra non si sposta, quindi un pasto può andare perso |
+| Curse of blindness | Gli item non ancora presi sono un punto interrogativo (icona "?", nome "???", niente descrizione); restano prezzo e cornice del pool; la scelta dello slot di un attivo lo rivela |
+
 ## 12. Supermarket
 
 Il meta shop. Si usa **fuori dalle run** e si paga in score. I premi stanno in `data/meta_shop.json`: token (10 minuti di break), sessioni di svago senza timer (una run di Isaac, un boss di Silksong: durata libera, per il prezzo contano almeno 45 minuti) e video di durata fissa (10, 20, 30, 60 minuti). Quando una sessione finisce si preme un tasto e l'app salva il tempo speso davvero. In cima il contatore delle **stelline** e dei **diamanti** di tutti i world (un diamante vale anche le sue tre stelline): si vendono a tre per volta, 3 stelline un token e 3 diamanti un megatoken; le icone degli argomenti restano.

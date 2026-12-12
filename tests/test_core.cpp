@@ -2023,6 +2023,61 @@ static void test_explosions() {
     CHECK(!bed_sleep(b.g, b.t)); // bruciato
 }
 
+// Le maledizioni: prese in un piano colpiscono il successivo; rush accorcia il tempo nascosto, restless le pause (non i
+// pasti; con Pace eterna si annullano), famine spegne i pasti, la penitenza rigenera il piano in linea retta
+static void test_curses() {
+    Fixture a, b;
+    start_run(a.g, 5, 0, a.t);
+    start_run(b.g, 5, 0, b.t);
+    b.g.run.curses = kCurseRush;
+    CHECK(a.enter() && b.enter());
+    CHECK(near(b.g.run.room.hidden_seconds, a.g.run.room.hidden_seconds * kRushTime, 1.0));
+    // Restless
+    Run& r = a.g.run;
+    r.curses = kCurseRestless;
+    CHECK(near(token_minutes(r), kTokenMinutes / 2) && near(megatoken_minutes(r), kMegatokenMinutes / 2));
+    CHECK(near(nap_minutes(r), kNapMinutes / 2) && near(meal_minutes(r), kMealMinutes));
+    r.items.push_back(kPeaceItem);
+    CHECK(near(token_minutes(r), kTokenMinutes) && near(meal_minutes(r), 2 * kMealMinutes));
+    // Famine: niente pasti, anche dentro la finestra
+    Fixture m;
+    start_run(m.g, 3, 0, m.t);
+    m.g.meals = {0, 23 * 60 + 30, 23 * 60 + 30, 24 * 60};
+    CHECK(meal_status(m.g, m.t).now != Meal::None);
+    m.g.run.curses = kCurseFamine;
+    CHECK(meal_status(m.g, m.t).famine && meal_status(m.g, m.t).now == Meal::None && !use_meal(m.g, m.t));
+    // La penitenza: una linea retta, 5 o 6 stanze, una break room a metà e una prima del boss
+    Node boss;
+    boss.type = NodeType::Boss;
+    for (uint64_t seed = 1; seed < 30; ++seed) {
+        auto fl = penitence_floor(seed, 1, boss);
+        int enemies = 0, breaks = 0;
+        for (size_t i = 0; i < fl.size(); ++i) {
+            enemies += fl[i].type == NodeType::Enemy, breaks += fl[i].type == NodeType::Break;
+            CHECK(fl[i].layer == int(i));
+            if (i + 1 < fl.size()) CHECK(fl[i].next.size() == 1 && fl[i].next[0] == int(i) + 1);
+            CHECK(fl[i].type == NodeType::Enemy || fl[i].type == NodeType::Break || fl[i].type == NodeType::Boss);
+        }
+        CHECK((enemies == 5 || enemies == 6) && breaks == 2 && fl.back().type == NodeType::Boss);
+        CHECK(fl[fl.size() - 2].type == NodeType::Break && fl[0].type == NodeType::Enemy);
+    }
+    // In una run: la penitenza presa nel primo piano rende il secondo una linea retta; la maledizione dura un piano
+    Fixture p;
+    add_exercises(p.world);
+    read_until(p.world, p.progress, int(p.world.pages.size()));
+    start_run(p.g, 3, 0, p.t);
+    p.g.run.curses_next = kCursePenitence | kCurseRush;
+    for (int guard = 0; guard < 60 && p.g.run.floor == 0; ++guard) {
+        if (!p.enter()) break;
+        p.tick(5 * 60);
+        RoomResult res = clear_room(p.g, p.t);
+        if (res.needs_correction) submit_correction(p.g, p.t, std::vector<bool>(p.g.run.room.exercises.size(), true));
+        if (p.g.run.angel) angel_leave(p.g);
+    }
+    CHECK(p.g.run.floor == 1 && p.g.run.curses == (kCursePenitence | kCurseRush) && p.g.run.curses_next == 0);
+    for (const auto& n : p.g.run.floors[1]) CHECK(n.next.size() <= 1);
+}
+
 static void test_gamble_and_devil() {
     Fixture f;
     start_run(f.g, 8, 0, f.t);
@@ -4523,6 +4578,7 @@ int main() {
     test_lucky_pick();
     test_secret_items();
     test_gamble_and_devil();
+    test_curses();
     test_explosions();
     test_new_beggars();
     test_requiem_redemption_crimson();

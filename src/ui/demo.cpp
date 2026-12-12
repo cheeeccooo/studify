@@ -92,6 +92,8 @@ static void demo_map(const std::string& d, double now) {
             break;
         }
     }
+    // STUDIFY_CURSES=<maschera>: le maledizioni del piano (1 rush, 2 penitence, 4 restless, 8 famine, 16 blindness)
+    if (const char* c = std::getenv("STUDIFY_CURSES")) r.curses = std::atoi(c), r.curses_next = kCurseRush;
     // STUDIFY_BOOM=<n>: n bersagli già esplosi nella stanza (relitti, crateri, statua in macerie), e una bomba presa in mano
     if (const char* boom = std::getenv("STUDIFY_BOOM")) {
         r.bombs = 12;

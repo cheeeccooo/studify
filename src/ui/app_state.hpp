@@ -576,6 +576,13 @@ void draw_statue(Statue st, Vector2 c, float s, float t, bool broken);
 // Il cratere fumante al posto di un mendicante, il fumo che sale da un relitto
 void draw_crater(Vector2 c, float s, float t);
 void draw_smoke(Vector2 c, float s, float t);
+// Le maledizioni (§10): nome, cosa fanno, icona; una fila di icone con il nome al passaggio del mouse (ritorna la x dopo)
+std::string curse_name(int curse);
+std::string curse_desc(int curse);
+void draw_curse_icon(int curse, Vector2 c, float s, float t);
+float draw_curses(int mask, float x, float y, float s, bool dim);
+// Curse of blindness: le carte item non ancora prese sono un punto interrogativo
+bool blind(const Run& r);
 std::string goods_tip(const Offer& o); // "Chiave: apre tesori e lucchetti"
 void draw_goods_badge(const Offer& o, Vector2 c, float s, float t, bool tip); // con la quantità e il nome al passaggio del mouse
 float draw_loot_row(const std::vector<Offer>& loot, float x, float y, float size, double t0, float max_w = 0);

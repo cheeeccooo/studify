@@ -147,6 +147,16 @@ std::optional<bool> test_node(const std::string& what, double now) {
         return place(NodeType::Treasure, now);
     }
     if (what == "giochi") return place(NodeType::Gamble, now);
+    if (what.rfind("curse:", 0) == 0) { // una maledizione sul piano in corso: si vede subito
+        r.curses |= std::atoi(what.c_str() + 6);
+        if (r.curses & kCursePenitence) { // la linea retta, subito
+            auto& fl = r.floors[size_t(r.floor)];
+            for (const auto& n : fl)
+                if (n.type == NodeType::Boss) fl = penitence_floor(r.seed, r.floor, n);
+            r.node = -1, r.node_done = true;
+        }
+        return true;
+    }
     if (what == "bedroom") { // chiusa da due bombe: le bombe per aprirla
         if (!place(NodeType::Bedroom, now)) return false;
         r.bombs = std::max(r.bombs, 2);
@@ -441,6 +451,11 @@ void draw_debug_rooms(double now) {
                   {"Stanza segreta", "segreta", col::panel_hi},
                   {"Sala giochi", "giochi", col::panel_hi},
                   {"Bedroom", "bedroom", col::panel_hi},
+                  {"Curse of rush", "curse:1", col::panel_hi},
+                  {"Curse of penitence", "curse:2", col::panel_hi},
+                  {"Curse of restless", "curse:4", col::panel_hi},
+                  {"Curse of famine", "curse:8", col::panel_hi},
+                  {"Curse of blindness", "curse:16", col::panel_hi},
                   {"Diavolo", "diavolo", col::panel_hi},
                   {"Angel room", "angel", col::panel_hi},
                   {"Break room", "break", col::panel_hi},

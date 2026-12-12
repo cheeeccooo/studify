@@ -53,6 +53,8 @@ enum class BreakKind { Token, Megatoken, Lunch, Dinner, Nap };
 enum class Meal { None, Lunch, Dinner };
 // Le maledizioni (§10): si prendono dalle statue e dal letto già usato, e colpiscono il piano successivo. Bit di una maschera
 enum Curse { kCurseRush = 1, kCursePenitence = 2, kCurseRestless = 4, kCurseFamine = 8, kCurseBlindness = 16 };
+constexpr int kCurses[] = {kCurseRush, kCursePenitence, kCurseRestless, kCurseFamine, kCurseBlindness};
+constexpr double kRushTime = 0.75; // rush: il tempo nascosto del piano è il 25% più corto
 // I bersagli delle bombe (§9): i giochi e i mendicanti della sala giochi, il letto, la statua della stanza
 enum class Target { Slot, Chicken, Aviator, Roulette, Russian, Beggar, BloodBeggar, KeyBeggar, BombBeggar, Bed, Statue };
 // Le statue, una per stanza che non è di studio
@@ -568,6 +570,9 @@ constexpr double kAngelChance = 0.5, kAngelLuckyChance = 0.625;
 // Un colpo da halves mezzi cuori (un errore, un BANG, il tempo scaduto): Holy mantle para il primo di ogni nodo intero,
 // se no passa mezzo cuore alla volta da Piuma e Scudo. I prezzi (mendicante del sangue) non sono colpi
 void lose_hit(Game& g, std::vector<Event>& events, int halves);
+// Curse of penitence (§10): il piano è una linea retta di 5 o 6 stanze nemico, con una break room a metà e quella di sempre
+// prima del boss (che resta quello del piano)
+std::vector<Node> penitence_floor(uint64_t seed, int floor, const Node& boss);
 bool angel_appears(const Run& r); // finito il boss (r.room), con i danni del piano in r.floor_damage
 void open_angel_room(Run& r); // estrae le scelte e ci entra (lo fa il boss; qui per la modalità debug)
 bool angel_take(Game& g, int choice, std::vector<Offer>* loot, int slot = -1);
@@ -603,6 +608,7 @@ struct MealStatus {
     Meal next = Meal::Lunch;    // se no, il prossimo che si apre
     bool tomorrow = false;      // ...domani (i pasti di oggi sono finiti)
     int next_from = 0;          // ...dalle (minuti dalla mezzanotte)
+    bool famine = false;        // curse of famine: in questo piano pranzo e cena non si possono usare
 };
 MealStatus meal_status(const Game& g, double now);
 bool meal_taken(const Profile& p, Meal m, double now);

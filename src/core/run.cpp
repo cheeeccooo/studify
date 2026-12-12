@@ -250,6 +250,34 @@ void lose_half(Game& g, std::vector<Event>& events) {
 
 } // namespace
 
+std::vector<Node> penitence_floor(uint64_t seed, int floor, const Node& boss) {
+    Rng rng(seed, 31);
+    int rooms = rng.irange(5, 6), mid = rooms / 2;
+    std::vector<Node> out;
+    auto push = [&](NodeType type) {
+        Node n;
+        n.type = type;
+        n.layer = int(out.size());
+        n.lane = 1.5f;
+        n.roll = float(rng.uniform());
+        if (type == NodeType::Enemy && n.layer > 0)
+            n.hardcore = rng.chance(std::min(kHardcoreRoomMax, kHardcoreRoomBase + kHardcoreRoomPerFloor * floor));
+        if (!out.empty()) out.back().next = {int(out.size())};
+        out.push_back(n);
+    };
+    for (int i = 0; i < rooms; ++i) {
+        if (i == mid) push(NodeType::Break);
+        push(NodeType::Enemy);
+    }
+    push(NodeType::Break);
+    Node b = boss;
+    b.layer = int(out.size());
+    b.next.clear();
+    out.back().next = {int(out.size())};
+    out.push_back(b);
+    return out;
+}
+
 bool angel_appears(const Run& r) {
     if (r.room.boss && r.room.damage > 0) return false;
     if (r.floor_damage == 0) return true;
@@ -295,7 +323,8 @@ bool advance(Run& r) {
     const Node* n = r.floor < int(r.floors.size()) && r.node >= 0 && r.node < int(r.floors[r.floor].size())
                         ? &r.floors[r.floor][r.node]
                         : nullptr;
-    if (n && n->type == NodeType::Boss) {
+    bool boss_done = n && n->type == NodeType::Boss; // n non vale più se la partita rapida aggiunge piani
+    if (boss_done) {
         // L'angel room: sempre senza danni nel piano, al 50% con danni fuori dal boss, mai con danni nel boss
         bool appears = r.room.boss && angel_appears(r);
         r.floor++;
@@ -309,10 +338,21 @@ bool advance(Run& r) {
         r.node = -1;
         r.shop.clear();
         r.treasure.clear();
+        // Le maledizioni prese nel piano colpiscono questo (all'ultimo piano si perdono)
+        r.curses = r.curses_next;
+        r.curses_next = 0;
     }
     if (r.quick && r.run_topic.empty() && r.floor >= int(r.floors.size())) {
         // La partita rapida non finisce con i piani ma con il materiale: se ne generano altri.
         for (auto& f : generate_floors(mix64(r.seed + r.floors.size()), 1, int(r.floors.size()))) r.floors.push_back(f);
+    }
+    // La penitenza rigenera il piano maledetto quando ci si arriva
+    if (boss_done && (r.curses & kCursePenitence) && r.floor < int(r.floors.size()) && r.run_topic.empty() && !r.rapid) {
+        auto& fl = r.floors[size_t(r.floor)];
+        Node boss = fl.back();
+        for (const auto& x : fl)
+            if (x.type == NodeType::Boss) boss = x;
+        fl = penitence_floor(mix64(r.seed ^ (kSaltFloors * 977 + uint64_t(r.floor))), r.floor, boss);
     }
     return r.floor < int(r.floors.size());
 }
@@ -1552,6 +1592,7 @@ void build_room(Game& g, Room& room, Rng& rng, double now) {
     double dilation = room.exam ? 1 : distraction_dilation(*g.progress, now);
     room.hidden_seconds *= room.hardcore ? std::min(room.exam ? kHardcoreTime : 1.0, kHardcoreTime * dilation) : dilation;
     if (r.has("occhio_diavolo")) room.hidden_seconds *= kDevilEyeTime;
+    if (r.curses & kCurseRush) room.hidden_seconds *= kRushTime; // si somma all'hardcore, boss compreso
     // A secondi interi: il conto alla rovescia del prossimo mezzo cuore scatta insieme al cronometro della stanza
     room.hidden_seconds = std::round(room.hidden_seconds);
 }
@@ -2109,8 +2150,9 @@ bool bed_token(Game& g) {
 
 int max_break_tokens(const Run& r) { return r.has("espresso") ? 2 : 1; }
 double pause_factor(const Run& r, bool meal) {
-    (void)meal;
-    return r.has(kPeaceItem) ? 2.0 : 1.0;
+    double f = r.has(kPeaceItem) ? 2.0 : 1.0;
+    if (!meal && (r.curses & kCurseRestless)) f *= 0.5; // restless dimezza le pause, non i pasti; con Pace eterna si annullano
+    return f;
 }
 double token_minutes(const Run& r) { return (r.has("amaca") ? 15.0 : kTokenMinutes) * pause_factor(r); }
 double bar_minutes(const Run& r) { return kTokenMinutes * pause_factor(r); }
@@ -3239,6 +3281,7 @@ MealStatus meal_status(const Game& g, double now) {
     MealStatus s;
     if (!lunch && m >= w.lunch_from && m < w.lunch_to) s.now = Meal::Lunch;
     else if (!dinner && m >= w.dinner_from && m < w.dinner_to) s.now = Meal::Dinner;
+    if (g.run.curses & kCurseFamine) s.famine = true, s.now = Meal::None; // la finestra non si sposta: un pasto può andare perso
     // Il prossimo che si apre oggi; finiti quelli di oggi, il pranzo di domani
     if (!lunch && m < w.lunch_from) s.next = Meal::Lunch, s.next_from = w.lunch_from;
     else if (!dinner && m < w.dinner_from) s.next = Meal::Dinner, s.next_from = w.dinner_from;
@@ -3249,7 +3292,7 @@ MealStatus meal_status(const Game& g, double now) {
 bool use_meal(Game& g, double now) {
     Run& r = g.run;
     if (r.phase != Phase::Room && r.phase != Phase::Intermezzo && r.phase != Phase::Correction) return false;
-    Meal meal = meal_status(g, now).now;
+    Meal meal = meal_status(g, now).now; // con la curse of famine niente
     if (meal == Meal::None) return false;
     Phase back = r.phase;
     pause_current(r, now);
