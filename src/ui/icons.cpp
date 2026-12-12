@@ -58,7 +58,200 @@ void chest(const Box& b, Color body, Color band, bool open) {
     b.circle(0, -0.04f, 0.03f, kInk);
 }
 
+// Le icone degli item della V1.5. false se l'id non è tra questi
+bool item_icon_v15(const std::string& id, const Box& b, float t) {
+    const Color marble{236, 234, 228, 255}, gold = col::gold, blood{150, 12, 24, 255};
+    if (id == "zaino") { // uno zaino con due tasche
+        b.rect(-0.3f, -0.3f, 0.6f, 0.7f, Color{70, 110, 70, 255}, 0.3f);
+        b.ring(0, -0.32f, 0.12f, 0.05f, Color{50, 80, 50, 255});
+        b.rect(-0.22f, 0.06f, 0.2f, 0.22f, Color{56, 90, 56, 255}, 0.2f), b.rect(0.02f, 0.06f, 0.2f, 0.22f, Color{56, 90, 56, 255}, 0.2f);
+        b.line(-0.3f, -0.08f, 0.3f, -0.08f, 0.03f, Color{50, 80, 50, 255});
+    } else if (id == "piuma") {
+        float sw = std::sin(t * 1.5f) * 0.03f;
+        b.tri(-0.24f + sw, 0.36f, 0.2f + sw, -0.4f, 0.08f + sw, 0.2f, WHITE);
+        b.tri(-0.24f + sw, 0.36f, 0.2f + sw, -0.4f, -0.12f + sw, -0.06f, Color{220, 224, 232, 255});
+        b.line(-0.3f + sw, 0.44f, 0.18f + sw, -0.34f, 0.025f, kSteelDark);
+    } else if (id == "pace_eterna") { // una colomba bianca con un ramo d'ulivo
+        float f = std::sin(t * 2) * 0.05f;
+        DrawEllipse(int(b.x(0)), int(b.y(0.06f)), b.s * 0.26f, b.s * 0.14f, WHITE);
+        b.circle(0.22f, -0.04f, 0.09f, WHITE);
+        b.tri(0.3f, -0.04f, 0.4f, -0.0f, 0.3f, 0.02f, gold);
+        b.tri(-0.1f, 0.0f, 0.08f, 0.0f, -0.16f, -0.36f + f, Color{226, 230, 238, 255});
+        b.tri(-0.26f, 0.06f, -0.42f, -0.06f, -0.4f, 0.16f, WHITE);
+        b.line(0.3f, 0.02f, 0.18f, 0.2f, 0.025f, Color{60, 120, 60, 255});
+        b.circle(0.2f, 0.16f, 0.035f, Color{90, 160, 80, 255}), b.circle(0.26f, 0.1f, 0.03f, Color{90, 160, 80, 255});
+    } else if (id == "holy_mantle") { // un mantello di luce
+        float glow = 0.3f + 0.15f * std::sin(t * 3);
+        b.circle(0, 0, 0.44f, Fade(Color{255, 240, 170, 255}, glow));
+        b.tri(-0.3f, 0.4f, 0.3f, 0.4f, 0, -0.3f, Color{250, 246, 230, 255});
+        b.circle(0, -0.28f, 0.1f, Color{250, 246, 230, 255});
+        b.line(-0.12f, -0.18f, -0.26f, 0.38f, 0.03f, gold), b.line(0.12f, -0.18f, 0.26f, 0.38f, 0.03f, gold);
+    } else if (id == "eucarestia") { // un'ostia con la croce, raggi dorati
+        for (int k = 0; k < 12; ++k) {
+            float a = float(k) * 0.5236f + t * 0.3f;
+            b.line(std::cos(a) * 0.26f, std::sin(a) * 0.26f, std::cos(a) * 0.44f, std::sin(a) * 0.44f, 0.03f, gold);
+        }
+        b.circle(0, 0, 0.26f, Color{250, 244, 222, 255});
+        b.line(0, -0.15f, 0, 0.15f, 0.04f, Color{210, 190, 140, 255}), b.line(-0.1f, -0.05f, 0.1f, -0.05f, 0.04f, Color{210, 190, 140, 255});
+    } else if (id == "golden_requiem") { // una freccia d'oro con una gemma
+        b.line(-0.34f, 0.34f, 0.24f, -0.24f, 0.07f, gold);
+        b.tri(0.36f, -0.36f, 0.12f, -0.28f, 0.28f, -0.12f, gold);
+        b.tri(-0.34f, 0.34f, -0.4f, 0.16f, -0.22f, 0.26f, Color{200, 160, 40, 255});
+        b.tri(-0.34f, 0.34f, -0.16f, 0.4f, -0.26f, 0.22f, Color{200, 160, 40, 255});
+        b.circle(-0.02f, 0.02f, 0.08f, Color{220, 40, 60, 255});
+        b.circle(-0.04f, 0.0f, 0.025f, Fade(WHITE, 0.6f));
+    } else if (id == "redenzione") { // una clessidra d'oro che si capovolge, con un'aureola
+        float a = std::fmod(t * 0.5f, 1.f) < 0.15f ? std::fmod(t * 0.5f, 1.f) / 0.15f * 3.1416f : 0;
+        float c = std::cos(a);
+        b.rect(-0.24f, -0.36f * c - 0.03f, 0.48f, 0.06f, gold, 0.5f), b.rect(-0.24f, 0.36f * c - 0.03f, 0.48f, 0.06f, gold, 0.5f);
+        b.tri(-0.18f, -0.3f * c, 0.18f, -0.3f * c, 0, 0, Fade(WHITE, 0.6f)), b.tri(-0.18f, 0.3f * c, 0.18f, 0.3f * c, 0, 0, Fade(WHITE, 0.6f));
+        b.tri(-0.14f, 0.28f * c, 0.14f, 0.28f * c, 0, 0.1f * c, gold);
+        DrawEllipse(int(b.x(0)), int(b.y(-0.46f)), b.s * 0.2f, b.s * 0.05f, Fade(gold, 0.8f));
+    } else if (id == "blood_thirst") { // un calice di sangue con due canini
+        b.tri(-0.28f, -0.3f, 0.28f, -0.3f, 0, 0.08f, Color{200, 200, 210, 255});
+        b.tri(-0.22f, -0.24f, 0.22f, -0.24f, 0, 0.02f, blood);
+        b.line(0, 0.06f, 0, 0.32f, 0.05f, Color{200, 200, 210, 255});
+        b.rect(-0.16f, 0.32f, 0.32f, 0.06f, Color{200, 200, 210, 255}, 0.5f);
+        b.tri(-0.14f, -0.42f, -0.06f, -0.42f, -0.1f, -0.28f, WHITE), b.tri(0.06f, -0.42f, 0.14f, -0.42f, 0.1f, -0.28f, WHITE);
+        float d = std::fmod(t * 0.7f, 1.f);
+        b.circle(0.1f, -0.26f + d * 0.08f, 0.025f, blood);
+    } else if (id == "false_redemption") { // una clessidra nera, la sabbia che risale
+        b.rect(-0.26f, -0.4f, 0.52f, 0.07f, Color{40, 20, 30, 255}, 0.5f), b.rect(-0.26f, 0.33f, 0.52f, 0.07f, Color{40, 20, 30, 255}, 0.5f);
+        b.tri(-0.2f, -0.33f, 0.2f, -0.33f, 0, 0, Fade(Color{160, 60, 80, 255}, 0.6f));
+        b.tri(-0.2f, 0.33f, 0.2f, 0.33f, 0, 0, Fade(Color{160, 60, 80, 255}, 0.6f));
+        float f = std::fmod(t * 0.25f, 1.f); // la sabbia sale, al contrario
+        b.tri(-0.2f, -0.33f, 0.2f, -0.33f, 0, -0.33f + 0.22f * f, col::red);
+        b.line(0, 0.3f, 0, 0.02f, 0.02f, col::red);
+    } else if (id == "king_crimson") { // un volto cremisi con una corona
+        b.circle(0, 0.06f, 0.3f, Color{170, 20, 50, 255});
+        b.tri(-0.26f, -0.18f, -0.14f, -0.42f, -0.04f, -0.18f, gold), b.tri(-0.08f, -0.18f, 0, -0.46f, 0.08f, -0.18f, gold);
+        b.tri(0.04f, -0.18f, 0.14f, -0.42f, 0.26f, -0.18f, gold);
+        b.rect(-0.26f, -0.2f, 0.52f, 0.06f, gold);
+        b.rect(-0.16f, 0.0f, 0.1f, 0.05f, WHITE), b.rect(0.06f, 0.0f, 0.1f, 0.05f, WHITE);
+        b.line(-0.12f, 0.2f, 0.12f, 0.2f, 0.03f, kInk);
+    } else if (id == "d6") { // un dado rosso a sei facce, inclinato
+        b.rect(-0.3f, -0.3f, 0.6f, 0.6f, Color{200, 40, 50, 255}, 0.25f);
+        for (int k = 0; k < 6; ++k) b.circle(k < 3 ? -0.13f : 0.13f, -0.15f + 0.15f * float(k % 3), 0.055f, WHITE);
+        float r = std::fmod(t, 3.f) < 0.3f ? std::fmod(t, 3.f) / 0.3f : 0;
+        if (r > 0) b.ring(0, 0, 0.42f + r * 0.06f, 0.03f, Fade(WHITE, 1 - r));
+    } else if (id == "more_options") { // tre carte a ventaglio
+        Color cards[] = {col::blue, col::purple, col::green};
+        for (int k = 0; k < 3; ++k) {
+            float u = -0.18f + 0.18f * float(k);
+            b.rect(u - 0.13f, -0.3f + std::fabs(float(k) - 1) * 0.06f, 0.26f, 0.5f, cards[k], 0.15f);
+            b.rect(u - 0.09f, -0.24f + std::fabs(float(k) - 1) * 0.06f, 0.18f, 0.08f, Fade(WHITE, 0.6f), 0.3f);
+        }
+        b.glyph("+", 0.06f, 0.3f, WHITE);
+    } else if (id == "void") { // un buco nero con il disco che gira
+        for (int k = 0; k < 3; ++k) {
+            float a = t * 1.5f + float(k) * 2.094f;
+            DrawRing(b.p(0, 0), b.s * (0.2f + 0.07f * float(k)), b.s * (0.24f + 0.07f * float(k)), a * 57.3f, a * 57.3f + 200, 24,
+                     Fade(Color{150, 90, 220, 255}, 0.8f - 0.2f * float(k)));
+        }
+        b.circle(0, 0, 0.18f, BLACK);
+        b.ring(0, 0, 0.19f, 0.02f, Color{220, 180, 255, 255});
+    } else if (id == "esc_key") { // il tasto ESC
+        b.rect(-0.34f, -0.26f, 0.68f, 0.56f, Color{60, 60, 70, 255}, 0.2f);
+        b.rect(-0.3f, -0.3f, 0.6f, 0.5f, Color{230, 230, 236, 255}, 0.2f);
+        b.glyph("ESC", -0.16f, 0.24f, kInk);
+    } else if (id == "bussola") {
+        b.circle(0, 0, 0.4f, Color{150, 110, 60, 255});
+        b.circle(0, 0, 0.32f, kPaper);
+        float a = std::sin(t * 0.9f) * 0.4f; // l'ago oscilla
+        b.line(0, 0, std::sin(a) * 0.27f, -std::cos(a) * 0.27f, 0.08f, col::red);
+        b.line(0, 0, -std::sin(a) * 0.27f, std::cos(a) * 0.27f, 0.08f, kSteelDark);
+        b.circle(0, 0, 0.04f, kInk);
+    } else if (id == "gomma") { // una gomma rosa e blu
+        b.rect(-0.36f, -0.14f, 0.36f, 0.3f, kPink, 0.15f);
+        b.rect(0.0f, -0.14f, 0.36f, 0.3f, col::blue, 0.15f);
+        for (int k = 0; k < 3; ++k) b.circle(-0.44f + 0.05f * float(k), 0.24f, 0.02f, Fade(kPink, 0.7f));
+    } else if (id == "piede_porco") {
+        b.line(-0.3f, 0.36f, 0.2f, -0.3f, 0.08f, col::red);
+        b.line(0.2f, -0.3f, 0.34f, -0.26f, 0.08f, col::red);
+        b.line(-0.3f, 0.36f, -0.38f, 0.28f, 0.07f, col::red);
+        b.line(0.33f, -0.26f, 0.36f, -0.2f, 0.05f, kSteel);
+    } else if (id == "campanello") { // il campanello del banco
+        b.rect(-0.36f, 0.22f, 0.72f, 0.1f, kWood, 0.3f);
+        DrawCircleSector(b.p(0, 0.22f), b.s * 0.3f, 180, 360, 24, gold);
+        b.rect(-0.03f, -0.22f, 0.06f, 0.14f, kSteelDark);
+        b.circle(0, -0.24f, 0.05f, kSteelDark);
+        float r = std::fmod(t, 2.f);
+        if (r < 0.4f) b.ring(0, -0.05f, 0.42f + r * 0.1f, 0.02f, Fade(gold, 1 - r / 0.4f));
+    } else if (id == "cuffie") {
+        DrawRing(b.p(0, 0.06f), b.s * 0.28f, b.s * 0.35f, 180, 360, 24, Color{60, 60, 70, 255});
+        b.rect(-0.42f, -0.02f, 0.16f, 0.3f, Color{220, 60, 70, 255}, 0.4f), b.rect(0.26f, -0.02f, 0.16f, 0.3f, Color{220, 60, 70, 255}, 0.4f);
+    } else if (id == "camomilla") { // una tazza con un fiore di camomilla
+        b.rect(-0.26f, -0.06f, 0.44f, 0.38f, WHITE, 0.3f);
+        b.ring(0.24f, 0.1f, 0.09f, 0.04f, WHITE);
+        b.rect(-0.22f, -0.02f, 0.36f, 0.08f, Color{230, 200, 90, 255});
+        for (int k = 0; k < 8; ++k) {
+            float a = float(k) * 0.785f;
+            b.circle(-0.04f + std::cos(a) * 0.1f, -0.26f + std::sin(a) * 0.1f, 0.05f, WHITE);
+        }
+        b.circle(-0.04f, -0.26f, 0.06f, gold);
+    } else if (id == "cuscino") {
+        b.rect(-0.38f, -0.2f, 0.76f, 0.42f, Color{240, 236, 250, 255}, 0.6f);
+        b.line(-0.2f, 0, 0.2f, 0, 0.02f, Color{200, 196, 220, 255});
+        float z = std::fmod(t * 0.5f, 1.f);
+        b.glyph("z", -0.46f - z * 0.1f, 0.2f, Fade(col::blue, 1 - z));
+    } else if (id == "lente") {
+        b.ring(-0.08f, -0.08f, 0.24f, 0.07f, kWood);
+        b.circle(-0.08f, -0.08f, 0.2f, Fade(Color{190, 225, 240, 255}, 0.5f));
+        b.circle(-0.16f, -0.16f, 0.05f, Fade(WHITE, 0.6f));
+        b.line(0.1f, 0.1f, 0.36f, 0.36f, 0.09f, kWood);
+    } else if (id == "mazzo_chiavi") {
+        b.ring(0, -0.24f, 0.12f, 0.04f, kSteel);
+        for (int k = 0; k < 3; ++k) {
+            float a = -0.5f + float(k) * 0.5f + std::sin(t * 1.5f) * 0.05f;
+            float x2 = std::sin(a) * 0.36f, y2 = -0.14f + std::cos(a) * 0.36f;
+            b.line(std::sin(a) * 0.1f, -0.14f + std::cos(a) * 0.1f, x2, y2, 0.05f, k == 1 ? col::gold : kSteel);
+            b.line(x2, y2, x2 + 0.07f, y2 - 0.02f, 0.045f, k == 1 ? col::gold : kSteel);
+        }
+    } else if (id == "abaco") {
+        b.rect(-0.4f, -0.32f, 0.8f, 0.64f, kWood, 0.1f);
+        b.rect(-0.34f, -0.26f, 0.68f, 0.52f, Color{60, 40, 30, 255});
+        for (int row = 0; row < 3; ++row) {
+            float v = -0.16f + 0.16f * float(row);
+            b.line(-0.34f, v, 0.34f, v, 0.015f, kSteel);
+            for (int k = 0; k < 4; ++k) b.circle(-0.26f + 0.09f * float(k) + (row == 1 ? 0.2f : 0), v, 0.04f, k % 2 ? col::red : gold);
+        }
+    } else if (id == "caricabatterie") {
+        b.rect(-0.24f, -0.12f, 0.36f, 0.44f, Color{70, 70, 80, 255}, 0.2f);
+        b.line(-0.14f, -0.12f, -0.14f, -0.3f, 0.04f, kSteel), b.line(0.02f, -0.12f, 0.02f, -0.3f, 0.04f, kSteel);
+        b.line(0.12f, 0.2f, 0.36f, 0.3f, 0.03f, Color{70, 70, 80, 255});
+        b.tri(-0.04f, -0.04f, -0.14f, 0.12f, -0.04f, 0.1f, gold), b.tri(-0.04f, 0.1f, 0.04f, 0.1f, -0.06f, 0.26f, gold);
+    } else if (id == "rosario") {
+        for (int k = 0; k < 14; ++k) {
+            float a = float(k) / 14 * 6.2832f;
+            b.circle(std::cos(a) * 0.26f, -0.08f + std::sin(a) * 0.22f, 0.04f, Color{150, 100, 60, 255});
+        }
+        b.line(0, 0.14f, 0, 0.42f, 0.03f, gold), b.line(-0.08f, 0.24f, 0.08f, 0.24f, 0.03f, gold);
+    } else if (id == "teschio_oro") {
+        b.circle(0, -0.06f, 0.3f, gold);
+        b.rect(-0.16f, 0.14f, 0.32f, 0.2f, gold, 0.3f);
+        b.circle(-0.11f, -0.06f, 0.08f, kInk), b.circle(0.11f, -0.06f, 0.08f, kInk);
+        b.tri(-0.04f, 0.1f, 0.04f, 0.1f, 0, 0.02f, kInk);
+        for (int k = 0; k < 3; ++k) b.line(-0.08f + 0.08f * float(k), 0.2f, -0.08f + 0.08f * float(k), 0.32f, 0.02f, Color{170, 130, 30, 255});
+        b.circle(-0.18f, -0.18f, 0.04f, Fade(WHITE, 0.5f));
+    } else if (id == "anello_patto") {
+        b.ring(0, 0.08f, 0.24f, 0.08f, gold);
+        b.circle(0, -0.18f, 0.1f, col::red);
+        b.circle(-0.03f, -0.21f, 0.03f, Fade(WHITE, 0.6f));
+        float g = 0.4f + 0.3f * std::sin(t * 3);
+        b.ring(0, -0.18f, 0.14f, 0.02f, Fade(col::red, g));
+    } else if (id == "fiamma_eterna") {
+        float f = std::sin(t * 7) * 0.03f;
+        b.tri(-0.24f, 0.36f, 0.24f, 0.36f, f, -0.42f, Color{90, 60, 200, 255});
+        b.tri(-0.16f, 0.36f, 0.16f, 0.36f, -f, -0.2f, Color{150, 110, 255, 255});
+        b.tri(-0.08f, 0.36f, 0.08f, 0.36f, f, 0.02f, WHITE);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 void item_icon(const std::string& id, const Box& b, float t) {
+    if (item_icon_v15(id, b, t)) return;
     if (id == "clessidra") {
         b.rect(-0.28f, -0.42f, 0.56f, 0.08f, kWood, 0.5f);
         b.rect(-0.28f, 0.34f, 0.56f, 0.08f, kWood, 0.5f);
@@ -700,7 +893,10 @@ void draw_icons_demo() {
         if (x + s > float(GetScreenWidth()) - 40) x = x0, y += s + 50;
     };
     for (const char* id : {"clessidra", "dado", "orologio", "mappa", "scudo", "salvadanaio", "sconto", "quadrifoglio", "bar", "espresso", "amaca", "calamita", "pane",
-                           "aureola", "patto_sangue", "corno", "occhio_diavolo", "sigillo", "zoccolo"})
+                           "aureola", "patto_sangue", "corno", "occhio_diavolo", "sigillo", "zoccolo", "zaino", "piuma", "pace_eterna",
+                           "holy_mantle", "eucarestia", "golden_requiem", "redenzione", "blood_thirst", "false_redemption", "king_crimson",
+                           "d6", "more_options", "void", "esc_key", "bussola", "gomma", "piede_porco", "campanello", "cuffie", "camomilla",
+                           "cuscino", "lente", "mazzo_chiavi", "abaco", "caricabatterie", "rosario", "teschio_oro", "anello_patto", "fiamma_eterna"})
         cell(id, [&](Vector2 c) { draw_item_icon(id, c, s, t); });
     Goods kinds[] = {Goods::Heart, Goods::Key, Goods::Bomb, Goods::Battery, Goods::Token, Goods::Megatoken, Goods::Score, Goods::Coins, Goods::Sack, Goods::Chest, Goods::Vault};
     for (Goods g : kinds) {
