@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installer di Studify per macOS e Linux. Controlla cosa c'è già (anche installato a mano o con un altro
 # gestore di pacchetti), dice cosa installerebbe e dove, e solo dopo la conferma installa ciò che manca,
-# compila il gioco e lancia i test. Si può rilanciare quante volte si vuole.
+# compila il gioco (Release e Debug, in build/) e lancia i test. Si può rilanciare quante volte si vuole.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -231,6 +231,25 @@ install_all() {
         REC="claude $HOME/.local/bin/claude" step "Claude Code (installer ufficiale)" "$HOME/.local/bin/claude" bash -c 'curl -fsSL https://claude.ai/install.sh | bash'
         add_path "$HOME/.local/bin"
     fi
+    # Su Linux Studify compare nel menu delle applicazioni (su macOS c'è Studify.app da trascinare in Applicazioni)
+    if [ "$(uname -s)" = Linux ] && [ ! -f "$DESKTOP_FILE" ]; then
+        REC="desktop $DESKTOP_FILE" step "Studify nel menu delle applicazioni" "$DESKTOP_FILE" write_desktop_file
+    fi
+}
+
+DESKTOP_FILE="${XDG_DATA_HOME:-$HOME/.local/share}/applications/studify.desktop"
+write_desktop_file() {
+    mkdir -p "$(dirname "$DESKTOP_FILE")"
+    cat >"$DESKTOP_FILE" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Studify
+Comment=Studiare come in un roguelike
+Exec="$PWD/build/Release/studify"
+Path=$PWD/build/Release
+Terminal=false
+Categories=Education;Game;
+DESKTOP
 }
 
 say "Controllo cosa c'è già"
@@ -239,8 +258,8 @@ show_status
 say "Cosa farei"
 install_all
 [ "$steps" = 0 ] && echo "  Non manca niente: non installo nulla."
-echo "  $((steps + 1)). Compilo Studify e lancio i test (la prima volta scarica raylib, nlohmann/json e PDFium)"
-printf '     \033[2min: %s/build\033[0m\n' "$PWD"
+echo "  $((steps + 1)). Compilo Studify, Release e Debug, e lancio i test (la prima volta scarica raylib, nlohmann/json e PDFium)"
+printf '     \033[2min: %s/build/Release e %s/build/Debug\033[0m\n' "$PWD" "$PWD"
 
 printf '\nProcedo? [s/N] '
 answer=""
@@ -253,13 +272,28 @@ esac
 plan=0
 install_all
 
-say "Compilo Studify"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release -j
-ctest --test-dir build -C Release --output-on-failure
+# Fino alla V1.1 c'era una sola cartella di lavoro di CMake, direttamente in build/: via tutto quello che non è
+# build/cmake, build/Release e build/Debug
+if [ -f build/CMakeCache.txt ]; then
+    find build -mindepth 1 -maxdepth 1 ! -name cmake ! -name Release ! -name Debug -exec rm -rf {} +
+fi
+
+for config in Release Debug; do
+    say "Compilo Studify ($config)"
+    cmake -S . -B "build/cmake/$config" -DCMAKE_BUILD_TYPE="$config"
+    cmake --build "build/cmake/$config" -j
+done
+ctest --test-dir build/cmake/Release --output-on-failure
 
 say "Riepilogo"
 show_status
 echo
-echo "Per giocare: ./play.sh"
+case "$(uname -s)" in
+    Darwin)
+        echo "Per giocare: apri build/Release/Studify.app, o trascinala in Applicazioni. Da terminale: ./play.sh"
+        echo "I tuoi dati stanno in ~/Library/Application Support/Studify." ;;
+    *)
+        echo "Per giocare: Studify nel menu delle applicazioni, o ./play.sh"
+        echo "I tuoi dati stanno in ${XDG_DATA_HOME:-~/.local/share}/studify." ;;
+esac
 echo "Se non l'hai mai fatto, apri un terminale e lancia 'claude' una volta per fare il login."

@@ -1,17 +1,27 @@
-﻿# Installer di Studify per Windows. Controlla cosa c'è già (anche installato a mano, con MiKTeX invece di
+<# : Windows. Le prime righe sono per cmd, che lancia PowerShell su questo stesso file: per PowerShell sono un commento.
+@echo off
+rem Installer di Studify per Windows: doppio clic. Dice cosa installerebbe e chiede conferma prima di farlo.
+set "STUDIFY_SCRIPT=%~f0"
+powershell -NoProfile -ExecutionPolicy Bypass -Command ". ([ScriptBlock]::Create([IO.File]::ReadAllText($env:STUDIFY_SCRIPT, [Text.Encoding]::UTF8)))"
+set "rc=%errorlevel%"
+if not defined CI if not defined STUDIFY_NO_PAUSE pause
+exit /b %rc%
+#>
+# Installer di Studify per Windows. Controlla cosa c'è già (anche installato a mano, con MiKTeX invece di
 # TeX Live, con npm invece di winget), dice cosa installerebbe e dove, e solo dopo la conferma installa ciò
-# che manca, compila il gioco e lancia i test. Si può rilanciare quante volte si vuole.
+# che manca, compila il gioco (Release e Debug, in build) e lancia i test. Si può rilanciare quante volte si vuole.
 $ErrorActionPreference = 'Stop'
-Set-Location $PSScriptRoot
+$Root = Split-Path -Parent $env:STUDIFY_SCRIPT
+Set-Location $Root
 
 function Say($msg) { Write-Host "`n==> $msg" -ForegroundColor Yellow }
 function Have($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 # Due giri sugli stessi passi: nel primo ($Plan) si descrivono, cosa e dove; dopo la conferma si eseguono.
-# Ciò che installa Studify si annota in .installati ($record, "tipo<TAB>argomenti"): uninstall.bat propone
+# Ciò che installa Studify si annota in .installati ($record, "tipo<TAB>argomenti"): uninstall.cmd propone
 # di togliere solo quello, mai ciò che c'era già.
 $Plan = $true
 $Steps = 0
-$Manifest = Join-Path $PSScriptRoot '.installati'
+$Manifest = Join-Path $Root '.installati'
 function Record([string]$kind, [string]$args_) { Add-Content -Path $script:Manifest -Value "$kind`t$args_" -Encoding utf8 }
 function Step([string]$what, [string]$where, [scriptblock]$action, [string]$record = '') {
     if ($script:Plan) {
@@ -178,8 +188,8 @@ function Install-All {
 Say 'Cosa farei'
 Install-All
 if ($Steps -eq 0) { Write-Host '  Non manca niente: non installo nulla.' }
-Write-Host "  $($Steps + 1). Compilo Studify e lancio i test (la prima volta scarica raylib, nlohmann/json e PDFium)"
-Write-Host "     in: $PSScriptRoot\build" -ForegroundColor DarkGray
+Write-Host "  $($Steps + 1). Compilo Studify, Release e Debug, e lancio i test (la prima volta scarica raylib, nlohmann/json e PDFium)"
+Write-Host "     in: $Root\build\Release e $Root\build\Debug" -ForegroundColor DarkGray
 $noWinget = $NeedsWinget -and -not (Have winget)
 if ($noWinget) { Write-Host "  ! Per installare serve winget: installa 'App Installer' dal Microsoft Store." -ForegroundColor Red }
 
@@ -190,7 +200,7 @@ if ($answer -notmatch '^(s|si|sì|y|yes)$') {
     exit 0
 }
 if ($noWinget) {
-    Write-Host "Senza winget non posso installare ciò che manca: installa 'App Installer' dal Microsoft Store, poi rilancia install.bat" -ForegroundColor Red
+    Write-Host "Senza winget non posso installare ciò che manca: installa 'App Installer' dal Microsoft Store, poi rilancia install.cmd" -ForegroundColor Red
     exit 1
 }
 
@@ -202,12 +212,19 @@ if (-not (Pdftoppm-Ok)) {
     Write-Host "Probabilmente TeX Live e' nel PATH di sistema: sposta la cartella bin di Poppler prima di TeX Live." -ForegroundColor Red
 }
 
-Say 'Compilo Studify (la prima volta scarica raylib, nlohmann/json e PDFium)'
-cmake -S . -B build
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
-cmake --build build --config Release
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
-ctest --test-dir build -C Release --output-on-failure
+# Fino alla V1.1 c'era una sola cartella di lavoro di CMake, direttamente in build: via tutto quello che non è
+# build\cmake, build\Release e build\Debug
+if (Test-Path 'build\CMakeCache.txt') {
+    Get-ChildItem build -Force | Where-Object { $_.Name -notin 'cmake', 'Release', 'Debug' } | Remove-Item -Recurse -Force
+}
+foreach ($config in 'Release', 'Debug') {
+    Say "Compilo Studify ($config)"
+    cmake -S . -B "build\cmake\$config"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    cmake --build "build\cmake\$config" --config $config
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+ctest --test-dir build\cmake\Release -C Release --output-on-failure
 
 Say 'Riepilogo'
 Status 'Compilatore C++ (Visual Studio)' (Cpp-Ok)
@@ -216,5 +233,6 @@ Status 'TeX (pdflatex)' (Have pdflatex)
 Status 'Pacchetti LaTeX' ((Have pdflatex) -and -not (Tex-Missing))
 Status 'Poppler (pdftoppm con JPEG)' (Pdftoppm-Ok)
 Status 'Claude Code' (Have claude)
-Write-Host "`nPer giocare: doppio clic su play.bat"
+Write-Host "`nPer giocare: doppio clic su play.cmd, o su build\Release\Studify.exe (la cartella build\Release si può spostare dove vuoi)"
+Write-Host "I tuoi dati stanno in $env:APPDATA\Studify."
 Write-Host "Se non l'hai mai fatto, apri un terminale e lancia 'claude' una volta per fare il login."

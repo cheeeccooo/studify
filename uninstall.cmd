@@ -1,8 +1,14 @@
-﻿# Disinstalla Studify (Windows). Chiede pezzo per pezzo cosa togliere e cosa tenere, riepiloga e solo dopo
+<# : Windows. Le prime righe sono per cmd, che lancia PowerShell su questo stesso file: per PowerShell sono un commento.
+@echo off
+rem Disinstalla Studify per Windows: doppio clic. Chiede cosa togliere e cosa tenere, poi conferma.
+rem Si parte fuori dalla cartella e tutto su una riga: se la cartella viene cancellata, cmd non deve rileggere questo file.
+set "STUDIFY_SCRIPT=%~f0" & cd /d "%TEMP%" & powershell -NoProfile -ExecutionPolicy Bypass -Command ". ([ScriptBlock]::Create([IO.File]::ReadAllText($env:STUDIFY_SCRIPT, [Text.Encoding]::UTF8)))" & (if not defined CI if not defined STUDIFY_NO_PAUSE pause) & exit /b
+#>
+# Disinstalla Studify (Windows). Chiede pezzo per pezzo cosa togliere e cosa tenere, riepiloga e solo dopo
 # la conferma esegue. Dei programmi esterni propone di togliere solo ciò che ha installato Studify (annotato
-# da install.ps1 in .installati), mai ciò che c'era già.
+# da install.cmd in .installati), mai ciò che c'era già.
 $ErrorActionPreference = 'Stop'
-$Root = $PSScriptRoot
+$Root = Split-Path -Parent $env:STUDIFY_SCRIPT
 Set-Location $Root
 
 function Say($msg) { Write-Host "`n==> $msg" -ForegroundColor Yellow }
@@ -22,7 +28,7 @@ function Size([string[]]$paths) {
 }
 
 if (Get-Process studify, studify_demiurge -ErrorAction SilentlyContinue) {
-    Write-Host "Studify (o il Demiurgo da terminale) è aperto: chiudilo e rilancia uninstall.bat"
+    Write-Host "Studify (o il Demiurgo da terminale) è aperto: chiudilo e rilancia uninstall.cmd"
     exit 1
 }
 
@@ -81,35 +87,38 @@ foreach ($line in $lines) {
 
 # ---------------------------------------------------------------- Studify e i tuoi dati
 Say 'Studify e i tuoi dati'
-$worlds = @(Get-ChildItem (Join-Path $Root 'worlds'), (Join-Path $Root 'quick') -Directory -ErrorAction SilentlyContinue)
-$data = @('worlds', 'quick', 'save' | Where-Object { Test-Path (Join-Path $Root $_) })
+# I dati stanno nella cartella dell'app (src/core/paths.cpp), fuori dal codice
+$Data = if ($env:STUDIFY_DATA_DIR) { $env:STUDIFY_DATA_DIR } else { Join-Path $env:APPDATA 'Studify' }
 $backup = ''
-if (Ask "  Tutta la cartella di Studify ($Root, $(Size $Root)): codice, gioco compilato e dati. La cancello?") {
-    if ($worlds.Count -gt 0 -or (Test-Path (Join-Path $Root 'save'))) {
-        $dest = Join-Path $HOME "Studify-dati-$(Get-Date -Format 'yyyy-MM-dd')"
-        if (Ask "  Prima metto da parte i tuoi world ($($worlds.Count)) e il profilo in $dest?") {
-            $backup = $dest
-            Plan-Remove "I tuoi world e il profilo: spostati in $dest" {
-                New-Item -ItemType Directory -Force $dest | Out-Null
-                foreach ($d in $data) { Move-Item (Join-Path $Root $d) $dest }
-            }.GetNewClosure()
-        }
-    }
+if (Ask "  Tutta la cartella di Studify ($Root, $(Size $Root)): codice e gioco compilato. La cancello?") {
     # Fuori dalla cartella: Windows non cancella una cartella in uso
     Plan-Remove "Tutta la cartella di Studify ($Root)" { Set-Location $env:TEMP; Remove-Item -Recurse -Force $Root }.GetNewClosure()
 } else {
     [void]$keep.Add("La cartella di Studify con il codice ($Root)")
     if (Test-Path (Join-Path $Root 'build')) {
-        Choose "Il gioco compilato (build, $(Size (Join-Path $Root 'build'))): si rifà con install.bat" 'Lo cancello?' { Remove-Item -Recurse -Force (Join-Path $Root 'build') }.GetNewClosure()
+        Choose "Il gioco compilato (build, $(Size (Join-Path $Root 'build'))): si rifà con install.cmd" 'Lo cancello?' { Remove-Item -Recurse -Force (Join-Path $Root 'build') }.GetNewClosure()
     }
-    if ($worlds.Count -gt 0) {
-        Choose "I tuoi world e le partite rapide ($($worlds.Count), $(Size $worlds.FullName)): materiale copiato, progressi, lavoro del Demiurgo" 'Li cancello? (non si recuperano)' {
-            $worlds | Remove-Item -Recurse -Force
+    # Fino alla V1.1 i dati stavano nella cartella del codice: l'app li ha copiati nella sua al primo avvio
+    $old = @('worlds', 'quick', 'save' | ForEach-Object { Join-Path $Root $_ } |
+        Where-Object { (Test-Path $_) -and (Get-ChildItem $_ -Force | Where-Object { $_.Name -ne '.gitkeep' }) })
+    if ($old.Count -gt 0 -and (Test-Path $Data)) {
+        Choose "La copia vecchia dei dati nella cartella del codice ($(Size $old)), già portata in $Data" 'La cancello?' {
+            $old | Remove-Item -Recurse -Force
         }.GetNewClosure()
     }
-    if (Test-Path (Join-Path $Root 'save')) {
-        Choose 'Profilo, statistiche, impostazioni e log (save)' 'Li cancello? (non si recuperano)' { Remove-Item -Recurse -Force (Join-Path $Root 'save') }.GetNewClosure()
-    }
+}
+if (Test-Path $Data) {
+    $worlds = @(Get-ChildItem (Join-Path $Data 'worlds'), (Join-Path $Data 'quick') -Directory -ErrorAction SilentlyContinue)
+    $what = "I tuoi dati in $Data ($(Size $Data)): $($worlds.Count) world e partite rapide, profilo, statistiche, impostazioni, chat"
+    if (Ask "  $what. Li cancello? (non si recuperano)") {
+        $dest = Join-Path $HOME "Studify-dati-$(Get-Date -Format 'yyyy-MM-dd')"
+        if (Ask "  Prima ne faccio una copia in $($dest)?") {
+            $backup = $dest
+            Plan-Remove "$($what): spostati in $dest" { Move-Item $Data $dest }.GetNewClosure()
+        } else {
+            Plan-Remove $what { Remove-Item -Recurse -Force $Data }.GetNewClosure()
+        }
+    } else { [void]$keep.Add($what) }
 }
 
 # ---------------------------------------------------------------- riepilogo e conferma
@@ -146,4 +155,4 @@ foreach ($r in $remove) {
     }
 }
 Say 'Fatto'
-if ($backup) { Write-Host "I tuoi dati sono in $($backup): per riprenderli, rimettili nella cartella di Studify." }
+if ($backup) { Write-Host "I tuoi dati sono in $($backup): per riprenderli, rimettili in $Data." }

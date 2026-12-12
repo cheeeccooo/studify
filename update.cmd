@@ -1,10 +1,20 @@
-﻿# Aggiorna Studify (Windows): controlla su GitHub se c'è una versione nuova, dice cosa cambia e, se confermi,
-# la scarica e la installa con install.ps1 (che controlla anche i requisiti nuovi).
-# I tuoi dati (worlds, quick, save) non fanno parte del codice: l'aggiornamento non li tocca.
+<# : Windows. Le prime righe sono per cmd, che lancia PowerShell su questo stesso file: per PowerShell sono un commento.
+@echo off
+rem Aggiorna Studify per Windows: doppio clic. Dice cosa cambia e chiede conferma prima di scaricare.
+set "STUDIFY_SCRIPT=%~f0"
+powershell -NoProfile -ExecutionPolicy Bypass -Command ". ([ScriptBlock]::Create([IO.File]::ReadAllText($env:STUDIFY_SCRIPT, [Text.Encoding]::UTF8)))"
+set "rc=%errorlevel%"
+if not defined CI if not defined STUDIFY_NO_PAUSE pause
+exit /b %rc%
+#>
+# Aggiorna Studify (Windows): controlla su GitHub se c'è una versione nuova, dice cosa cambia e, se confermi,
+# la scarica e la installa con install.cmd (che controlla anche i requisiti nuovi).
+# I tuoi dati stanno in %APPDATA%\Studify, fuori dal codice: l'aggiornamento non li tocca.
 # Gli errori di git si controllano con $LASTEXITCODE: Windows PowerShell 5.1 con 'Stop' si fermerebbe a ogni
 # messaggio di git su stderr
 $ErrorActionPreference = 'Continue'
-Set-Location $PSScriptRoot
+$Root = Split-Path -Parent $env:STUDIFY_SCRIPT
+Set-Location $Root
 
 function Say($msg) { Write-Host "`n==> $msg" -ForegroundColor Yellow }
 function Ask($question) {
@@ -16,7 +26,7 @@ function Git-Out { $out = & git @args 2>$null; if ($LASTEXITCODE) { return $null
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue) -or -not (Test-Path .git)) {
     Write-Host "Questa copia di Studify non è un clone git, quindi non posso aggiornarla da qui."
-    Write-Host "Scarica di nuovo Studify e copia nella cartella nuova i tuoi dati: worlds, quick e save."
+    Write-Host "Scarica di nuovo Studify e lancia install.cmd: i tuoi dati stanno fuori dalla cartella e restano."
     exit 1
 }
 $branch = Git-Out rev-parse --abbrev-ref HEAD
@@ -46,11 +56,11 @@ if ($behind -gt 25) { Write-Host "  ... e altre $($behind - 25)" }
 
 if ($ahead -ne 0) {
     Write-Host "`nHai $ahead commit tuoi che su GitHub non ci sono: per non perderli non aggiorno da qui."
-    Write-Host "Uniscili a mano con 'git pull' e poi lancia install.bat"
+    Write-Host "Uniscili a mano con 'git pull' e poi lancia install.cmd"
     exit 1
 }
 if (Get-Process studify, studify_demiurge -ErrorAction SilentlyContinue) {
-    Write-Host "`nStudify (o il Demiurgo da terminale) è aperto: chiudilo e rilancia update.bat"
+    Write-Host "`nStudify (o il Demiurgo da terminale) è aperto: chiudilo e rilancia update.cmd"
     Write-Host "Il lavoro del Demiurgo è salvato e riprende al prossimo avvio."
     exit 1
 }
@@ -73,5 +83,6 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 Write-Host "Aggiornato alla $latest."
 
 Say 'Installo la versione nuova'
-& (Join-Path $PSScriptRoot 'install.ps1')
+$env:STUDIFY_NO_PAUSE = '1' # la pausa la fa questo script, alla fine
+& (Join-Path $Root 'install.cmd')
 exit $LASTEXITCODE

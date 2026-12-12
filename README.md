@@ -7,7 +7,7 @@ Studify trasforma lo studio in un roguelike alla *The Binding of Isaac*. Si dà 
 ## Primi passi
 
 1. **Installa** (sotto) e fai il login a Claude Code una volta: apri un terminale e lancia `claude`.
-2. **Avvia** con `play.sh` (macOS, Linux) o `play.bat` (Windows).
+2. **Avvia** Studify: su macOS `build/Release/Studify.app` (si può trascinare in Applicazioni), su Windows `build\Release\Studify.exe`, su Linux dal menu delle applicazioni; da terminale `./play.sh` o `play.cmd`.
 3. **Crea un world**: *Worlds* → *Crea nuovo world*. Dai un nome alla materia, trascina sulla finestra la cartella con tutto il materiale del corso (libri, dispense, schede, esami, soluzioni) e, se la sai, la data dell'esame. Il materiale di carta va fotografato: l'indice del libro, le pagine di esercizi e di soluzioni, formulari e riepiloghi. Il Demiurgo legge tutto e costruisce il world: per un corso intero servono 20-40 minuti; puoi chiudere l'app, riprende da solo. Dopo puoi cambiare tutto con *MODIFICA* sulla scheda del world: data, voto obiettivo, materiale da aggiungere.
 4. **Gioca**: dal world, *Inizia run* e scegli quanti piani. Sulla mappa scegli il percorso; le stanze sono teoria (leggi fino alla pagina indicata, nel PDF dell'app o sul libro), esercizi a tempo o a vite (con autocorrezione); a fine piano c'è il boss, una prova con i quesiti d'esame. Lo score si incassa solo finendo la run; nel *Supermarket* lo spendi in svago.
 5. **Il traguardo**: all'80% del platino nel world compare *Sfida il Demiurgo*: scrive la sua prova d'esame, tu la svolgi sul quaderno, la fotografi e lui la corregge con un voto in trentesimi. Batterlo vale il **platino**. Il **Dead God** è fare ogni singola cosa.
@@ -25,28 +25,43 @@ Clona o copia la cartella, poi:
 | Sistema | Installa | Gioca | Aggiorna | Disinstalla |
 |---|---|---|---|---|
 | macOS, Linux (apt, dnf, pacman) | `./install.sh` | `./play.sh` | `./update.sh` | `./uninstall.sh` |
-| Windows | `install.bat` | `play.bat` | `update.bat` | `uninstall.bat` |
+| Windows (doppio clic) | `install.cmd` | `play.cmd` | `update.cmd` | `uninstall.cmd` |
 
-L'installer aggiunge solo ciò che manca: compilatore C++, CMake 3.21+, TeX (TeX Live, MacTeX, BasicTeX o MiKTeX, più i pochi pacchetti LaTeX che servono), Poppler (`pdftoppm`, con cui Claude Code legge i PDF), Claude Code. Prima di fare qualsiasi cosa dice cosa ha trovato, cosa installerebbe e dove, e chiede conferma; annota in `.installati` ciò che installa davvero. Poi compila il gioco (la prima volta scarica raylib, nlohmann/json, MicroTeX e PDFium) e lancia i test.
+L'installer aggiunge solo ciò che manca: compilatore C++, CMake 3.21+, TeX (TeX Live, MacTeX, BasicTeX o MiKTeX, più i pochi pacchetti LaTeX che servono), Poppler (`pdftoppm`, con cui Claude Code legge i PDF), Claude Code. Prima di fare qualsiasi cosa dice cosa ha trovato, cosa installerebbe e dove, e chiede conferma; annota in `.installati` ciò che installa davvero. Poi compila il gioco in due versioni, Release e Debug (la prima volta scarica raylib, nlohmann/json, MicroTeX e PDFium), e lancia i test.
 
-L'aggiornamento controlla su GitHub se c'è una versione nuova, la scarica e rilancia l'installer; i tuoi dati (`worlds/`, `quick/`, `save/`) non vengono toccati. La disinstallazione chiede pezzo per pezzo cosa togliere e cosa tenere, e dei programmi esterni propone solo quelli installati da Studify.
+| Sistema | `build/Release` e `build/Debug` contengono |
+|---|---|
+| macOS | `Studify.app`, con dentro le risorse e PDFium: pronta da trascinare in Applicazioni (firmata solo in locale) |
+| Windows | `Studify.exe`, con accanto `pdfium.dll`, `data`, `assets` e `microtex`: la cartella si può spostare dove si vuole |
+| Linux | `studify`, con accanto le stesse cose; l'installer lo mette nel menu delle applicazioni |
+
+`./play.sh debug` (o `play.cmd debug`) apre la versione Debug. Le cartelle di lavoro di CMake stanno in `build/cmake/Release` e `build/cmake/Debug`.
+
+L'aggiornamento controlla su GitHub se c'è una versione nuova, la scarica e rilancia l'installer; i tuoi dati non vengono toccati (su macOS va ritrascinata in Applicazioni la `Studify.app` nuova). La disinstallazione chiede pezzo per pezzo cosa togliere e cosa tenere, e dei programmi esterni propone solo quelli installati da Studify.
 
 A mano, con compilatore e CMake già presenti:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
-ctest --test-dir build -C Release
+cmake -S . -B build/cmake/Release -DCMAKE_BUILD_TYPE=Release
+cmake --build build/cmake/Release --config Release
+ctest --test-dir build/cmake/Release -C Release
 ```
 
-`-DSTUDIFY_SYSTEM_DEPS=ON` usa raylib e nlohmann/json già installati. PDFium arriva sempre precompilato, a versione fissa. Una CI su GitHub (`.github/workflows/build.yml`) compila e testa sui tre sistemi a ogni push.
+`-DSTUDIFY_SYSTEM_DEPS=ON` usa raylib e nlohmann/json già installati. PDFium arriva sempre precompilato, a versione fissa. Una CI su GitHub (`.github/workflows/build.yml`) compila e testa sui tre sistemi a ogni push, e lascia l'app compilata tra gli artefatti.
 
 ## Dati
+
+Le regole del gioco stanno in `data/`, che la compilazione copia dentro l'app:
 
 | Percorso | Contenuto |
 |---|---|
 | `data/items.json`, `data/events.json`, `data/meta_shop.json` | Item, eventi, premi del supermarket |
 | `data/demiurge/*.md`, `schemas.json` | I prompt del Demiurgo e gli schemi delle sue risposte |
+
+I dati di chi gioca stanno nella cartella che il sistema dà all'app, fuori dal codice: `~/Library/Application Support/Studify` su macOS, `%APPDATA%\Studify` su Windows, `~/.local/share/studify` su Linux (`STUDIFY_DATA_DIR` la sostituisce). Fino alla V1.1 stavano nella cartella del progetto: al primo avvio l'app li copia lì da sola.
+
+| Percorso | Contenuto |
+|---|---|
 | `worlds/<nome>/world.json` | Il world: esame, argomenti, capacità, pagine, esercizi, libreria |
 | `worlds/<nome>/library/`, `items/`, `boss/`, `history/`, `demiurge/` | Materiale ordinato, trascrizioni, prova finale, storico, lavoro del Demiurgo |
 | `worlds/<nome>/progress.json` | Progresso e velocità personali |
@@ -62,13 +77,14 @@ Un world si può anche scrivere a mano: `name`, `exam` (`date`, `cfu`, `target_g
 ## Il Demiurgo da terminale
 
 ```sh
-./build/studify_demiurge new <cartella_materiale> "Nome materia" [AAAA-MM-GG]
-./build/studify_demiurge quick <cartella_materiale> "Nome"
-./build/studify_demiurge run worlds/<nome>                 # riprende un world interrotto
-./build/studify_demiurge boss worlds/<nome> [enigmista|lacune]   # la prova finale, o esercizi per le lacune
-./build/studify_demiurge grade worlds/<nome> <foto o pdf>...     # corregge un elaborato
-./build/studify_demiurge types worlds/<nome>                     # tipo e argomento principale di ogni esercizio
-./build/studify_demiurge master worlds/<nome> <argomento>        # sunto e Test del Padrone di un argomento
+D=build/cmake/Release; W="$HOME/Library/Application Support/Studify/worlds"   # su Linux ~/.local/share/studify/worlds
+$D/studify_demiurge new <cartella_materiale> "Nome materia" [AAAA-MM-GG]
+$D/studify_demiurge quick <cartella_materiale> "Nome"
+$D/studify_demiurge run "$W/<nome>"                     # riprende un world interrotto
+$D/studify_demiurge boss "$W/<nome>" [enigmista|lacune] # la prova finale, o esercizi per le lacune
+$D/studify_demiurge grade "$W/<nome>" <foto o pdf>...   # corregge un elaborato
+$D/studify_demiurge types "$W/<nome>"                   # tipo e argomento principale di ogni esercizio
+$D/studify_demiurge master "$W/<nome>" <argomento>      # sunto e Test del Padrone di un argomento
 ```
 
 Ogni chiamata ai sub-agenti è registrata in `worlds/<nome>/demiurge/calls/` (prompt, risposta, errori).
@@ -92,7 +108,7 @@ Il filo di un frame: `main` in `app.cpp` aggiorna il core (`update`), fa avanzar
 
 ## Prove e debug
 
-Variabili d'ambiente per provare l'app senza toccare i dati veri (`STUDIFY_ROOT=<cartella>` indica una copia della cartella del gioco, `STUDIFY_SAVE_DIR=<cartella>` un'altra cartella di salvataggio):
+Variabili d'ambiente per provare l'app senza toccare i dati veri (`STUDIFY_DATA_DIR=<cartella>` un'altra cartella dei dati, `STUDIFY_SAVE_DIR=<cartella>` solo un'altra cartella di salvataggio, `STUDIFY_ROOT=<cartella>` un'altra copia delle risorse del gioco):
 
 - `STUDIFY_SHOT=<file.png>` salva uno screenshot dopo 2 secondi (`STUDIFY_SHOT_AT=<secondi>`) ed esce. Il percorso è relativo alla cartella di lavoro.
 - `STUDIFY_DEMO=<cosa>` apre direttamente una schermata o una situazione: `worlds`, `quick`, `new`, `settings`, `debugmenu`, `monitor`, `shop`, `summary` (il riepilogo; `summary:<0-4>[:<indietro>]` per giorno, settimana, mese, anno, totale e quanti periodi fa; nel menu `STUDIFY_STREAK=<giorni>` finge la serie, `STUDIFY_STREAK_SEEN=<giorni>` quella già festeggiata, per vedere la festa, e `STUDIFY_STREAK_VIEW=1` apre la scala dei traguardi), `clear`, `death`, `run`, `resetall`, `math`, `mathcheck`, `icons` (tutte le icone in griglia); `detail:<world>`, `edit:<world>`, `library:<world>`, `reset:<world>`, `history:<world>[:0-2]` (teoria, esercizi, esami; `STUDIFY_EXAMS=<0-3>` sceglie boss, Padrone, Enigmista o Demiurgo e `STUDIFY_SELECT=<n>` apre la voce n), `final:<world>`, `debug:<world>`, `rates:<world>`, `runs:<world>`, `progress:<world>`, `stats:<world>` (con `STUDIFY_GLOSSARY=1` il glossario), `session:<world>:<argomento>:teoria|ripasso|esercizi|fine` `master:<world>:<argomento>:0|1|2|test|fine` e `topicrun:<world>:<argomento>` (solo su una copia), `discard:<world>` (una run di prova scartata subito, come il tasto in modalità debug), `deleteworld:<world>` (solo su una copia); `map:<world>` (anche `mapshop`, `maptreasure`, `mapbreak`, `mapevent`, `mapgamble`, `mapdevil`, `mapangel`, `maphard`; con `STUDIFY_ALARM=<secondi>` l'allarme tra le stanze suona da tanti secondi, da 60 con i serpenti, `STUDIFY_ALARM_PROMPT=1` fa comparire «sei ancora qui?» e `STUDIFY_ALARM_TYPED=<lettere>` apre la frase già scritta fin lì; con `STUDIFY_SHOT` l'allarme è muto); la chat con una conversazione di prova: `chat`, `chatempty` (vuota), `chathistory`, `chatcapture` (il riquadro da catturare), `chatgrab` (lo ritaglia e lo allega), `chatview` (lo ritaglia e lo apre in grande), `chatsend` (manda la domanda: con un `claude` finto nei Settings si prova tutto il giro), tutti anche con `:<world>`.
@@ -101,4 +117,4 @@ Variabili d'ambiente per provare l'app senza toccare i dati veri (`STUDIFY_ROOT=
 - Con `debug:<world>` `STUDIFY_DEBUG_TEST=<test>` avvia un test del menu di debug: `teoria`, `grande`, `tempo`, `vite`, `correzione`, `boss_tempo`, `boss_vite`, `boss_correzione`, `enigmista`, `enigmista_correzione`, `finale`, `finale_scadenza`, `consegna`, `consegna_da_solo`, `mappa`, `mappa_fine`, `shop`, `tesoro`, `tesoro_chiuso`, `segreta`, `giochi`, `diavolo`, `angel`, `break`, `clear`, `morte`. Con `consegna`: `STUDIFY_EXAM_TEX=<cartella>` scrive lì la prova finta come la riceve chi corregge, `STUDIFY_GRADE=<voto.json>` mostra una correzione già fatta, `STUDIFY_EXAM_APP=1` la prova nell'app; con `correzione`: `STUDIFY_OVERVIEW=1` la vista a colpo d'occhio, `STUDIFY_QSCROLL=<px>` lo scorrimento.
 - Con `map*:` `STUDIFY_CASINO=slot|slotwin|chicken|chickenhit|aviator|aviatorcrash|roulette|roulettebang|wheel|wheelspin|wheelmid` apre la sala giochi su quel minigioco.
 
-Su Linux senza schermo: `xvfb-run -a -s "-screen 0 1280x800x24" ./build/studify`.
+Su Linux senza schermo: `xvfb-run -a -s "-screen 0 1280x800x24" ./build/Release/studify`. Su macOS, da terminale, l'eseguibile è `build/Release/Studify.app/Contents/MacOS/Studify`.

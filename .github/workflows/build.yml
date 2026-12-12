@@ -1,4 +1,5 @@
-# Compila e testa Studify sui tre sistemi a ogni push (branch e tag) e a ogni pull request.
+# Compila e testa Studify sui tre sistemi a ogni push (branch e tag) e a ogni pull request. L'app compilata
+# (build/Release) resta scaricabile tra gli artefatti della run.
 name: build
 
 on: [push, pull_request]
@@ -12,29 +13,44 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      # Gli script rispondono no: si controlla solo che partano e mostrino il piano. Con CI definita i .cmd non
+      # aspettano un tasto alla fine
       - name: Controllo dell'installer (mostra il piano e risponde no)
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then echo n | pwsh -NoProfile -File install.ps1; else echo n | ./install.sh; fi
+          if [ "$RUNNER_OS" = Windows ]; then echo n | cmd //c install.cmd; else echo n | ./install.sh; fi
       # L'aggiornamento vuole un branch che segue GitHub: con un tag o una pull request git non è su un branch, e lì
       # si ferma apposta. Si prova solo quando si fa push su un branch
       - name: Controllo dell'aggiornamento (risponde no)
         if: github.event_name == 'push' && github.ref_type == 'branch'
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then pwsh -NoProfile -File update.ps1 </dev/null; else ./update.sh </dev/null; fi
+          if [ "$RUNNER_OS" = Windows ]; then cmd //c update.cmd </dev/null; else ./update.sh </dev/null; fi
       - name: Controllo della disinstallazione (risponde no)
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then pwsh -NoProfile -File uninstall.ps1 </dev/null; else ./uninstall.sh </dev/null; fi
+          if [ "$RUNNER_OS" = Windows ]; then cmd //c uninstall.cmd </dev/null; else ./uninstall.sh </dev/null; fi
       - name: Librerie di sistema (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev
-      - name: Configura
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - name: Compila
-        run: cmake --build build --config Release -j 4
+      - name: Compila (Release)
+        run: |
+          cmake -S . -B build/cmake/Release -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/cmake/Release --config Release -j 4
       - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --test-dir build/cmake/Release -C Release --output-on-failure
+      - name: Compila (Debug, solo l'app)
+        run: |
+          cmake -S . -B build/cmake/Debug -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build/cmake/Debug --config Debug --target studify -j 4
+      # In un archivio tar: gli artefatti da soli perdono i permessi di esecuzione (e Studify.app non partirebbe)
+      - name: Impacchetta l'app compilata
+        shell: bash
+        run: tar -czf "Studify-$RUNNER_OS.tar.gz" -C build Release
+      - name: L'app compilata
+        uses: actions/upload-artifact@v4
+        with:
+          name: Studify-${{ runner.os }}
+          path: Studify-${{ runner.os }}.tar.gz

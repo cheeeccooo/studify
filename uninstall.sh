@@ -18,7 +18,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 SUDO=""
 [ "$(id -u)" -ne 0 ] && SUDO="sudo"
 
-if pgrep -f "build/studify" >/dev/null 2>&1; then
+if pgrep -f "Studify.app/Contents/MacOS/Studify|build/(Release|Debug)/studify|studify_demiurge" >/dev/null 2>&1; then
     echo "Studify (o il Demiurgo da terminale) è aperto: chiudilo e rilancia ./uninstall.sh"
     exit 1
 fi
@@ -59,6 +59,9 @@ if [ -s .installati ]; then
                     pacman) cmd="$SUDO pacman -R --noconfirm $args" ;;
                 esac
                 if ask "  $d. Li tolgo? (attenzione se li usi anche per altro)"; then plan_remove "$d" "$cmd" "$line"; else plan_keep "$d"; fi ;;
+            desktop)
+                d="Studify nel menu delle applicazioni ($args)"
+                if ask "  $d. Lo tolgo?"; then plan_remove "$d" "rm -f $(q "$args")" "$line"; else plan_keep "$d"; fi ;;
             claude)
                 d="Claude Code ($args)"
                 if ask "  $d. Lo tolgo? (login e impostazioni in ~/.claude restano)"; then
@@ -79,19 +82,13 @@ fi
 
 # ---------------------------------------------------------------- Studify e i tuoi dati
 say "Studify e i tuoi dati"
-n_worlds=$(find worlds quick -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ' || true)
-data=()
-for d in worlds quick save; do [ -d "$d" ] && data+=("$d"); done
 backup=""
-if ask "  Tutta la cartella di Studify ($ROOT, $(size .)): codice, gioco compilato e dati. La cancello?"; then
-    if [ "$n_worlds" != 0 ] || [ -d save ]; then
-        backup="$HOME/Studify-dati-$(date +%Y-%m-%d)"
-        if ask "  Prima metto da parte i tuoi world ($n_worlds) e il profilo in $backup?"; then
-            plan_remove "I tuoi world e il profilo: spostati in $backup" "mkdir -p $(q "$backup") && mv ${data[*]} $(q "$backup")/"
-        else
-            backup=""
-        fi
-    fi
+# I dati stanno nella cartella dell'app (src/core/paths.cpp), fuori dal codice
+if [ -n "${STUDIFY_DATA_DIR:-}" ]; then DATA=$STUDIFY_DATA_DIR
+elif [ "$(uname -s)" = Darwin ]; then DATA="$HOME/Library/Application Support/Studify"
+else DATA="${XDG_DATA_HOME:-$HOME/.local/share}/studify"
+fi
+if ask "  Tutta la cartella di Studify ($ROOT, $(size .)): codice e gioco compilato. La cancello?"; then
     plan_remove "Tutta la cartella di Studify ($ROOT)" "cd / && rm -rf $(q "$ROOT")"
 else
     plan_keep "La cartella di Studify con il codice ($ROOT)"
@@ -99,16 +96,33 @@ else
         d="Il gioco compilato (build/, $(size build)): si rifà con ./install.sh"
         if ask "  $d. Lo cancello?"; then plan_remove "$d" "rm -rf $(q "$ROOT/build")"; else plan_keep "$d"; fi
     fi
-    if [ "$n_worlds" != 0 ]; then
-        d="I tuoi world e le partite rapide ($n_worlds, $(size worlds quick)): materiale copiato, progressi, lavoro del Demiurgo"
-        if ask "  $d. Li cancello? (non si recuperano)"; then
-            plan_remove "$d" "find $(q "$ROOT/worlds") $(q "$ROOT/quick") -mindepth 1 -maxdepth 1 ! -name .gitkeep -exec rm -rf {} + 2>/dev/null || true"
+    # Fino alla V1.1 i dati stavano nella cartella del codice: l'app li ha copiati nella sua al primo avvio
+    old=()
+    for d in worlds quick save; do [ -d "$d" ] && [ -n "$(ls -A "$d" 2>/dev/null | grep -v '^.gitkeep$')" ] && old+=("$d"); done
+    if [ ${#old[@]} != 0 ] && [ -d "$DATA" ]; then
+        d="La copia vecchia dei dati nella cartella del codice (${old[*]}, $(size "${old[@]}")), già portata in $DATA"
+        if ask "  $d. La cancello?"; then
+            cmd=""
+            for o in "${old[@]}"; do cmd="$cmd rm -rf $(q "$ROOT/$o");"; done
+            plan_remove "$d" "$cmd"
         else plan_keep "$d"; fi
     fi
-    if [ -d save ]; then
-        d="Profilo, statistiche, impostazioni e log (save/)"
-        if ask "  $d. Li cancello? (non si recuperano)"; then plan_remove "$d" "rm -rf $(q "$ROOT/save")"; else plan_keep "$d"; fi
-    fi
+fi
+if [ -d /Applications/Studify.app ]; then
+    d="Studify.app in Applicazioni"
+    if ask "  $d. La tolgo?"; then plan_remove "$d" "rm -rf /Applications/Studify.app"; else plan_keep "$d"; fi
+fi
+if [ -d "$DATA" ]; then
+    n_worlds=$(find "$DATA/worlds" "$DATA/quick" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ' || true)
+    d="I tuoi dati in $DATA ($(size "$DATA")): $n_worlds world e partite rapide, profilo, statistiche, impostazioni, chat"
+    if ask "  $d. Li cancello? (non si recuperano)"; then
+        if ask "  Prima ne faccio una copia in ~/Studify-dati-$(date +%Y-%m-%d)?"; then
+            backup="$HOME/Studify-dati-$(date +%Y-%m-%d)"
+            plan_remove "$d: spostati in $backup" "mv $(q "$DATA") $(q "$backup")"
+        else
+            plan_remove "$d" "rm -rf $(q "$DATA")"
+        fi
+    else plan_keep "$d"; fi
 fi
 
 # ---------------------------------------------------------------- riepilogo e conferma
@@ -142,5 +156,5 @@ for i in "${!remove_cmd[@]}"; do
     fi
 done
 say "Fatto"
-[ -n "$backup" ] && echo "I tuoi dati sono in $backup: per riprenderli, rimettili nella cartella di Studify."
+[ -n "$backup" ] && echo "I tuoi dati sono in $backup: per riprenderli, rimettili in $DATA."
 exit 0

@@ -11,6 +11,7 @@
 #include "ai/master.hpp"
 #include "ai/types.hpp"
 #include "core/inflation.hpp"
+#include "core/paths.hpp"
 #include "core/run.hpp"
 #include "core/summary.hpp"
 #include "save/save.hpp"
@@ -3472,6 +3473,40 @@ static void test_world_lookups() {
     CHECK(all.size() == 2 && all[0] == "calamita" && all[1] == "dado");
 }
 
+// I dati della vecchia cartella del progetto si copiano una volta sola nella cartella dell'app, con i percorsi riscritti
+void test_legacy_data_migration() {
+    namespace fs = std::filesystem;
+    fs::path base = fs::path(temp_path("studify_migration_test"));
+    fs::remove_all(base);
+    fs::path old_root = base / "progetto", data = base / "dati";
+    fs::create_directories(old_root / "worlds" / "fisica");
+    fs::create_directories(old_root / "save");
+    std::string old_world = (old_root / "worlds" / "fisica").string(), new_world = (data / "worlds" / "fisica").string();
+    nlohmann::json profile = {{"selected_world", old_world}, {"altro", "invariato"}};
+    { std::ofstream(old_root / "save" / "profile.json") << profile.dump(); }
+    { std::ofstream(old_root / "save" / "log.jsonl") << nlohmann::json({{"world", old_world}}).dump() << "\n"; }
+    { std::ofstream(old_root / "worlds" / "fisica" / "note.txt") << old_world; }
+
+    std::string error;
+    CHECK(migrate_legacy_data(old_root.string(), data.string(), &error));
+    CHECK(error.empty());
+    auto read = [](const fs::path& p) { std::ifstream in(p); return std::string(std::istreambuf_iterator<char>(in), {}); };
+    auto j = nlohmann::json::parse(read(data / "save" / "profile.json"));
+    CHECK(j["selected_world"] == new_world && j["altro"] == "invariato");
+    CHECK(nlohmann::json::parse(read(data / "save" / "log.jsonl"))["world"] == new_world);
+    CHECK(read(data / "worlds" / "fisica" / "note.txt") == old_world); // solo i JSON si riscrivono
+    CHECK(fs::exists(old_root / "save" / "profile.json"));            // la vecchia cartella resta com'era
+    CHECK(!fs::exists(fs::path(data.string() + ".migrating")));
+
+    // Una seconda volta non tocca niente: la cartella dell'app ha già i suoi dati
+    { std::ofstream(data / "save" / "profile.json") << "{}"; }
+    CHECK(!migrate_legacy_data(old_root.string(), data.string(), &error));
+    CHECK(read(data / "save" / "profile.json") == "{}");
+    // Senza dati vecchi non si crea niente
+    CHECK(!migrate_legacy_data((base / "vuota").string(), (base / "dati2").string(), &error) && !fs::exists(base / "dati2"));
+    fs::remove_all(base);
+}
+
 void test_ai(int& failures); // tests/test_ai.cpp
 
 int main() {
@@ -3480,6 +3515,7 @@ int main() {
         std::printf("data/items.json non trovato\n");
         return EXIT_FAILURE;
     }
+    test_legacy_data_migration();
     test_seed_is_deterministic();
     test_break_room_every_few_nodes();
     test_map_paths_differ();

@@ -76,7 +76,7 @@ struct LibraryFile {
     std::string original;
     std::string label; // il nome breve per ritrovarla: "Esonero 1 - 15/11/2016 - Lanzara", "Scheda 4 - Montefusco"
     // Da prove_reali.json, ricavato dai PDF: resta quando il Demiurgo riscrive il world
-    std::vector<double> exam_points; // i punti veri di ogni esercizio; vuoto se il compito non li riporta
+    std::vector<double> exam_points{}; // i punti veri di ogni esercizio; vuoto se il compito non li riporta
     bool exam_incomplete = false;    // nel world manca un esercizio del compito
 };
 

@@ -20,7 +20,7 @@ bool math_demo_active() { return g_math_demo; }
 // STUDIFY_DEMO=mathcheck: ogni blocco LaTeX dei world, e quante formule MicroTeX non interpreta (sulla console)
 static void mathcheck() {
     int blocks = 0, formulas_bad = 0;
-    for (const auto& w : fs::directory_iterator(app->root + "/worlds"))
+    for (const auto& w : fs::directory_iterator(app->data_dir + "/worlds"))
         for (const char* name : {"testi.tex", "soluzioni.tex"}) {
             std::ifstream in(w.path() / "items" / name);
             std::string s((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -40,7 +40,7 @@ static void mathcheck() {
 // coins, sul nodo voluto; con STUDIFY_CASINO=<minigioco> in sala giochi apre quel minigioco
 static void demo_map(const std::string& d, double now) {
     std::string kind = d.substr(0, d.find(':'));
-    open_world(app->root + "/worlds/" + d.substr(d.find(':') + 1));
+    open_world(app->data_dir + "/worlds/" + d.substr(d.find(':') + 1));
     start_new_run(0);
     Run& r = app->game.run;
     r.coins = 47;
@@ -146,7 +146,7 @@ void apply_demo(const std::string& d, double now) {
     } else if (d.rfind("map", 0) == 0 && d.find(':') != std::string::npos) {
         demo_map(d, now);
     } else if (d.rfind("final:", 0) == 0) {
-        open_world(app->root + "/worlds/" + d.substr(6));
+        open_world(app->data_dir + "/worlds/" + d.substr(6));
         // STUDIFY_REAL=<n>: la prova reale n-esima, dalla più recente, al posto di quella del Demiurgo
         auto fb = ai::load_final_boss(app->world.dir);
         if (const char* n = std::getenv("STUDIFY_REAL")) {
@@ -161,13 +161,13 @@ void apply_demo(const std::string& d, double now) {
         }
     } else if (d.rfind("debug:", 0) == 0) {
         // debug:<world>: il menu dei test; con STUDIFY_DEBUG_TEST=<test> lo avvia (teoria, tempo, vite, shop, ...)
-        open_world(app->root + "/worlds/" + d.substr(6));
+        open_world(app->data_dir + "/worlds/" + d.substr(6));
         app->screen = Screen::DebugRooms;
         if (const char* t = std::getenv("STUDIFY_DEBUG_TEST")) debug_test(t, now);
         open_theory_demo();
     } else if (d.rfind("discard:", 0) == 0) {
         // discard:<world>: una run di prova che cambia progressi e log, scartata subito (provare solo su una copia)
-        open_world(app->root + "/worlds/" + d.substr(8));
+        open_world(app->data_dir + "/worlds/" + d.substr(8));
         refresh_worlds(true);
         start_new_run(0);
         if (!app->world.pages.empty()) app->progress.pages_read.insert(page_key(app->world.pages.back()));
@@ -177,12 +177,12 @@ void apply_demo(const std::string& d, double now) {
         discard_run();
     } else if (d.rfind("deleteworld:", 0) == 0) { // deleteworld:<world>: lo elimina (provare solo su una copia)
         std::string error;
-        if (!delete_world(app->root + "/worlds/" + d.substr(12), &error)) std::fprintf(stderr, "%s\n", error.c_str());
+        if (!delete_world(app->data_dir + "/worlds/" + d.substr(12), &error)) std::fprintf(stderr, "%s\n", error.c_str());
         app->screen = Screen::Worlds;
     } else if (d.rfind("session:", 0) == 0) { // session:<world>:<argomento>:teoria|ripasso|esercizi|fine|chiudi|scarta|tieni (solo su una copia)
         std::string rest = d.substr(8), world = rest.substr(0, rest.find(':')), tail = rest.substr(rest.find(':') + 1);
         std::string topic = tail.substr(0, tail.find(':')), what = tail.substr(tail.find(':') + 1);
-        open_world(app->root + "/worlds/" + world);
+        open_world(app->data_dir + "/worlds/" + world);
         app->detail_dir = app->world.dir;
         start_topic_session(topic, what == "esercizi", what == "ripasso");
         if ((what == "fine" || what == "domanda" || what == "chiudi" || what == "scarta" || what == "tieni") && app->has_run && app->game.run.session) {
@@ -210,13 +210,13 @@ void apply_demo(const std::string& d, double now) {
         }
     } else if (d.rfind("topicrun:", 0) == 0) { // topicrun:<world>:<argomento> (solo su una copia): la run su argomento
         std::string rest = d.substr(9);
-        open_world(app->root + "/worlds/" + rest.substr(0, rest.find(':')));
+        open_world(app->data_dir + "/worlds/" + rest.substr(0, rest.find(':')));
         app->detail_dir = app->world.dir;
         start_quick_topic_run(rest.substr(rest.find(':') + 1));
     } else if (d.rfind("master:", 0) == 0) { // master:<world>:<argomento>:0|1|2 (solo su una copia): Completa ora; test: il test, fine: il voto
         std::string rest = d.substr(7), world = rest.substr(0, rest.find(':')), tail = rest.substr(rest.find(':') + 1);
         std::string topic = tail.substr(0, tail.find(':')), what = tail.substr(tail.find(':') + 1);
-        open_world(app->root + "/worlds/" + world);
+        open_world(app->data_dir + "/worlds/" + world);
         app->detail_dir = app->world.dir;
         if (what == "test" || what == "fine") {
             if (auto t = ai::load_master_test(app->world.dir, topic)) {
@@ -234,20 +234,20 @@ void apply_demo(const std::string& d, double now) {
             open_master(topic, std::atoi(what.c_str()), what == "sfida", what == "consulta");
         }
     } else if (d.rfind("stats:", 0) == 0) { // stats:<world>: le statistiche del world
-        open_world(app->root + "/worlds/" + d.substr(6));
+        open_world(app->data_dir + "/worlds/" + d.substr(6));
         refresh_inflation();
         app->detail_dir = app->world.dir;
         app->screen = Screen::Stats;
     } else if (d.rfind("runs:", 0) == 0) { // runs:<world>: le run del world
-        open_world(app->root + "/worlds/" + d.substr(5));
+        open_world(app->data_dir + "/worlds/" + d.substr(5));
         refresh_worlds(true);
         app->screen = Screen::DebugRuns;
     } else if (d.rfind("progress:", 0) == 0) { // progress:<world>: i progressi a mano
-        open_world(app->root + "/worlds/" + d.substr(9));
+        open_world(app->data_dir + "/worlds/" + d.substr(9));
         refresh_worlds(true);
         app->screen = Screen::DebugProgress;
     } else if (d.rfind("rates:", 0) == 0) { // rates:<world>: i rates del world
-        open_world(app->root + "/worlds/" + d.substr(6));
+        open_world(app->data_dir + "/worlds/" + d.substr(6));
         refresh_worlds(true);
         refresh_inflation();
         app->screen = Screen::DebugRates;
@@ -265,18 +265,18 @@ void apply_demo(const std::string& d, double now) {
         app->screen = Screen::Settings;
     } else if (d.rfind("reset:", 0) == 0) {
         // reset:<world>: azzera i progressi (provare solo su una copia) e mostra il dettaglio
-        std::string dir = app->root + "/worlds/" + d.substr(6), error;
+        std::string dir = app->data_dir + "/worlds/" + d.substr(6), error;
         if (!reset_world_progress(dir, &error)) std::fprintf(stderr, "%s\n", error.c_str());
         app->detail_dir = dir;
         app->screen = Screen::WorldDetail;
     } else if (d.rfind("edit:", 0) == 0) {
         // edit:<world>: le impostazioni del world
         app->edit = WorldEditForm{};
-        app->detail_dir = app->root + "/worlds/" + d.substr(5);
+        app->detail_dir = app->data_dir + "/worlds/" + d.substr(5);
         app->screen = Screen::WorldEdit;
     } else if (d.rfind("history:", 0) == 0) { // history:<world>[:scheda]: lo storico
         std::string rest = d.substr(8);
-        open_world(app->root + "/worlds/" + rest.substr(0, rest.find(':')));
+        open_world(app->data_dir + "/worlds/" + rest.substr(0, rest.find(':')));
         if (rest.find(':') != std::string::npos) {
             int tab = std::atoi(rest.c_str() + rest.find(':') + 1);
             app->history.tab = HistoryTab(std::clamp(tab, 0, 2)); // 0 teoria, 1 esercizi, 2 esami
@@ -289,7 +289,7 @@ void apply_demo(const std::string& d, double now) {
         app->detail_dir = app->world.dir;
         app->screen = Screen::History;
     } else if (d.rfind("detail:", 0) == 0) {
-        app->detail_dir = app->root + "/worlds/" + d.substr(7);
+        app->detail_dir = app->data_dir + "/worlds/" + d.substr(7);
         app->screen = Screen::WorldDetail;
         // STUDIFY_TOPIC=<id>: il pannello dell'argomento
         // STUDIFY_FLOORS=<1-4>: la scelta dei piani aperta, con quella scelta
@@ -310,14 +310,14 @@ void apply_demo(const std::string& d, double now) {
         // chat, chathistory, chatcapture, con [:<world>] per aprirli sulla scheda del world
         size_t colon = d.find(':');
         if (colon != std::string::npos) {
-            app->detail_dir = app->root + "/worlds/" + d.substr(colon + 1);
+            app->detail_dir = app->data_dir + "/worlds/" + d.substr(colon + 1);
             open_world(app->detail_dir);
             app->screen = Screen::WorldDetail;
         }
         chat_demo(d.substr(0, colon));
     } else {
         if (d.rfind("library:", 0) == 0) {
-            open_world(app->root + "/worlds/" + d.substr(8));
+            open_world(app->data_dir + "/worlds/" + d.substr(8));
             app->detail_dir = app->world.dir;
             app->screen = Screen::Library;
         }
@@ -333,7 +333,7 @@ void apply_demo(const std::string& d, double now) {
 void draw_math_demo() {
     static std::vector<std::string> samples = [] {
         std::vector<std::string> out;
-        for (const auto& w : fs::directory_iterator(app->root + "/worlds")) {
+        for (const auto& w : fs::directory_iterator(app->data_dir + "/worlds")) {
             std::error_code ec;
             for (const auto& f : fs::directory_iterator(w.path() / "tests", ec)) {
                 if (f.path().extension() != ".json") continue;

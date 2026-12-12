@@ -18,6 +18,7 @@
 #include "ai/forge.hpp"
 #include "ai/master.hpp"
 #include "ai/types.hpp"
+#include "core/paths.hpp"
 #include "save/save.hpp"
 
 namespace fs = std::filesystem;
@@ -61,7 +62,8 @@ int main(int argc, char** argv) {
         meta.quick = quick;
         if (argc >= 5) meta.exam_date = argv[4];
         std::string error;
-        std::string dir = ai::create_world(std::string(STUDIFY_ROOT) + (quick ? "/quick" : "/worlds"), meta, &error);
+        // Nella stessa cartella dei dati dell'app (core/paths.hpp)
+        std::string dir = ai::create_world(user_data_dir() + (quick ? "/quick" : "/worlds"), meta, &error);
         if (dir.empty()) {
             std::fprintf(stderr, "%s\n", error.c_str());
             return 1;

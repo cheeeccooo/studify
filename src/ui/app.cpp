@@ -15,6 +15,7 @@
 
 #include "ai/agent.hpp"
 #include "ai/process.hpp"
+#include "core/paths.hpp"
 #include "save/save.hpp"
 #include "ui/app_state.hpp"
 #include "ui/awake.hpp"
@@ -35,17 +36,33 @@ double now_s() {
     return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
-// Cartella del gioco (data/, worlds/, assets/): variabile STUDIFY_ROOT, poi la cartella dei sorgenti
-// usata in compilazione, poi le cartelle sopra l'eseguibile (se il progetto è stato spostato).
+// Le risorse del gioco (data/, assets/, microtex/), di sola lettura: variabile STUDIFY_ROOT, poi quelle che la
+// compilazione mette nell'app (Contents/Resources su macOS, accanto all'eseguibile altrove), poi la cartella dei
+// sorgenti usata in compilazione. I dati di chi gioca stanno altrove (core/paths.hpp).
 static std::string find_root() {
     auto ok = [](const fs::path& p) { return fs::exists(p / "data" / "meta_shop.json"); };
     if (const char* env = std::getenv("STUDIFY_ROOT"); env && ok(env)) return env;
-    if (ok(STUDIFY_ROOT)) return STUDIFY_ROOT;
-    for (fs::path p = GetApplicationDirectory(); !p.empty(); p = p.parent_path()) {
-        if (ok(p)) return p.string();
-        if (p == p.parent_path()) break;
-    }
+    fs::path exe = GetApplicationDirectory();
+    for (const fs::path& p : {exe / ".." / "Resources", exe})
+        if (ok(p)) return fs::weakly_canonical(p).string();
     return STUDIFY_ROOT;
+}
+
+// Avviata dal Finder (o da un'icona) l'app ha un PATH ridotto, che passa anche a Claude Code e a ciò che lui lancia
+// (pdftoppm, pdflatex): si aggiungono le cartelle dove l'installer mette gli strumenti
+static void extend_path() {
+#ifndef _WIN32
+    std::string path = std::getenv("PATH") ? std::getenv("PATH") : "/usr/bin:/bin";
+    std::vector<std::string> extra;
+    if (const char* home = std::getenv("HOME")) extra.push_back(std::string(home) + "/.local/bin");
+    for (const char* d : {"/opt/homebrew/bin", "/usr/local/bin", "/Library/TeX/texbin"}) extra.emplace_back(d);
+    std::error_code ec;
+    for (const auto& year : fs::directory_iterator("/usr/local/texlive", ec)) // TeX Live installato a mano
+        for (const auto& arch : fs::directory_iterator(year.path() / "bin", ec)) extra.push_back(arch.path().string());
+    for (const auto& d : extra)
+        if (fs::is_directory(d, ec) && (":" + path + ":").find(":" + d + ":") == std::string::npos) path += ":" + d;
+    setenv("PATH", path.c_str(), 1);
+#endif
 }
 
 // ---------------------------------------------------------------- stato e salvataggi
@@ -184,7 +201,7 @@ bool open_world(const std::string& dir) {
 static void migrate_all_worlds() {
     for (const char* sub : {"worlds", "quick"}) {
         std::error_code ec;
-        for (const auto& e : fs::directory_iterator(fs::path(app->root) / sub, ec)) {
+        for (const auto& e : fs::directory_iterator(fs::path(app->data_dir) / sub, ec)) {
             if (!fs::exists(e.path() / "world.json") || !fs::exists(e.path() / "progress.json")) continue;
             try {
                 World w = load_world(e.path().string());
@@ -209,7 +226,7 @@ void refresh_worlds(bool force) {
     app->worlds.clear();
     std::vector<std::pair<fs::path, bool>> dirs;
     for (bool quick : {false, true}) {
-        fs::path root = fs::path(app->root) / (quick ? "quick" : "worlds");
+        fs::path root = fs::path(app->data_dir) / (quick ? "quick" : "worlds");
         if (!fs::exists(root)) continue;
         std::vector<fs::path> found;
         for (const auto& e : fs::directory_iterator(root))
@@ -726,7 +743,7 @@ bool reset_everything(std::string* error) {
     std::error_code ec;
     std::vector<fs::path> dirs;
     for (const char* sub : {"worlds", "quick"}) {
-        fs::path root = fs::path(app->root) / sub;
+        fs::path root = fs::path(app->data_dir) / sub;
         if (!fs::exists(root)) continue;
         for (const auto& e : fs::directory_iterator(root))
             if (e.is_directory() && fs::exists(e.path() / "progress.json")) dirs.push_back(e.path());
@@ -878,9 +895,19 @@ std::string world_name(const std::string& dir) {
 
 // Cartelle, settings, profilo, dati di gioco; e la run lasciata aperta, se c'è
 static void load_state(double now) {
+    extend_path();
     app->root = find_root();
+    app->data_dir = st::user_data_dir();
+    // Fino alla V1.1 i dati stavano nella cartella del progetto: la prima volta si copiano in quella dell'app
+    std::string error;
+    if (st::migrate_legacy_data(STUDIFY_ROOT, app->data_dir, &error))
+        std::fprintf(stderr, "Studify: dati copiati da %s a %s\n", STUDIFY_ROOT, app->data_dir.c_str());
+    else if (!error.empty())
+        std::fprintf(stderr, "Studify: non ho copiato i dati vecchi (%s)\n", error.c_str());
+    std::error_code ec;
+    fs::create_directories(app->data_dir, ec);
     // STUDIFY_SAVE_DIR permette di provare l'app senza toccare i salvataggi veri
-    app->save_dir = std::getenv("STUDIFY_SAVE_DIR") ? std::getenv("STUDIFY_SAVE_DIR") : app->root + "/save";
+    app->save_dir = std::getenv("STUDIFY_SAVE_DIR") ? std::getenv("STUDIFY_SAVE_DIR") : app->data_dir + "/save";
     app->profile_path = app->save_dir + "/profile.json";
     app->run_path = app->save_dir + "/run.json";
     app->log_path = app->save_dir + "/log.jsonl";
@@ -945,7 +972,9 @@ static void open_window() {
     SetMasterVolume(app->settings.volume);
     if (app->settings.fullscreen) set_fullscreen(true);
     ui::init_fonts(app->root);
-    ui::math_init(STUDIFY_MICROTEX_RES);
+    // I font delle formule: nell'app, o dove li ha scaricati la compilazione
+    std::string microtex = app->root + "/microtex";
+    ui::math_init(fs::exists(microtex) ? microtex : STUDIFY_MICROTEX_RES);
     ui::pdf_init();
     ui::pdf_set_spread(app->settings.pdf_spread, [](bool on) {
         app->settings.pdf_spread = on;

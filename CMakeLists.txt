@@ -9,6 +9,11 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# Il gioco finito va in build/<Config>/ (Release e Debug), qualunque sia la cartella di lavoro di CMake: su macOS
+# Studify.app, su Windows Studify.exe, su Linux studify, ognuno con accanto (o dentro) tutto quello che gli serve.
+# Le cartelle di lavoro di CMake stanno in build/cmake/<Config> (vedi play.sh, play.cmd).
+set(STUDIFY_OUTPUT_DIR "${CMAKE_SOURCE_DIR}/build" CACHE PATH "Dove mettere l'app compilata (in una cartella per configurazione)")
+
 # Dipendenze: di default vengono scaricate e compilate a versione fissa, uguale su ogni sistema.
 # Con -DSTUDIFY_SYSTEM_DEPS=ON si usano quelle già installate (Homebrew, vcpkg, ...).
 option(STUDIFY_SYSTEM_DEPS "Usa raylib e nlohmann_json installati nel sistema" OFF)
@@ -108,6 +113,7 @@ add_library(studify_core STATIC
     src/core/events.cpp
     src/core/inflation.cpp
     src/core/summary.cpp
+    src/core/paths.cpp
     src/world/world.cpp
     src/world/knowledge.cpp
     src/world/history.cpp
@@ -167,18 +173,43 @@ add_executable(studify
     src/pdf/pdf.cpp
 )
 target_link_libraries(studify PRIVATE studify_core raylib pdfium microtex)
-# La libreria di PDFium sta accanto all'eseguibile
-if(WIN32)
-    add_custom_command(TARGET studify POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PDFium_LIBRARY} $<TARGET_FILE_DIR:studify>)
-elseif(APPLE)
-    add_custom_command(TARGET studify POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PDFium_LIBRARY} $<TARGET_FILE_DIR:studify>
-        COMMAND install_name_tool -change ./libpdfium.dylib @executable_path/libpdfium.dylib $<TARGET_FILE:studify>)
+set_target_properties(studify PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${STUDIFY_OUTPUT_DIR}/$<CONFIG>")
+if(APPLE)
+    # Un'app vera, da trascinare in Applicazioni: eseguibile e PDFium in Contents/MacOS, risorse in Contents/Resources
+    set_target_properties(studify PROPERTIES
+        OUTPUT_NAME Studify
+        MACOSX_BUNDLE ON
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/Info.plist.in"
+        MACOSX_BUNDLE_BUNDLE_NAME Studify
+        MACOSX_BUNDLE_GUI_IDENTIFIER app.studify.Studify
+        MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
+    set(_studify_resources "$<TARGET_BUNDLE_CONTENT_DIR:studify>/Resources")
+elseif(WIN32)
+    set_target_properties(studify PROPERTIES OUTPUT_NAME Studify)
+    set(_studify_resources "$<TARGET_FILE_DIR:studify>")
 else()
     set_target_properties(studify PROPERTIES BUILD_RPATH "$ORIGIN")
+    set(_studify_resources "$<TARGET_FILE_DIR:studify>")
+endif()
+# Le risorse di sola lettura (data/, assets/, i font delle formule) vanno con l'app: così l'app funziona anche
+# spostata altrove. Si ricopiano a ogni compilazione (meno di 3 MB), togliendo prima i file che non ci sono più.
+add_custom_command(TARGET studify POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${_studify_resources}/data" "${_studify_resources}/assets" "${_studify_resources}/microtex"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/data" "${_studify_resources}/data"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "${_studify_resources}/assets"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${STUDIFY_MICROTEX_RES}" "${_studify_resources}/microtex"
+    # La libreria di PDFium sta accanto all'eseguibile
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PDFium_LIBRARY} $<TARGET_FILE_DIR:studify>
+    VERBATIM)
+if(APPLE)
+    # PDFium si cerca accanto all'eseguibile; poi si firma tutto (firma locale, "ad hoc"): su Apple Silicon un
+    # eseguibile modificato e non firmato non parte
     add_custom_command(TARGET studify POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PDFium_LIBRARY} $<TARGET_FILE_DIR:studify>)
+        COMMAND install_name_tool -change ./libpdfium.dylib @executable_path/libpdfium.dylib $<TARGET_FILE:studify>
+        COMMAND codesign --force --sign - "$<TARGET_FILE_DIR:studify>/libpdfium.dylib"
+        COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:studify>"
+        VERBATIM)
 endif()
 target_compile_definitions(studify PRIVATE STUDIFY_ROOT="${CMAKE_SOURCE_DIR}" STUDIFY_VERSION="${STUDIFY_VERSION_LABEL}"
                                          STUDIFY_MICROTEX_RES="${STUDIFY_MICROTEX_RES}")

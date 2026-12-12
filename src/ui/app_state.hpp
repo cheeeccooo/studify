@@ -167,7 +167,8 @@ struct Particle { // i coriandoli
 
 struct App {
     // Cartelle e file
-    std::string root;     // la cartella del gioco (data/, worlds/, quick/, assets/)
+    std::string root;     // le risorse del gioco, di sola lettura (data/, assets/, microtex/)
+    std::string data_dir; // i dati di chi gioca: worlds/, quick/, save/ (core/paths.hpp)
     std::string save_dir; // save/ (o STUDIFY_SAVE_DIR)
     std::string profile_path, run_path, log_path, settings_path;
 

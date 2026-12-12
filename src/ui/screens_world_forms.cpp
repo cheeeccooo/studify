@@ -118,7 +118,7 @@ static std::string evoke_world(NewWorldForm& f) {
     }
     meta.target_grade = std::atoi(f.target_grade.text.c_str());
     meta.cfu = std::atoi(f.cfu.text.c_str());
-    std::string dir = ai::create_world(app->root + (f.quick ? "/quick" : "/worlds"), meta, &f.error);
+    std::string dir = ai::create_world(app->data_dir + (f.quick ? "/quick" : "/worlds"), meta, &f.error);
     if (dir.empty()) return "";
     start_demiurge(dir);
     app->form = NewWorldForm{};

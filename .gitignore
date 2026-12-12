@@ -1,12 +1,12 @@
 # Le regole valgono solo nella radice del progetto
 /build/
-/save/
-/worlds/*
-!/worlds/.gitkeep
 /docs/
 /compile_commands.json
 .DS_Store
 .cache/
+# Fino alla V1.1 i dati di chi gioca stavano qui; ora stanno nella cartella dell'app (src/core/paths.hpp)
+/save/
+/worlds/
 /quick/
 # Ciò che l'installer ha installato su questo computer (per uninstall)
 /.installati

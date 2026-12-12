@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Aggiorna Studify (macOS e Linux): controlla su GitHub se c'è una versione nuova, dice cosa cambia e, se
 # confermi, la scarica e la installa con install.sh (che controlla anche i requisiti nuovi).
-# I tuoi dati (worlds/, quick/, save/) non fanno parte del codice: l'aggiornamento non li tocca.
+# I tuoi dati stanno nella cartella dell'app (~/Library/Application Support/Studify su macOS, ~/.local/share/studify
+# su Linux), fuori dal codice: l'aggiornamento non li tocca.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -15,7 +16,7 @@ ask() {
 
 if ! command -v git >/dev/null 2>&1 || [ ! -d .git ]; then
     echo "Questa copia di Studify non è un clone git, quindi non posso aggiornarla da qui."
-    echo "Scarica di nuovo Studify e copia nella cartella nuova i tuoi dati: worlds/, quick/ e save/."
+    echo "Scarica di nuovo Studify e lancia ./install.sh: i tuoi dati stanno fuori dalla cartella e restano."
     exit 1
 fi
 branch=$(git rev-parse --abbrev-ref HEAD)
@@ -49,7 +50,7 @@ if [ "$ahead" != 0 ]; then
     echo "Uniscili a mano con 'git pull' e poi lancia ./install.sh"
     exit 1
 fi
-if pgrep -f "build/studify" >/dev/null 2>&1; then
+if pgrep -f "Studify.app/Contents/MacOS/Studify|build/(Release|Debug)/studify|studify_demiurge" >/dev/null 2>&1; then
     echo
     echo "Studify (o il Demiurgo da terminale) è aperto: chiudilo e rilancia ./update.sh"
     echo "Il lavoro del Demiurgo è salvato e riprende al prossimo avvio."

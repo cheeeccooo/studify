@@ -171,7 +171,7 @@ std::string claude_version(const std::string& claude_command) {
 
 std::string pdf_render_problem() {
 #ifdef _WIN32
-    const std::string fix = "Rilancia install.bat: installa Poppler e lo mette nel PATH prima di TeX Live.";
+    const std::string fix = "Rilancia install.cmd: installa Poppler e lo mette nel PATH prima di TeX Live.";
 #else
     const std::string fix = "Rilancia ./install.sh: installa Poppler (poppler-utils).";
 #endif
