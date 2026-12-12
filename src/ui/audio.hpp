@@ -15,6 +15,7 @@ struct Sounds {
     Sound timeup;   // un timer scaduto (tempo da battere, prova, stima della correzione...)
     Sound win;      // sfida vinta: allegro
     Sound lose;     // sfida persa: triste
+    Sound boom;     // una bomba esplode
 };
 
 Sounds load();

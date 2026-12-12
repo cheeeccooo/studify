@@ -306,6 +306,14 @@ struct App {
     std::string slot_item;                 // attivo comprato o scelto in attesa dello slot da sostituire
     std::function<void(int)> slot_done;    // cosa fare scelto lo slot
     int esc_slot = -1;                     // Esc key in attesa di conferma: il suo slot
+    // Le bombe trascinate (§9): mentre si trascina gli altri tasti sono spenti; i bersagli si registrano a ogni frame
+    bool bomb_drag = false;
+    std::vector<std::pair<Target, Rectangle>> bomb_targets;
+    struct Boom {
+        Vector2 p;
+        double t0;
+    };
+    std::vector<Boom> booms;
 
     // La sfida al Demiurgo (o all'Enigmista): la prova e la consegna dell'elaborato
     bool exam_pdf = true;            // la prova: nel PDF (true) o nell'interfaccia dell'app
@@ -563,6 +571,11 @@ void draw_goods_icon(const Offer& o, Vector2 c, float s, float t);
 void draw_event_icon(const std::string& id, Vector2 c, float s, float t);
 // kind: 0 il mendicante, 1 del sangue, 2 delle chiavi, 3 delle bombe
 void draw_beggar_icon(Vector2 c, float s, float t, int kind, bool gone);
+// Le statue delle stanze (§9.2), sul piedistallo; broken: il piedistallo rotto con le macerie
+void draw_statue(Statue st, Vector2 c, float s, float t, bool broken);
+// Il cratere fumante al posto di un mendicante, il fumo che sale da un relitto
+void draw_crater(Vector2 c, float s, float t);
+void draw_smoke(Vector2 c, float s, float t);
 std::string goods_tip(const Offer& o); // "Chiave: apre tesori e lucchetti"
 void draw_goods_badge(const Offer& o, Vector2 c, float s, float t, bool tip); // con la quantità e il nome al passaggio del mouse
 float draw_loot_row(const std::vector<Offer>& loot, float x, float y, float size, double t0, float max_w = 0);
@@ -614,6 +627,11 @@ void draw_active_button(Rectangle r, double now, int slot = 0);
 // La scelta dello slot per un attivo nuovo con gli slot pieni (§2): comprato o scelto (ask_active_slot, si annulla senza
 // pagare) o ricevuto senza sceglierlo (pending_active della run, si lascia lì)
 void ask_active_slot(const std::string& item, std::function<void(int)> done);
+// Le bombe: un bersaglio sotto il rettangolo r (si illumina mentre si trascina), la statua della stanza nel suo posto,
+// e il trascinamento con l'esplosione, sopra tutto alla fine della schermata della run
+void bomb_target(Target t, Rectangle r);
+void draw_room_statue(Rectangle slot);
+void draw_bomb_drag(double now);
 bool active_choice_open();
 void draw_active_choice(double now);
 // Una carta: l'icona in alto, il nome sotto, la descrizione sotto ancora (o, con tip, solo al passaggio del mouse)

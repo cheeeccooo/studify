@@ -1038,8 +1038,20 @@ void draw_lobby(Rectangle a) {
             else if (i == 3) draw_wheel(p, z * 0.48f, t * 40, 0, 0, false);
             else draw_revolver({p.x - z * 0.1f, p.y}, z * 0.45f, 0, 0);
         }, true);
+        static const Target game_target[] = {Target::Slot, Target::Chicken, Target::Aviator, Target::Roulette, Target::Russian};
+        bool broken = is_exploded(r, game_target[i]);
+        if (broken) { // il relitto: la carta opaca, il fumo e il cartello
+            DrawRectangleRounded(card, 0.08f, 8, Fade(BLACK, 0.62f));
+            draw_smoke({card.x + card.width / 2, card.y + 90}, 70, t + float(i));
+            DrawLineEx({card.x + card.width * 0.3f, card.y + 30}, {card.x + card.width * 0.55f, card.y + 110}, 3, Color{20, 16, 16, 255});
+            Rectangle sign{card.x + 10, card.y + card.height / 2 - 20, card.width - 20, 34};
+            DrawRectanglePro({sign.x + sign.width / 2, sign.y + sign.height / 2, sign.width, sign.height}, {sign.width / 2, sign.height / 2}, -6,
+                             Color{230, 200, 60, 255});
+            ui::text_center("OUT OF SERVICE", sign.x + sign.width / 2, sign.y + 8, 16, kInk, true);
+        }
+        bomb_target(game_target[i], card);
         std::string label = "GIOCA";
-        if (btn({card.x + 14, card.y + card.height - 54, card.width - 28, 42}, label, true, col::green, 18)) {
+        if (btn({card.x + 14, card.y + card.height - 54, card.width - 28, 42}, label, !broken, col::green, 18)) {
             View views[] = {View::Slot, View::Chicken, View::Aviator, View::Wheel, View::Roulette};
             c.view = views[i];
             c.chick = ChickenAnim{};
@@ -1063,8 +1075,14 @@ void draw_lobby(Rectangle a) {
     for (int i = 0; i < 4; ++i) {
         Rectangle card{a.x + 24 + float(i) * (bw + gap), by, bw, bh};
         bool is_here = here[i];
-        draw_offer_card(card, beggars[i].name, beggars[i].desc, beggars[i].accent,
-                        [&](Vector2 p, float z) { draw_beggar_icon(p, z, float(GetTime()), i, !is_here); }, true);
+        static const Target beggar_target[] = {Target::Beggar, Target::BloodBeggar, Target::KeyBeggar, Target::BombBeggar};
+        bool crater = is_exploded(r, beggar_target[i]); // al suo posto un cratere fumante
+        draw_offer_card(card, beggars[i].name, beggars[i].desc, beggars[i].accent, [&](Vector2 p, float z) {
+            if (crater) draw_crater(p, z, float(GetTime()) + float(i));
+            else draw_beggar_icon(p, z, float(GetTime()), i, !is_here);
+        }, true);
+        if (crater) beggars[i].price = "un cratere";
+        bomb_target(beggar_target[i], card);
         if (!is_here) DrawRectangleRounded(card, 0.08f, 8, Fade(BLACK, 0.5f));
         if (btn({card.x + 14, card.y + card.height - 54, card.width - 28, 42}, beggars[i].price, beggars[i].ok, col::green, 18)) {
             std::vector<Offer> loot;
@@ -1084,6 +1102,7 @@ void draw_lobby(Rectangle a) {
         ui::text(c.text, a.x + 24, y, 20, col::gold, true);
         if (!c.loot.empty()) draw_loot_row(c.loot_items, a.x + 24, y + 30, 44, c.loot_t0);
     }
+    draw_room_statue({a.x + a.width - 244 - 92, a.y + 2, 80, 76});
     if (btn({a.x + a.width - 244, a.y + 14, 220, 46}, "ESCI", true, col::panel_hi, 18) || back_pressed()) {
         c = Casino{};
         leave_node(app->game);

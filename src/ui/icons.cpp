@@ -396,6 +396,142 @@ void draw_beggar_icon(Vector2 c, float s, float t, int kind, bool gone) {
     }
 }
 
+void draw_smoke(Vector2 c, float s, float t) {
+    for (int i = 0; i < 5; ++i) {
+        float q = std::fmod(t * 0.35f + float(i) * 0.2f, 1.f);
+        DrawCircleV({c.x + std::sin(t + float(i) * 1.7f) * s * 0.12f, c.y - q * s}, s * (0.08f + 0.14f * q), Fade(Color{120, 116, 120, 255}, 0.5f * (1 - q)));
+    }
+}
+
+void draw_crater(Vector2 c, float s, float t) {
+    Box b{c, s};
+    DrawEllipse(int(c.x), int(b.y(0.28f)), b.s * 0.42f, b.s * 0.12f, Color{40, 32, 30, 255});
+    DrawEllipse(int(c.x), int(b.y(0.28f)), b.s * 0.3f, b.s * 0.07f, Color{18, 14, 14, 255});
+    for (int i = 0; i < 7; ++i) { // i sassi tutt'intorno
+        float a = float(i) * 0.9f;
+        b.circle(std::cos(a) * 0.4f, 0.28f + std::sin(a) * 0.1f, 0.035f, Color{90, 80, 72, 255});
+    }
+    draw_smoke(b.p(0, 0.2f), s * 0.7f, t);
+}
+
+void draw_statue(Statue st, Vector2 c, float s, float t, bool broken) {
+    Box b{c, s};
+    Color stone{120, 116, 124, 255}, stone_dark{82, 78, 86, 255};
+    // Il piedistallo
+    if (broken) {
+        b.rect(-0.26f, 0.3f, 0.52f, 0.2f, stone_dark);
+        b.tri(-0.26f, 0.3f, -0.05f, 0.3f, -0.16f, 0.22f, stone_dark);
+        b.line(-0.08f, 0.3f, 0.02f, 0.42f, 0.02f, Color{40, 36, 40, 255});
+        b.line(0.02f, 0.42f, -0.04f, 0.5f, 0.02f, Color{40, 36, 40, 255});
+    } else {
+        b.rect(-0.3f, 0.42f, 0.6f, 0.08f, stone_dark);
+        b.rect(-0.24f, 0.28f, 0.48f, 0.15f, stone);
+        b.rect(-0.3f, 0.24f, 0.6f, 0.05f, stone_dark);
+    }
+    // Il colore della figura, per la statua e per le sue macerie
+    Color body = st == Statue::Angel ? Color{236, 234, 228, 255}
+               : st == Statue::Cat ? Color{232, 184, 60, 255}
+               : st == Statue::Dragon ? Color{112, 120, 108, 255}
+               : st == Statue::Sphinx ? Color{214, 180, 120, 255}
+               : st == Statue::Goddess ? Color{210, 200, 186, 255}
+               : st == Statue::Idol ? Color{30, 24, 34, 255}
+               : st == Statue::Thinker ? Color{150, 100, 50, 255}
+               : st == Statue::Morpheus ? Color{196, 190, 210, 255}
+               : Color{60, 56, 70, 255};
+    if (broken) { // le macerie
+        float k[][3] = {{-0.2f, 0.2f, 0.07f}, {0.12f, 0.22f, 0.09f}, {-0.02f, 0.16f, 0.06f}, {0.26f, 0.42f, 0.05f}, {-0.3f, 0.44f, 0.05f}};
+        for (auto& r : k) b.tri(r[0] - r[2], r[1] + r[2], r[0] + r[2], r[1] + r[2], r[0], r[1] - r[2], body);
+        if (st == Statue::Angel) b.ring(0.2f, 0.12f, 0.06f, 0.02f, col::gold);
+        if (st == Statue::Idol) b.circle(0.12f, 0.2f, 0.015f, col::red);
+        draw_smoke(b.p(0, 0.15f), s * 0.6f, t);
+        return;
+    }
+    float bob = std::sin(t * 1.3f) * 0.006f;
+    switch (st) {
+    case Statue::Angel: // marmo bianco, ali aperte, aureola d'oro
+        b.tri(-0.04f, -0.12f, -0.4f, -0.36f, -0.3f, 0.06f, Color{220, 218, 214, 255});
+        b.tri(0.04f, -0.12f, 0.4f, -0.36f, 0.3f, 0.06f, Color{220, 218, 214, 255});
+        b.tri(-0.14f, 0.24f, 0.14f, 0.24f, 0, -0.18f, body);
+        b.circle(0, -0.24f, 0.08f, body);
+        b.ring(0, -0.36f + bob, 0.08f, 0.025f, col::gold);
+        break;
+    case Statue::Cat: { // il gatto della fortuna, con la zampa che saluta
+        b.circle(0, 0.08f, 0.17f, body);
+        b.circle(0, -0.16f, 0.14f, body);
+        b.tri(-0.13f, -0.22f, -0.04f, -0.27f, -0.12f, -0.36f, body);
+        b.tri(0.13f, -0.22f, 0.04f, -0.27f, 0.12f, -0.36f, body);
+        b.line(-0.06f, -0.17f, -0.02f, -0.17f, 0.015f, kInk), b.line(0.02f, -0.17f, 0.06f, -0.17f, 0.015f, kInk);
+        b.circle(0, -0.1f, 0.02f, col::red);
+        float wave = std::sin(t * 4) * 0.05f;
+        b.line(0.14f, -0.02f, 0.22f, -0.2f + wave, 0.06f, body);
+        b.circle(0.22f, -0.21f + wave, 0.04f, body);
+        b.circle(0, 0.12f, 0.05f, col::gold);
+        break;
+    }
+    case Statue::Dragon: // di pietra, acciambellato su un mucchio d'oro
+        b.circle(-0.12f, 0.2f, 0.05f, col::gold), b.circle(0.0f, 0.21f, 0.05f, col::gold), b.circle(0.12f, 0.2f, 0.05f, col::gold);
+        DrawRing(b.p(0, 0.02f), s * 0.1f, s * 0.2f, 180, 450, 24, body);
+        b.circle(0.16f, -0.16f, 0.08f, body);
+        b.tri(0.2f, -0.2f, 0.34f, -0.12f, 0.2f, -0.1f, body);
+        b.tri(0.12f, -0.22f, 0.08f, -0.34f, 0.18f, -0.24f, stone_dark);
+        b.circle(0.19f, -0.18f, 0.015f, Color{240, 200, 60, 255});
+        break;
+    case Statue::Sphinx: // sdraiata, con il copricapo a strisce
+        b.rect(-0.3f, 0.06f, 0.5f, 0.18f, body, 0.4f);
+        b.rect(0.08f, 0.16f, 0.22f, 0.08f, body, 0.4f);
+        b.tri(-0.22f, -0.04f, -0.02f, -0.04f, -0.12f, -0.34f, Color{70, 110, 170, 255});
+        b.circle(-0.12f, -0.12f, 0.08f, body);
+        b.line(-0.2f, -0.06f, -0.04f, -0.06f, 0.015f, col::gold);
+        b.line(-0.19f, -0.0f, -0.05f, -0.0f, 0.015f, col::gold);
+        break;
+    case Statue::Goddess: { // bendata, davanti alla ruota della fortuna
+        DrawRing(b.p(0, -0.08f), s * 0.2f, s * 0.24f, 0, 360, 32, col::gold);
+        for (int i = 0; i < 6; ++i) {
+            float a = t * 0.8f + float(i) * 1.047f;
+            b.line(0, -0.08f, std::cos(a) * 0.22f, -0.08f + std::sin(a) * 0.22f, 0.012f, col::gold);
+        }
+        b.tri(-0.12f, 0.24f, 0.12f, 0.24f, 0, -0.1f, body);
+        b.circle(0, -0.18f, 0.07f, body);
+        b.rect(-0.08f, -0.2f, 0.16f, 0.03f, Color{60, 60, 70, 255});
+        break;
+    }
+    case Statue::Idol: { // l'idolo del diavolo, di ossidiana, con gli occhi rossi
+        b.tri(-0.16f, 0.24f, 0.16f, 0.24f, 0, -0.14f, body);
+        b.circle(0, -0.18f, 0.1f, body);
+        b.tri(-0.08f, -0.24f, -0.18f, -0.42f, -0.02f, -0.27f, body);
+        b.tri(0.08f, -0.24f, 0.18f, -0.42f, 0.02f, -0.27f, body);
+        float glow = 0.6f + 0.4f * std::sin(t * 3);
+        b.circle(-0.04f, -0.19f, 0.022f, Fade(col::red, glow)), b.circle(0.04f, -0.19f, 0.022f, Fade(col::red, glow));
+        break;
+    }
+    case Statue::Thinker: // di bronzo, seduto, con il mento sulla mano
+        b.rect(-0.16f, 0.12f, 0.32f, 0.12f, Color{110, 74, 40, 255});
+        b.tri(-0.12f, 0.14f, 0.08f, 0.14f, -0.02f, -0.12f, body);
+        b.circle(0.06f, -0.18f, 0.08f, body);
+        b.line(0.08f, 0.02f, 0.06f, -0.1f, 0.05f, body);
+        b.line(-0.06f, 0.14f, 0.12f, 0.08f, 0.06f, body);
+        break;
+    case Statue::Morpheus: { // sdraiato, addormentato, con un papavero in mano
+        b.rect(-0.3f, 0.08f, 0.56f, 0.16f, body, 0.5f);
+        b.circle(-0.24f, 0.04f, 0.08f, body);
+        b.line(-0.28f, 0.02f, -0.2f, 0.02f, 0.012f, kInk);
+        b.line(0.14f, 0.08f, 0.2f, -0.14f, 0.012f, Color{60, 120, 60, 255});
+        b.circle(0.2f, -0.16f, 0.05f, col::red);
+        b.circle(0.2f, -0.16f, 0.015f, kInk);
+        float z = std::fmod(t * 0.5f, 1.f);
+        ui::text("z", b.x(-0.18f + z * 0.1f), b.y(-0.12f - z * 0.2f), b.s * 0.12f, Fade(col::text, 1 - z), true);
+        break;
+    }
+    case Statue::Keeper: // il Custode: incappucciato, senza volto, un dito sulle labbra
+        b.tri(-0.18f, 0.24f, 0.18f, 0.24f, 0, -0.32f, body);
+        b.circle(0, -0.16f, 0.11f, body);
+        b.circle(0, -0.14f, 0.075f, Color{12, 10, 16, 255});
+        b.line(0.0f, -0.02f, 0.0f, -0.12f, 0.022f, Color{200, 190, 180, 255});
+        break;
+    case Statue::None: break;
+    }
+}
+
 std::string goods_tip(const Offer& o) {
     std::string name = goods_name(o);
     switch (o.kind) {
@@ -510,6 +646,12 @@ void draw_icons_demo() {
     cell("delle chiavi", [&](Vector2 c) { draw_beggar_icon(c, s, t, 2, false); });
     cell("delle bombe", [&](Vector2 c) { draw_beggar_icon(c, s, t, 3, false); });
     cell("andato", [&](Vector2 c) { draw_beggar_icon(c, s, t, false, true); });
+    cell("cratere", [&](Vector2 c) { draw_crater(c, s, t); });
+    const char* statues[] = {"", "angelo", "gatto", "drago", "sfinge", "dea bendata", "idolo", "pensatore", "Morfeo", "Custode"};
+    for (int k = 1; k <= 9; ++k) {
+        cell(statues[k], [&](Vector2 c) { draw_statue(Statue(k), c, s, t, false); });
+        cell(std::string(statues[k]) + " rotto", [&](Vector2 c) { draw_statue(Statue(k), c, s, t, true); });
+    }
 }
 
 } // namespace sapp

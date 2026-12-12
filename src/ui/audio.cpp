@@ -159,11 +159,27 @@ Sounds load() {
         }
         out.lose = b.to_sound();
     }
+    { // Esplosione: un colpo di rumore che si spegne piano, con sotto un rombo basso che scende
+        Buffer b(1.2);
+        std::mt19937 rng(23);
+        std::uniform_real_distribution<float> noise(-1.f, 1.f);
+        double p = 0, lp = 0;
+        for (size_t i = 0; i < b.s.size(); ++i) {
+            double t = double(i) / kRate;
+            double env = std::exp(-t * 5.5) * std::min(1.0, t / 0.003);
+            lp += (noise(rng) - lp) * (0.08 + 0.5 * std::exp(-t * 12)); // il rumore si scurisce mentre si spegne
+            double f = 70 * std::exp(-t * 1.5) + 28;
+            p += f / kRate;
+            double rumble = std::sin(2 * kPi * p) * std::exp(-t * 2.8);
+            b.s[i] = float(lp * env * 1.6 + rumble * 0.75);
+        }
+        out.boom = b.to_sound();
+    }
     return out;
 }
 
 void unload(Sounds& s) {
-    for (Sound* snd : {&s.fanfare, &s.alarm, &s.hurt, &s.death, &s.click, &s.coin, &s.complete, &s.timeup, &s.win, &s.lose})
+    for (Sound* snd : {&s.fanfare, &s.alarm, &s.hurt, &s.death, &s.click, &s.coin, &s.complete, &s.timeup, &s.win, &s.lose, &s.boom})
         UnloadSound(*snd);
 }
 

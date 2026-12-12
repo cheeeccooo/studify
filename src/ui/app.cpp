@@ -1167,8 +1167,9 @@ static void draw_frame(double now, float dt) {
     bool challenge_modal = app->screen == Screen::WorldDetail && !app->challenge_for.empty();
     bool chat_blocks = chat_blocks_app() || app->debug_ask; // la domanda della modalità debug blocca tutto il resto
     bool slot_modal = active_choice_open(); // quale attivo sostituire: sopra la run, finché non si sceglie
+    if (app->screen != Screen::Run) app->bomb_drag = false;
     ui::set_input_enabled(app->overlay == Overlay::None && app->figure_ex.empty() && !topic_modal && !challenge_modal && !chat_blocks &&
-                          !slot_modal);
+                          !slot_modal && !app->bomb_drag);
     // L'overlay consuma Invio prima delle schermate sotto
     if (app->overlay != Overlay::None && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) app->enter_consumed = true;
     if (math_demo_active()) draw_math_demo();

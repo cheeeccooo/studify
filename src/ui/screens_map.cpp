@@ -431,6 +431,7 @@ void draw_break_panel(double now, Rectangle a) {
     }
     y += 68;
     if (btn({bx, y, bw, 56}, "GUARDA LA MAPPA", true, col::panel_hi, 20)) break_peek = break_key(r); // e poi si torna qui
+    draw_room_statue({a.x + a.width - 110, a.y + 12, 90, 90});
 }
 
 // Davanti a un nodo chiuso (§5): cosa serve per aprirlo e quanto se ne ha; APRI o PASSA OLTRE
@@ -484,10 +485,14 @@ void draw_bedroom_panel(double now, Rectangle a) {
     ui::panel(a, Color{36, 30, 48, 255});
     float cx = a.x + a.width / 2, y = a.y + 30;
     ui::text("BEDROOM", a.x + 24, a.y + 18, 36, violet, true);
-    draw_bed({cx, y + 130}, 150, r.bed != 0, false);
+    draw_bed({cx, y + 130}, 150, r.bed == 1 || r.bed == 2, r.bed == 3);
+    if (r.bed == 3) draw_smoke({cx, y + 110}, 120, float(GetTime()));
+    bomb_target(Target::Bed, {cx - 140, y + 20, 280, 200});
     y += 250;
     float bw = 360, bx = cx - bw / 2;
-    if (r.bed == 0) {
+    if (r.bed == 3) {
+        ui::text_center("Il letto è bruciato.", cx, y + 10, 22, col::dim);
+    } else if (r.bed == 0) {
         if (btn({bx, y, bw, 60}, "DORMI " + std::to_string(int(nap_minutes(r))) + " MIN", true, col::blue, 22)) {
             bed_sleep(app->game, now);
             save_all();
@@ -505,6 +510,7 @@ void draw_bedroom_panel(double now, Rectangle a) {
     } else {
         ui::text_center(r.bed == 1 ? "Hai dormito. Quando vuoi, si riparte." : "Il token è tuo. Il letto resta lì.", cx, y + 10, 22, col::dim);
     }
+    draw_room_statue({a.x + a.width - 224 - 92, a.y + 2, 80, 76});
     if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, r.bed ? col::green : col::panel_hi, 18) || back_pressed()) {
         leave_node(app->game);
         save_all();
@@ -584,6 +590,7 @@ void draw_secret_panel(Rectangle a) {
         }
     }
     if (n == 0) ui::text_center("La stanza è vuota.", a.x + a.width / 2, a.y + a.height / 2 - 20, 26, mist);
+    draw_room_statue({a.x + a.width - 224 - 92, a.y + 2, 80, 76});
     if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, r.secret_taken >= 0 || n == 0 ? col::green : col::panel_hi, 18) ||
         back_pressed()) {
         leave_node(app->game);
@@ -609,7 +616,8 @@ void draw_event_panel(Rectangle a) {
     const float icon = 132;
     DrawRectangleRounded({x, y, icon, icon}, 0.12f, 8, col::panel_hi);
     draw_event_icon(d->id, {x + icon / 2, y + icon / 2}, icon * 0.86f, float(GetTime()));
-    float tx = x + icon + 24, tw = w - icon - 24;
+    float tx = x + icon + 24, tw = w - icon - 24 - 100; // a destra la sfinge
+    draw_room_statue({a.x + a.width - 110, a.y + 12, 90, 90});
     ui::text(d->title, tx, y, 32, Color{90, 200, 200, 255}, true);
     float th = ui::text_wrapped(d->text, tx, y + 48, tw, 19, col::text, 5);
     y += std::max(icon, 48 + th) + 24;
@@ -698,6 +706,7 @@ void draw_devil_panel(Rectangle a) {
                 ui::tooltip(tokens ? "Token del profilo, come per i break" : "Un cuore in meno per tutta la run", b.x, b.y + b.height + 6);
         }
     }
+    draw_room_statue({a.x + a.width - 224 - 92, a.y + 2, 80, 76});
     if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, col::panel_hi, 18) || back_pressed()) {
         leave_node(app->game);
         save_all();
@@ -742,6 +751,7 @@ void draw_angel_panel(Rectangle a) {
         }
     }
     if (n == 0) ui::text_center("La stanza è vuota.", a.x + a.width / 2, a.y + a.height / 2, 24, light);
+    draw_room_statue({a.x + a.width - 224 - 92, a.y + 2, 80, 76});
     if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, r.angel_taken >= 0 ? col::green : col::panel_hi, 18) ||
         back_pressed()) {
         angel_leave(app->game);
@@ -768,8 +778,9 @@ void draw_shop_panel(Rectangle a) {
         draw_item_icon("sconto", {a.x + 170, a.y + 38}, 34, t);
         ui::text("-15%", a.x + 194, a.y + 28, 19, col::green, true);
     }
-    int cols = 4;
-    float gap = 12, cw = (a.width - 48 - gap * float(cols - 1)) / float(cols), ch = 160;
+    int cols = 4, rows = (int(r.shop.size()) + cols - 1) / cols;
+    float gap = 12, cw = (a.width - 48 - gap * float(cols - 1)) / float(cols);
+    float ch = std::min(160.f, (a.height - 76 - 16 - gap * float(rows - 1)) / float(std::max(1, rows))); // tutte le file nel pannello
     for (int i = 0; i < int(r.shop.size()); ++i) {
         const Offer& o = r.shop[size_t(i)];
         Rectangle c{a.x + 24 + float(i % cols) * (cw + gap), a.y + 76 + float(i / cols) * (ch + gap), cw, ch};
@@ -779,7 +790,7 @@ void draw_shop_panel(Rectangle a) {
             ui::text_center(o.sold ? "VENDUTO" : "GIÀ TUO", c.x + c.width / 2, c.y + c.height / 2 - 12, 22, col::dim, true);
             continue;
         }
-        if (price_button({c.x + 12, c.y + c.height - 46, c.width - 24, 36}, o.price, r.coins >= o.price)) {
+        if (price_button({c.x + 12, c.y + c.height - 46, c.width - 24, 36}, shop_price(r, o), r.coins >= shop_price(r, o))) {
             Offer bought = o;
             Vector2 from{c.x + c.width / 2, c.y + 60};
             auto pay = [i, bought, from](int slot) {
@@ -795,6 +806,7 @@ void draw_shop_panel(Rectangle a) {
             else pay(-1);
         }
     }
+    draw_room_statue({a.x + a.width - 224 - 92, a.y + 2, 80, 76});
     if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, col::panel_hi, 18) || back_pressed()) {
         leave_node(app->game);
         save_all();
@@ -835,6 +847,7 @@ void draw_treasure_panel(Rectangle a) {
             return;
         }
     }
+    draw_room_statue({a.x + a.width - 224 - 92, a.y + 2, 80, 76});
     if (btn({a.x + a.width - 224, a.y + 14, 200, 46}, "ESCI", true, r.treasure_taken >= 0 ? col::green : col::panel_hi, 18) ||
         back_pressed()) {
         leave_node(app->game);
@@ -1079,6 +1092,86 @@ void draw_active_choice(double now) {
         y += 68;
     }
     if (btn({bx, y, bw, 52}, pending ? "LASCIALO QUI" : "ANNULLA", true, col::panel_hi, 19) || back_pressed()) finish(-1);
+}
+
+// ---------------------------------------------------------------- le bombe
+
+void bomb_target(Target t, Rectangle r) {
+    app->bomb_targets.push_back({t, r});
+    if (!app->bomb_drag || !CheckCollisionPointRec(GetMousePosition(), r)) return;
+    bool ok = can_explode(app->game.run, t);
+    float pulse = 0.5f + 0.5f * std::sin(float(GetTime()) * 10);
+    DrawRectangleRounded(r, 0.12f, 8, Fade(ok ? col::orange : col::dim, 0.18f + 0.12f * pulse));
+    DrawRectangleRoundedLinesEx(r, 0.12f, 8, 3, Fade(ok ? col::orange : col::dim, 0.7f + 0.3f * pulse));
+}
+
+void draw_room_statue(Rectangle slot) {
+    const Run& r = app->game.run;
+    Statue st = statue_here(r);
+    if (st == Statue::None) return;
+    float s = std::min(slot.width, slot.height);
+    draw_statue(st, {slot.x + slot.width / 2, slot.y + slot.height / 2}, s, float(GetTime()), is_exploded(r, Target::Statue));
+    bomb_target(Target::Statue, slot);
+}
+
+namespace {
+// L'esplosione: un lampo, l'onda d'urto che si allarga, le schegge che cadono, il fumo che sale e svanisce (~1 secondo)
+void draw_booms() {
+    double now = GetTime();
+    for (const auto& b : app->booms) {
+        float a = float(now - b.t0);
+        if (a < 0.12f) DrawCircleV(b.p, 60 + a * 400, Fade(WHITE, 1 - a / 0.12f));
+        if (a < 0.55f) {
+            float rr = 20 + a / 0.55f * 160;
+            DrawRing(b.p, rr - 6, rr, 0, 360, 48, Fade(Color{255, 190, 90, 255}, 1 - a / 0.55f));
+        }
+        if (a < 0.35f) DrawCircleV(b.p, 50 * (1 - a / 0.35f), Fade(Color{255, 140, 40, 255}, 0.9f));
+        for (int i = 0; i < 14; ++i) { // le schegge
+            float ang = float(i) * 0.4488f + float(i % 3) * 0.2f, v = 220 + float(i % 4) * 70;
+            Vector2 q{b.p.x + std::cos(ang) * v * a, b.p.y + std::sin(ang) * v * a + 380 * a * a};
+            if (a < 1.f) DrawRectanglePro({q.x, q.y, 7, 4}, {3.5f, 2}, a * 720 + float(i) * 40, Fade(Color{90, 80, 76, 255}, 1 - a));
+        }
+        for (int i = 0; i < 6; ++i) { // il fumo
+            float q = (a - 0.15f) / 0.95f;
+            if (q <= 0 || q >= 1) continue;
+            DrawCircleV({b.p.x + (float(i) - 2.5f) * 14 + std::sin(a * 3 + float(i)) * 6, b.p.y - q * 90 - float(i % 2) * 10},
+                        14 + q * 26, Fade(Color{110, 106, 110, 255}, 0.55f * (1 - q)));
+        }
+    }
+    std::erase_if(app->booms, [now](const App::Boom& b) { return now - b.t0 > 1.2; });
+}
+} // namespace
+
+void draw_bomb_drag(double now) {
+    draw_booms();
+    if (!app->bomb_drag) return;
+    Run& r = app->game.run;
+    Vector2 m = GetMousePosition();
+    // La bomba segue il mouse, con la miccia che sfavilla
+    draw_goods_icon(Offer{Goods::Bomb, "", 1, 0, false}, m, 46, float(GetTime()));
+    for (int i = 0; i < 6; ++i) {
+        float a = float(GetTime()) * 9 + float(i) * 1.05f;
+        float d = 6 + std::fmod(float(GetTime()) * 40 + float(i) * 5, 14.f);
+        DrawCircleV({m.x + 14 + std::cos(a) * d, m.y - 22 + std::sin(a) * d}, 2.2f, i % 2 ? col::gold : col::orange);
+    }
+    if (!IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) return;
+    app->bomb_drag = false;
+    for (const auto& [t, rect] : app->bomb_targets) {
+        if (!CheckCollisionPointRec(m, rect)) continue;
+        if (!can_explode(r, t)) break; // fuori da un bersaglio (o una bomba sola sull'idolo): la bomba torna al suo posto
+        std::vector<Offer> loot;
+        std::vector<Event> events;
+        std::string text = explode(app->game, t, now, &loot, &events);
+        if (text.empty()) break;
+        Vector2 c{rect.x + rect.width / 2, rect.y + rect.height / 2};
+        app->booms.push_back({c, GetTime()});
+        PlaySound(app->snd.boom);
+        handle_events(events);
+        if (!loot.empty()) loot_burst(loot, c);
+        show_toast(text, 5);
+        save_all();
+        break;
+    }
 }
 
 } // namespace sapp

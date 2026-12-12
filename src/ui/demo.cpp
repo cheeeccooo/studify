@@ -92,6 +92,14 @@ static void demo_map(const std::string& d, double now) {
             break;
         }
     }
+    // STUDIFY_BOOM=<n>: n bersagli già esplosi nella stanza (relitti, crateri, statua in macerie), e una bomba presa in mano
+    if (const char* boom = std::getenv("STUDIFY_BOOM")) {
+        r.bombs = 12;
+        int n = std::atoi(boom);
+        for (Target t : {Target::Statue, Target::Slot, Target::Chicken, Target::Beggar, Target::KeyBeggar, Target::Bed})
+            if (n-- > 0 && can_explode(r, t)) explode(app->game, t, now);
+        app->bomb_drag = true;
+    }
     if (kind == "mapsecret") { // la porta già aperta, e dentro: STUDIFY_SECRET=<seed> sceglie il contenuto
         r.secret_door = true;
         if (const char* seed = std::getenv("STUDIFY_SECRET")) r.seed = std::strtoull(seed, nullptr, 10);

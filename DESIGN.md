@@ -468,6 +468,40 @@ Si gioca quante volte si vuole mentre il timer tra le stanze corre. Gli esiti so
   | Delle chiavi | 1 chiave | 30% un sacchetto, 15% una cassa |
   | Delle bombe | 1 bomba | 35% 3-7 coins, 20% una chiave, 10% un sacchetto |
 
+### 11.4 Le bombe (segreto)
+
+Nessun testo lo spiega: la bomba della barra in alto si prende, si trascina e si lascia su un bersaglio, che si illumina; mentre la si trascina gli altri tasti sono spenti, e lasciata fuori da un bersaglio torna al suo posto. Ogni esplosione consuma una bomba (l'idolo del diavolo due: con una sola non succede niente) e l'esito si estrae dal seed della run, del nodo e del bersaglio. I danni sono colpi (Holy mantle, Scudo, morte, angel room); il Quadrifoglio rende più probabili gli esiti buoni. Per il resto del nodo i giochi esplosi sono fuori servizio (OUT OF SERVICE, e una giocata in corso è persa), al posto dei mendicanti resta un cratere, il letto è bruciato, la statua è in macerie.
+
+| Bersaglio | Premio | Danno | Niente |
+|---|---|---|---|
+| Slot machine | 12% 10-25 coins · 3% una cassa | 15% mezzo cuore | 70% |
+| Il pollo | 15% pollo arrosto: cura un cuore | 10% mezzo cuore | 75% |
+| L'aereo | 10% 8-20 coins · 4% una cassa | 15% mezzo cuore | 71% |
+| Roulette | 12% 8-20 coins | 12% mezzo cuore | 76% |
+| Roulette russa | 10% 2 bombe | 25% un cuore intero | 65% |
+| Mendicante | 6% il suo item · 14% 4-10 coins | 15% mezzo cuore | 65% |
+| Del sangue | 6% il suo item · 10% cura un cuore | 20% mezzo cuore | 64% |
+| Delle chiavi | 6% il suo item · 14% 2 chiavi | 15% mezzo cuore | 65% |
+| Delle bombe | 6% il suo item · 20% 3 bombe | 30% un cuore intero | 44% |
+| Letto, prima di usarlo | 5% un megatoken · 10% 3-8 coins | 15% mezzo cuore | 70% |
+| Letto, già usato | 5% un megatoken · 10% 3-8 coins | 15% mezzo cuore · 10% *curse of restless* | 60% |
+
+A vita piena le cure diventano 3-8 coins.
+
+**Le statue.** Ogni stanza che non è di studio ne ha una, accanto all'intestazione, e si fa esplodere una volta. Un item da una statua è sempre mai uscito nel suo pool; se sono usciti tutti, una cassa.
+
+| Stanza | Statua | Esplosione |
+|---|---|---|
+| Angel room | Angelo di marmo | 30% 1-50 coins · 15% cura tutta la vita · 10% un megatoken · 5% un item dell'angelo (se resta solo Pace eterna, è lei) · 15% un cuore intero · 10% *rush* · 5% *penitence* · 10% niente. Prima di scegliere le scelte spariscono, ma rende di più: coins 25-50, esiti buoni al doppio (30%, 20%, 10%), il resto in proporzione |
+| Shop | Gatto della fortuna | 30% 5-30 coins · 10% merce nuova · 5% tutto a metà prezzo · 15% prezzi +50% · 10% mezzo cuore · 5% *famine* · 25% niente |
+| Tesoro | Drago di pietra | 20% 5-20 coins · 15% una chiave · 5% un item del tesoro in più · 15% un cuore intero · 5% *rush* · 40% niente |
+| Evento | Sfinge | 15% una chiave o una bomba · 10% la planimetria · 5% la porta della secret room · 15% mezzo cuore · 5% *penitence* · 5% *famine* · 5% *blindness* · 40% niente |
+| Sala giochi | Dea bendata | 20% 10-40 coins · 5% una cassa · 2% un forziere · 15% metà delle coins perse · 10% mezzo cuore · 5% *blindness* · 43% niente |
+| Diavolo (2 bombe) | Idolo di ossidiana | 15% un item del diavolo, gratis · 10% 5 token · 10% +1 cuore massimo · 5% 2 megatoken · 20% un cuore massimo in meno · 15% due cuori interi · 10% *penitence* · 10% *rush* · 5% niente |
+| Break room | Il Pensatore | 15% un token · 3% un megatoken · 15% 3-10 coins · 10% mezzo cuore · 10% *restless* · 47% niente |
+| Bedroom | Morfeo | 10% un token · 10% un sonno gratis · 10% cura un cuore · 10% mezzo cuore · 10% *restless* · 50% niente |
+| Secret room | Il Custode | 25% 5-20 coins · 10% 2 bombe · 5% un item della secret · 10% mezzo cuore · 5% un cuore intero · 10% *blindness* · 35% niente |
+
 ## 12. Supermarket
 
 Il meta shop. Si usa **fuori dalle run** e si paga in score. I premi stanno in `data/meta_shop.json`: token (10 minuti di break), sessioni di svago senza timer (una run di Isaac, un boss di Silksong: durata libera, per il prezzo contano almeno 45 minuti) e video di durata fissa (10, 20, 30, 60 minuti). Quando una sessione finisce si preme un tasto e l'app salva il tempo speso davvero. In cima il contatore delle **stelline** e dei **diamanti** di tutti i world (un diamante vale anche le sue tre stelline): si vendono a tre per volta, 3 stelline un token e 3 diamanti un megatoken; le icone degli argomenti restano.

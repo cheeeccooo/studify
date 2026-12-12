@@ -102,7 +102,12 @@ static void draw_hud(double now) {
         x -= 8;
         stat(Goods::Key, std::to_string(r.keys), r.keys ? col::text : col::dim, "Chiavi: aprono tesori e lucchetti", 30);
         x -= 20;
+        float bomb_x = x;
         stat(Goods::Bomb, std::to_string(r.bombs), r.bombs ? col::text : col::dim, "Bombe: fanno saltare muri e botole", 30);
+        // Nessun testo lo spiega: la bomba si prende e si lascia su qualcosa
+        if (ui::input_enabled() && r.bombs > 0 && r.phase == Phase::Intermezzo && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) &&
+            CheckCollisionPointRec(GetMousePosition(), {bomb_x, 30, 40, 56}))
+            app->bomb_drag = true;
         // Blood thirst: il timer del sangue, in nero su una goccia rossa
         if (r.has("blood_thirst")) {
             double left = blood_left(r, now);
@@ -492,6 +497,7 @@ void draw_run(double now) {
     bool reader = (r.phase == Phase::Room && (r.room.kind != RoomKind::Theory || room_has_reader(r.room))) ||
                   r.phase == Phase::Correction || r.phase == Phase::Intermezzo;
     const float top = kRunContentTop;
+    app->bomb_targets.clear(); // i pannelli li registrano di nuovo
     draw_sandbox_banner(now);
     switch (r.phase) {
     case Phase::Intermezzo: draw_map_screen(now); break;
@@ -550,6 +556,7 @@ void draw_run(double now) {
     // Il menu non mette in pausa: i tempi della run continuano a scorrere
     Rectangle menu = reader ? Rectangle{24, H - 116, 160, 44} : Rectangle{W - 184, H - 64, 160, 44};
     if (btn(menu, "Menu", true, col::panel_hi, 18)) go(Screen::Start);
+    draw_bomb_drag(now);
 }
 
 // ---------------------------------------------------------------- sopra tutto
