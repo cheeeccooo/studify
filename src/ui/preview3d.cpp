@@ -135,6 +135,8 @@ uniform int lightShadow[8];   // la riga della torcia nella mappa, -1 senza ombr
 uniform vec2 atlasTiles;      // le facce nella mappa: 3 x (2 per torcia)
 uniform float giOn;           // la luce cotta col path tracing: 1 accesa
 uniform float giScale;        // quanto tremano le torce, in media (la luce cotta trema con loro)
+uniform float probeOn;        // per gli oggetti senza luce cotta: la luce della stanza dalla sonda, nelle sei direzioni
+uniform vec3 probe[6];
 const float SHADOW_NEAR = 0.05;
 const float SHADOW_FAR = 30.0;
 // Quanto un punto vede la torcia: 1 in luce, 0 in ombra; i bordi morbidi su 3 x 3 campioni. Il confronto è in metri,
@@ -173,9 +175,16 @@ vec3 litColor(vec3 base, vec3 p, vec3 n, vec2 mat, vec4 gi) {
     // con la luce cotta: il rimbalzo vero delle torce prende il posto di quello finto (il quarto di luce che arrivava
     // ovunque), e l'ambiente cala negli angoli e nelle fessure, dove il punto vede poco della stanza
     bool baked = giOn > 0.5 && gi.w >= 0.0;
-    float fake = baked ? 0.05 : 0.25;
-    vec3 c = ambient * (0.75 + 0.35 * max(n.z, 0.0)) * (baked ? 0.25 + 0.75 * gi.w * gi.w : 1.0);
-    if (baked) c += gi.rgb * giScale * 3.0; // il rimbalzo, più forte del vero: le pietre scure ne rimanderebbero poco
+    bool probed = giOn > 0.5 && gi.w < 0.0 && probeOn > 0.5;
+    float fake = (baked || probed) ? 0.0 : 0.25;
+    vec3 c = ambient * (0.75 + 0.35 * max(n.z, 0.0));
+    // il rimbalzo, più forte del vero (le pietre scure ne rimanderebbero poco); l'ambiente cala dove il punto vede poco
+    if (baked) c = c * 0.6 * (0.12 + 0.88 * gi.w * gi.w) + gi.rgb * giScale * 4.0;
+    if (probed) {
+        vec3 n2 = n * n;
+        vec3 g = n2.x * (n.x > 0.0 ? probe[0] : probe[1]) + n2.y * (n.y > 0.0 ? probe[2] : probe[3]) + n2.z * (n.z > 0.0 ? probe[4] : probe[5]);
+        c = c * 0.6 + g * giScale * 4.0;
+    }
     vec3 V = normalize(viewPos - p);
     vec3 spec = vec3(0.0);
     for (int i = 0; i < 8; i++) {
@@ -343,7 +352,7 @@ struct Renderer {
     Shader sh{};
     Material mat{};
     int loc_view = -1, loc_n = -1, loc_pos = -1, loc_col = -1, loc_pow = -1, loc_amb = -1, loc_fog = -1, loc_fogk = -1, loc_pp = -1;
-    int loc_shadow = -1, loc_tiles = -1, loc_gi = -1, loc_gis = -1;
+    int loc_shadow = -1, loc_tiles = -1, loc_gi = -1, loc_gis = -1, loc_probe_on = -1, loc_probe = -1;
     std::array<int, 36> loc_vp{};
     bool ready = false;
     void init() {
@@ -366,6 +375,8 @@ struct Renderer {
         loc_tiles = GetShaderLocation(sh, "atlasTiles");
         loc_gi = GetShaderLocation(sh, "giOn");
         loc_gis = GetShaderLocation(sh, "giScale");
+        loc_probe_on = GetShaderLocation(sh, "probeOn");
+        loc_probe = GetShaderLocation(sh, "probe");
         for (int k = 0; k < 36; ++k) loc_vp[size_t(k)] = GetShaderLocation(sh, TextFormat("lightVP[%i]", k));
         mat = LoadMaterialDefault();
         mat.shader = sh;
@@ -399,6 +410,13 @@ struct Renderer {
         float o = on ? 1.f : 0.f;
         SetShaderValue(sh, loc_gi, &o, SHADER_UNIFORM_FLOAT);
         SetShaderValue(sh, loc_gis, &scale, SHADER_UNIFORM_FLOAT);
+        set_probe(nullptr);
+    }
+    // la sonda per il prossimo oggetto disegnato (nullptr: niente)
+    void set_probe(const std::array<Vector3, 6>* p) {
+        float o = p ? 1.f : 0.f;
+        SetShaderValue(sh, loc_probe_on, &o, SHADER_UNIFORM_FLOAT);
+        if (p) SetShaderValueV(sh, loc_probe, p->data(), SHADER_UNIFORM_VEC3, 6);
     }
 };
 
@@ -910,6 +928,10 @@ struct Bake {
     double seconds = 0;
     std::thread th;
     std::vector<float> tan_solid, tan_sided;
+    // la sonda: la luce che arriva in un punto (dove sta la bomba) da sei direzioni, per gli oggetti che non hanno luce cotta
+    Vector3 probe_at{0, 0, 0};
+    float probe_clear = 0.5f; // i raggi della sonda partono da qui in fuori (fuori dall'oggetto)
+    std::array<Vector3, 6> probe{};
 
     void add(const MeshData& m, std::vector<int>& map, std::unordered_map<std::string, int>& seen, bool two) {
         map.resize(size_t(m.count()));
@@ -987,7 +1009,7 @@ struct Bake {
         // due rimbalzi
         for (int bounce = 0; bounce < 2; ++bounce) {
             std::vector<Vector3> fresh(static_cast<size_t>(n), Vector3{0, 0, 0});
-            const int S = bounce == 0 ? 96 : 48;
+            const int S = bounce == 0 ? 128 : 64;
             parallel(n, bounce + 1, passes, [&](int i) {
                 Vector3 p = up[size_t(i)], nn = un[size_t(i)];
                 Vector3 o = Vector3Add(p, Vector3Scale(nn, 0.008f));
@@ -1022,6 +1044,7 @@ struct Bake {
             });
             indirect = fresh;
         }
+        compute_probe();
         seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         auto fill = [&](const std::vector<int>& map, std::vector<float>& out) {
             out.resize(map.size() * 4);
@@ -1037,10 +1060,63 @@ struct Bake {
         done = true;
     }
 
-    void start(const MeshData& solid, const MeshData& sided) {
+    // Un oggetto che fa ombra alla luce della stanza ma non la riceve (la bomba, dove sta): i suoi triangoli rimandano buio
+    void add_occluder(const Mesh& m, Matrix tr) {
+        int dark = int(up.size());
+        up.push_back({0, -100, 0}), un.push_back({0, 0, 1}), ualb.push_back({0, 0, 0});
+        for (int i = 0; i + 2 < m.vertexCount; i += 3) {
+            Vector3 v[3];
+            for (int k = 0; k < 3; ++k)
+                v[k] = Vector3Transform({m.vertices[(i + k) * 3], m.vertices[(i + k) * 3 + 1], m.vertices[(i + k) * 3 + 2]}, tr);
+            BVH::Tri t;
+            t.a = v[0], t.e1 = Vector3Subtract(v[1], v[0]), t.e2 = Vector3Subtract(v[2], v[0]);
+            Vector3 cr = Vector3CrossProduct(t.e1, t.e2);
+            if (Vector3Length(cr) < 1e-10f) continue;
+            t.n = Vector3Normalize(cr);
+            t.u[0] = t.u[1] = t.u[2] = dark;
+            t.two = true;
+            bvh.tris.push_back(t);
+        }
+    }
+
+    // la luce rimandata da quello che un raggio colpisce (con i rimbalzi già calcolati)
+    Vector3 radiance(const BVH::Hit& h, Vector3 d) const {
+        const BVH::Tri& t = bvh.tris[size_t(h.tri)];
+        if (!t.two && Vector3DotProduct(t.n, d) > 0) return {0, 0, 0};
+        float w0 = 1 - h.u - h.v;
+        Vector3 out{0, 0, 0};
+        for (int c = 0; c < 3; ++c) {
+            float w = c == 0 ? w0 : c == 1 ? h.u : h.v;
+            int u = t.u[c];
+            out = Vector3Add(out, Vector3Scale(Vector3Multiply(Vector3Add(direct[size_t(u)], indirect[size_t(u)]), ualb[size_t(u)]), w));
+        }
+        return out;
+    }
+
+    void compute_probe() {
+        static const Vector3 axes[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        std::array<Vector3, 6> sum{};
+        std::array<float, 6> wsum{};
+        Rnd R(4242);
+        for (int k = 0; k < 2048; ++k) {
+            float z = R.r(-1, 1), ph = R.r(0, 2 * PI), rr = std::sqrt(std::max(0.f, 1 - z * z));
+            Vector3 d{rr * std::cos(ph), rr * std::sin(ph), z};
+            BVH::Hit h;
+            if (!bvh.trace(Vector3Add(probe_at, Vector3Scale(d, probe_clear)), d, 40, &h, false)) continue;
+            Vector3 L = radiance(h, d);
+            for (int a = 0; a < 6; ++a) {
+                float w = std::max(Vector3DotProduct(d, axes[a]), 0.f);
+                sum[size_t(a)] = Vector3Add(sum[size_t(a)], Vector3Scale(L, w)), wsum[size_t(a)] += w;
+            }
+        }
+        for (int a = 0; a < 6; ++a) probe[size_t(a)] = Vector3Scale(sum[size_t(a)], 1 / std::max(wsum[size_t(a)], 1e-6f));
+    }
+
+    void start(const MeshData& solid, const MeshData& sided, const Mesh* occluder, Matrix occluder_tr) {
         std::unordered_map<std::string, int> seen;
         add(solid, map_solid, seen, false);
         add(sided, map_sided, seen, true);
+        if (occluder) add_occluder(*occluder, occluder_tr);
         TraceLog(LOG_INFO, "PATHTRACING: %d punti, %d triangoli", int(up.size()), int(bvh.tris.size()));
         th = std::thread([this] { run(); });
     }
@@ -1323,14 +1399,20 @@ void draw_preview(double now) {
     static bool built = false, gi_uploaded = false;
     static Bake bake;
     if (!built) {
-        crypt.max_edge = 0.3f;
+        crypt.max_edge = 0.18f;
         build_crypt(crypt);
         build_crypt(coarse);
         crypt_solid = crypt.solid.upload();
         if (crypt.sided.count() > 0) crypt_sided = crypt.sided.upload();
         coarse_solid = coarse.solid.upload();
         if (coarse.sided.count() > 0) coarse_sided = coarse.sided.upload();
-        bake.start(crypt.solid, crypt.sided);
+        // la bomba fa ombra alla luce della stanza, dove sta (girata come all'inizio); la sonda nel suo centro
+        Mesh* bm = game_mesh("bomba");
+        Matrix btr = MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(1.5f, 1.5f, 1.5f), MatrixRotateX(s.bomb_pitch * DEG2RAD)),
+                                                   MatrixRotateZ(s.bomb_yaw * DEG2RAD)),
+                                    MatrixTranslate(0, 4.3f, 1.25f));
+        bake.probe_at = {0, 4.3f, 1.25f};
+        bake.start(crypt.solid, crypt.sided, bm, btr);
         if (std::getenv("STUDIFY_SHOT")) bake.th.join();
         built = true;
     }
@@ -1361,7 +1443,8 @@ void draw_preview(double now) {
     L.pts.push_back({{RW / 2 - 0.6f, 6.5f, 2.6f}, {1.0f, 0.55f, 0.22f}, 2.6f * flick(2)});
     L.pts.push_back({{-2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f * flick(3)});
     L.pts.push_back({{2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f * flick(4)});
-    L.pts.push_back({Vector3Add(c.pos, {0, 0.6f, 0.6f}), {0.55f, 0.5f, 0.55f}, 1.1f}); // la luce di chi guarda, morbida
+    // la luce di chi guarda, morbida (con la luce cotta più debole: la stanza la illuminano le torce)
+    L.pts.push_back({Vector3Add(c.pos, {0, 0.6f, 0.6f}), {0.55f, 0.5f, 0.55f}, s.gi && gi_uploaded ? 0.5f : 1.1f});
     L.pts.push_back({s.torch, {1.0f, 0.62f, 0.3f}, 2.2f * fl});
 
     // la bomba: si gira trascinando, o gira da sola
@@ -1403,7 +1486,11 @@ void draw_preview(double now) {
             rlEnableBackfaceCulling();
         }
         chains.draw(s.t, R.mat);
-        if (bomb) DrawMesh(*bomb, R.mat, bomb_tr);
+        if (bomb) {
+            if (s.gi && gi_uploaded) R.set_probe(&bake.probe);
+            DrawMesh(*bomb, R.mat, bomb_tr);
+            R.set_probe(nullptr);
+        }
         rlDrawRenderBatchActive();
         draw_ribbons(crypt.ribbons, c, L);
         draw_dust(c, s.t);
