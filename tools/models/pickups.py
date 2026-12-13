@@ -639,24 +639,55 @@ def build_sacco(col):
             tmp.objects.unlink(ob)
             col.objects.link(ob)
         bpy.data.collections.remove(tmp)
-    # la corda: due giri morbidi intorno al collo largo e un fiocco davanti, con le due anse e i capi
-    for k, vv in enumerate((-0.245, -0.212)):
-        torus(col, f"giro{k}", P(0, vv), (0, 0, 1), 0.112 - k * 0.006, 0.09 - k * 0.004, 0.017, rope)
-    knot = P(0.02, -0.23, -0.1)
+    # la corda: due giri appoggiati alla tela (un raggio per angolo trova la superficie, la corda ci sta sopra appena
+    # stretta), il fiocco davanti con le due anse e i capi che pendono lungo il sacco
+    from mathutils.bvhtree import BVHTree
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    bm = bmesh.new()
+    for ob in (corpo, bpy.data.objects["bocca"]):
+        bm.from_object(ob, dg)
+    tree = BVHTree.FromBMesh(bm)
+    bm.free()
+    rr = 0.016
+
+    def surface(z, a):  # il punto della tela fuori, a quell'altezza e angolo
+        d = Vector((math.cos(a), math.sin(a), 0))
+        hit = tree.ray_cast(Vector((0, 0, z)) + d * 0.6, -d, 0.6)
+        return (hit[0] if hit[0] is not None else Vector((0, 0, z)) + d * 0.1), d
+    front = None
+    for k, z in enumerate((0.2, 0.232)):
+        pts = []
+        for j in range(65):
+            a = 2 * math.pi * j / 64 - math.pi / 2
+            p, d = surface(z, a)
+            pts.append(tuple(p + d * (rr - 0.004)))
+            if j == 0 and k == 0:
+                front = p + d * (rr - 0.004)
+        tube_path(col, f"giro{k}", pts, rr, rope, seg=10)
+    knot = front + Vector((0.015, -0.025, 0.012))
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=0.026)
     bmesh.ops.scale(bm, vec=(1.2, 0.9, 1), verts=bm.verts)
     bmesh.ops.translate(bm, vec=knot, verts=bm.verts)
     link(col, "nodo", bm, rope)
-    for sgn in (-1, 1):  # le anse del fiocco
+    for sgn in (-1, 1):  # le anse del fiocco: davanti al nodo, un po' in fuori
         pts = []
         for k in range(17):
             t = 2 * math.pi * k / 16
-            pts.append(tuple(knot + Vector((sgn * (0.055 + 0.05 * math.cos(t)) * 1.0, -0.012 * math.sin(t) - 0.01, 0.028 * math.sin(t) + 0.006))))
-        tube_path(col, f"ansa_fiocco{sgn}", pts, 0.011, rope)
-    for k, end in enumerate([Vector((0.06, -0.12, -0.17)), Vector((-0.03, -0.11, -0.19))]):
-        mid = knot + (end - knot) * 0.5 + Vector((0, -0.015, 0))
-        tube_path(col, f"capo{k}", [tuple(knot), tuple(mid), tuple(knot + end - knot + Vector((0, -0.02, 0)))], 0.011, rope)
+            pts.append(tuple(knot + Vector((sgn * (0.05 + 0.045 * math.cos(t)), -0.012 - 0.012 * math.sin(t), 0.026 * math.sin(t)))))
+        tube_path(col, f"ansa_fiocco{sgn}", pts, 0.01, rope)
+
+    def on_body(x, z, lift):  # il punto della tela davanti, a (x, z), sollevato di lift
+        hit = tree.ray_cast(Vector((x, -1.0, z)), Vector((0, 1, 0)), 2.0)
+        return (hit[0] if hit[0] is not None else Vector((x, -0.2, z))) + Vector((0, -lift, 0))
+    for k, (x1, z1) in enumerate([(0.07, 0.06), (-0.025, 0.04)]):
+        pts = [tuple(knot)]
+        for t in (0.3, 0.55, 0.8, 1.0):  # lungo la tela, verso il basso
+            x = knot.x + (x1 - knot.x) * t
+            z = knot.z + (z1 - knot.z) * t
+            pts.append(tuple(on_body(x, z, 0.012)))
+        tube_path(col, f"capo{k}", pts, 0.01, rope)
     g = glyph(col, "dollaro_davanti", "$", (-0.066, 0.064, -0.01, 0.25), gold, -0.3, 0.006)
     print_on(g, corpo, -1)
     g = glyph(col, "dollaro_dietro", "$", (-0.066, 0.064, -0.01, 0.25), gold, 0.3, 0.006)
