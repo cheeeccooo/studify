@@ -851,6 +851,159 @@ def build_pane(col):
         sphere(col, f"farina{k}", hit[0] + hit[1] * 0.002, rng.uniform(0.006, 0.012), flour, scale=(1, 1, 0.3), seg=(8, 4))
 
 
+def build_zaino(col):
+    """Lo zaino di stoffa verde imbottita: il corpo gonfio, l'anello in cima, la cerniera col tiretto, due tasche con la
+    patta e la fibbia; dietro gli spallacci imbottiti"""
+    green = material("stoffa_verde", (70, 110, 70), gloss=0.1, rough=0.55, rim=0.6)
+    green_d = material("stoffa_verde_scura", (56, 90, 56), gloss=0.1, rough=0.55, rim=0.6)
+    strap = material("cinghia_verde", (50, 80, 50), gloss=0.12, rough=0.5, rim=0.6)
+    metal = material("acciaio", STEEL, gloss=0.6, rough=0.2)
+    zip_m = material("cerniera", (36, 40, 36), gloss=0.3, rough=0.3, rim=0.85)
+    body = pk.pillow(col, "corpo", rounded_rect_outline(-0.3, -0.3, 0.6, 0.7, 0.3, 8), green, thickness=0.2, falloff=0.16, spacing=0.012)
+    tree = surface_tree([body])
+
+    def on_front(u, v, lift=0.0):
+        h = tree.ray_cast(Vector((u, -1, -v)), Vector((0, 1, 0)), 2)
+        return (h[0] if h[0] is not None else Vector((u, -0.2, -v))) + Vector((0, -lift, 0))
+    # le tasche: cuscinetti davanti, con la patta e la fibbia
+    for k, u0 in enumerate((-0.22, 0.02)):
+        pocket = pk.pillow(col, f"tasca{k}", rounded_rect_outline(u0, 0.06, 0.2, 0.22, 0.2, 6), green_d, thickness=0.05, falloff=0.05, spacing=0.01)
+        for v in pocket.data.vertices:
+            base = on_front(v.co.x, -v.co.z)
+            v.co.y = base.y + v.co.y * 1.0 - 0.02 if v.co.y < 0 else base.y + 0.01
+        pocket.data.update()
+        flap = slab(col, f"patta{k}", rounded_rect_outline(u0 - 0.005, 0.05, 0.21, 0.08, 0.35, 6), green_d, 0.02, 0, bevel=0.006)
+        for v in flap.data.vertices:
+            v.co.y += on_front(v.co.x, -v.co.z).y - 0.055
+        flap.data.update()
+        fb = on_front(u0 + 0.1, 0.115, 0.08)
+        rounded_box(col, f"fibbia{k}", (0.025, 0.008, 0.018), 0.004, metal, segs=2, center=tuple(fb))
+    # la cerniera: una riga scura sul corpo, col tiretto
+    tube_path(col, "cerniera", [tuple(on_front(-0.28 + 0.56 * i / 30, -0.08, 0.004)) for i in range(31)], 0.008, zip_m, seg=6)
+    tp = on_front(0.18, -0.08, 0.012)
+    rounded_box(col, "tiretto", (0.012, 0.004, 0.03), 0.003, metal, segs=2, center=(tp.x, tp.y, tp.z - 0.03))
+    # l'anello in cima
+    tube_path(col, "anello", [(math.cos(math.pi * i / 20) * 0.1, 0, 0.28 + math.sin(math.pi * i / 20) * 0.09) for i in range(21)], 0.024, strap)
+    # dietro: gli spallacci, dal bordo alto al basso, imbottiti
+    for sx in (-1, 1):
+        pts = []
+        for i in range(21):
+            t = i / 20
+            u = sx * (0.12 + 0.06 * math.sin(t * math.pi))
+            v = -0.28 + 0.62 * t
+            h = tree.ray_cast(Vector((u, 1, -v)), Vector((0, -1, 0)), 2)
+            back = h[0].y if h[0] is not None else 0.1
+            pts.append((u, back + 0.03 + 0.04 * math.sin(t * math.pi), -v))
+        sweep(col, f"spallaccio{sx}", pts, 0.035, 0.018, strap, round_=0.5)
+
+
+def build_bussola(col):
+    """La bussola da tasca d'ottone: la cassa con l'anello, il quadrante di carta con le tacche e N E S O, l'ago a rombo
+    (rosso il nord), il perno, il vetro"""
+    brass = material("oro_ottone", (190, 140, 70), gloss=0.55, rough=0.22, rim=0.6)
+    brass_d = material("oro_ottone_scuro", (150, 110, 60), gloss=0.5, rough=0.25, rim=0.6)
+    paper = material("carta", PAPER, gloss=0.1, rough=0.5, rim=0.8)
+    ink = material("inchiostro", INK, gloss=0.25, rough=0.35, rim=0.9)
+    red = material("rosso", RED, gloss=0.5, rough=0.2, rim=0.8)
+    glass = material("vetro", (215, 235, 245), gloss=0.7, rough=0.08, rim=0.95, alpha=0.05)
+    prof = [(0.0, -0.07), (0.3, -0.065), (0.38, -0.045), (0.4, -0.01), (0.4, 0.03), (0.37, 0.05), (0.33, 0.05), (0.33, 0.02), (0.0, 0.02)]
+    o = lathe(col, "cassa", prof, brass_d, seg=72)
+    o.data.transform(Matrix.Rotation(math.pi / 2, 4, 'X'))
+    torus(col, "cornice", P(0, 0, -0.05), (0, 1, 0), 0.365, 0.365, 0.02, brass)
+    disk(col, "quadrante", 0, 0, 0.33, paper, -0.03, 0.025, bevel=0.0)
+    for k in range(32):
+        a = 2 * math.pi * k / 32
+        r0 = 0.27 if k % 8 else 0.24
+        box_between(col, f"tacca{k}", P(math.sin(a) * r0, -math.cos(a) * r0, -0.032), P(math.sin(a) * 0.3, -math.cos(a) * 0.3, -0.032), 0.012 if k % 8 else 0.02, 0.004, ink,
+                    bevel=0.001)
+    for letter, (u, v) in (("N", (0, -0.19)), ("E", (0.19, 0)), ("S", (0, 0.19)), ("O", (-0.19, 0))):
+        pk.glyph(col, f"punto_{letter}", letter, (u - 0.03, u + 0.03, v - 0.035, v + 0.035), red if letter == "N" else ink, -0.036, 0.004)
+    # l'ago: due mezzi rombi, il nord rosso in su
+    a = 0.25  # appena girato, come nell'icona che oscilla
+    for name, sgn, m in (("ago_nord", -1, red), ("ago_sud", 1, material("acciaio_scuro", STEEL_DARK, gloss=0.55, rough=0.22))):
+        tip = (math.sin(a) * 0.25 * -sgn, sgn * math.cos(a) * 0.25)
+        side = (math.cos(a) * 0.04, math.sin(a) * 0.04)
+        pts = [(0 + side[0], 0 + side[1]), tip, (0 - side[0], 0 - side[1])]
+        pk.pillow(col, name, pts, m, thickness=0.012, falloff=0.02, spacing=0.006)
+        o = col.objects[name]
+        for v in o.data.vertices:
+            v.co.y += -0.05
+        o.data.update()
+    sphere(col, "perno", Vector((0, -0.064, 0)), 0.028, brass, scale=(1, 0.6, 1))
+    # l'anello in cima
+    cylinder_between(col, "collo", P(0, -0.39, 0), P(0, -0.45, 0), 0.04, brass_d, seg=20)
+    torus(col, "anello", P(0, -0.54, 0), (0, 1, 0), 0.08, 0.08, 0.018, brass)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=16, radius=1)
+    for v in list(bm.verts):
+        if v.co.y > 0.0:
+            v.co.y = 0.0
+    bmesh.ops.scale(bm, vec=(0.335, 0.05, 0.335), verts=bm.verts)
+    bmesh.ops.translate(bm, vec=(0, -0.045, 0), verts=bm.verts)
+    link(col, "vetro", bm, glass)
+
+
+def build_gomma(col):
+    """La gomma: rosa e blu, il lato rosa consumato (arrotondato e smussato in obliquo), qualche briciola accanto"""
+    pink = material("gomma_rosa", (240, 150, 170), gloss=0.15, rough=0.45, rim=0.7)
+    blue = material("gomma_blu", (84, 150, 220), gloss=0.15, rough=0.45, rim=0.7)
+    pink_o = rounded_box(col, "rosa", (0.18, 0.11, 0.15), 0.03, pink, segs=4, center=(-0.18, 0, -0.01))
+    rounded_box(col, "blu", (0.18, 0.11, 0.15), 0.03, blue, segs=4, center=(0.18, 0, -0.01))
+    # consumata: l'angolo in basso a sinistra mangiato in obliquo, morbido
+    for v in pink_o.data.vertices:
+        d = (v.co.x + 0.36) * 0.7 + (-v.co.z - 0.16) * -0.7  # verso l'angolo in basso a sinistra
+        cut = -0.12 * 0.0
+        depth = max(0.0, 0.06 - ((v.co.x + 0.36) + (v.co.z + 0.16)) * 0.5)
+        if depth > 0:
+            v.co.x += depth * 0.5
+            v.co.z += depth * 0.5
+    pink_o.data.update()
+    import random
+    rng = random.Random(5)
+    for k in range(6):  # le briciole
+        x = -0.44 + 0.05 * k + rng.uniform(-0.02, 0.02)
+        sphere(col, f"briciola{k}", Vector((x, rng.uniform(-0.06, 0.06), -0.2 + rng.uniform(0, 0.02))), rng.uniform(0.012, 0.022), pink,
+               scale=(1.6, 0.8, 0.6), seg=(10, 6))
+
+
+def build_piede_porco(col):
+    """Il piede di porco: una barra d'acciaio verniciata di rosso, il collo a uncino con la punta a forchetta da un lato, la
+    punta piatta piegata dall'altro, d'acciaio nudo dove la vernice è consumata"""
+    red = material("rosso_vernice", RED, gloss=0.45, rough=0.25, rim=0.7)
+    steel = material("acciaio", STEEL, gloss=0.6, rough=0.2)
+    a, b = Vector((-0.3, 0.36)), Vector((0.2, -0.3))
+    pts = []
+    # l'uncino in basso: un ricciolo che parte dall'asta
+    d = (b - a).normalized()
+    nrm = Vector((-d.y, d.x))
+    for i in range(16):
+        t = math.pi * 1.15 * i / 15
+        c = a + nrm * 0.06
+        q = c - nrm * math.cos(t) * 0.06 - d * math.sin(t) * 0.06
+        pts.append(q)
+    pts = list(reversed(pts))
+    for i in range(1, 21):
+        pts.append(a.lerp(b, i / 20))
+    # la piega in alto verso la punta piatta
+    for i in range(1, 7):
+        t = i / 6
+        pts.append(b.lerp(Vector((0.33, -0.26)), t))
+    path = [(p.x, 0, -p.y) for p in pts]
+    tube_path(col, "barra", path, 0.034, red, seg=12)
+    # la punta piatta (d'acciaio), che continua la barra schiacciata
+    end, prev = pts[-1], pts[-2]
+    dd = (end - prev).normalized()
+    box_between(col, "punta", Vector((end.x, 0, -end.y)), Vector((end.x + dd.x * 0.07, 0, -(end.y + dd.y * 0.07))), 0.07, 0.022, steel, bevel=0.006)
+    # la forchetta dell'uncino: due denti d'acciaio che continuano la curva, un po' divaricati
+    tip, before = pts[0], pts[1]
+    td = (tip - before).normalized()
+    for sy in (-0.02, 0.02):
+        a = Vector((tip.x, sy, -tip.y))
+        b = Vector((tip.x + td.x * 0.06, sy * 1.6, -(tip.y + td.y * 0.06)))
+        box_between(col, f"dente{sy}", a, b, 0.03, 0.02, steel, bevel=0.005)
+
+
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa, "scudo": build_scudo,
                     "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar, "espresso": build_espresso, "amaca": build_amaca,
-                    "calamita": build_calamita, "pane": build_pane})
+                    "calamita": build_calamita, "pane": build_pane, "zaino": build_zaino, "bussola": build_bussola, "gomma": build_gomma,
+                    "piede_porco": build_piede_porco})
