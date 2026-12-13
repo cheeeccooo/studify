@@ -16,22 +16,41 @@ const Color kInk{30, 24, 26, 255}, kWood{122, 78, 44, 255}, kWoodDark{84, 52, 30
 const Color kSteel{150, 156, 166, 255}, kSteelDark{92, 98, 110, 255}, kSkin{232, 190, 150, 255}, kPink{240, 150, 170, 255};
 
 // Coordinate nel quadrato dell'icona: u, v da -0,5 a 0,5
+// Con una cattura attiva le forme non si disegnano: si registrano, in coordinate dell'icona (per rifarle in 3D)
+std::vector<IconShape>* g_capture = nullptr;
+
 struct Box {
     Vector2 c;
     float s;
     float x(float u) const { return c.x + u * s; }
     float y(float v) const { return c.y + v * s; }
     Vector2 p(float u, float v) const { return {x(u), y(v)}; }
-    void circle(float u, float v, float r, Color col) const { DrawCircleV(p(u, v), r * s, col); }
+    void circle(float u, float v, float r, Color col) const {
+        if (g_capture) return g_capture->push_back({IconShape::Circle, {u, v, r}, col});
+        DrawCircleV(p(u, v), r * s, col);
+    }
     void rect(float u, float v, float w, float h, Color col, float round = 0) const {
+        if (g_capture) return g_capture->push_back({IconShape::Rect, {u, v, w, h, round}, col});
         Rectangle r{x(u), y(v), w * s, h * s};
         if (round > 0) DrawRectangleRounded(r, round, 6, col);
         else DrawRectangleRec(r, col);
     }
-    void line(float u1, float v1, float u2, float v2, float w, Color col) const { DrawLineEx(p(u1, v1), p(u2, v2), std::max(1.f, w * s), col); }
-    void tri(float u1, float v1, float u2, float v2, float u3, float v3, Color col) const { ui::triangle(p(u1, v1), p(u2, v2), p(u3, v3), col); }
-    void glyph(const std::string& g, float v, float size, Color col) const { ui::text_center(g, c.x, y(v), size * s, col, true); }
-    void ring(float u, float v, float r, float w, Color col) const { DrawRing(p(u, v), (r - w / 2) * s, (r + w / 2) * s, 0, 360, 32, col); }
+    void line(float u1, float v1, float u2, float v2, float w, Color col) const {
+        if (g_capture) return g_capture->push_back({IconShape::Line, {u1, v1, u2, v2, w}, col});
+        DrawLineEx(p(u1, v1), p(u2, v2), std::max(1.f, w * s), col);
+    }
+    void tri(float u1, float v1, float u2, float v2, float u3, float v3, Color col) const {
+        if (g_capture) return g_capture->push_back({IconShape::Tri, {u1, v1, u2, v2, u3, v3}, col});
+        ui::triangle(p(u1, v1), p(u2, v2), p(u3, v3), col);
+    }
+    void glyph(const std::string& g, float v, float size, Color col) const {
+        if (g_capture) return;
+        ui::text_center(g, c.x, y(v), size * s, col, true);
+    }
+    void ring(float u, float v, float r, float w, Color col) const {
+        if (g_capture) return g_capture->push_back({IconShape::Ring, {u, v, r, w}, col});
+        DrawRing(p(u, v), (r - w / 2) * s, (r + w / 2) * s, 0, 360, 32, col);
+    }
 };
 
 void heart(const Box& b, Color col) {
@@ -562,6 +581,14 @@ std::vector<Flying>& flying() {
 } // namespace
 
 void draw_item_icon(const std::string& id, Vector2 c, float s, float t) { item_icon(id, Box{c, s}, t); }
+
+std::vector<IconShape> capture_icon(const std::function<void()>& draw) {
+    std::vector<IconShape> out;
+    g_capture = &out;
+    draw();
+    g_capture = nullptr;
+    return out;
+}
 void draw_goods_icon(const Offer& o, Vector2 c, float s, float t) { goods_icon(o, Box{c, s}, t); }
 void draw_event_icon(const std::string& id, Vector2 c, float s, float t) { event_icon(id, Box{c, s}, t); }
 

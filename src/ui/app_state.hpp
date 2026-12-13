@@ -562,7 +562,7 @@ void finish_correction(double now, const std::vector<bool>& ok, const std::vecto
 void draw_summary_mini(Rectangle r, double now);
 void draw_summary(double now);
 void draw_monitor(double now); // screens_menu.cpp: Monitoraggio (rates, gestisci run, progressi)
-void draw_preview(double now); // preview.cpp: TEST NEW FEATURE, le stanze 2.5D da provare
+void draw_preview(double now); // preview2d.cpp: TEST NEW FEATURE, le stanze 2.5D in 2D da provare
 void preview_demo(int test, int state); // la prova n, con uno stato già avviato (per gli screenshot)
 void draw_node_symbol(const Node& n, Vector2 c, float rad);
 void summary_demo(int period, int back);
@@ -575,6 +575,14 @@ bool streak_party_active();
 // centrato in c; t (secondi) le anima
 void draw_item_icon(const std::string& id, Vector2 c, float s, float t);
 void draw_goods_icon(const Offer& o, Vector2 c, float s, float t);
+// Le forme di un'icona invece del disegno (per rifarla in 3D): cerchio (u, v, r), rettangolo (u, v, w, h, arrotondato),
+// linea (u1, v1, u2, v2, spessore), triangolo (sei coordinate), anello (u, v, r, spessore); coordinate dell'icona, centro 0
+struct IconShape {
+    enum Kind { Circle, Rect, Line, Tri, Ring } kind;
+    float a[6];
+    Color c;
+};
+std::vector<IconShape> capture_icon(const std::function<void()>& draw); // draw disegna l'icona al centro {0,0}, grande 1
 void draw_event_icon(const std::string& id, Vector2 c, float s, float t);
 // kind: 0 il mendicante, 1 del sangue, 2 delle chiavi, 3 delle bombe
 void draw_beggar_icon(Vector2 c, float s, float t, int kind, bool gone);
