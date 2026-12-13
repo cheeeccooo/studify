@@ -1677,7 +1677,7 @@ void draw_preview(double now) {
     float lx = 24, ly = 120;
     btn({lx, ly, 300, 48}, "La bomba 3D", true, col::gold, 18);
     ly += 58;
-    ui::text_wrapped("Trascina la bomba dalla casella in alto nella stanza: la tieni per il tappo e pende; muovila in fretta e lasciala "
+    ui::text_wrapped("Trascina la bomba dalla casella in alto nella stanza: sta sospesa sopra il punto del pavimento che indichi; muovila in fretta e lasciala "
                      "per lanciarla: urta, rimbalza e rotola come un corpo vero (Jolt Physics). La miccia si piega quando la bomba si muove e "
                      "torna com'era. Clicca una bomba per riprenderla dal punto che tocchi. La luce è cotta col path tracing (sei torce, due "
                      "dietro di te). G: luce cotta accesa o spenta; L: luce su ogni pixel o sui vertici come nel 2d.",
@@ -1760,40 +1760,45 @@ void draw_preview(double now) {
     physics::World& PW = world();
     Rectangle slot{view.x + 16, view.y + 14, 76, 76};
     bool slot_hover = CheckCollisionPointRec(m, slot) && PW.held() < 0;
-    auto hand_target = [&](float height) {
+    // dove va la bomba tenuta: sopra il punto del pavimento che il puntatore tocca, con il centro sempre alla stessa altezza
+    const float hold_h = 0.9f;
+    static Vector3 last_floor{0, 5, 0};
+    auto hand_target = [&] {
         Ray r = c.mouse_ray();
-        Vector3 tp = r.direction.z < -0.01f ? Vector3Add(r.position, Vector3Scale(r.direction, (height - r.position.z) / r.direction.z))
-                                            : Vector3Add(r.position, Vector3Scale(r.direction, 8));
+        if (r.direction.z < -0.01f) last_floor = Vector3Add(r.position, Vector3Scale(r.direction, -r.position.z / r.direction.z));
+        Vector3 tp = last_floor; // se il puntatore guarda sopra l'orizzonte resta dov'era
         tp.x = std::clamp(tp.x, -RW / 2 + 0.7f, RW / 2 - 0.7f);
         tp.y = std::clamp(tp.y, 3.0f, RD - 0.8f);
-        tp.z = height;
+        tp.z = hold_h;
         return tp;
     };
-    const float hold_h = 1.45f;
+    // la bomba si tiene per il centro del corpo: così sta alla stessa altezza comunque la si prenda
+    const Vector3 body_center = Vector3Scale({-0.03f, 0, -0.08f}, kBombSize);
+    auto center_of = [&](const Bomb& b) { return Vector3Transform({-0.03f, 0, -0.08f}, bomb_matrix(b, false)); };
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PW.held() < 0) {
         if (slot_hover) {
-            Vector3 hp = hand_target(hold_h);
-            Vector3 cap_top = Vector3Scale({-0.03f, 0, 0.3f}, kBombSize);
-            Bomb b = make_bomb(Vector3Subtract(hp, cap_top), QuaternionIdentity());
+            Vector3 hp = hand_target();
+            Bomb b = make_bomb(Vector3Subtract(hp, body_center), QuaternionIdentity());
             s.bombs.push_back(b);
             if (s.bombs.size() > 6) PW.remove(s.bombs.front().body), s.bombs.front().tube->unload(), s.bombs.erase(s.bombs.begin());
             PW.grab(b.body, hp);
         } else if (inside) {
             Vector3 hit;
             int id = PW.pick(c.mouse_ray(), 30, &hit);
-            if (id >= 0) PW.grab(id, hit);
+            for (const auto& b : s.bombs)
+                if (b.body == id) PW.grab(id, center_of(b));
         }
     }
     if (s.auto_hand) {
         Vector3 hp{std::sin(s.t * 3.2f) * 1.3f, 5.0f, hold_h};
         if (s.bombs.empty()) {
-            Bomb b = make_bomb(Vector3Subtract(hp, Vector3Scale({-0.03f, 0, 0.3f}, kBombSize)), QuaternionIdentity());
+            Bomb b = make_bomb(Vector3Subtract(hp, body_center), QuaternionIdentity());
             s.bombs.push_back(b);
             PW.grab(b.body, hp);
         }
         PW.hand_to(hp);
     } else if (PW.held() >= 0) {
-        PW.hand_to(hand_target(hold_h));
+        PW.hand_to(hand_target());
         if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) PW.release();
     }
     // la fisica: i passi fissi, e dopo ognuno le micce
