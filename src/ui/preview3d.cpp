@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
+#include <memory>
 #include <atomic>
 #include <chrono>
 #include <sstream>
@@ -17,6 +18,7 @@
 #include <unordered_map>
 
 #include "ui/app_state.hpp"
+#include "ui/physics.hpp"
 
 #include <raymath.h> // dopo raylib.h
 #include <rlgl.h>
@@ -519,6 +521,7 @@ struct Builder {
     std::vector<Ribbon> ribbons;
     Vector2 mat{0, 0}; // il materiale corrente: quanto riflette, lucentezza/100
     bool unlit = false; // colori pieni, senza luce (come le monete disegnate del 2d)
+    std::vector<std::pair<Vector3, Vector3>> colliders; // per la fisica: scatole ferme (centro, mezze misure)
 
     void poly(std::initializer_list<Vector3> pts, Vector3 n, Color base, float bias = 0, bool two_sided = false) {
         poly_n(pts.begin(), int(pts.size()), n, base, two_sided);
@@ -575,6 +578,7 @@ struct Builder {
     }
     void box(Vector3 c, Vector3 size, Color base, float bias = 0) {
         obox(c, {size.x / 2, 0, 0}, {0, size.y / 2, 0}, {0, 0, size.z / 2}, base, bias);
+        colliders.push_back({c, Vector3Scale(size, 0.5f)});
     }
     // Un cilindro verticale (base a z0), con il coperchio
     void cylinder(Vector3 base, float rad, float h, Color col, int seg = 18, float bias = 0, float r_top = -1) {
@@ -665,6 +669,11 @@ void brick_wall(Builder& P, Vector3 o, Vector3 along, float length, float height
                 float hole_h = 0) {
     Rnd R(seed);
     Vector3 up{0, 0, 1};
+    {
+        Vector3 c = Vector3Add(Vector3Add(o, Vector3Scale(along, length / 2)), Vector3Add(Vector3Scale(up, height / 2), Vector3Scale(n, -0.135f)));
+        Vector3 ha = Vector3Scale(along, length / 2), hn = Vector3Scale(n, 0.165f);
+        P.colliders.push_back({c, {std::fabs(ha.x) + std::fabs(hn.x), std::fabs(ha.y) + std::fabs(hn.y), height / 2}});
+    }
     auto at = [&](float s, float z, float out) { return Vector3Add(Vector3Add(o, Vector3Scale(along, s)), Vector3Add(Vector3Scale(up, z), Vector3Scale(n, out))); };
     float row_h = 0.36f;
     int rows = int(height / row_h);
@@ -724,6 +733,7 @@ void flagstones(Builder& P, float x0, float x1, float y0, float y1, uint32_t see
             float bx = std::min(x + tile, x1), by = std::min(y + tile, y1);
             P.quad({x, y, -0.02f}, {bx, y, -0.02f}, {bx, by, -0.02f}, {x, by, -0.02f}, kMortar); // la fuga
             P.quad({a, c, h}, {b, c, h}, {b, d, h}, {a, d, h}, col);
+            P.colliders.push_back({{(x + bx) / 2, (y + by) / 2, (h - 0.3f) / 2}, {(bx - x) / 2, (by - y) / 2, (h + 0.3f) / 2}});
             P.poly({{a, c, -0.02f}, {b, c, -0.02f}, {b, c, h}, {a, c, h}}, {0, -1, 0}, shade(col, 0.7f));
             // nel 2d gli altri tre bordi non si vedevano mai (coperti dall'ordine): in 3D chiudono la lastra
             P.poly({{b, d, -0.02f}, {a, d, -0.02f}, {a, d, h}, {b, d, h}}, {0, 1, 0}, shade(col, 0.7f));
@@ -843,6 +853,7 @@ void build_crypt(Builder& P) {
     }
     P.unlit = false;
     door(P, 0);
+    P.colliders.push_back({{0, RD / 2, RH + 0.25f}, {RW / 2, RD / 2, 0.25f}}); // il soffitto
 }
 
 // ---------------------------------------------------------------- la luce cotta: path tracing nella cripta
@@ -1207,8 +1218,15 @@ struct Chains {
 // ---------------------------------------------------------------- i modelli da Blender
 
 // assets/models/<nome>.mesh: materiali (colore dell'icona, quanto riflette, lucentezza, tipo) e triangoli con le normali
-Mesh* game_mesh(const std::string& name) {
-    static std::map<std::string, Mesh> cache;
+struct Model {
+    Mesh all{};       // tutto, com'è nell'icona (la HUD)
+    Mesh body{};      // senza miccia e fiamma (nella stanza la miccia si piega e la fiamma sta dritta)
+    Mesh flame{};     // la fiamma, centrata nel suo mezzo
+    Vector3 flame_at{0, 0, 0}; // il mezzo della fiamma, nel modello
+};
+
+const Model* game_model(const std::string& name) {
+    static std::map<std::string, Model> cache;
     static std::map<std::string, bool> tried;
     if (auto it = cache.find(name); it != cache.end()) return &it->second;
     if (tried[name]) return nullptr;
@@ -1218,24 +1236,27 @@ Mesh* game_mesh(const std::string& name) {
     std::istringstream in(text);
     UnloadFileText(text);
     struct Mat {
+        std::string name;
         Color c;
         float spec, shin;
         float kind;
     };
     std::vector<Mat> mats;
-    MeshData md;
+    MeshData all, body, flame;
+    std::vector<Vector3> fp, fn;
+    std::vector<float> fh;
     std::string line;
     while (std::getline(in, line)) {
         std::istringstream ls(line);
         std::string tag;
         ls >> tag;
         if (tag == "mat") {
-            std::string nm, kind;
+            std::string kind;
             int r, g, b;
             Mat m;
-            ls >> nm >> r >> g >> b >> m.spec >> m.shin >> kind;
+            ls >> m.name >> r >> g >> b >> m.spec >> m.shin >> kind;
             m.c = {(unsigned char)r, (unsigned char)g, (unsigned char)b, 255};
-            m.kind = kind == "flame" ? 2.f : nm == "contorno" ? 1.f : 0.f;
+            m.kind = kind == "flame" ? 2.f : m.name == "contorno" ? 1.f : 0.f;
             mats.push_back(m);
         } else if (tag == "t") {
             int mi;
@@ -1247,30 +1268,224 @@ Mesh* game_mesh(const std::string& name) {
                 ls >> p.x >> p.y >> p.z >> n.x >> n.y >> n.z >> h;
                 // il materiale: quanto riflette e lucentezza/100; nella fiamma l'altezza
                 Vector2 mat = m.kind > 1.5f ? Vector2{0, h} : Vector2{m.spec, m.shin / 100};
-                md.vert(p, n, m.c, mat, {m.kind, 0});
+                all.vert(p, n, m.c, mat, {m.kind, 0});
+                if (m.name == "fiamma") fp.push_back(p), fn.push_back(n), fh.push_back(h);
+                else if (m.name != "miccia") body.vert(p, n, m.c, mat, {m.kind, 0});
             }
         }
     }
-    if (md.count() == 0) return nullptr;
-    return &(cache[name] = md.upload());
+    if (all.count() == 0) return nullptr;
+    Model& M = cache[name];
+    M.all = all.upload();
+    M.body = body.upload();
+    if (!fp.empty()) {
+        Vector3 lo = fp[0], hi = fp[0];
+        for (Vector3 q : fp) lo = Vector3Min(lo, q), hi = Vector3Max(hi, q);
+        M.flame_at = Vector3Scale(Vector3Add(lo, hi), 0.5f);
+        for (size_t i = 0; i < fp.size(); ++i) flame.vert(Vector3Subtract(fp[i], M.flame_at), fn[i], Color{236, 140, 50, 255}, {0, fh[i]}, {2, 0});
+        M.flame = flame.upload();
+    }
+    return &M;
 }
+
+// ---------------------------------------------------------------- la miccia: XPBD
+
+// La miccia è una catena di punti: quelli dentro il tappo seguono la bomba; gli altri hanno massa, una lunghezza fissa tra
+// loro e una molla che li riporta alla forma dell'icona (nel corpo della bomba). Senza gravità: ferma, la miccia è
+// esattamente quella dell'icona; quando la bomba accelera, gira o urta, resta indietro e si piega, poi torna oscillando.
+// Il metodo è XPBD a passi piccoli (Macklin et al. 2019): quattro sotto-passi per ogni passo della fisica, una passata di
+// vincoli ciascuno; lo smorzamento è esatto (esponenziale).
+struct Fuse {
+    static constexpr int N = 12;
+    // la spezzata della miccia nel modello (come in Blender): dentro il tappo, fuori, la piega, la punta
+    static constexpr std::array<Vector3, 5> kPath = {{{-0.03f, 0, 0.22f}, {-0.03f, 0, 0.285f}, {-0.015f, 0.005f, 0.312f}, {0.12f, 0.03f, 0.42f}, {0.255f, 0, 0.362f}}};
+    static constexpr float kRadius = 0.0175f; // nel modello
+    static constexpr float kMass = 0.002f;    // kg per punto
+    static constexpr float kFreq = 5.0f;      // Hz: quanto è rigida
+    static constexpr float kDamp = 3.0f;      // 1/s
+    std::array<Vector3, N> rest{}, x{}, v{}, last{};
+    std::array<bool, N> pinned{};
+    std::array<float, N - 1> len{};
+    bool ready = false;
+
+    void init(const Matrix& tr, float size) {
+        // i punti a distanze uguali lungo la spezzata
+        float total = 0;
+        for (size_t i = 0; i + 1 < kPath.size(); ++i) total += Vector3Distance(kPath[i], kPath[i + 1]);
+        for (int k = 0; k < N; ++k) {
+            float want = total * float(k) / float(N - 1), acc = 0;
+            for (size_t i = 0; i + 1 < kPath.size(); ++i) {
+                float l = Vector3Distance(kPath[i], kPath[i + 1]);
+                if (acc + l >= want - 1e-6f || i + 2 == kPath.size()) {
+                    rest[size_t(k)] = Vector3Lerp(kPath[i], kPath[i + 1], std::clamp((want - acc) / l, 0.f, 1.f));
+                    break;
+                }
+                acc += l;
+            }
+            pinned[size_t(k)] = rest[size_t(k)].z < 0.3f; // dentro il tappo (la cima a 0.3)
+        }
+        for (int k = 0; k + 1 < N; ++k) len[size_t(k)] = Vector3Distance(rest[size_t(k)], rest[size_t(k + 1)]) * size;
+        for (int k = 0; k < N; ++k) x[size_t(k)] = last[size_t(k)] = Vector3Transform(rest[size_t(k)], tr), v[size_t(k)] = {0, 0, 0};
+        ready = true;
+    }
+
+    // tr: il modello nel mondo (con la grandezza), all'ultimo passo della fisica; h: il passo
+    void step(const Matrix& tr, float h) {
+        last = x;
+        const int S = 4;
+        float hs = h / float(S);
+        float w = 1 / kMass;
+        float k = kMass * (2 * PI * kFreq) * (2 * PI * kFreq);
+        float alpha = 1 / k; // la cedevolezza della molla verso la forma
+        float damp = std::exp(-kDamp * hs);
+        std::array<Vector3, N> target;
+        for (int i = 0; i < N; ++i) target[size_t(i)] = Vector3Transform(rest[size_t(i)], tr);
+        for (int sub = 0; sub < S; ++sub) {
+            std::array<Vector3, N> p;
+            for (int i = 0; i < N; ++i) {
+                if (pinned[size_t(i)]) p[size_t(i)] = target[size_t(i)];
+                else v[size_t(i)] = Vector3Scale(v[size_t(i)], damp), p[size_t(i)] = Vector3Add(x[size_t(i)], Vector3Scale(v[size_t(i)], hs));
+            }
+            // la molla verso la forma dell'icona
+            for (int i = 0; i < N; ++i) {
+                if (pinned[size_t(i)]) continue;
+                Vector3 d = Vector3Subtract(p[size_t(i)], target[size_t(i)]);
+                float C = Vector3Length(d);
+                if (C < 1e-7f) continue;
+                float dl = -C / (w + alpha / (hs * hs));
+                p[size_t(i)] = Vector3Add(p[size_t(i)], Vector3Scale(d, w * dl / C));
+            }
+            // la lunghezza: rigida, avanti e indietro lungo la catena
+            for (int pass = 0; pass < 2; ++pass)
+                for (int j = 0; j + 1 < N; ++j) {
+                    int a = pass == 0 ? j : N - 2 - j, b = a + 1;
+                    float wa = pinned[size_t(a)] ? 0 : w, wb = pinned[size_t(b)] ? 0 : w;
+                    if (wa + wb <= 0) continue;
+                    Vector3 d = Vector3Subtract(p[size_t(a)], p[size_t(b)]);
+                    float l = Vector3Length(d);
+                    if (l < 1e-7f) continue;
+                    float C = l - len[size_t(a)];
+                    Vector3 nrm = Vector3Scale(d, 1 / l);
+                    p[size_t(a)] = Vector3Subtract(p[size_t(a)], Vector3Scale(nrm, wa * C / (wa + wb)));
+                    p[size_t(b)] = Vector3Add(p[size_t(b)], Vector3Scale(nrm, wb * C / (wa + wb)));
+                }
+            // il pavimento e i muri
+            for (auto& q : p) {
+                q.z = std::max(q.z, 0.015f);
+                q.x = std::clamp(q.x, -RW / 2 + 0.05f, RW / 2 - 0.05f), q.y = std::clamp(q.y, 0.05f, RD - 0.05f);
+            }
+            for (int i = 0; i < N; ++i) {
+                if (!pinned[size_t(i)]) v[size_t(i)] = Vector3Scale(Vector3Subtract(p[size_t(i)], x[size_t(i)]), 1 / hs);
+                x[size_t(i)] = p[size_t(i)];
+            }
+        }
+    }
+
+    Vector3 at(int i, float a) const { return Vector3Lerp(last[size_t(i)], x[size_t(i)], a); }
+};
+
+// Il tubo della miccia, rifatto a ogni immagine lungo i punti: otto lati, normali lisce, il colore del legno
+struct FuseTube {
+    static constexpr int SIDES = 8;
+    Mesh mesh{};
+    std::vector<float> pos, nrm;
+    void build(const Fuse& f, float a, float radius) {
+        const int N = Fuse::N;
+        std::array<Vector3, N> c;
+        for (int i = 0; i < N; ++i) c[size_t(i)] = f.at(i, a);
+        pos.clear(), nrm.clear();
+        // un riferimento che scorre lungo il tubo senza girare su se stesso (trasporto parallelo)
+        Vector3 t0 = Vector3Normalize(Vector3Subtract(c[1], c[0]));
+        Vector3 ref = std::fabs(t0.z) < 0.9f ? Vector3{0, 0, 1} : Vector3{1, 0, 0};
+        Vector3 e1 = Vector3Normalize(Vector3CrossProduct(t0, ref));
+        std::array<Vector3, N> E1, E2;
+        Vector3 tp = t0;
+        for (int i = 0; i < N; ++i) {
+            Vector3 t = Vector3Normalize(Vector3Subtract(c[size_t(std::min(i + 1, N - 1))], c[size_t(std::max(i - 1, 0))]));
+            Vector3 ax = Vector3CrossProduct(tp, t);
+            if (Vector3Length(ax) > 1e-6f) e1 = Vector3RotateByAxisAngle(e1, Vector3Normalize(ax), std::acos(std::clamp(Vector3DotProduct(tp, t), -1.f, 1.f)));
+            e1 = Vector3Normalize(Vector3Subtract(e1, Vector3Scale(t, Vector3DotProduct(e1, t))));
+            E1[size_t(i)] = e1, E2[size_t(i)] = Vector3CrossProduct(t, e1), tp = t;
+        }
+        auto ring = [&](int i, int k) {
+            float ang = 2 * PI * float(k) / SIDES;
+            return Vector3Add(Vector3Scale(E1[size_t(i)], std::cos(ang)), Vector3Scale(E2[size_t(i)], std::sin(ang)));
+        };
+        auto put = [&](Vector3 q, Vector3 n) { pos.insert(pos.end(), {q.x, q.y, q.z}), nrm.insert(nrm.end(), {n.x, n.y, n.z}); };
+        for (int i = 0; i + 1 < N; ++i)
+            for (int k = 0; k < SIDES; ++k) {
+                Vector3 n00 = ring(i, k), n01 = ring(i, k + 1), n10 = ring(i + 1, k), n11 = ring(i + 1, k + 1);
+                Vector3 p00 = Vector3Add(c[size_t(i)], Vector3Scale(n00, radius)), p01 = Vector3Add(c[size_t(i)], Vector3Scale(n01, radius));
+                Vector3 p10 = Vector3Add(c[size_t(i + 1)], Vector3Scale(n10, radius)), p11 = Vector3Add(c[size_t(i + 1)], Vector3Scale(n11, radius));
+                put(p00, n00), put(p01, n01), put(p11, n11);
+                put(p00, n00), put(p11, n11), put(p10, n10);
+            }
+        if (mesh.vertexCount == 0) {
+            MeshData md;
+            for (size_t i = 0; i < pos.size() / 3; ++i)
+                md.vert({pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]}, {nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]}, Color{122, 78, 44, 255}, {0.06f, 0.08f}, {0, 0});
+            mesh.vertexCount = md.count();
+            mesh.triangleCount = md.count() / 3;
+            auto copy = [](const auto& v) {
+                using T = typename std::decay_t<decltype(v)>::value_type;
+                T* q = (T*)MemAlloc((unsigned)(v.size() * sizeof(T)));
+                std::copy(v.begin(), v.end(), q);
+                return q;
+            };
+            mesh.vertices = copy(md.pos), mesh.normals = copy(md.nrm), mesh.colors = copy(md.col), mesh.texcoords = copy(md.uv);
+            mesh.texcoords2 = copy(md.uv2), mesh.tangents = copy(md.tan);
+            UploadMesh(&mesh, true);
+        } else {
+            UpdateMeshBuffer(mesh, RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION, pos.data(), int(pos.size() * sizeof(float)), 0);
+            UpdateMeshBuffer(mesh, RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL, nrm.data(), int(nrm.size() * sizeof(float)), 0);
+        }
+    }
+    void unload() {
+        if (mesh.vertexCount) UnloadMesh(mesh);
+        mesh = Mesh{};
+    }
+};
 
 // ---------------------------------------------------------------- lo stato
 
-// Una bomba nella stanza: trascinata (sotto il mouse, con una molla), che cade, o ferma sul pavimento
+// Una bomba nella stanza: un corpo del mondo fisico, la sua miccia e il tubo che la disegna
 struct Bomb {
-    Vector3 p{0, 0, 0}, v{0, 0, 0};
-    float yaw = 0, roll = 0, roll_v = 0;
-    int phase = 0; // 0 trascinata, 1 cade, 2 ferma
+    int body = -1;
+    Fuse fuse;
+    std::shared_ptr<FuseTube> tube = std::make_shared<FuseTube>();
 };
-constexpr float kBombSize = 0.9f;                       // l'icona larga 1 diventa larga tanto
-constexpr float kBombRest = 0.38f * kBombSize + 0.02f;   // l'altezza del centro, posata (il fondo del contorno a -0.38)
+constexpr float kBombSize = 0.9f; // l'icona larga 1 diventa larga tanto
+
+// Il mondo fisico della cripta: le scatole ferme dalla stanza costruita (lastre, muri, colonne, porta, soffitto)
+physics::World& world() {
+    static std::unique_ptr<physics::World> w;
+    if (!w) {
+        w = std::make_unique<physics::World>();
+        Builder b;
+        build_crypt(b);
+        for (const auto& [c, h] : b.colliders) w->add_static_box(c, h);
+        w->finish_static();
+    }
+    return *w;
+}
+
+// Una bomba nuova: la forma (la sfera del corpo con il contorno, il cilindro del tappo) dalle misure del modello; 2 kg
+Bomb make_bomb(Vector3 pos, Quaternion rot) {
+    float sz = kBombSize;
+    Bomb b;
+    b.body = world().add_bomb(pos, rot, 0.30f * sz, Vector3Scale({-0.03f, 0, -0.08f}, sz), 0.07f * sz, 0.1f * sz, Vector3Scale({-0.03f, 0, 0.25f}, sz), 2.0f);
+    return b;
+}
+
+Matrix bomb_matrix(const Bomb& b, bool interpolated = true) {
+    return MatrixMultiply(MatrixScale(kBombSize, kBombSize, kBombSize), world().transform(b.body, interpolated));
+}
 
 struct State {
     bool exported = false;
     float t = 0;
     std::vector<Bomb> bombs;
-    int dragging = -1;
+    bool auto_hand = false; // la prova: la mano porta da sola una bomba avanti e indietro (per gli screenshot)
     bool per_pixel = true; // la luce su ogni pixel (L: sui vertici, come nel 2d)
     bool gi = true;        // la luce cotta col path tracing (G: spenta, per confrontare)
 };
@@ -1282,6 +1497,8 @@ State& st() {
 
 void reset() {
     State& s = st();
+    world().release();
+    for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
     State fresh;
     fresh.t = s.t;
     fresh.per_pixel = s.per_pixel;
@@ -1399,17 +1616,24 @@ void preview_demo(int test, int state) {
     (void)test;
     reset();
     State& s = st();
-    // 1: tre bombe già posate (vicino, in mezzo, verso il fondo) e una in aria; 20 in poi: la luce sui vertici;
+    // 1: quattro bombe lanciate nella stanza (rimbalzano, rotolano, si fermano); 20 in poi: la luce sui vertici;
     // 40 in poi: senza la luce cotta
     if (state % 20 >= 1) {
-        for (Vector3 p : {Vector3{0.7f, 3.9f, kBombRest}, Vector3{-1.7f, 6.2f, kBombRest}, Vector3{2.0f, 9.0f, kBombRest}}) {
-            Bomb b;
-            b.p = p, b.phase = 2, b.yaw = p.x * 40;
+        struct Throw {
+            Vector3 p, v, w;
+        };
+        for (const Throw& t : {Throw{{0.6f, 3.4f, 1.6f}, {0.3f, 1.2f, 1.0f}, {2, 0, 1}}, Throw{{-1.5f, 4.0f, 1.8f}, {-0.4f, 2.6f, 0.5f}, {0, 3, 0}},
+                               Throw{{1.5f, 4.5f, 2.0f}, {0.6f, 4.0f, 0.0f}, {-3, 0, 2}}, Throw{{-0.3f, 3.6f, 1.3f}, {0.0f, 1.0f, 2.0f}, {1, 1, 0}}}) {
+            Bomb b = make_bomb(t.p, QuaternionFromEuler(0.3f, 0, t.p.x));
+            world().set_velocity(b.body, t.v, t.w);
             s.bombs.push_back(b);
         }
-        Bomb air;
-        air.p = {-0.6f, 4.8f, 1.15f}, air.phase = 1, air.roll = 18, air.yaw = 20;
-        s.bombs.push_back(air);
+    }
+    // 2: una bomba presa per il tappo, che la mano porta avanti e indietro da sola
+    if (state % 20 == 2) {
+        for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
+        s.bombs.clear();
+        s.auto_hand = true;
     }
     s.per_pixel = state < 20;
     s.gi = state < 40;
@@ -1453,10 +1677,10 @@ void draw_preview(double now) {
     float lx = 24, ly = 120;
     btn({lx, ly, 300, 48}, "La bomba 3D", true, col::gold, 18);
     ly += 58;
-    ui::text_wrapped("Trascina la bomba dalla casella in alto nella stanza: la tieni sospesa, la lasci e cade, rimbalza e resta sul pavimento; "
-                     "clicca una bomba posata per riprenderla. La luce della cripta è cotta col path tracing (sei torce, due dietro di te); "
-                     "le bombe la ricevono dalle sonde e la tolgono a quello che hanno vicino. G: luce cotta accesa o spenta; L: luce su ogni pixel "
-                     "o sui vertici come nel 2d.",
+    ui::text_wrapped("Trascina la bomba dalla casella in alto nella stanza: la tieni per il tappo e pende; muovila in fretta e lasciala "
+                     "per lanciarla: urta, rimbalza e rotola come un corpo vero (Jolt Physics). La miccia si piega quando la bomba si muove e "
+                     "torna com'era. Clicca una bomba per riprenderla dal punto che tocchi. La luce è cotta col path tracing (sei torce, due "
+                     "dietro di te). G: luce cotta accesa o spenta; L: luce su ogni pixel o sui vertici come nel 2d.",
                      lx, ly + 10, 300, 16, col::dim, 16);
     if (btn({lx, H - 70, 300, 46}, "RICOMINCIA LA PROVA", true, col::panel_hi, 16)) reset();
 
@@ -1493,7 +1717,7 @@ void draw_preview(double now) {
     }
     static Chains chains;
     Renderer& R = renderer();
-    Mesh* bomb = game_mesh("bomba");
+    const Model* bomb = game_model("bomba");
 
     // la casella della HUD: la bomba 3D vista di fronte, con i colori dell'icona; disegnata una volta in una texture
     static RenderTexture2D hud_rt{};
@@ -1518,7 +1742,7 @@ void draw_preview(double now) {
         no_shadow.fill(-1);
         R.set_lights(none, {0, -50, 0}, true, no_shadow, shadows());
         R.set_hud(true);
-        DrawMesh(*bomb, R.mat, MatrixIdentity());
+        DrawMesh(bomb->all, R.mat, MatrixIdentity());
         rlDrawRenderBatchActive();
         R.set_hud(false);
         rlDisableDepthTest();
@@ -1531,62 +1755,57 @@ void draw_preview(double now) {
         SetTextureFilter(hud_rt.texture, TEXTURE_FILTER_TRILINEAR);
     }
 
-    // le bombe: prese dalla casella o dal pavimento, trascinate, lasciate
+    // le bombe: si prendono dalla casella (per la cima del tappo) o nella stanza (dove si clicca); la mano le tiene per quel
+    // punto e le porta dove punta il mouse, a un'altezza fissa; lasciate, vanno con la velocità che avevano
+    physics::World& PW = world();
     Rectangle slot{view.x + 16, view.y + 14, 76, 76};
-    bool slot_hover = CheckCollisionPointRec(m, slot) && s.dragging < 0;
-    auto mouse_target = [&] {
+    bool slot_hover = CheckCollisionPointRec(m, slot) && PW.held() < 0;
+    auto hand_target = [&](float height) {
         Ray r = c.mouse_ray();
-        Vector3 tp = r.direction.z < -0.01f ? Vector3Add(r.position, Vector3Scale(r.direction, (1.1f - r.position.z) / r.direction.z))
+        Vector3 tp = r.direction.z < -0.01f ? Vector3Add(r.position, Vector3Scale(r.direction, (height - r.position.z) / r.direction.z))
                                             : Vector3Add(r.position, Vector3Scale(r.direction, 8));
-        tp.x = std::clamp(tp.x, -RW / 2 + 0.6f, RW / 2 - 0.6f);
-        tp.y = std::clamp(tp.y, 2.9f, RD - 0.7f);
-        tp.z = 1.1f;
+        tp.x = std::clamp(tp.x, -RW / 2 + 0.7f, RW / 2 - 0.7f);
+        tp.y = std::clamp(tp.y, 3.0f, RD - 0.8f);
+        tp.z = height;
         return tp;
     };
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && s.dragging < 0) {
+    const float hold_h = 1.45f;
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PW.held() < 0) {
         if (slot_hover) {
-            Bomb b;
-            b.p = mouse_target(), b.yaw = float(GetRandomValue(-30, 30));
+            Vector3 hp = hand_target(hold_h);
+            Vector3 cap_top = Vector3Scale({-0.03f, 0, 0.3f}, kBombSize);
+            Bomb b = make_bomb(Vector3Subtract(hp, cap_top), QuaternionIdentity());
             s.bombs.push_back(b);
-            if (s.bombs.size() > 6) s.bombs.erase(s.bombs.begin());
-            s.dragging = int(s.bombs.size()) - 1;
+            if (s.bombs.size() > 6) PW.remove(s.bombs.front().body), s.bombs.front().tube->unload(), s.bombs.erase(s.bombs.begin());
+            PW.grab(b.body, hp);
         } else if (inside) {
-            float best = 1e9f;
-            for (size_t i = 0; i < s.bombs.size(); ++i) {
-                Vector2 sc;
-                float d;
-                if (!c.screen(s.bombs[i].p, &sc, &d)) continue;
-                float dist = Vector2Distance(sc, m);
-                if (dist < c.px(0.42f * kBombSize, d) && d < best) best = d, s.dragging = int(i);
-            }
-            if (s.dragging >= 0) s.bombs[size_t(s.dragging)].phase = 0;
+            Vector3 hit;
+            int id = PW.pick(c.mouse_ray(), 30, &hit);
+            if (id >= 0) PW.grab(id, hit);
         }
     }
-    for (size_t i = 0; i < s.bombs.size(); ++i) {
-        Bomb& b = s.bombs[i];
-        if (b.phase == 0 && int(i) == s.dragging) {
-            Vector3 a = Vector3Subtract(Vector3Scale(Vector3Subtract(mouse_target(), b.p), 110), Vector3Scale(b.v, 12));
-            b.v = Vector3Add(b.v, Vector3Scale(a, dt));
-            b.p = Vector3Add(b.p, Vector3Scale(b.v, dt));
-            // in mano si inclina col movimento: la cima resta indietro
-            b.roll += (std::clamp(-b.v.x * 9, -35.f, 35.f) - b.roll) * std::min(1.f, dt * 12);
-            if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) b.phase = 1, s.dragging = -1;
-        } else if (b.phase == 1) {
-            b.v.z -= 12 * dt;
-            b.p = Vector3Add(b.p, Vector3Scale(b.v, dt));
-            b.p.x = std::clamp(b.p.x, -RW / 2 + 0.6f, RW / 2 - 0.6f), b.p.y = std::clamp(b.p.y, 2.9f, RD - 0.7f);
-            if (b.p.z < kBombRest) {
-                b.p.z = kBombRest;
-                if (std::fabs(b.v.z) > 0.6f) b.roll_v += b.v.x * 40, PlaySound(app->snd.click);
-                b.v.z *= -0.38f, b.v.x *= 0.6f, b.v.y *= 0.6f;
-                if (std::fabs(b.v.z) < 0.4f) b.phase = 2, b.v = {0, 0, 0};
-            }
+    if (s.auto_hand) {
+        Vector3 hp{std::sin(s.t * 1.6f) * 0.8f, 5.0f, hold_h};
+        if (s.bombs.empty()) {
+            Bomb b = make_bomb(Vector3Subtract(hp, Vector3Scale({-0.03f, 0, 0.3f}, kBombSize)), QuaternionIdentity());
+            s.bombs.push_back(b);
+            PW.grab(b.body, hp);
         }
-        if (b.phase != 0) { // posata o in caduta: torna dritta, oscillando
-            b.roll_v += (-b.roll * 60 - b.roll_v * 6) * dt;
-            b.roll += b.roll_v * dt;
-        }
+        PW.hand_to(hp);
+    } else if (PW.held() >= 0) {
+        PW.hand_to(hand_target(hold_h));
+        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) PW.release();
     }
+    // la fisica: i passi fissi, e dopo ognuno le micce
+    PW.step(dt, [&](float h) {
+        for (auto& b : s.bombs) {
+            Matrix tr = bomb_matrix(b, false);
+            if (!b.fuse.ready) b.fuse.init(tr, kBombSize);
+            b.fuse.step(tr, h);
+        }
+    });
+    for (auto& b : s.bombs)
+        if (PW.take_impact(b.body) > 1.3f) PlaySound(app->snd.click);
 
     // la luce: le sei torce che tremano, la luce morbida di chi guarda
     auto flick = [&](float sd) { return 0.85f + 0.15f * std::sin(s.t * 11 + sd) * std::sin(s.t * 6.1f + sd * 3); };
@@ -1597,17 +1816,24 @@ void draw_preview(double now) {
     float gi_scale = 0;
     for (int i = 0; i < 6; ++i) gi_scale += flick(float(i + 1)) / 6;
 
-    auto bomb_tr = [&](const Bomb& b) {
-        return MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(kBombSize, kBombSize, kBombSize), MatrixRotateZ(b.yaw * DEG2RAD)),
-                                             MatrixRotateY(b.roll * DEG2RAD)),
-                              MatrixTranslate(b.p.x, b.p.y, b.p.z));
+    // le micce: i tubi lungo i punti, interpolati come i corpi
+    float pa = PW.alpha();
+    for (auto& b : s.bombs)
+        if (b.fuse.ready) b.tube->build(b.fuse, pa, Fuse::kRadius * kBombSize);
+    auto flame_tr = [&](const Bomb& b) { // la fiamma sulla punta, dritta: il fuoco va sempre in alto
+        Vector3 tip = b.fuse.at(Fuse::N - 1, pa);
+        Vector3 off = Vector3Scale(Vector3Subtract(bomb ? bomb->flame_at : Vector3{0, 0, 0}, Fuse::kPath.back()), kBombSize);
+        return MatrixMultiply(MatrixScale(kBombSize, kBombSize, kBombSize), MatrixTranslate(tip.x + off.x, tip.y + off.y, tip.z + off.z));
     };
     auto draw_scene = [&](const Material& mt) { // per le ombre: la stanza grossa basta
         DrawMesh(coarse_solid, mt, MatrixIdentity());
         if (coarse.sided.count() > 0) DrawMesh(coarse_sided, mt, MatrixIdentity());
         chains.draw(s.t, mt);
         if (bomb)
-            for (const auto& b : s.bombs) DrawMesh(*bomb, mt, bomb_tr(b));
+            for (const auto& b : s.bombs) {
+                DrawMesh(bomb->body, mt, bomb_matrix(b));
+                if (b.tube->mesh.vertexCount) DrawMesh(b.tube->mesh, mt, MatrixIdentity());
+            }
     };
     // le ombre: le sei torce (la luce di chi guarda no: le sue ombre stanno dietro le cose)
     std::array<int, 8> shadow_of;
@@ -1619,7 +1845,7 @@ void draw_preview(double now) {
     // le bombe come sfere: tolgono luce rimbalzata a pavimento e muri vicini
     std::vector<Vector4> occl;
     for (const auto& b : s.bombs) {
-        Vector3 cc = Vector3Transform({-0.03f, 0, -0.08f}, bomb_tr(b));
+        Vector3 cc = Vector3Transform({-0.03f, 0, -0.08f}, bomb_matrix(b));
         occl.push_back({cc.x, cc.y, cc.z, 0.3f * kBombSize});
     }
     {
@@ -1638,9 +1864,12 @@ void draw_preview(double now) {
         chains.draw(s.t, R.mat);
         if (bomb)
             for (const auto& b : s.bombs) {
-                std::array<Vector3, 6> pr = bake.probe_at(b.p);
+                Matrix tr = bomb_matrix(b);
+                std::array<Vector3, 6> pr = bake.probe_at({tr.m12, tr.m13, tr.m14});
                 if (s.gi && gi_uploaded) R.set_probe(&pr);
-                DrawMesh(*bomb, R.mat, bomb_tr(b));
+                DrawMesh(bomb->body, R.mat, tr);
+                if (b.tube->mesh.vertexCount) DrawMesh(b.tube->mesh, R.mat, MatrixIdentity());
+                if (bomb->flame.vertexCount) DrawMesh(bomb->flame, R.mat, flame_tr(b));
                 R.set_probe(nullptr);
             }
         rlDrawRenderBatchActive();

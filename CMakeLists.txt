@@ -102,6 +102,31 @@ FetchContent_Declare(miniz
     SOURCE_SUBDIR no-cmake-here) # la versione in un file solo: si compila qui
 FetchContent_MakeAvailable(miniz)
 add_library(miniz STATIC ${miniz_SOURCE_DIR}/miniz.c)
+
+# Jolt Physics (licenza MIT): la fisica dei corpi rigidi nelle stanze 3D (urti, attrito, rotolamento, collisione continua).
+# Senza i suoi test, esempi e flag globali; il runtime di MSVC come il resto del progetto
+set(TARGET_UNIT_TESTS OFF CACHE BOOL "" FORCE)
+set(TARGET_HELLO_WORLD OFF CACHE BOOL "" FORCE)
+set(TARGET_PERFORMANCE_TEST OFF CACHE BOOL "" FORCE)
+set(TARGET_SAMPLES OFF CACHE BOOL "" FORCE)
+set(TARGET_VIEWER OFF CACHE BOOL "" FORCE)
+set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
+set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
+set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+set(CPP_EXCEPTIONS_ENABLED ON CACHE BOOL "" FORCE)      # spente, Jolt toglierebbe le eccezioni anche al resto dell'app
+set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
+set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
+foreach(_jolt_isa USE_AVX USE_AVX2 USE_AVX512 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD) # SSE4.2: gira su ogni PC a 64 bit
+    set(${_jolt_isa} OFF CACHE BOOL "" FORCE)
+endforeach()
+FetchContent_Declare(JoltPhysics
+    URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.3.0.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR Build)
+FetchContent_MakeAvailable(JoltPhysics)
 target_include_directories(miniz SYSTEM PUBLIC ${miniz_SOURCE_DIR})
 if(MSVC)
     target_compile_options(miniz PRIVATE /w)
@@ -182,6 +207,7 @@ add_executable(studify
     src/ui/charts.cpp
     src/ui/icons.cpp
     src/ui/preview3d.cpp
+    src/ui/physics.cpp
     src/ui/awake.cpp
     src/ui/math.cpp
     src/ui/rich_text.cpp
@@ -189,7 +215,7 @@ add_executable(studify
     src/ui/pdf_view.cpp
     src/pdf/pdf.cpp
 )
-target_link_libraries(studify PRIVATE studify_core raylib pdfium microtex)
+target_link_libraries(studify PRIVATE studify_core raylib pdfium microtex Jolt)
 set_target_properties(studify PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${STUDIFY_OUTPUT_DIR}/$<CONFIG>")
 if(APPLE)
     # Un'app vera, da trascinare in Applicazioni: eseguibile e PDFium in Contents/MacOS, risorse in Contents/Resources

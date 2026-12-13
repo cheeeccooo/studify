@@ -1,0 +1,56 @@
+// La fisica dei corpi rigidi nelle stanze 3D, con Jolt Physics: corpi fermi (pavimento, muri, colonne) e corpi che si
+// muovono (le bombe, poi gli altri oggetti), con urti, attrito, rimbalzo, rotolamento e collisione continua. Il tempo va
+// a passi fissi (1/120 s); il disegno interpola tra l'ultimo passo e quello prima. Coordinate del mondo: z in alto.
+// Jolt resta qui dentro: chi usa il mondo vede solo tipi di raylib.
+#pragma once
+
+#include <raylib.h>
+
+#include <functional>
+#include <memory>
+
+namespace physics {
+
+class World {
+public:
+    World();
+    ~World();
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
+
+    // I corpi fermi: una scatola allineata agli assi (centro e mezze misure); poi finish_static, una volta
+    void add_static_box(Vector3 center, Vector3 half);
+    void finish_static();
+
+    // Una bomba: una sfera (raggio, centro nelle coordinate del corpo) e il tappo, un cilindro verticale; la massa in kg.
+    // Restituisce il suo numero
+    int add_bomb(Vector3 pos, Quaternion rot, float radius, Vector3 sphere_at, float cap_radius, float cap_height, Vector3 cap_at, float mass);
+    void remove(int id);
+    void set_velocity(int id, Vector3 linear, Vector3 angular);
+
+    // Fa avanzare il tempo di dt: tanti passi fissi quanti ne servono; after_step a ogni passo (per la miccia)
+    void step(float dt, const std::function<void(float h)>& after_step = {});
+    float alpha() const; // dove sta il disegno tra il passo prima (0) e l'ultimo (1)
+
+    // Dove sta il corpo e come è girato: all'ultimo passo, o interpolato per il disegno
+    Matrix transform(int id, bool interpolated = true) const;
+    Vector3 velocity(int id) const;
+    bool asleep(int id) const;
+
+    // La mano: tiene un corpo per un punto del mondo (un vincolo a quel punto), e va dove le si dice
+    void grab(int id, Vector3 world_point);
+    void hand_to(Vector3 target);
+    void release();
+    int held() const;
+
+    // Il corpo che si muove sotto un raggio (-1 nessuno, o c'è un muro davanti); hit: il punto colpito
+    int pick(Ray ray, float max_dist, Vector3* hit) const;
+    // L'urto più forte subito dal corpo dall'ultima volta che lo si è chiesto (la velocità d'impatto, m/s)
+    float take_impact(int id);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> d;
+};
+
+} // namespace physics

@@ -1,0 +1,295 @@
+// La fisica dei corpi rigidi con Jolt Physics: vedi physics.hpp.
+#include "ui/physics.hpp"
+
+#include <Jolt/Jolt.h>
+
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/PhysicsSettings.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/RegisterTypes.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
+
+#include <raymath.h>
+
+using namespace JPH;
+
+namespace physics {
+
+namespace {
+
+// Gli strati: i corpi fermi urtano solo quelli che si muovono; la mano non urta niente
+namespace Layers {
+constexpr ObjectLayer STATIC = 0, MOVING = 1, HAND = 2;
+}
+namespace BPLayers {
+constexpr BroadPhaseLayer STATIC(0), MOVING(1);
+}
+
+class BPLayerInterface final : public BroadPhaseLayerInterface {
+public:
+    uint GetNumBroadPhaseLayers() const override { return 2; }
+    BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer layer) const override { return layer == Layers::STATIC ? BPLayers::STATIC : BPLayers::MOVING; }
+#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+    const char* GetBroadPhaseLayerName(BroadPhaseLayer layer) const override { return layer == BPLayers::STATIC ? "static" : "moving"; }
+#endif
+};
+
+class ObjectVsBroadPhase final : public ObjectVsBroadPhaseLayerFilter {
+public:
+    bool ShouldCollide(ObjectLayer layer, BroadPhaseLayer bp) const override {
+        if (layer == Layers::HAND) return false;
+        if (layer == Layers::STATIC) return bp == BPLayers::MOVING;
+        return true;
+    }
+};
+
+class ObjectPair final : public ObjectLayerPairFilter {
+public:
+    bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override {
+        if (a == Layers::HAND || b == Layers::HAND) return false;
+        if (a == Layers::STATIC) return b == Layers::MOVING;
+        return true;
+    }
+};
+
+Vec3 J(Vector3 v) { return {v.x, v.y, v.z}; }
+Vector3 R(Vec3 v) { return {v.GetX(), v.GetY(), v.GetZ()}; }
+
+// Jolt si prepara una volta sola per tutto il programma
+void init_jolt() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        RegisterDefaultAllocator();
+        Factory::sInstance = new Factory();
+        RegisterTypes();
+    });
+}
+
+constexpr float kStep = 1.f / 120.f;
+constexpr int kMaxImpacts = 4096;
+
+} // namespace
+
+// Gli urti: la velocità d'impatto lungo la normale, per il suono (chiamato dai thread di Jolt)
+class Impacts final : public ContactListener {
+public:
+    std::array<std::atomic<float>, kMaxImpacts> speed{};
+    void record(const Body& a, const Body& b, const ContactManifold& m) {
+        Vec3 p = m.GetWorldSpaceContactPointOn1(0);
+        float v = std::fabs((b.GetPointVelocity(p) - a.GetPointVelocity(p)).Dot(m.mWorldSpaceNormal));
+        for (const Body* body : {&a, &b}) {
+            uint64 id = body->GetUserData();
+            if (id == 0 || id >= kMaxImpacts) continue;
+            float old = speed[id].load();
+            while (v > old && !speed[id].compare_exchange_weak(old, v)) {}
+        }
+    }
+    void OnContactAdded(const Body& a, const Body& b, const ContactManifold& m, ContactSettings&) override { record(a, b, m); }
+};
+
+struct World::Impl {
+    std::unique_ptr<TempAllocatorImpl> temp;
+    std::unique_ptr<JobSystemThreadPool> jobs;
+    BPLayerInterface bp;
+    ObjectVsBroadPhase obp;
+    ObjectPair pair;
+    PhysicsSystem sys;
+    Impacts impacts;
+    std::unordered_map<int, BodyID> bodies;
+    std::unordered_map<int, RMat44> prev; // la posa al passo prima, per interpolare
+    int next_id = 1;
+    float acc = 0;
+    // la mano: una molla smorzata tra la mano e il punto del corpo che si tiene (nelle coordinate del corpo)
+    int held = -1;
+    Vec3 grab_local{0, 0, 0};
+    Vector3 hand_target{0, 0, 1}, hand_pos{0, 0, 1}, hand_vel{0, 0, 0};
+
+    BodyInterface& bi() { return sys.GetBodyInterface(); }
+};
+
+World::World() : d(std::make_unique<Impl>()) {
+    init_jolt();
+    d->temp = std::make_unique<TempAllocatorImpl>(16 * 1024 * 1024);
+    int threads = std::max(1, std::min(4, int(std::thread::hardware_concurrency()) - 1));
+    d->jobs = std::make_unique<JobSystemThreadPool>(cMaxPhysicsJobs, cMaxPhysicsBarriers, threads);
+    d->sys.Init(1024, 0, 4096, 2048, d->bp, d->obp, d->pair);
+    d->sys.SetGravity(Vec3(0, 0, -9.81f));
+    d->sys.SetContactListener(&d->impacts);
+}
+
+World::~World() {
+    release();
+    for (auto& [id, b] : d->bodies) d->bi().RemoveBody(b), d->bi().DestroyBody(b);
+}
+
+void World::add_static_box(Vector3 center, Vector3 half) {
+    BodyCreationSettings s(new BoxShape(J(half), 0.01f), RVec3(center.x, center.y, center.z), Quat::sIdentity(), EMotionType::Static, Layers::STATIC);
+    s.mFriction = 0.7f, s.mRestitution = 0.3f;
+    d->bi().CreateAndAddBody(s, EActivation::DontActivate);
+}
+
+void World::finish_static() { d->sys.OptimizeBroadPhase(); }
+
+int World::add_bomb(Vector3 pos, Quaternion rot, float radius, Vector3 sphere_at, float cap_radius, float cap_height, Vector3 cap_at, float mass) {
+    StaticCompoundShapeSettings cs;
+    cs.AddShape(J(sphere_at), Quat::sIdentity(), new SphereShape(radius));
+    cs.AddShape(J(cap_at), Quat::sRotation(Vec3::sAxisX(), 0.5f * JPH_PI), new CylinderShape(cap_height / 2, cap_radius, 0.002f)); // in Jolt il cilindro sta lungo y
+    ShapeSettings::ShapeResult shape = cs.Create();
+    BodyCreationSettings s(shape.Get(), RVec3(pos.x, pos.y, pos.z), Quat(rot.x, rot.y, rot.z, rot.w), EMotionType::Dynamic, Layers::MOVING);
+    s.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
+    s.mMassPropertiesOverride.mMass = mass;
+    s.mFriction = 0.55f;
+    s.mRestitution = 0.38f;
+    s.mLinearDamping = 0.08f;  // l'aria
+    s.mAngularDamping = 0.35f; // e il rotolare su pietra, che a poco a poco ferma
+    s.mMotionQuality = EMotionQuality::LinearCast; // veloce non passa i muri
+    int id = d->next_id++;
+    s.mUserData = uint64(id);
+    BodyID b = d->bi().CreateAndAddBody(s, EActivation::Activate);
+    d->bodies[id] = b;
+    d->prev[id] = d->bi().GetWorldTransform(b);
+    return id;
+}
+
+void World::remove(int id) {
+    auto it = d->bodies.find(id);
+    if (it == d->bodies.end()) return;
+    if (d->held == id) release();
+    d->bi().RemoveBody(it->second);
+    d->bi().DestroyBody(it->second);
+    d->bodies.erase(it);
+    d->prev.erase(id);
+}
+
+void World::set_velocity(int id, Vector3 linear, Vector3 angular) {
+    auto it = d->bodies.find(id);
+    if (it == d->bodies.end()) return;
+    d->bi().SetLinearAndAngularVelocity(it->second, J(linear), J(angular));
+}
+
+void World::step(float dt, const std::function<void(float)>& after_step) {
+    d->acc += std::min(dt, 0.1f);
+    while (d->acc >= kStep) {
+        for (auto& [id, b] : d->bodies) d->prev[id] = d->bi().GetWorldTransform(b);
+        // la mano insegue il mouse: avvicinamento esponenziale (la soluzione esatta, non un passo di Eulero)
+        float k = 1 - std::exp(-kStep * 18.f);
+        Vector3 before = d->hand_pos;
+        d->hand_pos = Vector3Add(d->hand_pos, Vector3Scale(Vector3Subtract(d->hand_target, d->hand_pos), k));
+        d->hand_vel = Vector3Scale(Vector3Subtract(d->hand_pos, before), 1 / kStep);
+        // la molla della presa: tira il punto tenuto verso la mano, smorzata sulla differenza di velocità; applicata in
+        // quel punto, fa anche girare il corpo (pende e oscilla). Massima 120 N: uno strattone non lo scaglia via
+        if (auto it = d->bodies.find(d->held); it != d->bodies.end()) {
+            BodyID b = it->second;
+            RMat44 T = d->bi().GetWorldTransform(b);
+            RVec3 gp = T * d->grab_local;
+            Vec3 gv = d->bi().GetPointVelocity(b, gp);
+            float mass = 2.0f, f = 3.0f, zeta = 0.9f;
+            float ks = mass * (2 * JPH_PI * f) * (2 * JPH_PI * f), cs = 2 * zeta * std::sqrt(ks * mass);
+            Vec3 force = (J(d->hand_pos) - Vec3(gp)) * ks + (J(d->hand_vel) - gv) * cs;
+            float fl = force.Length();
+            if (fl > 120.f) force *= 120.f / fl;
+            d->bi().AddForce(b, force, gp);
+        }
+        d->sys.Update(kStep, 1, d->temp.get(), d->jobs.get());
+        if (after_step) after_step(kStep);
+        d->acc -= kStep;
+    }
+}
+
+float World::alpha() const { return d->acc / kStep; }
+
+::Matrix World::transform(int id, bool interpolated) const {
+    auto it = d->bodies.find(id);
+    if (it == d->bodies.end()) return MatrixIdentity();
+    RMat44 now = d->sys.GetBodyInterface().GetWorldTransform(it->second);
+    Quat q = now.GetQuaternion();
+    Vec3 p = Vec3(now.GetTranslation());
+    if (interpolated) {
+        auto pv = d->prev.find(id);
+        if (pv != d->prev.end()) {
+            float a = alpha();
+            Quat q0 = pv->second.GetQuaternion();
+            q = q0.SLERP(q, a);
+            p = Vec3(pv->second.GetTranslation()) * (1 - a) + p * a;
+        }
+    }
+    ::Matrix r = QuaternionToMatrix({q.GetX(), q.GetY(), q.GetZ(), q.GetW()});
+    return MatrixMultiply(r, MatrixTranslate(p.GetX(), p.GetY(), p.GetZ()));
+}
+
+Vector3 World::velocity(int id) const {
+    auto it = d->bodies.find(id);
+    if (it == d->bodies.end()) return {0, 0, 0};
+    return R(d->sys.GetBodyInterface().GetLinearVelocity(it->second));
+}
+
+bool World::asleep(int id) const {
+    auto it = d->bodies.find(id);
+    return it == d->bodies.end() || !d->sys.GetBodyInterface().IsActive(it->second);
+}
+
+void World::grab(int id, Vector3 world_point) {
+    release();
+    auto it = d->bodies.find(id);
+    if (it == d->bodies.end()) return;
+    RMat44 T = d->bi().GetWorldTransform(it->second);
+    d->grab_local = Vec3(T.Inversed() * RVec3(world_point.x, world_point.y, world_point.z));
+    d->hand_pos = d->hand_target = world_point, d->hand_vel = {0, 0, 0};
+    d->held = id;
+    d->bi().ActivateBody(it->second);
+    // tenuto in mano gira di meno (come quando lo si regge)
+    BodyLockWrite lock(d->sys.GetBodyLockInterface(), it->second);
+    if (lock.Succeeded()) lock.GetBody().GetMotionProperties()->SetAngularDamping(4.0f);
+}
+
+void World::hand_to(Vector3 target) { d->hand_target = target; }
+
+void World::release() {
+    auto it = d->bodies.find(d->held);
+    d->held = -1;
+    if (it == d->bodies.end()) return;
+    // lasciato, va con la velocità che ha, ma non più forte di un lancio ragionevole
+    Vec3 v = d->bi().GetLinearVelocity(it->second);
+    if (v.Length() > 6.f) d->bi().SetLinearVelocity(it->second, v.Normalized() * 6.f);
+    BodyLockWrite lock(d->sys.GetBodyLockInterface(), it->second);
+    if (lock.Succeeded()) lock.GetBody().GetMotionProperties()->SetAngularDamping(0.35f);
+}
+
+int World::held() const { return d->held; }
+
+int World::pick(Ray ray, float max_dist, Vector3* hit) const {
+    RRayCast rc{RVec3(ray.position.x, ray.position.y, ray.position.z), J(Vector3Scale(ray.direction, max_dist))};
+    RayCastResult res;
+    if (!d->sys.GetNarrowPhaseQuery().CastRay(rc, res)) return -1;
+    for (const auto& [id, b] : d->bodies)
+        if (b == res.mBodyID) {
+            if (hit) *hit = R(Vec3(rc.GetPointOnRay(res.mFraction)));
+            return id;
+        }
+    return -1;
+}
+
+float World::take_impact(int id) {
+    if (id <= 0 || id >= kMaxImpacts) return 0;
+    return d->impacts.speed[size_t(id)].exchange(0);
+}
+
+} // namespace physics
