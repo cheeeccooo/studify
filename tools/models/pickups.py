@@ -374,6 +374,23 @@ def glyph(col, name, text, box, mat, front, depth):
     return o
 
 
+def print_on(obj_glyph, surface, side, lift=0.004):
+    """Stampa una lettera su una superficie curva: ogni punto della lettera va sulla superficie (lungo y), più il suo
+    spessore; side -1 davanti, +1 dietro"""
+    from mathutils.bvhtree import BVHTree
+    bpy.context.view_layer.update()
+    tree = BVHTree.FromObject(surface, bpy.context.evaluated_depsgraph_get())
+    ys = [v.co.y for v in obj_glyph.data.vertices]
+    mid = (max(ys) + min(ys)) / 2
+    for v in obj_glyph.data.vertices:
+        start = Vector((v.co.x, side * 2.0, v.co.z))
+        hit = tree.ray_cast(start, Vector((0, -side, 0)), 4.0)
+        if hit[0] is None:
+            continue
+        rel = (v.co.y - mid) * -side  # quanto il punto sporge (la faccia davanti della lettera sporge di più)
+        v.co.y = hit[0].y + side * (lift + max(0.0, rel) * 2)
+
+
 def tri_prism(col, name, pts, mat, front, depth):
     return slab(col, name, pts, mat, depth, front, bevel=0.004, segs=2)
 
@@ -442,77 +459,209 @@ def coin_mats():
 
 
 def build_monete(col):
-    """Il mucchietto: tre monete, quelle disegnate dopo davanti"""
+    """Tre monete normali impilate, coricate, un po' sfalsate (come una pila vera)"""
     m = coin_mats()
-    coin_at(col, "m1", -0.14, 0.1, 0.22, 0.07, m)
-    coin_at(col, "m2", 0.16, 0.14, 0.2, 0.035, m)
-    coin_at(col, "m3", 0, -0.1, 0.24, 0.0, m)
+    for k, (du, dd, rot) in enumerate([(0.0, 0.0, 0.0), (0.035, -0.02, 0.6), (-0.02, 0.025, 1.3)]):
+        tmp = bpy.data.collections.new("tmp")
+        bpy.context.scene.collection.children.link(tmp)
+        coin_at(tmp, f"m{k}", 0, 0, 0.32, 0, m)
+        t = 0.09 + 0.024
+        for o in list(tmp.objects):
+            # coricata: l'asse della moneta (y) diventa verticale; poi impilata
+            o.data.transform(Matrix.Rotation(math.pi / 2, 4, 'X'))
+            o.data.transform(Matrix.Rotation(rot, 4, 'Z'))
+            o.location = (du, dd, -0.25 + k * t)
+            tmp.objects.unlink(o)
+            col.objects.link(o)
+        bpy.data.collections.remove(tmp)
+
+
+def rivet(col, name, center, normal, r, mat):
+    """Un chiodo: una cupoletta sulla superficie (center nel modello, normal verso fuori)"""
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=8, radius=r)
+    bmesh.ops.scale(bm, vec=(1, 1, 0.55), verts=bm.verts)
+    rot = Vector(normal).normalized().to_track_quat('Z', 'Y').to_matrix().to_4x4()
+    bmesh.ops.transform(bm, verts=bm.verts, matrix=Matrix.Translation(center) @ rot)
+    return link(col, name, bm, mat)
+
+
+def torus(col, name, center, axis, ra, rb, r, mat, a0=0.0, a1=2 * math.pi, seg=48, rseg=10):
+    """Un anello (ellittico: semiassi ra, rb) intorno all'asse, sezione r; da a0 ad a1"""
+    ax = Vector(axis).normalized()
+    e1 = ax.orthogonal().normalized()
+    e2 = ax.cross(e1)
+    verts, faces = [], []
+    closed = abs(a1 - a0 - 2 * math.pi) < 1e-6
+    n = seg if closed else seg + 1
+    for i in range(n):
+        t = a0 + (a1 - a0) * i / seg
+        c = Vector(center) + e1 * (math.cos(t) * ra) + e2 * (math.sin(t) * rb)
+        tang = (e1 * (-math.sin(t) * ra) + e2 * (math.cos(t) * rb)).normalized()
+        nn = tang.cross(ax).normalized()
+        for j in range(rseg):
+            p = 2 * math.pi * j / rseg
+            verts.append(tuple(c + nn * (math.cos(p) * r) + ax * (math.sin(p) * r)))
+    rows = n if closed else n - 1
+    for i in range(rows):
+        for j in range(rseg):
+            a = i * rseg + j
+            b = ((i + 1) % n) * rseg + j
+            c = ((i + 1) % n) * rseg + (j + 1) % rseg
+            d = i * rseg + (j + 1) % rseg
+            faces.append((a, b, c, d))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.materials.append(mat)
+    for p in me.polygons:
+        p.use_smooth = True
+    o = bpy.data.objects.new(name, me)
+    col.objects.link(o)
+    return o
 
 
 def build_sacco(col):
-    """Il sacco: il corpo tondo con il collo (gonfio), la bocca aperta in alto, il laccio, il $ davanti e dietro"""
-    wood = material("tela", (122, 78, 44), gloss=0.12, rough=0.5)
-    paper = material("laccio", (236, 224, 196), gloss=0.15, rough=0.45)
-    gold = material("dollaro", (240, 214, 130), gloss=0.35, rough=0.3, rim=0.8)
+    """Il sacco di tela: gonfio e appesantito in basso, le pieghe che si raccolgono verso il collo, la bocca arricciata,
+    la corda a due giri col nodo, il $ stampato"""
+    wood = material("tela", (122, 78, 44), gloss=0.1, rough=0.55, rim=0.5)
+    rope = material("corda", (226, 210, 176), gloss=0.12, rough=0.5, rim=0.6)
+    gold = material("dollaro", (240, 214, 130), gloss=0.25, rough=0.35, rim=0.85)
+    neck = Vector((0, 0, 0.24))
     body = union_outline([(0, 0.12, 0.3)], [[(-0.22, -0.02), (0, -0.26), (0.22, -0.02)]], (0, 0.1), n=360)
-    pillow(col, "corpo", body, wood, thickness=0.26, falloff=0.24, spacing=0.012)
-    pillow(col, "bocca", [(-0.16, -0.4), (0.16, -0.4), (0, -0.2)], wood, thickness=0.08, falloff=0.05, spacing=0.008)
-    slab(col, "laccio", rounded_rect_outline(-0.12, -0.26, 0.24, 0.06, 0.5), paper, 0.3, -0.15, bevel=0.02)  # avvolge il collo
-    glyph(col, "dollaro_davanti", "$", (-0.066, 0.064, -0.01, 0.25), gold, -0.275, 0.03)
-    g = glyph(col, "dollaro_dietro", "$", (-0.066, 0.064, -0.01, 0.25), gold, 0.245, 0.03)
+    o = corpo = pillow(col, "corpo", body, wood, thickness=0.26, falloff=0.24, spacing=0.01)
+    for v in o.data.vertices:
+        x, y, z = v.co
+        # più largo in basso (il peso delle monete), le pieghe verso il collo
+        down = max(0.0, (-z - 0.05) / 0.37)
+        y *= 1 + 0.35 * down
+        d = math.hypot(x, z - neck.z)
+        w = max(0.0, 1 - d / 0.34) ** 1.5
+        th = math.atan2(x, neck.z - z)
+        y *= 1 + 0.22 * w * math.sin(th * 11)
+        v.co.y = y
+    o = pillow(col, "bocca", [(-0.16, -0.4), (0.16, -0.4), (0, -0.2)], wood, thickness=0.09, falloff=0.05, spacing=0.007)
+    for v in o.data.vertices:  # arricciata
+        x, y, z = v.co
+        v.co.y = y * (1 + 0.45 * math.sin(x * 70)) * (1 + 0.3 * max(0, z - 0.3) / 0.1)
+    # la corda: due giri intorno al collo e il nodo davanti
+    for k, vv in enumerate((-0.245, -0.215)):
+        torus(col, f"giro{k}", P(0, vv), (0, 0, 1), 0.105 - k * 0.012, 0.075 - k * 0.006, 0.018, rope)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=0.03)
+    bmesh.ops.translate(bm, vec=P(0.03, -0.23, -0.08), verts=bm.verts)
+    link(col, "nodo", bm, rope)
+    for k, (a, b) in enumerate([(P(0.04, -0.22, -0.09), P(0.07, -0.12, -0.12)), (P(0.03, -0.23, -0.09), P(0.0, -0.13, -0.14))]):
+        cylinder_between(col, f"capo{k}", a, b, 0.012, rope, seg=10)
+    g = glyph(col, "dollaro_davanti", "$", (-0.066, 0.064, -0.01, 0.25), gold, -0.3, 0.006)
+    print_on(g, corpo, -1)
+    g = glyph(col, "dollaro_dietro", "$", (-0.066, 0.064, -0.01, 0.25), gold, 0.3, 0.006)
     for vt in g.data.vertices:
         vt.co.x = -vt.co.x
+    print_on(g, corpo, 1)
 
 
 def build_forziere(col):
-    """Il forziere: la cassa, il coperchio bombato, la fascia d'oro tutto intorno, la serratura col buco"""
-    wood = material("legno", (122, 78, 44), gloss=0.15, rough=0.45)
+    """Il forziere: assi di legno con le fughe, il coperchio bombato ad assi, le fasce di ferro, gli angolari, la fascia
+    d'oro con la serratura, i chiodi, le maniglie ad anello sui fianchi"""
+    woods = [material(f"legno{k}", c, gloss=0.12, rough=0.5) for k, c in enumerate([(122, 78, 44), (114, 72, 40), (130, 84, 48)])]
+    groove = material("fuga", (62, 38, 22), gloss=0.0, rough=0.6, rim=0.9)
+    iron = material("ferro", (70, 66, 72), gloss=0.45, rough=0.3)
     gold = material("oro", (244, 192, 64), gloss=0.55, rough=0.22, rim=0.6)
     ink = material("inchiostro", (30, 24, 26), gloss=0.1, rough=0.5, rim=0.9)
-    slab(col, "cassa", rounded_rect_outline(-0.38, -0.06, 0.76, 0.4, 0.15), wood, 0.5, -0.25, bevel=0.015)
-    # il coperchio: di fronte il rettangolo arrotondato; di lato bombato (una mezza botte)
-    bm = bmesh.new()
+    D = 0.5
+    # la cassa: il fondo scuro (le fughe) e le assi davanti, dietro e sui fianchi
+    slab(col, "cassa", rounded_rect_outline(-0.375, -0.055, 0.75, 0.39, 0.15), groove, D - 0.01, -D / 2 + 0.005, bevel=0.01)
+    planks = [(-0.06, 0.07), (0.07, 0.2), (0.2, 0.34)]
+    for k, (v0, v1) in enumerate(planks):
+        out = rounded_rect_outline(-0.38, v0 + 0.006, 0.76, v1 - v0 - 0.012, 0.15 if k == 2 else 0.05)
+        slab(col, f"asse{k}", out, woods[k % 3], D, -D / 2, bevel=0.008)
+    # il coperchio bombato, ad assi lungo la profondità
     outline = rounded_rect_outline(-0.38, -0.3, 0.76, 0.3, 0.5)
-    rows = []
-    N = 16
-    for k in range(N + 1):
-        y = -0.25 + 0.5 * k / N
-        bulge = math.sqrt(max(0.0, 1 - (2 * k / N - 1) ** 2))  # più alto in mezzo
-        row = []
-        for u, v in outline:
-            vv = v
-            if v < -0.15:  # la parte di sopra si alza in mezzo (verso il retro e il davanti scende)
-                vv = -0.15 + (v + 0.15) * (0.45 + 0.55 * bulge)
-            row.append(bm.verts.new((u, y, -vv)))
-        rows.append(row)
-    n = len(outline)
+    N = 5
     for k in range(N):
+        y0, y1 = -D / 2 + D * k / N + 0.005, -D / 2 + D * (k + 1) / N - 0.005
+        bm = bmesh.new()
+        rows = []
+        for y in (y0, y1):
+            t = (y + D / 2) / D
+            bulge = math.sqrt(max(0.0, 1 - (2 * t - 1) ** 2))
+            row = []
+            for u, v in outline:
+                vv = v
+                if v < -0.15:
+                    vv = -0.15 + (v + 0.15) * (0.45 + 0.55 * bulge)
+                row.append(bm.verts.new((u, y, -vv)))
+            rows.append(row)
+        n = len(outline)
         for i in range(n):
-            bm.faces.new((rows[k][i], rows[k][(i + 1) % n], rows[k + 1][(i + 1) % n], rows[k + 1][i]))
-    bm.faces.new(list(reversed(rows[0])))
-    bm.faces.new(rows[-1])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    o = link(col, "coperchio", bm, wood)
-    for p in o.data.polygons:
-        p.use_smooth = abs(p.normal.y) < 0.95
-    slab(col, "fascia", [(-0.39, -0.08), (0.39, -0.08), (0.39, -0.02), (-0.39, -0.02)], gold, 0.52, -0.26, bevel=0.006)
-    slab(col, "serratura", rounded_rect_outline(-0.07, -0.14, 0.14, 0.18, 0.3), gold, 0.03, -0.28, bevel=0.008)
-    disk(col, "buco", 0, -0.04, 0.03, ink, -0.29, 0.02, bevel=0.0)
+            bm.faces.new((rows[0][i], rows[0][(i + 1) % n], rows[1][(i + 1) % n], rows[1][i]))
+        bm.faces.new(list(reversed(rows[0])))
+        bm.faces.new(rows[1])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        o = link(col, f"coperchio{k}", bm, woods[(k + 1) % 3])
+        for p in o.data.polygons:
+            p.use_smooth = abs(p.normal.y) < 0.95
+    # le fasce di ferro verticali: sulla cassa (davanti) e sul coperchio (davanti)
+    for u in (-0.26, 0.26):
+        slab(col, f"ferro_cassa{u}", [(u - 0.035, -0.02), (u + 0.035, -0.02), (u + 0.035, 0.34), (u - 0.035, 0.34)], iron, D + 0.02, -D / 2 - 0.01, bevel=0.005)
+        slab(col, f"ferro_coperchio{u}", [(u - 0.035, -0.3), (u + 0.035, -0.3), (u + 0.035, -0.08), (u - 0.035, -0.08)], iron, 0.02, -D / 2 - 0.012, bevel=0.005)
+        for vv in (0.03, 0.16, 0.28, -0.24, -0.14):
+            rivet(col, f"chiodo{u}{vv}", P(u, vv, -D / 2 - 0.013), (0, -1, 0), 0.014, iron)
+    # gli angolari in basso
+    for u, s_ in ((-0.38, 1), (0.38, -1)):
+        slab(col, f"angolare{u}", [(u, 0.25), (u + s_ * 0.1, 0.34), (u, 0.34)] if s_ > 0 else [(u, 0.25), (u, 0.34), (u + s_ * 0.1, 0.34)], gold, D + 0.02, -D / 2 - 0.01, bevel=0.004)
+    # la fascia d'oro e la serratura
+    slab(col, "fascia", [(-0.39, -0.08), (0.39, -0.08), (0.39, -0.02), (-0.39, -0.02)], gold, D + 0.02, -D / 2 - 0.01, bevel=0.006)
+    for uu in (-0.33, -0.18, 0.18, 0.33):
+        rivet(col, f"chiodo_fascia{uu}", P(uu, -0.05, -D / 2 - 0.012), (0, -1, 0), 0.012, gold)
+    slab(col, "serratura", rounded_rect_outline(-0.07, -0.14, 0.14, 0.18, 0.3), gold, 0.03, -D / 2 - 0.03, bevel=0.008)
+    disk(col, "buco", 0, -0.04, 0.03, ink, -D / 2 - 0.035, 0.02, bevel=0.0)
+    slab(col, "buco_fessura", [(-0.008, -0.04), (0.008, -0.04), (0.008, 0.0), (-0.008, 0.0)], ink, 0.02, -D / 2 - 0.035, bevel=0.0)
+    # le maniglie sui fianchi
+    for u in (-0.4, 0.4):
+        torus(col, f"maniglia{u}", P(u + (0.035 if u > 0 else -0.035), 0.08, 0), (1, 0, 0), 0.07, 0.05, 0.012, iron, a0=math.pi, a1=2 * math.pi)
+        rivet(col, f"perno_maniglia{u}", P(u, 0.08, -0.07), (1 if u > 0 else -1, 0, 0), 0.018, iron)
+        rivet(col, f"perno_maniglia2{u}", P(u, 0.08, 0.07), (1 if u > 0 else -1, 0, 0), 0.018, iron)
 
 
 def build_cassaforte(col):
-    """La cassaforte: la scatola d'acciaio, lo sportello, la manopola con la leva d'oro, i cardini"""
+    """La cassaforte: il corpo d'acciaio coi bulloni, lo sportello incassato con la fessura, il quadrante con le tacche e
+    l'anello, la leva d'oro, i cardini cilindrici, i piedini"""
     dark = material("acciaio_scuro", (92, 98, 110), gloss=0.5, rough=0.25)
     steel = material("acciaio", (150, 156, 166), gloss=0.55, rough=0.22)
+    gap = material("fessura", (36, 38, 44), gloss=0.1, rough=0.5, rim=0.9)
     gold = material("oro", (244, 192, 64), gloss=0.55, rough=0.22, rim=0.6)
-    ink = material("inchiostro", (30, 24, 26), gloss=0.2, rough=0.4, rim=0.85)
-    slab(col, "scatola", rounded_rect_outline(-0.38, -0.38, 0.76, 0.76, 0.15), dark, 0.6, -0.3, bevel=0.02)
-    slab(col, "sportello", rounded_rect_outline(-0.3, -0.3, 0.6, 0.6, 0.1), steel, 0.05, -0.33, bevel=0.01)
-    disk(col, "manopola", 0, 0, 0.17, dark, -0.37, 0.05, bevel=0.012)
-    box_between(col, "leva", P(0, 0, -0.385), P(0.15, 0, -0.385), 0.04, 0.03, gold, bevel=0.006)
-    disk(col, "perno", 0, 0, 0.04, gold, -0.41, 0.05, bevel=0.01)
-    slab(col, "cardine1", [(0.2, -0.2), (0.25, -0.2), (0.25, -0.08), (0.2, -0.08)], ink, 0.03, -0.355, bevel=0.004)
-    slab(col, "cardine2", [(0.2, 0.08), (0.25, 0.08), (0.25, 0.2), (0.2, 0.2)], ink, 0.03, -0.355, bevel=0.004)
+    ink = material("inchiostro", (30, 24, 26), gloss=0.3, rough=0.35, rim=0.85)
+    slab(col, "scatola", rounded_rect_outline(-0.38, -0.38, 0.76, 0.76, 0.15), dark, 0.6, -0.3, bevel=0.025, segs=4)
+    # lo sportello: incassato nel telaio, con la fessura scura intorno
+    slab(col, "incasso", rounded_rect_outline(-0.305, -0.305, 0.61, 0.61, 0.11), gap, 0.02, -0.305, bevel=0.0)
+    slab(col, "sportello", rounded_rect_outline(-0.29, -0.29, 0.58, 0.58, 0.1), steel, 0.05, -0.33, bevel=0.012, segs=4)
+    slab(col, "pannello", rounded_rect_outline(-0.24, -0.24, 0.4, 0.48, 0.08), steel, 0.01, -0.337, bevel=0.006)
+    # i bulloni agli angoli del corpo
+    for u in (-0.345, 0.345):
+        for vv in (-0.345, 0.345):
+            rivet(col, f"bullone{u}{vv}", P(u, vv, -0.302), (0, -1, 0), 0.018, steel)
+    # il quadrante: l'anello rialzato, le tacche, la manopola
+    disk(col, "quadrante", 0, 0, 0.17, dark, -0.37, 0.05, bevel=0.012)
+    torus(col, "anello", P(0, 0, -0.372), (0, 1, 0), 0.155, 0.155, 0.01, steel)
+    for k in range(24):
+        a = 2 * math.pi * k / 24
+        r0, r1 = (0.115, 0.14) if k % 6 else (0.1, 0.14)
+        box_between(col, f"tacca{k}", P(math.cos(a) * r0, math.sin(a) * r0, -0.373), P(math.cos(a) * r1, math.sin(a) * r1, -0.373), 0.008, 0.006, steel, bevel=0.001)
+    box_between(col, "leva", P(0, 0, -0.39), P(0.15, 0, -0.39), 0.04, 0.03, gold, bevel=0.006)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=0.026)
+    bmesh.ops.translate(bm, vec=P(0.15, 0, -0.39), verts=bm.verts)
+    link(col, "pomello", bm, gold)
+    disk(col, "perno", 0, 0, 0.04, gold, -0.415, 0.05, bevel=0.01)
+    # i cardini: le fessure dell'icona come alloggi scuri, con i perni cilindrici dentro
+    for vv in ((-0.2, -0.08), (0.08, 0.2)):
+        slab(col, f"cardine{vv[0]}", [(0.2, vv[0]), (0.25, vv[0]), (0.25, vv[1]), (0.2, vv[1])], ink, 0.03, -0.355, bevel=0.004)
+        cylinder_between(col, f"perno_cardine{vv[0]}", P(0.225, vv[0] - 0.01, -0.36), P(0.225, vv[1] + 0.01, -0.36), 0.014, steel, seg=16)
+    # i piedini
+    for u in (-0.3, 0.3):
+        for y in (-0.22, 0.22):
+            slab(col, f"piede{u}{y}", rounded_rect_outline(u - 0.05, 0.38, 0.1, 0.05, 0.4), ink, 0.1, y - 0.05, bevel=0.01)
 
 
 BUILDERS = {"chiave": build_chiave, "cuore": build_cuore, "moneta": build_moneta, "batteria": build_batteria, "token": build_token,
