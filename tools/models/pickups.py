@@ -88,6 +88,8 @@ def material(name, rgb, gloss=0.35, rough=0.3, rim=0.55):
     nt.links.new(add.outputs[0], out.inputs['Surface'])
     m['icon_color'] = list(rgb)
     m['gloss'] = gloss
+    m['rough'] = rough
+    m['rim'] = rim
     return m
 
 
@@ -924,3 +926,54 @@ def compare(name, icon_png, out_dir):
         d = Vector((math.sin(y) * math.cos(p), -math.cos(y) * math.cos(p), math.sin(p)))
         shoot(os.path.join(out_dir, f"{name}_rot{i}.png"), off + d * 5, off, 1.05, 400, 400)
     pl.hide_render = False
+
+
+def export(name, path):
+    """Il modello in assets/models/<nome>.mesh, nel formato del gioco (come la bomba): i materiali (colore dell'icona,
+    riflesso, lucentezza) e i triangoli con le normali, nelle coordinate dell'icona (larga 1, centro (0, 0))"""
+    col = bpy.data.collections["Pickup"]
+    # gli oggetti troppo fitti si alleggeriscono, mantenendo la forma: al più 5000 facce l'uno, 14000 in tutto
+    meshes = [ob for ob in col.objects if ob.type == 'MESH']
+    total = sum(len(ob.data.polygons) for ob in meshes)
+    k = min(1.0, 14000 / max(total, 1))
+    for ob in meshes:
+        n = len(ob.data.polygons)
+        r = min(1.0, 5000 / n) * (k if n > 300 else 1.0)
+        if r < 0.99:
+            de = ob.modifiers.new("alleggerisci", 'DECIMATE')
+            de.ratio = r
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    mats, lines = [], []
+    for ob in col.objects:
+        if ob.type not in ('MESH', 'CURVE', 'FONT'):
+            continue
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        me.calc_loop_triangles()
+        mw = ob.matrix_world
+        nm = mw.to_3x3().inverted().transposed()
+        for lt in me.loop_triangles:
+            m = me.materials[lt.material_index] if me.materials else None
+            if m is None or 'icon_color' not in m:
+                continue
+            if m.name not in mats:
+                mats.append(m.name)
+            mi = mats.index(m.name)
+            vs = []
+            for li, vi in zip(lt.loops, lt.vertices):
+                p = mw @ me.vertices[vi].co
+                n = (nm @ (me.corner_normals[li].vector if lt.use_smooth else lt.normal)).normalized()
+                vs.append("%.4f %.4f %.4f %.3f %.3f %.3f 0" % (p.x, p.y, p.z, n.x, n.y, n.z))
+            lines.append("t %d " % mi + " ".join(vs))
+        ev.to_mesh_clear()
+    out = ["# Studify: %s, da tools/models/pickups.py" % name]
+    for mn in mats:
+        m = bpy.data.materials[mn]
+        c = m['icon_color']
+        shin = max(4.0, min(80.0, 2.0 / max(m['rough'], 0.05) ** 2))
+        out.append("mat %s %d %d %d %.3f %.1f lit" % (mn, c[0], c[1], c[2], m['gloss'], shin))
+    nl = chr(10)
+    with open(path, "w", encoding="utf-8", newline=nl) as f:
+        f.write(nl.join(out + lines) + nl)
+    return len(lines)

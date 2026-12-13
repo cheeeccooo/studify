@@ -2040,6 +2040,51 @@ void spawn_props() {
     }
 }
 
+// Le caselle della HUD: la bomba e i pickup (assets/models/<modello>.mesh, fatti in Blender da tools/models/pickups.py):
+// quanto è largo il modello nella stanza (l'icona larga 1 diventa larga size metri) e quanto pesa
+struct PickupKind {
+    const char* model;
+    const char* label;
+    float size, mass;
+};
+const PickupKind kKinds[] = {{"bomba", "Bomba", 0.9f, 2.0f},       {"chiave", "Chiave", 0.6f, 0.15f},     {"cuore", "Cuore", 0.6f, 0.3f},
+                             {"moneta", "Moneta", 0.35f, 0.03f},   {"batteria", "Batteria", 0.6f, 0.4f},  {"token", "Token", 0.45f, 0.05f},
+                             {"megatoken", "Mega", 0.5f, 0.06f},   {"score", "Score", 0.6f, 0.2f},        {"sacco", "Sacco", 0.9f, 3.0f},
+                             {"forziere", "Forziere", 1.1f, 20.0f}, {"cassaforte", "Cassaforte", 1.0f, 60.0f}};
+constexpr int kKindCount = int(sizeof(kKinds) / sizeof(kKinds[0]));
+
+// Un pickup nella stanza (non la bomba): un corpo del mondo fisico col guscio convesso del modello
+struct Thing {
+    int body = -1;
+    int kind = 1;
+};
+
+Matrix thing_matrix(const Thing& t, bool interpolated = true) {
+    float sz = kKinds[t.kind].size;
+    return MatrixMultiply(MatrixScale(sz, sz, sz), world().transform(t.body, interpolated));
+}
+
+// Un pickup nuovo: il guscio convesso dei punti del modello (al più ~200), la densità dalla massa
+Thing make_thing(int kind, Vector3 pos, Quaternion rot) {
+    Thing t;
+    t.kind = kind;
+    const Model* M = game_model(kKinds[kind].model);
+    if (!M) return t;
+    float sz = kKinds[kind].size;
+    physics::World::HullPart part{{0, 0, 0}, {}};
+    int n = M->all.vertexCount, step = std::max(1, n / 200);
+    Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+    for (int i = 0; i < n; i += step) {
+        Vector3 q = Vector3Scale({M->all.vertices[i * 3], M->all.vertices[i * 3 + 1], M->all.vertices[i * 3 + 2]}, sz);
+        part.points.push_back(q);
+        lo = Vector3Min(lo, q), hi = Vector3Max(hi, q);
+    }
+    Vector3 ext = Vector3Subtract(hi, lo);
+    float vol = std::max(1e-5f, ext.x * ext.y * ext.z * 0.55f);
+    t.body = world().add_compound(pos, rot, {part}, false, kKinds[kind].mass / vol, 0.6f, 0.3f);
+    return t;
+}
+
 // Una bomba nuova: la forma (la sfera del corpo con il contorno, il cilindro del tappo) dalle misure del modello; 2 kg
 Bomb make_bomb(Vector3 pos, Quaternion rot) {
     float sz = kBombSize;
@@ -2056,6 +2101,8 @@ struct State {
     bool exported = false;
     float t = 0;
     std::vector<Bomb> bombs;
+    std::vector<Thing> things; // i pickup tirati fuori dalla HUD
+    int hud_kind = 0;          // quale casella si sta tirando fuori
     bool auto_hand = false; // la prova: la mano porta da sola una bomba avanti e indietro (per gli screenshot)
     // la bomba presa dalla casella: il modello 3D sotto il puntatore, grande come l'icona e con la sua luce, che cresce
     // mentre esce dalla casella; cresciuto del tutto diventa un corpo fisico tenuto in mano
@@ -2081,6 +2128,7 @@ void reset() {
     world().release();
     for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
     for (auto& d : s.debris) world().remove(d.body);
+    for (auto& t : s.things) world().remove(t.body);
     s.fx.clear();
     spawn_props(); // monete, ossa, teschio e catene al loro posto
     State fresh;
@@ -2403,6 +2451,17 @@ void preview_demo(int test, int state) {
         a.lit = kFuseTime - 0.25f;
         s.bombs.push_back(a);
     }
+    // 6: un esemplare di ogni pickup, lasciati cadere in due file davanti alla camera
+    if (state % 20 == 6) {
+        for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
+        s.bombs.clear();
+        for (int k = 1; k < kKindCount; ++k) {
+            int i = k - 1;
+            float x = -2.0f + float(i % 5) * 1.0f, y = 5.4f + float(i / 5) * 1.6f;
+            Thing t = make_thing(k, {x, y, 0.9f}, QuaternionFromAxisAngle({1, 0, 0}, -0.17f));
+            if (t.body >= 0) s.things.push_back(t);
+        }
+    }
     s.per_pixel = state < 20;
     s.gi = state < 40;
 }
@@ -2505,12 +2564,15 @@ void draw_preview(double now) {
     Renderer& R = renderer();
     const Model* bomb = game_model("bomba");
 
-    // la casella della HUD: la bomba 3D vista di fronte, con i colori dell'icona; disegnata una volta in una texture
-    static RenderTexture2D hud_rt{};
+    // le caselle della HUD: ogni modello visto di fronte, con i colori dell'icona; disegnato una volta in una texture
+    static std::array<RenderTexture2D, kKindCount> hud_rt{};
     shadows(); // prima: preparare le mappe d'ombra cambia il framebuffer attivo, e la texture della HUD resterebbe vuota
-    if (bomb && hud_rt.id == 0) {
-        hud_rt = LoadRenderTexture(256, 256);
-        BeginTextureMode(hud_rt);
+    for (int k = 0; k < kKindCount; ++k) {
+        const Model* M = game_model(kKinds[k].model);
+        if (!M || hud_rt[size_t(k)].id) continue;
+        RenderTexture2D& rt = hud_rt[size_t(k)];
+        rt = LoadRenderTexture(256, 256);
+        BeginTextureMode(rt);
         ClearBackground(BLANK);
         rlDrawRenderBatchActive();
         rlMatrixMode(RL_PROJECTION);
@@ -2528,7 +2590,7 @@ void draw_preview(double now) {
         no_shadow.fill(-1);
         R.set_lights(none, {0, -50, 0}, true, no_shadow, shadows());
         R.set_hud(1);
-        DrawMesh(bomb->all, R.mat, MatrixIdentity());
+        DrawMesh(M->all, R.mat, MatrixIdentity());
         rlDrawRenderBatchActive();
         R.set_hud(0);
         rlDisableDepthTest();
@@ -2537,17 +2599,22 @@ void draw_preview(double now) {
         rlMatrixMode(RL_MODELVIEW);
         rlLoadIdentity();
         EndTextureMode();
-        GenTextureMipmaps(&hud_rt.texture);
-        SetTextureFilter(hud_rt.texture, TEXTURE_FILTER_TRILINEAR);
+        GenTextureMipmaps(&rt.texture);
+        SetTextureFilter(rt.texture, TEXTURE_FILTER_TRILINEAR);
     }
 
     // le bombe in mano: stanno nella zona della mano, la metà bassa della vista davanti a chi guarda (più in basso, più
     // vicine), e seguono il puntatore con un po' di inerzia; fuori dalla zona restano sul suo bordo. Si lanciano col gesto:
     // lasciate mentre il puntatore sale partono in avanti ad arco, tanto più lontano quanto è veloce il gesto
     physics::World& PW = world();
-    Rectangle slot{view.x + 16, view.y + 14, 76, 76};
-    Vector2 slot_c{slot.x + 38, slot.y + 31};
-    bool slot_hover = CheckCollisionPointRec(m, slot) && PW.held() < 0 && !s.from_hud;
+    const float slot_w = 62, slot_gap = 6, hud_px = 40; // le caselle, e quanto è grande il modello dentro
+    auto slot_of = [&](int k) { return Rectangle{view.x + 12 + float(k) * (slot_w + slot_gap), view.y + 12, slot_w, slot_w}; };
+    int slot_hover = -1;
+    if (PW.held() < 0 && !s.from_hud)
+        for (int k = 0; k < kKindCount; ++k)
+            if (CheckCollisionPointRec(m, slot_of(k))) slot_hover = k;
+    Rectangle slot = slot_of(s.hud_kind);
+    Vector2 slot_c{slot.x + slot_w / 2, slot.y + slot_w / 2 - 6};
     Rectangle zone{view.x + view.width * 0.1f, view.y + view.height * 0.45f, view.width * 0.8f, view.height * 0.45f};
     auto screen_dir = [&](Vector2 sp) {
         float x = (sp.x - c.cx) / c.focal, y = -(sp.y - c.cy) / c.focal;
@@ -2561,16 +2628,19 @@ void draw_preview(double now) {
     };
     const Vector3 body_center{-0.03f, 0, -0.08f}; // nel modello: si tiene per il centro del corpo
     auto center_of = [&](const Bomb& b) { return Vector3Transform(body_center, bomb_matrix(b, false)); };
+    auto thing_center = [&](const Thing& t) { Matrix T = thing_matrix(t, false); return Vector3{T.m12, T.m13, T.m14}; };
     // la bomba girata verso chi guarda, come nell'icona
     Quaternion facing = QuaternionFromAxisAngle({1, 0, 0}, c.pitch);
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PW.held() < 0 && !s.from_hud) {
-        if (slot_hover) {
-            s.from_hud = true, s.grow = 0;
+        if (slot_hover >= 0) {
+            s.from_hud = true, s.grow = 0, s.hud_kind = slot_hover;
         } else if (inside) {
             Vector3 hit;
             int id = PW.pick(c.mouse_ray(), 30, &hit);
             for (const auto& b : s.bombs)
                 if (b.body == id) PW.grab(id, center_of(b));
+            for (const auto& t : s.things)
+                if (t.body == id) PW.grab(id, thing_center(t));
         }
     }
     // dalla casella: cresce con la distanza dalla casella; dove sta: sotto il puntatore, alla profondità della zona
@@ -2581,19 +2651,30 @@ void draw_preview(double now) {
         Vector2 sp = Vector2Lerp(m, {std::clamp(m.x, zone.x, zone.x + zone.width), std::clamp(m.y, zone.y, zone.y + zone.height)}, s.grow);
         Vector3 at = zone_point(sp);
         float depth = Vector3DotProduct(Vector3Subtract(at, c.pos), c.f);
-        // grande come l'icona nella casella (46 px per 1.1 del modello), poi la grandezza vera
-        float s0 = 46.f * depth / (1.1f * kBombSize * c.focal);
-        float sc = kBombSize * (s0 + (1 - s0) * s.grow);
-        Vector3 cen = Vector3Transform(Vector3Scale(body_center, sc), QuaternionToMatrix(facing));
+        // grande come l'icona nella casella (hud_px per 1.1 del modello), poi la grandezza vera
+        const PickupKind& K = kKinds[s.hud_kind];
+        Vector3 bc = s.hud_kind == 0 ? body_center : Vector3{0, 0, 0};
+        float s0 = hud_px * depth / (1.1f * K.size * c.focal);
+        float sc = K.size * (s0 + (1 - s0) * s.grow);
+        Vector3 cen = Vector3Transform(Vector3Scale(bc, sc), QuaternionToMatrix(facing));
         Vector3 d = screen_dir(sp);
         at = Vector3Subtract(Vector3Add(c.pos, Vector3Scale(d, depth / Vector3DotProduct(d, c.f))), Vector3Scale(cen, 1 - s.grow)); // l'origine sotto il puntatore, poi il centro
         hud_tr = MatrixMultiply(MatrixMultiply(MatrixScale(sc, sc, sc), QuaternionToMatrix(facing)), MatrixTranslate(at.x, at.y, at.z));
         if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && s.grow < 0.999f) s.from_hud = false; // lasciata prima: torna nella casella
         else if (s.grow >= 0.999f) {
-            Bomb b = make_bomb({hud_tr.m12, hud_tr.m13, hud_tr.m14}, facing);
-            s.bombs.push_back(b);
-            if (s.bombs.size() > 6) PW.remove(s.bombs.front().body), s.bombs.front().tube->unload(), s.bombs.erase(s.bombs.begin());
-            PW.grab(b.body, center_of(b));
+            if (s.hud_kind == 0) {
+                Bomb b = make_bomb({hud_tr.m12, hud_tr.m13, hud_tr.m14}, facing);
+                s.bombs.push_back(b);
+                if (s.bombs.size() > 6) PW.remove(s.bombs.front().body), s.bombs.front().tube->unload(), s.bombs.erase(s.bombs.begin());
+                PW.grab(b.body, center_of(b));
+            } else {
+                Thing t = make_thing(s.hud_kind, {hud_tr.m12, hud_tr.m13, hud_tr.m14}, facing);
+                if (t.body >= 0) {
+                    s.things.push_back(t);
+                    if (s.things.size() > 24) PW.remove(s.things.front().body), s.things.erase(s.things.begin());
+                    PW.grab(t.body, thing_center(t));
+                }
+            }
             s.from_hud = false;
         }
     }
@@ -2767,6 +2848,8 @@ void draw_preview(double now) {
                 if (b.tube->mesh.vertexCount) DrawMesh(b.tube->mesh, mt, MatrixIdentity());
             }
         for (const auto& d : s.debris) DrawMesh(cube, mt, debris_tr(d));
+        for (const auto& t : s.things)
+            if (const Model* M = game_model(kKinds[t.kind].model)) DrawMesh(M->all, mt, thing_matrix(t));
     };
     // le ombre: le sei torce (la luce di chi guarda no: le sue ombre stanno dietro le cose)
     std::array<int, 8> shadow_of;
@@ -2832,11 +2915,19 @@ void draw_preview(double now) {
                 if (bomb->flame.vertexCount) DrawMesh(bomb->flame, R.mat, flame_tr(b));
                 R.set_probe(nullptr);
             }
-        if (bomb && s.from_hud) { // la bomba che esce dalla casella: il modello intero, con la luce dell'icona che sfuma
+        for (const auto& t : s.things)
+            if (const Model* M = game_model(kKinds[t.kind].model)) {
+                Matrix tr = thing_matrix(t);
+                std::array<Vector3, 6> pr = bake.probe_at({tr.m12, tr.m13, tr.m14});
+                if (s.gi && gi_uploaded) R.set_probe(&pr);
+                DrawMesh(M->all, R.mat, tr);
+                R.set_probe(nullptr);
+            }
+        if (const Model* HM = game_model(kKinds[s.hud_kind].model); HM && s.from_hud) { // dalla casella: il modello intero, la luce dell'icona che sfuma
             std::array<Vector3, 6> pr = bake.probe_at({hud_tr.m12, hud_tr.m13, hud_tr.m14});
             if (s.gi && gi_uploaded) R.set_probe(&pr);
             R.set_hud(1 - s.grow);
-            DrawMesh(bomb->all, R.mat, hud_tr);
+            DrawMesh(HM->all, R.mat, hud_tr);
             rlDrawRenderBatchActive();
             R.set_hud(0);
             R.set_probe(nullptr);
@@ -2867,14 +2958,19 @@ void draw_preview(double now) {
     DrawRectangleGradientV(int(view.x), int(view.y + view.height * 0.75f), int(view.width), int(view.height * 0.25f), Fade(BLACK, 0), Fade(BLACK, 0.6f));
     DrawRectangleGradientH(int(view.x), int(view.y), int(view.width * 0.18f), int(view.height), Fade(BLACK, 0.5f), Fade(BLACK, 0));
     DrawRectangleGradientH(int(view.x + view.width * 0.82f), int(view.y), int(view.width * 0.18f), int(view.height), Fade(BLACK, 0), Fade(BLACK, 0.5f));
-    // la casella della bomba, come nel 2d
-    DrawRectangleRounded(slot, 0.25f, 8, Fade(BLACK, slot_hover ? 0.6f : 0.45f));
-    DrawRectangleRoundedLinesEx(slot, 0.25f, 8, 2, Fade(col::gold, slot_hover ? 0.9f : 0.4f));
-    if (hud_rt.id) {
-        float sz = slot_hover ? 50.f : 46.f;
-        DrawTexturePro(hud_rt.texture, {0, 0, 256, -256}, {slot.x + 38 - sz / 2, slot.y + 31 - sz / 2 - (slot_hover ? 3.f : 0.f), sz, sz}, {0, 0}, 0, WHITE);
+    // le caselle, come nel 2d: la bomba e i pickup
+    for (int k = 0; k < kKindCount; ++k) {
+        Rectangle b = slot_of(k);
+        bool hv = slot_hover == k;
+        DrawRectangleRounded(b, 0.25f, 8, Fade(BLACK, hv ? 0.6f : 0.45f));
+        DrawRectangleRoundedLinesEx(b, 0.25f, 8, 2, Fade(col::gold, hv ? 0.9f : 0.4f));
+        if (hud_rt[size_t(k)].id && !(s.from_hud && s.hud_kind == k)) {
+            float sz = hv ? hud_px + 4 : hud_px;
+            DrawTexturePro(hud_rt[size_t(k)].texture, {0, 0, 256, -256}, {b.x + slot_w / 2 - sz / 2, b.y + slot_w / 2 - 6 - sz / 2 - (hv ? 2.f : 0.f), sz, sz}, {0, 0}, 0,
+                           WHITE);
+        }
+        ui::text_center(kKinds[k].label, b.x + slot_w / 2, b.y + slot_w - 15, 11, col::text);
     }
-    ui::text_center("Bomba", slot.x + 38, slot.y + 58, 13, col::text);
 
     // la luce cotta: a che punto è
     if (!gi_uploaded) ui::text_center(TextFormat("Path tracing della luce: %d%%", bake.progress.load() / 10), view.x + view.width / 2, view.y + view.height - 34, 16, col::text, true);
