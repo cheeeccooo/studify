@@ -181,7 +181,7 @@ add_executable(studify
     src/ui/audio.cpp
     src/ui/charts.cpp
     src/ui/icons.cpp
-    src/ui/preview2d.cpp
+    src/ui/preview3d.cpp
     src/ui/awake.cpp
     src/ui/math.cpp
     src/ui/rich_text.cpp

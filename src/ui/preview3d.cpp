@@ -1,0 +1,998 @@
+// TEST NEW FEATURE (menu di debug), branch 3d_dipinto: la cripta del branch 2d, rifatta in 3D vero con lo stesso stile
+// dipinto. La stanza si costruisce con le stesse funzioni e gli stessi numeri del 2d (mattoni, lastre, travi, colonne,
+// torce, ragnatele, catene, ossa, monete, la porta), ma una volta sola, in una mesh per la scheda grafica; lo z-buffer fa
+// il lavoro dell'ordine per distanza. La luce è la stessa del 2d (ambiente, torce che calano con la distanza, buio con la
+// distanza, la curva dei colori) in uno shader: sui vertici come nel 2d, oppure su ogni pixel (tasto L). Gli oggetti sono
+// modelli fatti in Blender (assets/models/*.mesh): per ora la bomba. Non tocca run, profilo o salvataggi.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <functional>
+#include <map>
+#include <sstream>
+
+#include "ui/app_state.hpp"
+
+#include <raymath.h> // dopo raylib.h
+#include <rlgl.h>
+
+namespace sapp {
+
+namespace {
+
+// ---------------------------------------------------------------- numeri a caso, ripetibili
+
+struct Rnd {
+    uint32_t s;
+    explicit Rnd(uint32_t seed) : s(seed * 2654435761u + 1) {}
+    float f() {
+        s ^= s << 13, s ^= s >> 17, s ^= s << 5;
+        return float(s & 0xffffff) / float(0x1000000);
+    }
+    float r(float a, float b) { return a + (b - a) * f(); }
+};
+
+Color mix(Color a, Color b, float t) {
+    t = std::clamp(t, 0.f, 1.f);
+    return {(unsigned char)(a.r + (b.r - a.r) * t), (unsigned char)(a.g + (b.g - a.g) * t), (unsigned char)(a.b + (b.b - a.b) * t),
+            (unsigned char)(a.a + (b.a - a.a) * t)};
+}
+Color shade(Color c, float k) {
+    return {(unsigned char)std::clamp(c.r * k, 0.f, 255.f), (unsigned char)std::clamp(c.g * k, 0.f, 255.f),
+            (unsigned char)std::clamp(c.b * k, 0.f, 255.f), c.a};
+}
+
+// ---------------------------------------------------------------- la camera e la luce
+
+// Il mondo: x a destra, y in avanti (verso il fondo della stanza), z in alto. La camera è quella del 2d: la stessa
+// proiezione, così la scena si inquadra allo stesso modo
+struct Cam {
+    Vector3 pos{0, 0, 1.65f};
+    float yaw = 0, pitch = 0; // radianti; pitch negativo guarda in basso
+    float fov = 62;           // verticale, gradi
+    Rectangle view{0, 0, 800, 600};
+    Vector3 f, r, u;
+    float focal = 500, cx = 400, cy = 300;
+    void setup() {
+        f = {std::sin(yaw) * std::cos(pitch), std::cos(yaw) * std::cos(pitch), std::sin(pitch)};
+        r = {std::cos(yaw), -std::sin(yaw), 0};
+        u = Vector3CrossProduct(r, f);
+        focal = view.height / 2 / std::tan(fov * DEG2RAD / 2);
+        cx = view.x + view.width / 2, cy = view.y + view.height / 2;
+    }
+    Vector3 to_cam(Vector3 p) const {
+        Vector3 d = Vector3Subtract(p, pos);
+        return {Vector3DotProduct(d, r), Vector3DotProduct(d, u), Vector3DotProduct(d, f)};
+    }
+    Vector2 proj(Vector3 c) const { return {cx + c.x / c.z * focal, cy - c.y / c.z * focal}; }
+    bool screen(Vector3 world, Vector2* out, float* depth = nullptr) const {
+        Vector3 c = to_cam(world);
+        if (c.z < 0.06f) return false;
+        *out = proj(c);
+        if (depth) *depth = c.z;
+        return true;
+    }
+    float px(float size, float depth) const { return size * focal / std::max(depth, 0.06f); }
+    Ray mouse_ray() const {
+        Vector2 m = GetMousePosition();
+        float x = (m.x - cx) / focal, y = -(m.y - cy) / focal;
+        Vector3 d = Vector3Normalize(Vector3Add(Vector3Add(f, Vector3Scale(r, x)), Vector3Scale(u, y)));
+        return {pos, d};
+    }
+};
+
+struct PointLight {
+    Vector3 p;
+    Vector3 col;
+    float power;
+};
+
+// La luce del 2d, uguale: serve anche qui per quello che si disegna senza shader (le linee sottili, la polvere)
+struct Lights {
+    std::vector<PointLight> pts;
+    Vector3 ambient{0.3f, 0.27f, 0.32f};
+    Vector3 fog{0.03f, 0.025f, 0.03f};
+    float fog_k = 0.075f;
+    Vector3 cam{0, 0, 0};
+    Color lit(Color base, Vector3 p, Vector3 n) const {
+        Vector3 c = Vector3Scale(ambient, 0.75f + 0.35f * std::max(n.z, 0.f));
+        for (const auto& L : pts) {
+            Vector3 d = Vector3Subtract(L.p, p);
+            float dist = Vector3Length(d);
+            float diff = std::max(Vector3DotProduct(n, Vector3Scale(d, 1 / std::max(dist, 0.01f))), 0.f);
+            float att = L.power / (1 + dist * dist * 0.55f);
+            c = Vector3Add(c, Vector3Scale(L.col, att * (0.25f + 0.75f * diff)));
+        }
+        float k = std::exp(-Vector3Distance(p, cam) * fog_k);
+        Vector3 b{base.r / 255.f, base.g / 255.f, base.b / 255.f};
+        Vector3 o{b.x * c.x * k + fog.x * (1 - k), b.y * c.y * k + fog.y * (1 - k), b.z * c.z * k + fog.z * (1 - k)};
+        auto to8 = [](float v) { return (unsigned char)std::clamp(std::pow(v, 0.85f) * 255.f, 0.f, 255.f); };
+        return {to8(o.x), to8(o.y), to8(o.z), base.a};
+    }
+};
+
+// ---------------------------------------------------------------- lo shader: la luce del 2d sulla scheda grafica
+
+// Ogni vertice porta: il colore di base (sRGB, come nel 2d), la normale, il materiale (quanto riflette, lucentezza/100;
+// nella fiamma: l'altezza) e il tipo (0 normale, 1 contorno con le normali rovesciate, 2 fiamma) con il lato doppio
+const char* kLightGLSL = R"(
+uniform vec3 viewPos;
+uniform int nLights;
+uniform vec3 lightPos[8];
+uniform vec3 lightCol[8];
+uniform float lightPow[8];
+uniform vec3 ambient;
+uniform vec3 fogColor;
+uniform float fogK;
+vec3 fixNormal(vec3 n, vec3 p, vec2 kind) {
+    if (kind.x > 0.5 && kind.x < 1.5) n = -n;                       // lo scafo del contorno
+    if (kind.y > 0.5 && dot(n, viewPos - p) < 0.0) n = -n;           // le facce a due lati: verso chi guarda
+    return n;
+}
+// la luce di un punto, come Lights::lit del 2d; il riflesso delle torce si somma dopo la curva dei colori
+vec3 litColor(vec3 base, vec3 p, vec3 n, vec2 mat) {
+    vec3 c = ambient * (0.75 + 0.35 * max(n.z, 0.0));
+    vec3 V = normalize(viewPos - p);
+    vec3 spec = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+        if (i >= nLights) break;
+        vec3 d = lightPos[i] - p;
+        float dist = length(d);
+        vec3 l = d / max(dist, 0.01);
+        float nl = dot(n, l);
+        float att = lightPow[i] / (1.0 + dist * dist * 0.55);
+        c += lightCol[i] * att * (0.25 + 0.75 * max(nl, 0.0));
+        if (mat.x > 0.0 && nl > 0.0) spec += lightCol[i] * pow(max(dot(n, normalize(l + V)), 0.0), mat.y * 100.0) * mat.x * att;
+    }
+    float k = exp(-length(p - viewPos) * fogK);
+    vec3 o = base * c * k + fogColor * (1.0 - k);
+    return pow(max(o, vec3(0.0)), vec3(0.85)) + spec * k;
+}
+)";
+
+const char* kVertexHead = R"(#version 330
+in vec3 vertexPosition;
+in vec3 vertexNormal;
+in vec4 vertexColor;
+in vec2 vertexTexCoord;
+in vec2 vertexTexCoord2;
+uniform mat4 mvp;
+uniform mat4 matModel;
+uniform mat4 matNormal;
+uniform int perPixel;
+out vec3 fPos;
+out vec3 fN;
+out vec4 fCol;
+out vec2 fMat;
+out vec2 fKind;
+out vec3 fLit;
+)";
+const char* kVertexMain = R"(
+void main() {
+    fPos = vec3(matModel * vec4(vertexPosition, 1.0));
+    fN = normalize(vec3(matNormal * vec4(vertexNormal, 0.0)));
+    fCol = vertexColor;
+    fMat = vertexTexCoord;
+    fKind = vertexTexCoord2;
+    fLit = vec3(0.0);
+    if (perPixel == 0 && fKind.x < 1.5) fLit = litColor(fCol.rgb, fPos, fixNormal(fN, fPos, fKind), fMat);
+    gl_Position = mvp * vec4(vertexPosition, 1.0);
+}
+)";
+const char* kFragmentHead = R"(#version 330
+in vec3 fPos;
+in vec3 fN;
+in vec4 fCol;
+in vec2 fMat;
+in vec2 fKind;
+in vec3 fLit;
+uniform int perPixel;
+out vec4 finalColor;
+)";
+const char* kFragmentMain = R"(
+void main() {
+    vec3 n = normalize(fN);
+    vec3 col;
+    if (fKind.x > 2.5) {
+        col = fCol.rgb; // senza luce
+    } else if (fKind.x > 1.5) {
+        // la fiamma: fasce nette dal centro (verso chi guarda) al bordo e dal basso in alto, come un disegno
+        float v = (1.0 - abs(dot(n, normalize(viewPos - fPos)))) + 0.55 * fMat.y;
+        col = v < 0.2 ? vec3(1.0, 0.965, 0.824) : v < 0.42 ? vec3(0.957, 0.753, 0.251) : v < 0.88 ? vec3(0.925, 0.549, 0.196) : vec3(0.808, 0.353, 0.141);
+        col *= 0.4 + 0.6 * exp(-length(fPos - viewPos) * fogK);
+    } else if (perPixel == 1) {
+        col = litColor(fCol.rgb, fPos, fixNormal(n, fPos, fKind), fMat);
+    } else {
+        col = fLit;
+    }
+    finalColor = vec4(col, fCol.a);
+}
+)";
+
+struct Renderer {
+    Shader sh{};
+    Material mat{};
+    int loc_view = -1, loc_n = -1, loc_pos = -1, loc_col = -1, loc_pow = -1, loc_amb = -1, loc_fog = -1, loc_fogk = -1, loc_pp = -1;
+    bool ready = false;
+    void init() {
+        if (ready) return;
+        std::string vs = std::string(kVertexHead) + kLightGLSL + kVertexMain;
+        std::string fs = std::string(kFragmentHead) + kLightGLSL + kFragmentMain;
+        sh = LoadShaderFromMemory(vs.c_str(), fs.c_str());
+        sh.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocation(sh, "matModel");
+        sh.locs[SHADER_LOC_MATRIX_NORMAL] = GetShaderLocation(sh, "matNormal");
+        loc_view = GetShaderLocation(sh, "viewPos");
+        loc_n = GetShaderLocation(sh, "nLights");
+        loc_pos = GetShaderLocation(sh, "lightPos");
+        loc_col = GetShaderLocation(sh, "lightCol");
+        loc_pow = GetShaderLocation(sh, "lightPow");
+        loc_amb = GetShaderLocation(sh, "ambient");
+        loc_fog = GetShaderLocation(sh, "fogColor");
+        loc_fogk = GetShaderLocation(sh, "fogK");
+        loc_pp = GetShaderLocation(sh, "perPixel");
+        mat = LoadMaterialDefault();
+        mat.shader = sh;
+        ready = true;
+    }
+    void set_lights(const Lights& L, Vector3 cam, bool per_pixel) {
+        int n = std::min(int(L.pts.size()), 8);
+        std::array<Vector3, 8> p{}, c{};
+        std::array<float, 8> w{};
+        for (int i = 0; i < n; ++i) p[size_t(i)] = L.pts[size_t(i)].p, c[size_t(i)] = L.pts[size_t(i)].col, w[size_t(i)] = L.pts[size_t(i)].power;
+        int pp = per_pixel ? 1 : 0;
+        SetShaderValue(sh, loc_view, &cam, SHADER_UNIFORM_VEC3);
+        SetShaderValue(sh, loc_n, &n, SHADER_UNIFORM_INT);
+        SetShaderValueV(sh, loc_pos, p.data(), SHADER_UNIFORM_VEC3, 8);
+        SetShaderValueV(sh, loc_col, c.data(), SHADER_UNIFORM_VEC3, 8);
+        SetShaderValueV(sh, loc_pow, w.data(), SHADER_UNIFORM_FLOAT, 8);
+        SetShaderValue(sh, loc_amb, &L.ambient, SHADER_UNIFORM_VEC3);
+        SetShaderValue(sh, loc_fog, &L.fog, SHADER_UNIFORM_VEC3);
+        SetShaderValue(sh, loc_fogk, &L.fog_k, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(sh, loc_pp, &pp, SHADER_UNIFORM_INT);
+    }
+};
+
+Renderer& renderer() {
+    static Renderer r;
+    r.init();
+    return r;
+}
+
+// ---------------------------------------------------------------- il costruttore della geometria
+
+// I triangoli di una mesh, finché si costruisce
+struct MeshData {
+    std::vector<float> pos, nrm, uv, uv2;
+    std::vector<unsigned char> col;
+    void vert(Vector3 p, Vector3 n, Color c, Vector2 mat, Vector2 kind) {
+        pos.insert(pos.end(), {p.x, p.y, p.z});
+        nrm.insert(nrm.end(), {n.x, n.y, n.z});
+        col.insert(col.end(), {c.r, c.g, c.b, c.a});
+        uv.insert(uv.end(), {mat.x, mat.y});
+        uv2.insert(uv2.end(), {kind.x, kind.y});
+    }
+    int count() const { return int(pos.size() / 3); }
+    // In una mesh di raylib, sulla scheda grafica
+    Mesh upload() const {
+        Mesh m{};
+        m.vertexCount = count();
+        m.triangleCount = m.vertexCount / 3;
+        auto copy = [](const auto& v) {
+            using T = typename std::decay_t<decltype(v)>::value_type;
+            T* p = (T*)MemAlloc((unsigned)(v.size() * sizeof(T)));
+            std::copy(v.begin(), v.end(), p);
+            return p;
+        };
+        m.vertices = copy(pos);
+        m.normals = copy(nrm);
+        m.colors = copy(col);
+        m.texcoords = copy(uv);
+        m.texcoords2 = copy(uv2);
+        UploadMesh(&m, false);
+        return m;
+    }
+};
+
+// Una linea sottile (crepe, venature, ragnatele, muschio): un nastro rivolto a chi guarda, rifatto a ogni immagine, largo
+// almeno un pixel come nel 2d
+struct Ribbon {
+    Vector3 a, b;
+    float w;
+    Color c;
+};
+
+// La stessa interfaccia del disegnatore del 2d (poly, quad, obox, box, cylinder, sphere, line), che però accumula
+// triangoli nel mondo invece di proiettarli
+struct Builder {
+    MeshData solid;   // facce a un lato, con le facce girate scartate dalla scheda grafica
+    MeshData sided;   // facce a due lati
+    std::vector<Ribbon> ribbons;
+    Vector2 mat{0, 0}; // il materiale corrente: quanto riflette, lucentezza/100
+    bool unlit = false; // colori pieni, senza luce (come le monete disegnate del 2d)
+
+    void poly(std::initializer_list<Vector3> pts, Vector3 n, Color base, float bias = 0, bool two_sided = false) {
+        poly_n(pts.begin(), int(pts.size()), n, base, two_sided);
+        (void)bias;
+    }
+    void poly_n(const Vector3* p, int count, Vector3 n, Color base, bool two_sided = false) {
+        if (count < 3) return;
+        n = Vector3Normalize(n);
+        // il verso dei triangoli segue la normale: la scheda grafica scarta quelli girati
+        Vector3 cr = Vector3CrossProduct(Vector3Subtract(p[1], p[0]), Vector3Subtract(p[2], p[0]));
+        bool flip = Vector3DotProduct(cr, n) < 0;
+        MeshData& m = two_sided ? sided : solid;
+        Vector2 kind{unlit ? 3.f : 0.f, two_sided ? 1.f : 0.f};
+        for (int i = 1; i + 1 < count; ++i) {
+            int a = 0, b = flip ? i + 1 : i, c = flip ? i : i + 1;
+            m.vert(p[a], n, base, mat, kind), m.vert(p[b], n, base, mat, kind), m.vert(p[c], n, base, mat, kind);
+        }
+    }
+    void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color base, float bias = 0, bool two_sided = false) {
+        Vector3 n = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(d, a)));
+        poly({a, b, c, d}, n, base, bias, two_sided);
+    }
+    void obox(Vector3 c, Vector3 ex, Vector3 ey, Vector3 ez, Color base, float bias = 0, float top_light = 1.12f) {
+        auto P = [&](float sx, float sy, float sz) {
+            return Vector3Add(c, Vector3Add(Vector3Scale(ex, sx), Vector3Add(Vector3Scale(ey, sy), Vector3Scale(ez, sz))));
+        };
+        Vector3 nx = Vector3Normalize(ex), ny = Vector3Normalize(ey), nz = Vector3Normalize(ez);
+        poly({P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), P(1, -1, 1)}, nx, base, bias);
+        poly({P(-1, 1, -1), P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1)}, Vector3Negate(nx), base, bias);
+        poly({P(1, 1, -1), P(-1, 1, -1), P(-1, 1, 1), P(1, 1, 1)}, ny, base, bias);
+        poly({P(-1, -1, -1), P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1)}, Vector3Negate(ny), base, bias);
+        poly({P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1)}, nz, shade(base, top_light), bias);
+        poly({P(-1, 1, -1), P(1, 1, -1), P(1, -1, -1), P(-1, -1, -1)}, Vector3Negate(nz), base, bias);
+    }
+    void box(Vector3 c, Vector3 size, Color base, float bias = 0) {
+        obox(c, {size.x / 2, 0, 0}, {0, size.y / 2, 0}, {0, 0, size.z / 2}, base, bias);
+    }
+    // Un cilindro verticale (base a z0), con il coperchio
+    void cylinder(Vector3 base, float rad, float h, Color col, int seg = 18, float bias = 0, float r_top = -1) {
+        if (r_top < 0) r_top = rad;
+        for (int i = 0; i < seg; ++i) {
+            float a0 = 2 * PI * float(i) / float(seg), a1 = 2 * PI * float(i + 1) / float(seg), am = (a0 + a1) / 2;
+            Vector3 n{std::cos(am), std::sin(am), (rad - r_top) / std::max(h, 0.01f)};
+            poly({{base.x + std::cos(a0) * rad, base.y + std::sin(a0) * rad, base.z}, {base.x + std::cos(a1) * rad, base.y + std::sin(a1) * rad, base.z},
+                  {base.x + std::cos(a1) * r_top, base.y + std::sin(a1) * r_top, base.z + h}, {base.x + std::cos(a0) * r_top, base.y + std::sin(a0) * r_top, base.z + h}},
+                 Vector3Normalize(n), col, bias);
+        }
+        if (r_top > 0.001f)
+            for (int i = 0; i < seg; i += 2) {
+                float a0 = 2 * PI * float(i) / float(seg), a1 = 2 * PI * float(i + 1) / float(seg), a2 = 2 * PI * float(i + 2) / float(seg);
+                poly({{base.x, base.y, base.z + h}, {base.x + std::cos(a0) * r_top, base.y + std::sin(a0) * r_top, base.z + h},
+                      {base.x + std::cos(a1) * r_top, base.y + std::sin(a1) * r_top, base.z + h}, {base.x + std::cos(a2) * r_top, base.y + std::sin(a2) * r_top, base.z + h}},
+                     {0, 0, 1}, shade(col, 1.1f), bias);
+            }
+    }
+    // Una sfera vera (nel 2d era un cerchio sfumato): le normali lisce, e il riflesso delle torce se lucida
+    void sphere(Vector3 c, float rad, Color base, float gloss = 0.4f, float bias = 0) {
+        (void)bias;
+        Vector2 keep = mat;
+        mat = {gloss * 0.6f, 0.3f};
+        const int A = 14, B = 9;
+        auto pt = [&](int i, int j) {
+            float th = 2 * PI * float(i) / A, ph = PI * float(j) / B - PI / 2;
+            return Vector3{std::cos(ph) * std::cos(th), std::cos(ph) * std::sin(th), std::sin(ph)};
+        };
+        for (int j = 0; j < B; ++j)
+            for (int i = 0; i < A; ++i) {
+                Vector3 n[4] = {pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)};
+                int order[2][3] = {{0, 1, 2}, {0, 2, 3}};
+                for (auto& o : order)
+                    for (int k : o) solid.vert(Vector3Add(c, Vector3Scale(n[k], rad)), n[k], base, mat, {0, 0});
+            }
+        mat = keep;
+    }
+    // Un tubo dritto tra due punti, di sei lati (i manici, le ossa)
+    void tube(Vector3 a, Vector3 b, float rad, Color col, int seg = 6) {
+        Vector3 ax = Vector3Normalize(Vector3Subtract(b, a));
+        Vector3 ref = std::fabs(ax.z) < 0.9f ? Vector3{0, 0, 1} : Vector3{1, 0, 0};
+        Vector3 e1 = Vector3Normalize(Vector3CrossProduct(ax, ref)), e2 = Vector3CrossProduct(ax, e1);
+        for (int i = 0; i < seg; ++i) {
+            float t0 = 2 * PI * float(i) / float(seg), t1 = 2 * PI * float(i + 1) / float(seg);
+            Vector3 o0 = Vector3Add(Vector3Scale(e1, std::cos(t0)), Vector3Scale(e2, std::sin(t0)));
+            Vector3 o1 = Vector3Add(Vector3Scale(e1, std::cos(t1)), Vector3Scale(e2, std::sin(t1)));
+            Vector3 q[4] = {Vector3Add(a, Vector3Scale(o0, rad)), Vector3Add(a, Vector3Scale(o1, rad)), Vector3Add(b, Vector3Scale(o1, rad)),
+                            Vector3Add(b, Vector3Scale(o0, rad))};
+            Vector3 nn[4] = {o0, o1, o1, o0};
+            int order[2][3] = {{0, 1, 2}, {0, 2, 3}};
+            for (auto& o : order) {
+                Vector3 cr = Vector3CrossProduct(Vector3Subtract(q[o[1]], q[o[0]]), Vector3Subtract(q[o[2]], q[o[0]]));
+                bool flip = Vector3DotProduct(cr, Vector3Add(o0, o1)) < 0;
+                int idx[3] = {o[0], flip ? o[2] : o[1], flip ? o[1] : o[2]};
+                for (int k : idx) solid.vert(q[k], nn[k], col, mat, {0, 0});
+            }
+        }
+    }
+    // Una linea del 2d: spessa (manici, ossa) diventa un tubo, sottile un nastro rifatto a ogni immagine
+    void line(Vector3 a, Vector3 b, float w, Color col, float bias = 0) {
+        (void)bias;
+        if (w >= 0.045f) tube(a, b, w / 2, col);
+        else ribbons.push_back({a, b, w, col});
+    }
+    // Un anello nel piano di due assi (l'anello della porta, le maglie delle catene)
+    void ring(Vector3 c, Vector3 ex, Vector3 ez, float ra, float rb, float tube_r, Color col, int seg = 20) {
+        for (int i = 0; i < seg; ++i) {
+            float t0 = 2 * PI * float(i) / float(seg), t1 = 2 * PI * float(i + 1) / float(seg);
+            Vector3 p0 = Vector3Add(c, Vector3Add(Vector3Scale(ex, std::cos(t0) * ra), Vector3Scale(ez, std::sin(t0) * rb)));
+            Vector3 p1 = Vector3Add(c, Vector3Add(Vector3Scale(ex, std::cos(t1) * ra), Vector3Scale(ez, std::sin(t1) * rb)));
+            tube(p0, p1, tube_r, col, 5);
+        }
+    }
+};
+
+// ---------------------------------------------------------------- la cripta: gli stessi numeri del 2d
+
+constexpr float RW = 10, RD = 13, RH = 4.4f; // larghezza, profondità, altezza; la porta d'ingresso a y = 0
+constexpr float DOOR_W = 1.9f, DOOR_H = 2.7f;
+
+const Color kStoneA{108, 100, 104, 255}, kStoneB{80, 74, 80, 255}, kMortar{26, 22, 24, 255};
+const Color kWoodA{118, 74, 40, 255}, kWoodB{86, 52, 28, 255}, kIron{62, 62, 70, 255};
+
+// Un muro di mattoni in un rettangolo verticale: origine o, direzione lungo il muro e altezza; la normale verso la stanza.
+// hole: un buco per la porta (in coordinate lungo il muro)
+void brick_wall(Builder& P, Vector3 o, Vector3 along, float length, float height, Vector3 n, uint32_t seed, float hole_a = -1, float hole_b = -1,
+                float hole_h = 0) {
+    Rnd R(seed);
+    Vector3 up{0, 0, 1};
+    auto at = [&](float s, float z, float out) { return Vector3Add(Vector3Add(o, Vector3Scale(along, s)), Vector3Add(Vector3Scale(up, z), Vector3Scale(n, out))); };
+    float row_h = 0.36f;
+    int rows = int(height / row_h);
+    // la malta dietro, senza coprire il buco della porta
+    for (int k = 0; k < rows; ++k) {
+        float z0 = float(k) * row_h, z1 = z0 + row_h;
+        for (float a = 0; a < length - 0.01f; a += 1.0f) {
+            float b = std::min(a + 1.0f, length);
+            if (hole_a >= 0 && z0 < hole_h && b > hole_a && a < hole_b) {
+                if (a < hole_a) P.quad(at(a, z0, -0.02f), at(hole_a, z0, -0.02f), at(hole_a, z1, -0.02f), at(a, z1, -0.02f), kMortar);
+                if (b > hole_b) P.quad(at(hole_b, z0, -0.02f), at(b, z0, -0.02f), at(b, z1, -0.02f), at(hole_b, z1, -0.02f), kMortar);
+                continue;
+            }
+            P.quad(at(a, z0, -0.02f), at(b, z0, -0.02f), at(b, z1, -0.02f), at(a, z1, -0.02f), kMortar);
+        }
+    }
+    for (int k = 0; k < rows; ++k) {
+        float z0 = float(k) * row_h + 0.02f, z1 = z0 + row_h - 0.04f;
+        float s = k % 2 ? -0.35f : 0;
+        while (s < length) {
+            float w = R.r(0.55f, 0.95f);
+            float a = std::max(s, 0.f) + 0.02f, b = std::min(s + w, length) - 0.02f;
+            s += w;
+            if (b - a < 0.08f) continue;
+            if (hole_a >= 0 && z0 < hole_h && b > hole_a && a < hole_b) { // il buco della porta
+                if (a < hole_a) b = hole_a - 0.02f;
+                else if (b > hole_b) a = hole_b + 0.02f;
+                else continue;
+                if (b - a < 0.08f) continue;
+            }
+            float out = R.r(0.0f, 0.06f);
+            Color c = mix(kStoneB, kStoneA, R.f());
+            if (R.f() < 0.12f) c = mix(c, Color{70, 84, 62, 255}, 0.45f); // il muschio
+            // la faccia e i quattro bordi che sporgono: sopra più chiaro, sotto più scuro
+            P.quad(at(a, z0, out), at(b, z0, out), at(b, z1, out), at(a, z1, out), c);
+            P.poly({at(a, z1, out), at(b, z1, out), at(b, z1, -0.02f), at(a, z1, -0.02f)}, up, shade(c, 1.25f));
+            P.poly({at(a, z0, -0.02f), at(b, z0, -0.02f), at(b, z0, out), at(a, z0, out)}, Vector3Negate(up), shade(c, 0.6f));
+            P.poly({at(a, z0, -0.02f), at(a, z0, out), at(a, z1, out), at(a, z1, -0.02f)}, Vector3Negate(along), shade(c, 0.8f));
+            P.poly({at(b, z0, out), at(b, z0, -0.02f), at(b, z1, -0.02f), at(b, z1, out)}, along, shade(c, 0.9f));
+            if (R.f() < 0.1f) { // una crepa
+                float cx = R.r(a, b), cz = R.r(z0, z1);
+                P.line(at(cx, cz, out + 0.005f), at(cx + R.r(-0.15f, 0.15f), cz + R.r(-0.12f, 0.12f), out + 0.005f), 0.012f, Color{20, 18, 20, 255});
+            }
+        }
+    }
+}
+
+// Il pavimento a lastre, con le loro fughe, qualche crepa e il muschio
+void flagstones(Builder& P, float x0, float x1, float y0, float y1, uint32_t seed) {
+    Rnd R(seed);
+    float tile = 0.95f;
+    for (float y = y0; y < y1 - 0.01f; y += tile)
+        for (float x = x0; x < x1 - 0.01f; x += tile) {
+            float a = x + 0.03f, b = std::min(x + tile, x1) - 0.03f, c = y + 0.03f, d = std::min(y + tile, y1) - 0.03f;
+            float h = R.r(0.0f, 0.03f);
+            Color col = mix(Color{84, 78, 82, 255}, Color{118, 110, 112, 255}, R.f());
+            float bx = std::min(x + tile, x1), by = std::min(y + tile, y1);
+            P.quad({x, y, -0.02f}, {bx, y, -0.02f}, {bx, by, -0.02f}, {x, by, -0.02f}, kMortar); // la fuga
+            P.quad({a, c, h}, {b, c, h}, {b, d, h}, {a, d, h}, col);
+            P.poly({{a, c, -0.02f}, {b, c, -0.02f}, {b, c, h}, {a, c, h}}, {0, -1, 0}, shade(col, 0.7f));
+            // nel 2d gli altri tre bordi non si vedevano mai (coperti dall'ordine): in 3D chiudono la lastra
+            P.poly({{b, d, -0.02f}, {a, d, -0.02f}, {a, d, h}, {b, d, h}}, {0, 1, 0}, shade(col, 0.7f));
+            P.poly({{a, d, -0.02f}, {a, c, -0.02f}, {a, c, h}, {a, d, h}}, {-1, 0, 0}, shade(col, 0.75f));
+            P.poly({{b, c, -0.02f}, {b, d, -0.02f}, {b, d, h}, {b, c, h}}, {1, 0, 0}, shade(col, 0.75f));
+            if (R.f() < 0.14f) { // una crepa a zig zag
+                Vector3 p{R.r(a, b), R.r(c, d), h + 0.003f};
+                for (int k = 0; k < 3; ++k) {
+                    Vector3 q{std::clamp(p.x + R.r(-0.25f, 0.25f), a, b), std::clamp(p.y + R.r(-0.25f, 0.25f), c, d), p.z};
+                    P.line(p, q, 0.012f, Color{30, 26, 28, 255});
+                    p = q;
+                }
+            }
+            if (R.f() < 0.12f) // muschio nelle fughe
+                P.line({a, d + 0.02f, 0.0f}, {b, d + 0.02f, 0.0f}, 0.035f, Color{60, 80, 50, 255});
+        }
+}
+
+// Una torcia sul muro: staffa di ferro, manico, il bicchiere; la fiamma si disegna a parte, a ogni immagine
+void torch(Builder& P, Vector3 at, Vector3 n) {
+    P.obox(Vector3Add(at, Vector3Scale(n, 0.06f)), {0.07f, 0, 0}, Vector3Scale(n, 0.06f), {0, 0, 0.12f}, kIron);
+    Vector3 tip = Vector3Add(at, Vector3Add(Vector3Scale(n, 0.32f), {0, 0, 0.38f}));
+    Vector3 bot = Vector3Add(at, Vector3Add(Vector3Scale(n, 0.1f), {0, 0, -0.05f}));
+    P.line(bot, tip, 0.06f, kWoodB);
+    P.cylinder(Vector3Add(tip, {0, 0, -0.06f}), 0.08f, 0.1f, kIron, 10, 0, 0.1f);
+}
+Vector3 torch_flame(Vector3 at, Vector3 n) { return Vector3Add(at, Vector3Add(Vector3Scale(n, 0.32f), {0, 0, 0.38f + 0.18f})); }
+
+// La porta d'ingresso nel muro davanti (a y = 0), chiusa: stipite di pietra, anta di assi con fasce di ferro e borchie,
+// l'anello, il buco della serratura
+void door(Builder& P, float angle_deg) {
+    float x0 = -DOOR_W / 2, x1 = DOOR_W / 2;
+    Color frame = Color{70, 64, 68, 255};
+    P.box({x0 - 0.18f, 0, DOOR_H / 2}, {0.36f, 0.5f, DOOR_H}, frame);
+    P.box({x1 + 0.18f, 0, DOOR_H / 2}, {0.36f, 0.5f, DOOR_H}, frame);
+    P.box({0, 0, DOOR_H + 0.2f}, {DOOR_W + 0.9f, 0.56f, 0.4f}, shade(frame, 0.95f));
+    P.box({0, 0, 0.03f}, {DOOR_W, 0.5f, 0.06f}, shade(frame, 0.8f));
+    float a = angle_deg * DEG2RAD;
+    Vector3 hinge{x0, 0.05f, 0};
+    Vector3 ax{std::cos(a), std::sin(a), 0}, ay{-std::sin(a), std::cos(a), 0};
+    auto L = [&](float u, float v, float z) { return Vector3Add(hinge, Vector3Add(Vector3Scale(ax, u), Vector3Add(Vector3Scale(ay, v), {0, 0, z}))); };
+    Rnd R(91);
+    for (int i = 0; i < 5; ++i) {
+        float u = 0.02f + float(i) * DOOR_W / 5, w = DOOR_W / 5 - 0.025f;
+        Color c = mix(kWoodB, kWoodA, R.f());
+        P.obox(L(u + w / 2, 0, DOOR_H / 2 - 0.02f), Vector3Scale(ax, w / 2), Vector3Scale(ay, 0.05f), {0, 0, DOOR_H / 2 - 0.03f}, c, 0, 1);
+        for (int g = 0; g < 4; ++g) { // le venature
+            float uu = u + w * R.r(0.2f, 0.8f);
+            P.line(L(uu, -0.052f, R.r(0.1f, 0.6f)), L(uu + R.r(-0.02f, 0.02f), -0.052f, R.r(1.6f, 2.6f)), 0.008f, shade(c, 0.7f));
+        }
+    }
+    for (float z : {0.45f, 1.35f, 2.25f}) { // le fasce di ferro con le borchie
+        P.obox(L(DOOR_W / 2, -0.07f, z), Vector3Scale(ax, DOOR_W / 2 - 0.02f), Vector3Scale(ay, 0.015f), {0, 0, 0.07f}, kIron);
+        for (int b = 0; b < 6; ++b) P.sphere(L(0.12f + float(b) * (DOOR_W - 0.24f) / 5, -0.09f, z), 0.025f, Color{120, 120, 130, 255}, 0.8f);
+    }
+    // l'anello e la serratura
+    P.mat = {0.4f, 0.25f};
+    P.ring(L(DOOR_W - 0.3f, -0.11f, 1.15f), ax, {0, 0, 1}, 0.0825f, 0.0825f, 0.0125f, Color{150, 120, 60, 255});
+    P.mat = {0, 0};
+    P.obox(L(DOOR_W - 0.3f, -0.08f, 1.38f), Vector3Scale(ax, 0.06f), Vector3Scale(ay, 0.01f), {0, 0, 0.09f}, Color{150, 120, 60, 255});
+    P.obox(L(DOOR_W - 0.3f, -0.091f, 1.37f), Vector3Scale(ax, 0.008f), Vector3Scale(ay, 0.002f), {0, 0, 0.025f}, Color{8, 6, 6, 255});
+    P.cylinder(Vector3Add(L(DOOR_W - 0.3f, -0.093f, 1.40f), {0, 0, -0.0015f}), 0.018f, 0.003f, Color{8, 6, 6, 255}, 10);
+}
+
+// La cripta, ferma: pavimento, muri, soffitto a travi, colonne, torce, ragnatele, ossa, il teschio, monete sparse, la porta
+void build_crypt(Builder& P) {
+    flagstones(P, -RW / 2, RW / 2, 0, RD, 7);
+    for (float y = 0; y < RD - 0.01f; y += 1.0f)
+        for (float x = -RW / 2; x < RW / 2 - 0.01f; x += 1.0f)
+            P.quad({x, y + 1, RH}, {x + 1, y + 1, RH}, {x + 1, y, RH}, {x, y, RH}, Color{40, 34, 36, 255});
+    for (float y = 1.0f; y < RD; y += 2.2f) // le travi
+        P.box({0, y, RH - 0.18f}, {RW, 0.36f, 0.36f}, kWoodB);
+    brick_wall(P, {-RW / 2, RD, 0}, {1, 0, 0}, RW, RH, {0, -1, 0}, 3);
+    brick_wall(P, {-RW / 2, 0, 0}, {0, 1, 0}, RD, RH, {1, 0, 0}, 4);
+    brick_wall(P, {RW / 2, RD, 0}, {0, -1, 0}, RD, RH, {-1, 0, 0}, 5);
+    brick_wall(P, {RW / 2, 0, 0}, {-1, 0, 0}, RW, RH, {0, 1, 0}, 6, RW / 2 - DOOR_W / 2 - 0.02f, RW / 2 + DOOR_W / 2 + 0.02f, DOOR_H + 0.02f);
+    for (float x : {-RW / 2 + 0.35f, RW / 2 - 0.35f})
+        for (float y : {3.5f, 8.0f, RD - 0.35f}) {
+            P.box({x, y, RH / 2}, {0.6f, 0.6f, RH}, Color{96, 88, 92, 255});
+            P.box({x, y, 0.15f}, {0.8f, 0.8f, 0.3f}, Color{78, 72, 76, 255});
+            P.box({x, y, RH - 0.5f}, {0.8f, 0.8f, 0.25f}, Color{78, 72, 76, 255});
+        }
+    torch(P, {-RW / 2, 6.5f, 2.2f}, {1, 0, 0});
+    torch(P, {RW / 2, 6.5f, 2.2f}, {-1, 0, 0});
+    torch(P, {-2.2f, RD, 2.2f}, {0, -1, 0});
+    torch(P, {2.2f, RD, 2.2f}, {0, -1, 0});
+    // le ragnatele negli angoli in alto
+    for (float sx : {-1.f, 1.f}) {
+        Vector3 c{sx * (RW / 2 - 0.65f), RD - 0.02f, RH - 0.38f};
+        for (int i = 0; i < 6; ++i) {
+            float a = float(i) * 0.3f;
+            P.line(c, {c.x - sx * std::cos(a) * 1.1f, c.y, c.z - std::sin(a) * 1.1f}, 0.006f, Color{200, 200, 210, 160});
+        }
+        for (float rr : {0.35f, 0.65f, 0.95f})
+            for (int i = 0; i < 5; ++i) {
+                float a0 = float(i) * 0.3f, a1 = float(i + 1) * 0.3f;
+                P.line({c.x - sx * std::cos(a0) * rr, c.y, c.z - std::sin(a0) * rr}, {c.x - sx * std::cos(a1) * rr * 0.92f, c.y, c.z - std::sin(a1) * rr * 0.92f},
+                       0.005f, Color{190, 190, 200, 140});
+            }
+    }
+    // ossa e un teschio nell'angolo, monete sparse
+    Rnd R(17);
+    for (int i = 0; i < 5; ++i) {
+        Vector3 a{-RW / 2 + R.r(0.5f, 1.6f), RD - R.r(0.5f, 1.8f), 0.05f};
+        float ang = R.r(0, 3.14f);
+        P.line(a, {a.x + std::cos(ang) * 0.4f, a.y + std::sin(ang) * 0.4f, 0.05f}, 0.05f, Color{210, 200, 176, 255});
+    }
+    P.sphere({-RW / 2 + 0.9f, RD - 0.9f, 0.14f}, 0.14f, Color{220, 210, 186, 255}, 0.2f);
+    for (float sx : {-0.045f, 0.045f}) P.sphere({-RW / 2 + 0.88f + sx, RD - 1.02f, 0.16f}, 0.035f, Color{30, 24, 24, 255}, 0);
+    P.unlit = true; // le monete, piene e brillanti come nel 2d
+    for (int i = 0; i < 26; ++i) {
+        Vector3 c{R.r(-3.5f, 3.5f), R.r(6.5f, RD - 1), 0.04f};
+        P.cylinder({c.x, c.y, 0.022f}, 0.078f, 0.022f, Color{170, 120, 30, 255}, 14);
+        P.cylinder({c.x, c.y, 0.043f}, 0.07f, 0.004f, Color{236, 186, 60, 255}, 14);
+    }
+    P.unlit = false;
+    door(P, 0);
+}
+
+// Le catene che pendono dal soffitto: maglie vere, una di piatto e una di taglio, che oscillano
+struct Chains {
+    Mesh flat{}, edge{};
+    bool ready = false;
+    void init() {
+        if (ready) return;
+        Builder a, b;
+        a.mat = b.mat = {0.35f, 0.2f};
+        a.ring({0, 0, 0}, {1, 0, 0}, {0, 0, 1}, 0.03f, 0.06f, 0.008f, Color{110, 110, 120, 255}, 14);
+        b.ring({0, 0, 0}, {0, 1, 0}, {0, 0, 1}, 0.03f, 0.06f, 0.008f, Color{140, 140, 150, 255}, 14);
+        flat = a.solid.upload(), edge = b.solid.upload();
+        ready = true;
+    }
+    void draw(float t) {
+        init();
+        for (float x : {-3.2f, 3.2f}) {
+            float sw = std::sin(t * 0.7f + x) * 0.05f;
+            for (int i = 0; i < 10; ++i) {
+                Vector3 p{x + sw * float(i) / 10, 9.5f, RH - 0.2f - float(i) * 0.16f};
+                DrawMesh(i % 2 ? flat : edge, renderer().mat, MatrixTranslate(p.x, p.y, p.z));
+            }
+        }
+    }
+};
+
+// ---------------------------------------------------------------- i modelli da Blender
+
+// assets/models/<nome>.mesh: materiali (colore dell'icona, quanto riflette, lucentezza, tipo) e triangoli con le normali
+Mesh* game_mesh(const std::string& name) {
+    static std::map<std::string, Mesh> cache;
+    static std::map<std::string, bool> tried;
+    if (auto it = cache.find(name); it != cache.end()) return &it->second;
+    if (tried[name]) return nullptr;
+    tried[name] = true;
+    char* text = LoadFileText((app->root + "/assets/models/" + name + ".mesh").c_str());
+    if (!text) return nullptr;
+    std::istringstream in(text);
+    UnloadFileText(text);
+    struct Mat {
+        Color c;
+        float spec, shin;
+        float kind;
+    };
+    std::vector<Mat> mats;
+    MeshData md;
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream ls(line);
+        std::string tag;
+        ls >> tag;
+        if (tag == "mat") {
+            std::string nm, kind;
+            int r, g, b;
+            Mat m;
+            ls >> nm >> r >> g >> b >> m.spec >> m.shin >> kind;
+            m.c = {(unsigned char)r, (unsigned char)g, (unsigned char)b, 255};
+            m.kind = kind == "flame" ? 2.f : nm == "contorno" ? 1.f : 0.f;
+            mats.push_back(m);
+        } else if (tag == "t") {
+            int mi;
+            ls >> mi;
+            const Mat& m = mats[size_t(mi)];
+            for (int k = 0; k < 3; ++k) {
+                Vector3 p, n;
+                float h;
+                ls >> p.x >> p.y >> p.z >> n.x >> n.y >> n.z >> h;
+                // il materiale: quanto riflette e lucentezza/100; nella fiamma l'altezza
+                Vector2 mat = m.kind > 1.5f ? Vector2{0, h} : Vector2{m.spec, m.shin / 100};
+                md.vert(p, n, m.c, mat, {m.kind, 0});
+            }
+        }
+    }
+    if (md.count() == 0) return nullptr;
+    return &(cache[name] = md.upload());
+}
+
+// ---------------------------------------------------------------- lo stato
+
+struct State {
+    bool exported = false;
+    float t = 0;
+    float bomb_yaw = 0, bomb_pitch = 0, bomb_spin = 1; // come è girata la bomba, e se gira da sola
+    bool torch_fixed = false;                          // la torcia ferma (per le foto), non sul mouse
+    Vector3 torch{-0.7f, 3.5f, 1.85f};
+    bool per_pixel = false; // la luce su ogni pixel, invece che sui vertici come nel 2d
+};
+
+State& st() {
+    static State s;
+    return s;
+}
+
+void reset() {
+    State& s = st();
+    State fresh;
+    fresh.t = s.t;
+    fresh.per_pixel = s.per_pixel;
+    s = fresh;
+}
+
+// La camera di chi è entrato nella stanza (la stessa del 2d a fine cammino)
+Cam room_cam(Rectangle view, Vector2 shake) {
+    Cam c;
+    c.view = view;
+    c.pos = {shake.x * 0.02f, -4.2f + 4.6f + 1.9f, 1.62f + shake.y * 0.02f};
+    c.pitch = -0.04f - 0.13f;
+    c.fov = 64;
+    return c;
+}
+
+// Il pezzo 3D della vista: viewport sul rettangolo, la proiezione della camera, lo z-buffer
+struct Pass3D {
+    explicit Pass3D(const Cam& c) {
+        rlDrawRenderBatchActive();
+        float sx = float(GetRenderWidth()) / float(GetScreenWidth()), sy = float(GetRenderHeight()) / float(GetScreenHeight());
+        rlViewport(int(c.view.x * sx), int(float(GetRenderHeight()) - (c.view.y + c.view.height) * sy), int(c.view.width * sx), int(c.view.height * sy));
+        rlMatrixMode(RL_PROJECTION);
+        rlPushMatrix();
+        rlLoadIdentity();
+        rlMultMatrixf(MatrixToFloat(MatrixPerspective(c.fov * DEG2RAD, c.view.width / c.view.height, 0.05, 80.0)));
+        rlMatrixMode(RL_MODELVIEW);
+        rlLoadIdentity();
+        rlMultMatrixf(MatrixToFloat(MatrixLookAt(c.pos, Vector3Add(c.pos, c.f), c.u)));
+        rlEnableDepthTest();
+    }
+    ~Pass3D() {
+        rlDrawRenderBatchActive();
+        rlMatrixMode(RL_PROJECTION);
+        rlPopMatrix();
+        rlMatrixMode(RL_MODELVIEW);
+        rlLoadIdentity();
+        rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
+        rlDisableDepthTest();
+        rlEnableBackfaceCulling();
+    }
+};
+
+// Le linee sottili: nastri rivolti a chi guarda, larghi almeno un pixel, con la luce del 2d (verso chi guarda)
+void draw_ribbons(const std::vector<Ribbon>& rs, const Cam& c, const Lights& L) {
+    rlDisableBackfaceCulling();
+    rlBegin(RL_TRIANGLES);
+    for (const auto& r : rs) {
+        Vector3 mid = Vector3Lerp(r.a, r.b, 0.5f);
+        Vector3 to_cam = Vector3Subtract(c.pos, mid);
+        float d = Vector3Length(to_cam);
+        to_cam = Vector3Scale(to_cam, 1 / std::max(d, 0.01f));
+        Vector3 side = Vector3CrossProduct(Vector3Subtract(r.b, r.a), to_cam);
+        float sl = Vector3Length(side);
+        if (sl < 1e-6f) continue;
+        float w = std::max(r.w, d / c.focal) / 2;
+        side = Vector3Scale(side, w / sl);
+        Vector3 lift = Vector3Scale(to_cam, 0.004f); // un soffio verso chi guarda: sopra la faccia su cui sta
+        Vector3 a0 = Vector3Add(Vector3Subtract(r.a, side), lift), a1 = Vector3Add(Vector3Add(r.a, side), lift);
+        Vector3 b0 = Vector3Add(Vector3Subtract(r.b, side), lift), b1 = Vector3Add(Vector3Add(r.b, side), lift);
+        Color col = L.lit(r.c, mid, to_cam);
+        rlColor4ub(col.r, col.g, col.b, col.a);
+        for (Vector3 v : {a0, a1, b1, a0, b1, b0}) rlVertex3f(v.x, v.y, v.z);
+    }
+    rlEnd();
+    rlEnableBackfaceCulling();
+}
+
+// La polvere nella luce delle torce: puntini che galleggiano, nascosti da quello che hanno davanti
+void draw_dust(const Cam& c, float t) {
+    rlDisableDepthMask();
+    BeginBlendMode(BLEND_ADDITIVE);
+    rlBegin(RL_TRIANGLES);
+    rlColor4ub(255, 200, 140, 89);
+    for (int i = 0; i < 40; ++i) {
+        Rnd D(uint32_t(100 + i));
+        float x = D.r(-RW / 2 + 0.5f, RW / 2 - 0.5f), y = D.r(1, RD - 0.5f), z = D.r(0.4f, RH - 0.5f);
+        z += std::fmod(t * 0.05f * D.r(0.5f, 1.5f), 1.0f) - 0.5f;
+        x += std::sin(t * 0.3f + float(i)) * 0.2f;
+        Vector3 p{x, y, z};
+        float d = Vector3Distance(p, c.pos);
+        float rad = std::max(0.008f, d / c.focal);
+        Vector3 rr = Vector3Scale(c.r, rad), uu = Vector3Scale(c.u, rad);
+        Vector3 q[4] = {Vector3Subtract(Vector3Subtract(p, rr), uu), Vector3Subtract(Vector3Add(p, rr), uu), Vector3Add(Vector3Add(p, rr), uu),
+                        Vector3Add(Vector3Subtract(p, rr), uu)};
+        for (int k : {0, 1, 2, 0, 2, 3}) rlVertex3f(q[k].x, q[k].y, q[k].z);
+    }
+    rlEnd();
+    rlDrawRenderBatchActive();
+    EndBlendMode();
+    rlEnableDepthMask();
+}
+
+// L'ombra morbida sotto un oggetto: tre dischi scuri trasparenti, appena sopra il pavimento
+void draw_floor_shadow(Vector3 at, float rad, float a) {
+    rlDisableDepthMask();
+    rlBegin(RL_TRIANGLES);
+    for (int ring = 0; ring < 3; ++ring) {
+        float rr = rad * (1.f - 0.25f * float(ring));
+        unsigned char al = (unsigned char)(255 * std::clamp(a, 0.f, 1.f) * 0.35f);
+        rlColor4ub(0, 0, 0, al);
+        for (int i = 0; i < 24; ++i) {
+            float a0 = float(i) * 2 * PI / 24, a1 = float(i + 1) * 2 * PI / 24;
+            float z = 0.04f + 0.001f * float(ring);
+            rlVertex3f(at.x, at.y, z);
+            rlVertex3f(at.x + std::cos(a0) * rr, at.y + std::sin(a0) * rr, z);
+            rlVertex3f(at.x + std::cos(a1) * rr, at.y + std::sin(a1) * rr, z);
+        }
+    }
+    rlEnd();
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+}
+
+// La fiamma di una torcia e il suo alone, disegnati sopra la scena come nel 2d
+void draw_flame(Vector2 s, float k, float t, float seed) {
+    float f = 0.85f + 0.15f * std::sin(t * 13 + seed) * std::sin(t * 7.3f + seed * 2);
+    BeginBlendMode(BLEND_ADDITIVE);
+    DrawCircleGradient({float(s.x), float(s.y)}, std::min(k * 0.7f * f, 160.f), Fade(Color{255, 140, 50, 255}, 0.35f), Fade(Color{255, 120, 40, 255}, 0));
+    for (int i = 0; i < 3; ++i) { // tre lingue di fuoco, dal rosso al giallo
+        float w = k * (0.12f - 0.03f * float(i)) * f, h = k * (0.36f - 0.07f * float(i)) * f;
+        float sway = std::sin(t * 9 + float(i) + seed) * k * 0.025f;
+        Color c = i == 0 ? Color{255, 110, 30, 220} : i == 1 ? Color{255, 180, 60, 230} : Color{255, 245, 190, 255};
+        DrawEllipse(int(s.x), int(s.y), w, w * 0.9f, c);
+        ui::triangle({s.x - w, s.y}, {s.x + w, s.y}, {s.x + sway, s.y - h}, c);
+    }
+    EndBlendMode();
+}
+
+} // namespace
+
+void preview_demo(int test, int state) {
+    (void)test;
+    reset();
+    State& s = st();
+    // lo stato è il giro della bomba (0, 45, 90, ...); 10 in poi senza torcia in mano, 20 in poi con la luce su ogni pixel
+    // ferme solo per gli screenshot (STUDIFY_SHOT); altrimenti si gioca
+    bool shot = std::getenv("STUDIFY_SHOT") != nullptr;
+    s.bomb_spin = shot ? 0.f : 1.f, s.torch_fixed = shot;
+    s.bomb_yaw = float(state % 10) * 45;
+    if (state % 20 >= 10) s.torch = {0, -50, 0};
+    s.per_pixel = state >= 20;
+}
+
+// ---------------------------------------------------------------- la pagina
+
+void draw_preview(double now) {
+    (void)now;
+    State& s = st();
+    float W = app_width(), H = float(GetScreenHeight());
+    float dt = std::min(GetFrameTime(), 1 / 30.f);
+    s.t += dt;
+    Vector2 m = GetMousePosition();
+    // STUDIFY_EXPORT_ICON=percorso.png: salva l'icona della bomba a 512 px su fondo trasparente (per i modelli in Blender)
+    if (const char* path = std::getenv("STUDIFY_EXPORT_ICON"); path && !s.exported) {
+        s.exported = true;
+        RenderTexture2D rt = LoadRenderTexture(512, 512);
+        BeginTextureMode(rt);
+        ClearBackground(BLANK);
+        // l'alfa si somma (sopra un pixel pieno resta pieno): i riflessi semitrasparenti non bucano l'immagine
+        rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD, RL_FUNC_ADD);
+        BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+        draw_goods_icon(Offer{Goods::Bomb, "", 1, 0, false}, {256, 256}, 512, 0);
+        EndBlendMode();
+        EndTextureMode();
+        Image img = LoadImageFromTexture(rt.texture);
+        ImageFlipVertical(&img);
+        ExportImage(img, path);
+        UnloadImage(img);
+        UnloadRenderTexture(rt);
+    }
+    if (IsKeyPressed(KEY_L)) s.per_pixel = !s.per_pixel;
+    draw_title("TEST NEW FEATURE", s.per_pixel ? "in 3D vero, la luce su ogni pixel (L per cambiare)" : "in 3D vero, la luce sui vertici come nel 2d (L per cambiare)");
+    if (btn({W - 220, 30, 190, 50}, "< DEBUG", true, col::panel_hi, 20) || back_pressed()) {
+        go(Screen::Debug);
+        return;
+    }
+    float lx = 24, ly = 120;
+    btn({lx, ly, 300, 48}, "La bomba 3D", true, col::gold, 18);
+    ly += 58;
+    ui::text_wrapped("Il modello fatto in Blender, nella cripta del branch 2d rifatta in 3D vero. Hai una torcia in mano: segue il mouse. "
+                     "Trascina per girare la bomba; spazio: gira da sola o si ferma; L: la luce sui vertici o su ogni pixel.",
+                     lx, ly + 10, 300, 16, col::dim, 6);
+    if (btn({lx, H - 70, 300, 46}, "RICOMINCIA LA PROVA", true, col::panel_hi, 16)) reset();
+
+    Rectangle view{344, 110, W - 364, H - 130};
+    bool inside = CheckCollisionPointRec(m, view);
+    DrawRectangleRec(view, Color{6, 5, 6, 255});
+    Cam c = room_cam(view, {0, 0});
+    c.setup();
+
+    // la stanza, costruita una volta
+    static Builder crypt;
+    static Mesh crypt_solid{}, crypt_sided{};
+    static bool built = false;
+    if (!built) {
+        build_crypt(crypt);
+        crypt_solid = crypt.solid.upload();
+        if (crypt.sided.count() > 0) crypt_sided = crypt.sided.upload();
+        built = true;
+    }
+    static Chains chains;
+
+    // la luce: le torce che tremano, la luce morbida di chi guarda, la torcia in mano
+    const Vector3 at{0, 4.3f, 1.25f};
+    if (inside && !s.torch_fixed) {
+        Ray r = c.mouse_ray();
+        if (r.direction.y > 0.01f) {
+            float k = (at.y - 1.2f - r.position.y) / r.direction.y;
+            s.torch = Vector3Add(r.position, Vector3Scale(r.direction, k));
+        }
+    }
+    auto flick = [&](float sd) { return 0.85f + 0.15f * std::sin(s.t * 11 + sd) * std::sin(s.t * 6.1f + sd * 3); };
+    float fl = 0.9f + 0.1f * std::sin(s.t * 13) * std::sin(s.t * 7.3f);
+    Lights L;
+    L.cam = c.pos;
+    L.pts.push_back({{-RW / 2 + 0.6f, 6.5f, 2.6f}, {1.0f, 0.55f, 0.22f}, 2.6f * flick(1)});
+    L.pts.push_back({{RW / 2 - 0.6f, 6.5f, 2.6f}, {1.0f, 0.55f, 0.22f}, 2.6f * flick(2)});
+    L.pts.push_back({{-2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f * flick(3)});
+    L.pts.push_back({{2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f * flick(4)});
+    L.pts.push_back({Vector3Add(c.pos, {0, 0.6f, 0.6f}), {0.55f, 0.5f, 0.55f}, 1.1f}); // la luce di chi guarda, morbida
+    L.pts.push_back({s.torch, {1.0f, 0.62f, 0.3f}, 2.2f * fl});
+
+    // la bomba: si gira trascinando, o gira da sola
+    if (IsKeyPressed(KEY_SPACE)) s.bomb_spin = s.bomb_spin > 0 ? 0 : 1;
+    if (inside && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        Vector2 d = GetMouseDelta();
+        s.bomb_yaw += d.x * 0.5f, s.bomb_pitch = std::clamp(s.bomb_pitch + d.y * 0.3f, -60.f, 60.f);
+    } else {
+        s.bomb_yaw += dt * 25 * s.bomb_spin;
+    }
+
+    Renderer& R = renderer();
+    {
+        Pass3D pass(c);
+        R.set_lights(L, c.pos, s.per_pixel);
+        rlEnableBackfaceCulling();
+        DrawMesh(crypt_solid, R.mat, MatrixIdentity());
+        if (crypt.sided.count() > 0) {
+            rlDisableBackfaceCulling();
+            DrawMesh(crypt_sided, R.mat, MatrixIdentity());
+            rlEnableBackfaceCulling();
+        }
+        chains.draw(s.t);
+        Mesh* bomb = game_mesh("bomba");
+        if (bomb) {
+            Matrix tr = MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(1.5f, 1.5f, 1.5f), MatrixRotateX(s.bomb_pitch * DEG2RAD)),
+                                                      MatrixRotateZ(s.bomb_yaw * DEG2RAD)),
+                                       MatrixTranslate(at.x, at.y, at.z));
+            DrawMesh(*bomb, R.mat, tr);
+        }
+        rlDrawRenderBatchActive();
+        draw_ribbons(crypt.ribbons, c, L);
+        draw_floor_shadow({at.x, at.y, 0}, 0.55f, 0.55f);
+        draw_dust(c, s.t);
+        if (!bomb) {
+            // niente modello: lo si dice sopra la scena, dopo
+        }
+    }
+
+    // sopra la scena: le fiamme delle torce, la torcia in mano
+    BeginScissorMode(int(view.x), int(view.y), int(view.width), int(view.height));
+    struct Flame {
+        Vector3 p;
+        float seed;
+    };
+    Flame flames[] = {{torch_flame({-RW / 2, 6.5f, 2.2f}, {1, 0, 0}), 1}, {torch_flame({RW / 2, 6.5f, 2.2f}, {-1, 0, 0}), 2},
+                      {torch_flame({-2.2f, RD, 2.2f}, {0, -1, 0}), 3}, {torch_flame({2.2f, RD, 2.2f}, {0, -1, 0}), 4}};
+    for (const auto& f : flames) {
+        Vector2 sc;
+        float d;
+        if (c.screen(f.p, &sc, &d)) draw_flame(sc, c.px(1, d), s.t, f.seed);
+    }
+    Vector2 ts;
+    float td;
+    if (c.screen(s.torch, &ts, &td)) {
+        draw_flame(ts, c.px(1, td) * 0.45f, s.t, 7); // la fiamma della torcia in mano, come quelle sui muri
+    }
+    if (!game_mesh("bomba")) ui::text_center("manca assets/models/bomba.mesh", view.x + view.width / 2, view.y + view.height / 2, 18, col::red);
+    // la vignettatura
+    DrawRectangleGradientV(int(view.x), int(view.y), int(view.width), int(view.height * 0.25f), Fade(BLACK, 0.55f), Fade(BLACK, 0));
+    DrawRectangleGradientV(int(view.x), int(view.y + view.height * 0.75f), int(view.width), int(view.height * 0.25f), Fade(BLACK, 0), Fade(BLACK, 0.6f));
+    DrawRectangleGradientH(int(view.x), int(view.y), int(view.width * 0.18f), int(view.height), Fade(BLACK, 0.5f), Fade(BLACK, 0));
+    DrawRectangleGradientH(int(view.x + view.width * 0.82f), int(view.y), int(view.width * 0.18f), int(view.height), Fade(BLACK, 0), Fade(BLACK, 0.5f));
+    EndScissorMode();
+}
+
+} // namespace sapp
