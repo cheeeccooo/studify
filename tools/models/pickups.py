@@ -305,7 +305,219 @@ def build_moneta(col):
                 p.use_smooth = abs(p.normal.y) < 0.5
 
 
-BUILDERS = {"chiave": build_chiave, "cuore": build_cuore, "moneta": build_moneta}
+FONT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) if "__file__" in globals() else "", "assets", "fonts", "FiraSans-Bold.ttf")
+
+
+def rounded_rect_outline(u, v, w, h, round_, n=10):
+    """Il contorno di DrawRectangleRounded(u, v, w, h, roundness): il raggio degli angoli è roundness * min(w, h) / 2"""
+    r = round_ * min(w, h) / 2
+    pts = []
+    corners = [(u + w - r, v + r, -math.pi / 2), (u + w - r, v + h - r, 0), (u + r, v + h - r, math.pi / 2), (u + r, v + r, math.pi)]
+    for cx, cy, a0 in corners:
+        for k in range(n + 1):
+            a = a0 + (math.pi / 2) * k / n
+            pts.append((cx + math.cos(a) * r, cy + math.sin(a) * r))
+    return pts
+
+
+def slab(col, name, outline, mat, depth, front, bevel=0.01, segs=3):
+    """Una lastra: la sagoma (punti (u, v)) estrusa in profondità da front (y, verso chi guarda negativo) per depth, con gli
+    spigoli davanti e dietro smussati"""
+    bm = bmesh.new()
+    vs = [bm.verts.new((u, front, -v)) for u, v in outline]
+    f = bm.faces.new(vs)
+    ext = bmesh.ops.extrude_face_region(bm, geom=[f])
+    moved = [e for e in ext['geom'] if isinstance(e, bmesh.types.BMVert)]
+    bmesh.ops.translate(bm, vec=(0, depth, 0), verts=moved)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if bevel > 0:
+        rim = [e for e in bm.edges if len(e.link_faces) == 2 and abs(e.link_faces[0].normal.y) > 0.9 or
+               (len(e.link_faces) == 2 and abs(e.link_faces[1].normal.y) > 0.9)]
+        bmesh.ops.bevel(bm, geom=rim, offset=bevel, segments=segs, affect='EDGES', clamp_overlap=True)
+    o = link(col, name, bm, mat)
+    for p in o.data.polygons:
+        p.use_smooth = abs(p.normal.y) < 0.95
+    return o
+
+
+def disk(col, name, u, v, r, mat, front, depth, bevel=0.02):
+    return slab(col, name, [(u + math.cos(a) * r, v + math.sin(a) * r) for a in [2 * math.pi * k / 72 for k in range(72)]], mat, depth, front, bevel, 4)
+
+
+def glyph(col, name, text, box, mat, front, depth):
+    """Una lettera dal font dell'app (Fira Sans Bold), estrusa, adattata al riquadro (u0, u1, v0, v1) che occupa nell'icona"""
+    cu = bpy.data.curves.new(name, 'FONT')
+    cu.body = text
+    if os.path.exists(FONT):
+        cu.font = bpy.data.fonts.load(FONT, check_existing=True)
+    cu.extrude = depth / 2
+    cu.bevel_depth = 0.0
+    tmp = bpy.data.objects.new(name + "_t", cu)
+    col.objects.link(tmp)
+    bpy.context.view_layer.update()
+    me = bpy.data.meshes.new_from_object(tmp.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(tmp)
+    # la lettera sta nel piano x, y del testo: nel modello x = u, z = -v (y del testo in alto), profondità lungo y
+    xs = [v.co.x for v in me.vertices]
+    ys = [v.co.y for v in me.vertices]
+    u0, u1, v0, v1 = box
+    sx = (u1 - u0) / (max(xs) - min(xs))
+    sz = (v1 - v0) / (max(ys) - min(ys))
+    for vt in me.vertices:
+        x, y, z = vt.co
+        vt.co = ((x - min(xs)) * sx + u0, front + depth / 2 - z, -((max(ys) - y) * sz + v0))
+    me.materials.append(mat)
+    for p in me.polygons:
+        p.use_smooth = False
+    o = bpy.data.objects.new(name, me)
+    col.objects.link(o)
+    return o
+
+
+def tri_prism(col, name, pts, mat, front, depth):
+    return slab(col, name, pts, mat, depth, front, bevel=0.004, segs=2)
+
+
+def build_batteria(col):
+    green = material("verde", (96, 196, 112), gloss=0.4, rough=0.3)
+    steel = material("acciaio", (150, 156, 166), gloss=0.6, rough=0.2)
+    ink = material("inchiostro", (30, 24, 26), gloss=0.2, rough=0.4, rim=0.8)
+    slab(col, "corpo", rounded_rect_outline(-0.2, -0.3, 0.4, 0.68, 0.2), green, 0.26, -0.13, bevel=0.03, segs=4)
+    slab(col, "polo", rounded_rect_outline(-0.08, -0.4, 0.16, 0.14, 0.3), steel, 0.14, -0.07, bevel=0.015)
+    for side in (-1, 1):  # il fulmine davanti e dietro, in rilievo
+        f = -0.145 if side < 0 else 0.13
+        tri_prism(col, f"fulmine_a{side}", [(0.06, -0.18), (-0.12, 0.06), (0.02, 0.06)], ink, f, 0.015)
+        tri_prism(col, f"fulmine_b{side}", [(-0.06, 0.26), (0.12, 0.02), (-0.02, 0.02)], ink, f, 0.015)
+
+
+def build_gettone(col, outer, outer_rgb, face_rgb, letter, box, name_mat):
+    """Un gettone: il disco col bordo scuro, la faccia in rilievo, la lettera bianca in rilievo, davanti e dietro"""
+    edge = material(name_mat + "_bordo", outer_rgb, gloss=0.4, rough=0.25)
+    face = material(name_mat, face_rgb, gloss=0.45, rough=0.25, rim=0.75)
+    white = material("bianco", (255, 255, 255), gloss=0.3, rough=0.3, rim=0.85)
+    disk(col, "disco", 0, 0, outer, edge, -0.05, 0.1, bevel=0.025)
+    disk(col, "faccia_davanti", 0, 0, outer * 0.833, face, -0.062, 0.02, bevel=0.008)
+    disk(col, "faccia_dietro", 0, 0, outer * 0.833, face, 0.042, 0.02, bevel=0.008)
+    glyph(col, "lettera_davanti", letter, box, white, -0.08, 0.025)
+    g = glyph(col, "lettera_dietro", letter, box, white, 0.055, 0.025)
+    for vt in g.data.vertices:  # dietro: la lettera vista da dietro è dritta
+        vt.co.x = -vt.co.x
+
+
+def build_token(col):
+    build_gettone(col, 0.36, (50, 100, 170), (84, 150, 220), "T", (-0.092, 0.096, -0.131, 0.117), "blu")
+
+
+def build_megatoken(col):
+    build_gettone(col, 0.37, (110, 60, 160), (168, 104, 220), "M", (-0.129, 0.129, -0.131, 0.117), "viola")
+
+
+def build_score(col):
+    """La stella dello score: cinque punte e il cerchio al centro, gonfia; d'oro"""
+    gold = material("oro", (244, 192, 64), gloss=0.55, rough=0.22, rim=0.6)
+    tris = []
+    for k in range(5):
+        a = k * 1.2566 - 1.5708
+        tri = [(math.cos(a) * 0.42, math.sin(a) * 0.42), (math.cos(a + 2.2) * 0.17, math.sin(a + 2.2) * 0.17), (math.cos(a - 2.2) * 0.17, math.sin(a - 2.2) * 0.17)]
+        tris.append(tri)
+    outline = union_outline([(0, 0, 0.2)], tris, (0, 0), n=600)
+    pillow(col, "stella", outline, gold, thickness=0.12, falloff=0.16, spacing=0.01)
+
+
+def coin_at(col, name, u, v, r, y0, mats):
+    """Una moneta dell'icona (coin(): bordo r, faccia 0.82 r, centro 0.5 r), centrata in (u, v), a profondità y0"""
+    rim, face, light = mats
+    t = 0.09 * r / 0.32
+    disk(col, name + "_disco", u, v, r, rim, y0 - t / 2, t, bevel=0.02 * r / 0.32)
+    for side in (-1, 1):
+        f = y0 - t / 2 - 0.008 if side < 0 else y0 + t / 2 - 0.004
+        disk(col, f"{name}_faccia{side}", u, v, r * 0.82, face, f, 0.012, bevel=0.004)
+        f2 = y0 - t / 2 - 0.02 if side < 0 else y0 + t / 2 + 0.004
+        disk(col, f"{name}_centro{side}", u, v, r * 0.5, light, f2, 0.016, bevel=0.005)
+
+
+def coin_mats():
+    return (material("oro_scuro", (196, 140, 30), gloss=0.5, rough=0.25, rim=0.6), material("oro", (244, 192, 64), gloss=0.55, rough=0.22, rim=0.75),
+            material("oro_chiaro", (250, 214, 110), gloss=0.55, rough=0.22, rim=0.8))
+
+
+def build_monete(col):
+    """Il mucchietto: tre monete, quelle disegnate dopo davanti"""
+    m = coin_mats()
+    coin_at(col, "m1", -0.14, 0.1, 0.22, 0.07, m)
+    coin_at(col, "m2", 0.16, 0.14, 0.2, 0.035, m)
+    coin_at(col, "m3", 0, -0.1, 0.24, 0.0, m)
+
+
+def build_sacco(col):
+    """Il sacco: il corpo tondo con il collo (gonfio), la bocca aperta in alto, il laccio, il $ davanti e dietro"""
+    wood = material("tela", (122, 78, 44), gloss=0.12, rough=0.5)
+    paper = material("laccio", (236, 224, 196), gloss=0.15, rough=0.45)
+    gold = material("dollaro", (240, 214, 130), gloss=0.35, rough=0.3, rim=0.8)
+    body = union_outline([(0, 0.12, 0.3)], [[(-0.22, -0.02), (0, -0.26), (0.22, -0.02)]], (0, 0.1), n=360)
+    pillow(col, "corpo", body, wood, thickness=0.26, falloff=0.24, spacing=0.012)
+    pillow(col, "bocca", [(-0.16, -0.4), (0.16, -0.4), (0, -0.2)], wood, thickness=0.08, falloff=0.05, spacing=0.008)
+    slab(col, "laccio", rounded_rect_outline(-0.12, -0.26, 0.24, 0.06, 0.5), paper, 0.3, -0.15, bevel=0.02)  # avvolge il collo
+    glyph(col, "dollaro_davanti", "$", (-0.066, 0.064, -0.01, 0.25), gold, -0.275, 0.03)
+    g = glyph(col, "dollaro_dietro", "$", (-0.066, 0.064, -0.01, 0.25), gold, 0.245, 0.03)
+    for vt in g.data.vertices:
+        vt.co.x = -vt.co.x
+
+
+def build_forziere(col):
+    """Il forziere: la cassa, il coperchio bombato, la fascia d'oro tutto intorno, la serratura col buco"""
+    wood = material("legno", (122, 78, 44), gloss=0.15, rough=0.45)
+    gold = material("oro", (244, 192, 64), gloss=0.55, rough=0.22, rim=0.6)
+    ink = material("inchiostro", (30, 24, 26), gloss=0.1, rough=0.5, rim=0.9)
+    slab(col, "cassa", rounded_rect_outline(-0.38, -0.06, 0.76, 0.4, 0.15), wood, 0.5, -0.25, bevel=0.015)
+    # il coperchio: di fronte il rettangolo arrotondato; di lato bombato (una mezza botte)
+    bm = bmesh.new()
+    outline = rounded_rect_outline(-0.38, -0.3, 0.76, 0.3, 0.5)
+    rows = []
+    N = 16
+    for k in range(N + 1):
+        y = -0.25 + 0.5 * k / N
+        bulge = math.sqrt(max(0.0, 1 - (2 * k / N - 1) ** 2))  # più alto in mezzo
+        row = []
+        for u, v in outline:
+            vv = v
+            if v < -0.15:  # la parte di sopra si alza in mezzo (verso il retro e il davanti scende)
+                vv = -0.15 + (v + 0.15) * (0.45 + 0.55 * bulge)
+            row.append(bm.verts.new((u, y, -vv)))
+        rows.append(row)
+    n = len(outline)
+    for k in range(N):
+        for i in range(n):
+            bm.faces.new((rows[k][i], rows[k][(i + 1) % n], rows[k + 1][(i + 1) % n], rows[k + 1][i]))
+    bm.faces.new(list(reversed(rows[0])))
+    bm.faces.new(rows[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = link(col, "coperchio", bm, wood)
+    for p in o.data.polygons:
+        p.use_smooth = abs(p.normal.y) < 0.95
+    slab(col, "fascia", [(-0.39, -0.08), (0.39, -0.08), (0.39, -0.02), (-0.39, -0.02)], gold, 0.52, -0.26, bevel=0.006)
+    slab(col, "serratura", rounded_rect_outline(-0.07, -0.14, 0.14, 0.18, 0.3), gold, 0.03, -0.28, bevel=0.008)
+    disk(col, "buco", 0, -0.04, 0.03, ink, -0.29, 0.02, bevel=0.0)
+
+
+def build_cassaforte(col):
+    """La cassaforte: la scatola d'acciaio, lo sportello, la manopola con la leva d'oro, i cardini"""
+    dark = material("acciaio_scuro", (92, 98, 110), gloss=0.5, rough=0.25)
+    steel = material("acciaio", (150, 156, 166), gloss=0.55, rough=0.22)
+    gold = material("oro", (244, 192, 64), gloss=0.55, rough=0.22, rim=0.6)
+    ink = material("inchiostro", (30, 24, 26), gloss=0.2, rough=0.4, rim=0.85)
+    slab(col, "scatola", rounded_rect_outline(-0.38, -0.38, 0.76, 0.76, 0.15), dark, 0.6, -0.3, bevel=0.02)
+    slab(col, "sportello", rounded_rect_outline(-0.3, -0.3, 0.6, 0.6, 0.1), steel, 0.05, -0.33, bevel=0.01)
+    disk(col, "manopola", 0, 0, 0.17, dark, -0.37, 0.05, bevel=0.012)
+    box_between(col, "leva", P(0, 0, -0.385), P(0.15, 0, -0.385), 0.04, 0.03, gold, bevel=0.006)
+    disk(col, "perno", 0, 0, 0.04, gold, -0.41, 0.05, bevel=0.01)
+    slab(col, "cardine1", [(0.2, -0.2), (0.25, -0.2), (0.25, -0.08), (0.2, -0.08)], ink, 0.03, -0.355, bevel=0.004)
+    slab(col, "cardine2", [(0.2, 0.08), (0.25, 0.08), (0.25, 0.2), (0.2, 0.2)], ink, 0.03, -0.355, bevel=0.004)
+
+
+BUILDERS = {"chiave": build_chiave, "cuore": build_cuore, "moneta": build_moneta, "batteria": build_batteria, "token": build_token,
+            "megatoken": build_megatoken, "score": build_score, "monete": build_monete, "sacco": build_sacco, "forziere": build_forziere,
+            "cassaforte": build_cassaforte}
 
 
 def build(name):
