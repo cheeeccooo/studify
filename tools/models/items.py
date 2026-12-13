@@ -605,6 +605,17 @@ def build_bar(col):
         z = z_top + (z_bot - z_top) * (1 - math.cos(t)) / 2 - 0.02 * math.sin(t)
         pts.append((r_out(z) - 0.012 + 0.11 * math.sin(t), 0, z))
     tube_path(col, "manico", pts, 0.025, white)
+    # il logo davanti: una parodia, LAVACAZZA, stampata sulla ceramica e incurvata intorno alla tazza
+    blue = material("blu_logo", (34, 52, 118), gloss=0.5, rough=0.2, rim=0.85)
+    g = pk.glyph(col, "logo", "LAVACAZZA", (-0.15, 0.15, -0.075, -0.025), blue, -0.3, 0.004)
+    ys = [v.co.y for v in g.data.vertices]
+    yf, yb = min(ys), max(ys)
+    for v in g.data.vertices:
+        x, y, z = v.co
+        r = r_out(z) + 0.0015 + (yb - y)  # la faccia davanti delle lettere sporge di 4 mm
+        a = x / (r_out(z) + 0.002)
+        v.co = Vector((math.sin(a) * r, -math.cos(a) * r, z))
+    g.data.update()
     # il piattino col bordo rialzato e il cucchiaino
     lathe(col, "piattino", [(0.0, -0.2), (0.14, -0.2), (0.3, -0.175), (0.34, -0.15), (0.335, -0.14), (0.29, -0.16), (0.14, -0.175), (0.0, -0.175)], white, seg=64)
     pts = [(-0.03, -0.22, -0.165), (0.1, -0.24, -0.155), (0.2, -0.26, -0.148)]
