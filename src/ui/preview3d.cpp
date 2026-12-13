@@ -10,7 +10,11 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
+#include <atomic>
+#include <chrono>
 #include <sstream>
+#include <thread>
+#include <unordered_map>
 
 #include "ui/app_state.hpp"
 
@@ -129,6 +133,8 @@ uniform sampler2D texture0;   // le mappe d'ombra: per ogni torcia sei facce da 
 uniform mat4 lightVP[36];
 uniform int lightShadow[8];   // la riga della torcia nella mappa, -1 senza ombre
 uniform vec2 atlasTiles;      // le facce nella mappa: 3 x (2 per torcia)
+uniform float giOn;           // la luce cotta col path tracing: 1 accesa
+uniform float giScale;        // quanto tremano le torce, in media (la luce cotta trema con loro)
 const float SHADOW_NEAR = 0.05;
 const float SHADOW_FAR = 30.0;
 // Quanto un punto vede la torcia: 1 in luce, 0 in ombra; i bordi morbidi su 3 x 3 campioni. Il confronto è in metri,
@@ -163,8 +169,13 @@ vec3 fixNormal(vec3 n, vec3 p, vec2 kind) {
     return n;
 }
 // la luce di un punto, come Lights::lit del 2d; il riflesso delle torce si somma dopo la curva dei colori
-vec3 litColor(vec3 base, vec3 p, vec3 n, vec2 mat) {
-    vec3 c = ambient * (0.75 + 0.35 * max(n.z, 0.0));
+vec3 litColor(vec3 base, vec3 p, vec3 n, vec2 mat, vec4 gi) {
+    // con la luce cotta: il rimbalzo vero delle torce prende il posto di quello finto (il quarto di luce che arrivava
+    // ovunque), e l'ambiente cala negli angoli e nelle fessure, dove il punto vede poco della stanza
+    bool baked = giOn > 0.5 && gi.w >= 0.0;
+    float fake = baked ? 0.05 : 0.25;
+    vec3 c = ambient * (0.75 + 0.35 * max(n.z, 0.0)) * (baked ? 0.25 + 0.75 * gi.w * gi.w : 1.0);
+    if (baked) c += gi.rgb * giScale * 3.0; // il rimbalzo, più forte del vero: le pietre scure ne rimanderebbero poco
     vec3 V = normalize(viewPos - p);
     vec3 spec = vec3(0.0);
     for (int i = 0; i < 8; i++) {
@@ -176,7 +187,7 @@ vec3 litColor(vec3 base, vec3 p, vec3 n, vec2 mat) {
         float att = lightPow[i] / (1.0 + dist * dist * 0.55);
         float vis = (nl > -0.2) ? shadowVis(i, p, n) : 0.0;
         // nel 2d un quarto della luce di una torcia arrivava ovunque: in ombra ne resta un po', come la luce che rimbalza
-        c += lightCol[i] * att * (0.25 * (0.35 + 0.65 * vis) + 0.75 * max(nl, 0.0) * vis);
+        c += lightCol[i] * att * (fake * (0.35 + 0.65 * vis) + 0.75 * max(nl, 0.0) * vis);
         if (mat.x > 0.0 && nl > 0.0) spec += lightCol[i] * pow(max(dot(n, normalize(l + V)), 0.0), mat.y * 100.0) * mat.x * att * vis;
     }
     float k = exp(-length(p - viewPos) * fogK);
@@ -191,6 +202,7 @@ in vec3 vertexNormal;
 in vec4 vertexColor;
 in vec2 vertexTexCoord;
 in vec2 vertexTexCoord2;
+in vec4 vertexTangent;
 uniform mat4 mvp;
 uniform mat4 matModel;
 uniform mat4 matNormal;
@@ -201,6 +213,7 @@ out vec4 fCol;
 out vec2 fMat;
 out vec2 fKind;
 out vec3 fLit;
+out vec4 fGI;
 )";
 const char* kVertexMain = R"(
 void main() {
@@ -209,8 +222,9 @@ void main() {
     fCol = vertexColor;
     fMat = vertexTexCoord;
     fKind = vertexTexCoord2;
+    fGI = vertexTangent;
     fLit = vec3(0.0);
-    if (perPixel == 0 && fKind.x < 1.5) fLit = litColor(fCol.rgb, fPos, fixNormal(fN, fPos, fKind), fMat);
+    if (perPixel == 0 && fKind.x < 1.5) fLit = litColor(fCol.rgb, fPos, fixNormal(fN, fPos, fKind), fMat, fGI);
     gl_Position = mvp * vec4(vertexPosition, 1.0);
 }
 )";
@@ -221,6 +235,7 @@ in vec4 fCol;
 in vec2 fMat;
 in vec2 fKind;
 in vec3 fLit;
+in vec4 fGI;
 uniform int perPixel;
 out vec4 finalColor;
 )";
@@ -236,7 +251,7 @@ void main() {
         col = v < 0.2 ? vec3(1.0, 0.965, 0.824) : v < 0.42 ? vec3(0.957, 0.753, 0.251) : v < 0.88 ? vec3(0.925, 0.549, 0.196) : vec3(0.808, 0.353, 0.141);
         col *= 0.4 + 0.6 * exp(-length(fPos - viewPos) * fogK);
     } else if (perPixel == 1) {
-        col = litColor(fCol.rgb, fPos, fixNormal(n, fPos, fKind), fMat);
+        col = litColor(fCol.rgb, fPos, fixNormal(n, fPos, fKind), fMat, fGI);
     } else {
         col = fLit;
     }
@@ -328,7 +343,7 @@ struct Renderer {
     Shader sh{};
     Material mat{};
     int loc_view = -1, loc_n = -1, loc_pos = -1, loc_col = -1, loc_pow = -1, loc_amb = -1, loc_fog = -1, loc_fogk = -1, loc_pp = -1;
-    int loc_shadow = -1, loc_tiles = -1;
+    int loc_shadow = -1, loc_tiles = -1, loc_gi = -1, loc_gis = -1;
     std::array<int, 36> loc_vp{};
     bool ready = false;
     void init() {
@@ -349,6 +364,8 @@ struct Renderer {
         loc_pp = GetShaderLocation(sh, "perPixel");
         loc_shadow = GetShaderLocation(sh, "lightShadow");
         loc_tiles = GetShaderLocation(sh, "atlasTiles");
+        loc_gi = GetShaderLocation(sh, "giOn");
+        loc_gis = GetShaderLocation(sh, "giScale");
         for (int k = 0; k < 36; ++k) loc_vp[size_t(k)] = GetShaderLocation(sh, TextFormat("lightVP[%i]", k));
         mat = LoadMaterialDefault();
         mat.shader = sh;
@@ -378,6 +395,11 @@ struct Renderer {
         SetShaderValue(sh, loc_fogk, &L.fog_k, SHADER_UNIFORM_FLOAT);
         SetShaderValue(sh, loc_pp, &pp, SHADER_UNIFORM_INT);
     }
+    void set_gi(bool on, float scale) {
+        float o = on ? 1.f : 0.f;
+        SetShaderValue(sh, loc_gi, &o, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(sh, loc_gis, &scale, SHADER_UNIFORM_FLOAT);
+    }
 };
 
 Renderer& renderer() {
@@ -390,9 +412,10 @@ Renderer& renderer() {
 
 // I triangoli di una mesh, finché si costruisce
 struct MeshData {
-    std::vector<float> pos, nrm, uv, uv2;
+    std::vector<float> pos, nrm, uv, uv2, tan; // tan: la luce cotta (rgb) e quanto cielo vede il punto (a); a = -1: niente
     std::vector<unsigned char> col;
     void vert(Vector3 p, Vector3 n, Color c, Vector2 mat, Vector2 kind) {
+        tan.insert(tan.end(), {0, 0, 0, -1});
         pos.insert(pos.end(), {p.x, p.y, p.z});
         nrm.insert(nrm.end(), {n.x, n.y, n.z});
         col.insert(col.end(), {c.r, c.g, c.b, c.a});
@@ -416,6 +439,7 @@ struct MeshData {
         m.colors = copy(col);
         m.texcoords = copy(uv);
         m.texcoords2 = copy(uv2);
+        m.tangents = copy(tan);
         UploadMesh(&m, false);
         return m;
     }
@@ -442,8 +466,28 @@ struct Builder {
         poly_n(pts.begin(), int(pts.size()), n, base, two_sided);
         (void)bias;
     }
+    float max_edge = 0; // > 0: i quadrilateri si dividono in pezzi con i lati al più di tanto
     void poly_n(const Vector3* p, int count, Vector3 n, Color base, bool two_sided = false) {
         if (count < 3) return;
+        if (count == 4 && max_edge > 0) {
+            int nu = std::max(1, int(std::ceil(Vector3Distance(p[0], p[1]) / max_edge)));
+            int nv = std::max(1, int(std::ceil(Vector3Distance(p[0], p[3]) / max_edge)));
+            if (nu > 1 || nv > 1) {
+                auto at = [&](int i, int j) {
+                    float u = float(i) / float(nu), v = float(j) / float(nv);
+                    return Vector3Lerp(Vector3Lerp(p[0], p[1], u), Vector3Lerp(p[3], p[2], u), v);
+                };
+                float keep = max_edge;
+                max_edge = 0;
+                for (int j = 0; j < nv; ++j)
+                    for (int i = 0; i < nu; ++i) {
+                        Vector3 q[4] = {at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)};
+                        poly_n(q, 4, n, base, two_sided);
+                    }
+                max_edge = keep;
+                return;
+            }
+        }
         n = Vector3Normalize(n);
         // il verso dei triangoli segue la normale: la scheda grafica scarta quelli girati
         Vector3 cr = Vector3CrossProduct(Vector3Subtract(p[1], p[0]), Vector3Subtract(p[2], p[0]));
@@ -741,6 +785,267 @@ void build_crypt(Builder& P) {
     door(P, 0);
 }
 
+// ---------------------------------------------------------------- la luce cotta: path tracing nella cripta
+
+// Le torce sui muri, ferme: dove stanno, il colore e la forza (la stessa luce del disegno, senza il tremolio)
+struct StaticLight {
+    Vector3 p, col;
+    float power;
+};
+const StaticLight kTorches[4] = {{{-RW / 2 + 0.6f, 6.5f, 2.6f}, {1.0f, 0.55f, 0.22f}, 2.6f},
+                                 {{RW / 2 - 0.6f, 6.5f, 2.6f}, {1.0f, 0.55f, 0.22f}, 2.6f},
+                                 {{-2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f},
+                                 {{2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f}};
+
+// Un albero di scatole sui triangoli della stanza, per tirare raggi in fretta
+struct BVH {
+    struct Tri {
+        Vector3 a, e1, e2, n; // n: la faccia davanti
+        int u[3];             // i punti della luce cotta ai tre angoli
+        bool two;             // a due lati
+    };
+    struct Node {
+        Vector3 lo, hi;
+        int left = -1, right = -1, start = 0, count = 0;
+    };
+    std::vector<Tri> tris;
+    std::vector<int> idx;
+    std::vector<Node> nodes;
+    struct Hit {
+        float t, u, v;
+        int tri;
+    };
+    Vector3 centroid(const Tri& t) const {
+        return Vector3Add(t.a, Vector3Scale(Vector3Add(t.e1, t.e2), 1.f / 3));
+    }
+    int build(int s, int e) {
+        Node nd;
+        nd.lo = {1e9f, 1e9f, 1e9f}, nd.hi = {-1e9f, -1e9f, -1e9f};
+        Vector3 clo = nd.lo, chi = nd.hi;
+        for (int i = s; i < e; ++i) {
+            const Tri& t = tris[size_t(idx[size_t(i)])];
+            for (Vector3 p : {t.a, Vector3Add(t.a, t.e1), Vector3Add(t.a, t.e2)}) nd.lo = Vector3Min(nd.lo, p), nd.hi = Vector3Max(nd.hi, p);
+            Vector3 c = centroid(t);
+            clo = Vector3Min(clo, c), chi = Vector3Max(chi, c);
+        }
+        int me = int(nodes.size());
+        nodes.push_back(nd);
+        if (e - s <= 4) {
+            nodes[size_t(me)].start = s, nodes[size_t(me)].count = e - s;
+            return me;
+        }
+        Vector3 ext = Vector3Subtract(chi, clo);
+        int axis = ext.x > ext.y && ext.x > ext.z ? 0 : ext.y > ext.z ? 1 : 2;
+        int mid = (s + e) / 2;
+        auto key = [&](int i) { Vector3 c = centroid(tris[size_t(i)]); return axis == 0 ? c.x : axis == 1 ? c.y : c.z; };
+        std::nth_element(idx.begin() + s, idx.begin() + mid, idx.begin() + e, [&](int a, int b) { return key(a) < key(b); });
+        int l = build(s, mid), r = build(mid, e);
+        nodes[size_t(me)].left = l, nodes[size_t(me)].right = r;
+        return me;
+    }
+    void build() {
+        idx.resize(tris.size());
+        for (size_t i = 0; i < idx.size(); ++i) idx[i] = int(i);
+        nodes.reserve(tris.size() * 2 / 3 + 16);
+        build(0, int(tris.size()));
+    }
+    // il primo triangolo colpito entro tmax; any: basta uno qualsiasi (per le ombre)
+    bool trace(Vector3 o, Vector3 d, float tmax, Hit* h, bool any) const {
+        Vector3 inv{1 / (std::fabs(d.x) > 1e-9f ? d.x : 1e-9f), 1 / (std::fabs(d.y) > 1e-9f ? d.y : 1e-9f), 1 / (std::fabs(d.z) > 1e-9f ? d.z : 1e-9f)};
+        int stack[64], sp = 0;
+        stack[sp++] = 0;
+        bool found = false;
+        float best = tmax;
+        while (sp > 0) {
+            const Node& n = nodes[size_t(stack[--sp])];
+            float t0 = 0, t1 = best;
+            for (int a = 0; a < 3; ++a) {
+                float oa = a == 0 ? o.x : a == 1 ? o.y : o.z, ia = a == 0 ? inv.x : a == 1 ? inv.y : inv.z;
+                float lo = a == 0 ? n.lo.x : a == 1 ? n.lo.y : n.lo.z, hi = a == 0 ? n.hi.x : a == 1 ? n.hi.y : n.hi.z;
+                float ta = (lo - oa) * ia, tb = (hi - oa) * ia;
+                if (ta > tb) std::swap(ta, tb);
+                t0 = std::max(t0, ta), t1 = std::min(t1, tb);
+                if (t0 > t1) break;
+            }
+            if (t0 > t1) continue;
+            if (n.count > 0) {
+                for (int k = n.start; k < n.start + n.count; ++k) {
+                    const Tri& t = tris[size_t(idx[size_t(k)])];
+                    Vector3 pv = Vector3CrossProduct(d, t.e2);
+                    float det = Vector3DotProduct(t.e1, pv);
+                    if (std::fabs(det) < 1e-12f) continue;
+                    float id = 1 / det;
+                    Vector3 tv = Vector3Subtract(o, t.a);
+                    float u = Vector3DotProduct(tv, pv) * id;
+                    if (u < 0 || u > 1) continue;
+                    Vector3 qv = Vector3CrossProduct(tv, t.e1);
+                    float v = Vector3DotProduct(d, qv) * id;
+                    if (v < 0 || u + v > 1) continue;
+                    float tt = Vector3DotProduct(t.e2, qv) * id;
+                    if (tt <= 1e-4f || tt >= best) continue;
+                    best = tt, found = true;
+                    if (h) *h = {tt, u, v, idx[size_t(k)]};
+                    if (any) return true;
+                }
+            } else if (sp < 62) {
+                stack[sp++] = n.left, stack[sp++] = n.right;
+            }
+        }
+        return found;
+    }
+};
+
+// La luce cotta della cripta: per ogni punto (gli angoli dei triangoli, presi una volta sola) la luce diretta delle torce
+// con le ombre, poi due rimbalzi: raggi a caso verso la stanza (più verso la normale), e quello che colpiscono rimanda la
+// sua luce tinta del suo colore. Quanto del mondo il punto vede vicino (entro un metro) fa gli angoli scuri.
+// Si calcola in sottofondo, su tutti i core; finito, le tangenti delle mesh si aggiornano.
+struct Bake {
+    std::vector<Vector3> up, un, ualb; // i punti: posizione, normale, colore
+    std::vector<int> map_solid, map_sided; // vertice della mesh -> punto
+    std::vector<Vector3> direct, indirect;
+    std::vector<float> sky;
+    BVH bvh;
+    std::atomic<int> progress{0}; // per mille
+    std::atomic<bool> done{false};
+    double seconds = 0;
+    std::thread th;
+    std::vector<float> tan_solid, tan_sided;
+
+    void add(const MeshData& m, std::vector<int>& map, std::unordered_map<std::string, int>& seen, bool two) {
+        map.resize(size_t(m.count()));
+        for (int i = 0; i < m.count(); ++i) {
+            Vector3 p{m.pos[size_t(i) * 3], m.pos[size_t(i) * 3 + 1], m.pos[size_t(i) * 3 + 2]};
+            Vector3 n{m.nrm[size_t(i) * 3], m.nrm[size_t(i) * 3 + 1], m.nrm[size_t(i) * 3 + 2]};
+            char key[96];
+            std::snprintf(key, sizeof key, "%d %d %d %d %d %d", int(std::lround(p.x * 500)), int(std::lround(p.y * 500)), int(std::lround(p.z * 500)),
+                          int(std::lround(n.x * 50)), int(std::lround(n.y * 50)), int(std::lround(n.z * 50)));
+            auto it = seen.find(key);
+            if (it == seen.end()) {
+                it = seen.emplace(key, int(up.size())).first;
+                up.push_back(p), un.push_back(n);
+                ualb.push_back({m.col[size_t(i) * 4] / 255.f, m.col[size_t(i) * 4 + 1] / 255.f, m.col[size_t(i) * 4 + 2] / 255.f});
+            }
+            map[size_t(i)] = it->second;
+        }
+        for (int i = 0; i + 2 < m.count(); i += 3) {
+            BVH::Tri t;
+            Vector3 a{m.pos[size_t(i) * 3], m.pos[size_t(i) * 3 + 1], m.pos[size_t(i) * 3 + 2]};
+            Vector3 b{m.pos[size_t(i + 1) * 3], m.pos[size_t(i + 1) * 3 + 1], m.pos[size_t(i + 1) * 3 + 2]};
+            Vector3 c{m.pos[size_t(i + 2) * 3], m.pos[size_t(i + 2) * 3 + 1], m.pos[size_t(i + 2) * 3 + 2]};
+            t.a = a, t.e1 = Vector3Subtract(b, a), t.e2 = Vector3Subtract(c, a);
+            Vector3 cr = Vector3CrossProduct(t.e1, t.e2);
+            if (Vector3Length(cr) < 1e-10f) continue;
+            t.n = Vector3Normalize(cr);
+            t.u[0] = map[size_t(i)], t.u[1] = map[size_t(i + 1)], t.u[2] = map[size_t(i + 2)];
+            t.two = two;
+            bvh.tris.push_back(t);
+        }
+    }
+
+    // su tutti i core, i punti a pezzi
+    template <class F>
+    void parallel(int n, int pass, int passes, F fn) {
+        std::atomic<int> next{0};
+        int workers = std::max(1u, std::thread::hardware_concurrency());
+        std::vector<std::thread> ts;
+        for (int w = 0; w < workers; ++w)
+            ts.emplace_back([&] {
+                for (;;) {
+                    int s = next.fetch_add(256);
+                    if (s >= n) break;
+                    for (int i = s; i < std::min(n, s + 256); ++i) fn(i);
+                    progress = int(1000.0 * (double(pass) + double(std::min(n, s + 256)) / double(n)) / double(passes));
+                }
+            });
+        for (auto& t : ts) t.join();
+    }
+
+    void run() {
+        auto t0 = std::chrono::steady_clock::now();
+        bvh.build();
+        int n = int(up.size());
+        direct.assign(size_t(n), {0, 0, 0});
+        indirect.assign(size_t(n), {0, 0, 0});
+        sky.assign(size_t(n), 1);
+        const int passes = 3;
+        // la luce diretta, con le ombre (come nello shader, senza il quarto di luce finta)
+        parallel(n, 0, passes, [&](int i) {
+            Vector3 p = up[size_t(i)], nn = un[size_t(i)];
+            Vector3 o = Vector3Add(p, Vector3Scale(nn, 0.01f));
+            Vector3 sum{0, 0, 0};
+            for (const auto& L : kTorches) {
+                Vector3 d = Vector3Subtract(L.p, o);
+                float dist = Vector3Length(d);
+                Vector3 l = Vector3Scale(d, 1 / dist);
+                float nl = Vector3DotProduct(nn, l);
+                if (nl <= 0) continue;
+                if (bvh.trace(o, l, dist - 0.15f, nullptr, true)) continue;
+                sum = Vector3Add(sum, Vector3Scale(L.col, L.power / (1 + dist * dist * 0.55f) * 0.75f * nl));
+            }
+            direct[size_t(i)] = sum;
+        });
+        // due rimbalzi
+        for (int bounce = 0; bounce < 2; ++bounce) {
+            std::vector<Vector3> fresh(static_cast<size_t>(n), Vector3{0, 0, 0});
+            const int S = bounce == 0 ? 96 : 48;
+            parallel(n, bounce + 1, passes, [&](int i) {
+                Vector3 p = up[size_t(i)], nn = un[size_t(i)];
+                Vector3 o = Vector3Add(p, Vector3Scale(nn, 0.008f));
+                Vector3 t1 = Vector3Normalize(Vector3CrossProduct(nn, std::fabs(nn.z) < 0.9f ? Vector3{0, 0, 1} : Vector3{1, 0, 0}));
+                Vector3 t2 = Vector3CrossProduct(nn, t1);
+                Rnd R(uint32_t(i * 7919 + bounce * 104729 + 1));
+                Vector3 sum{0, 0, 0};
+                int near = 0;
+                for (int k = 0; k < S; ++k) {
+                    // a strati: S celle sull'emisfero, un raggio a caso in ognuna (con il coseno: più verso la normale)
+                    float r1 = (float(k % 12) + R.f()) / 12.f, r2 = (float(k / 12) + R.f()) / float((S + 11) / 12);
+                    float rr = std::sqrt(r1), ph = 2 * PI * r2;
+                    Vector3 d = Vector3Add(Vector3Add(Vector3Scale(t1, rr * std::cos(ph)), Vector3Scale(t2, rr * std::sin(ph))), Vector3Scale(nn, std::sqrt(std::max(0.f, 1 - r1))));
+                    BVH::Hit h;
+                    if (!bvh.trace(o, d, 40, &h, false)) continue;
+                    if (h.t < 1.0f) ++near;
+                    const BVH::Tri& t = bvh.tris[size_t(h.tri)];
+                    if (!t.two && Vector3DotProduct(t.n, d) > 0) continue; // il retro di una faccia: buio
+                    float w0 = 1 - h.u - h.v;
+                    Vector3 lin = {0, 0, 0}, alb = {0, 0, 0};
+                    for (int c = 0; c < 3; ++c) {
+                        float w = c == 0 ? w0 : c == 1 ? h.u : h.v;
+                        int u = t.u[c];
+                        Vector3 L = Vector3Add(direct[size_t(u)], bounce ? indirect[size_t(u)] : Vector3{0, 0, 0});
+                        lin = Vector3Add(lin, Vector3Scale(L, w));
+                        alb = Vector3Add(alb, Vector3Scale(ualb[size_t(u)], w));
+                    }
+                    sum = Vector3Add(sum, Vector3Multiply(lin, alb));
+                }
+                fresh[size_t(i)] = Vector3Scale(sum, 1.f / float(S));
+                if (bounce == 0) sky[size_t(i)] = 1 - float(near) / float(S);
+            });
+            indirect = fresh;
+        }
+        seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        auto fill = [&](const std::vector<int>& map, std::vector<float>& out) {
+            out.resize(map.size() * 4);
+            for (size_t i = 0; i < map.size(); ++i) {
+                int u = map[i];
+                out[i * 4] = indirect[size_t(u)].x, out[i * 4 + 1] = indirect[size_t(u)].y, out[i * 4 + 2] = indirect[size_t(u)].z;
+                out[i * 4 + 3] = sky[size_t(u)];
+            }
+        };
+        fill(map_solid, tan_solid);
+        fill(map_sided, tan_sided);
+        progress = 1000;
+        done = true;
+    }
+
+    void start(const MeshData& solid, const MeshData& sided) {
+        std::unordered_map<std::string, int> seen;
+        add(solid, map_solid, seen, false);
+        add(sided, map_sided, seen, true);
+        TraceLog(LOG_INFO, "PATHTRACING: %d punti, %d triangoli", int(up.size()), int(bvh.tris.size()));
+        th = std::thread([this] { run(); });
+    }
+};
+
 // Le catene che pendono dal soffitto: maglie vere, una di piatto e una di taglio, che oscillano
 struct Chains {
     Mesh flat{}, edge{};
@@ -826,6 +1131,7 @@ struct State {
     bool torch_fixed = false;                          // la torcia ferma (per le foto), non sul mouse
     Vector3 torch{-0.7f, 3.5f, 1.85f};
     bool per_pixel = true; // la luce su ogni pixel (L: sui vertici, come nel 2d)
+    bool gi = true;        // la luce cotta col path tracing (G: spenta, per confrontare)
 };
 
 State& st() {
@@ -838,6 +1144,7 @@ void reset() {
     State fresh;
     fresh.t = s.t;
     fresh.per_pixel = s.per_pixel;
+    fresh.gi = s.gi;
     s = fresh;
 }
 
@@ -956,6 +1263,7 @@ void preview_demo(int test, int state) {
     s.bomb_yaw = float(state % 10) * 45;
     if (state % 20 >= 10) s.torch = {0, -50, 0};
     s.per_pixel = state < 20;
+    s.gi = state < 40; // 40 in poi: senza la luce cotta
 }
 
 // ---------------------------------------------------------------- la pagina
@@ -986,7 +1294,9 @@ void draw_preview(double now) {
         UnloadRenderTexture(rt);
     }
     if (IsKeyPressed(KEY_L)) s.per_pixel = !s.per_pixel;
-    draw_title("TEST NEW FEATURE", s.per_pixel ? "in 3D vero, luce su ogni pixel e ombre delle torce (L: sui vertici)" : "in 3D vero, la luce sui vertici come nel 2d (L: su ogni pixel)");
+    if (IsKeyPressed(KEY_G)) s.gi = !s.gi;
+    draw_title("TEST NEW FEATURE", std::string(s.gi ? "path tracing: luce cotta, " : "luce cotta spenta, ") +
+                                       (s.per_pixel ? "ombre delle torce, luce su ogni pixel" : "luce sui vertici come nel 2d"));
     if (btn({W - 220, 30, 190, 50}, "< DEBUG", true, col::panel_hi, 20) || back_pressed()) {
         go(Screen::Debug);
         return;
@@ -995,7 +1305,8 @@ void draw_preview(double now) {
     btn({lx, ly, 300, 48}, "La bomba 3D", true, col::gold, 18);
     ly += 58;
     ui::text_wrapped("Il modello fatto in Blender, nella cripta del branch 2d rifatta in 3D vero. Hai una torcia in mano: segue il mouse. "
-                     "Trascina per girare la bomba; spazio: gira da sola o si ferma; L: la luce su ogni pixel o sui vertici come nel 2d.",
+                     "Trascina per girare la bomba; spazio: gira da sola o si ferma; G: la luce cotta col path tracing accesa o spenta; "
+                     "L: la luce su ogni pixel o sui vertici come nel 2d.",
                      lx, ly + 10, 300, 16, col::dim, 6);
     if (btn({lx, H - 70, 300, 46}, "RICOMINCIA LA PROVA", true, col::panel_hi, 16)) reset();
 
@@ -1005,15 +1316,31 @@ void draw_preview(double now) {
     Cam c = room_cam(view, {0, 0});
     c.setup();
 
-    // la stanza, costruita una volta
-    static Builder crypt;
-    static Mesh crypt_solid{}, crypt_sided{};
-    static bool built = false;
+    // la stanza, costruita una volta: fine (i quadrilateri a pezzi di 30 cm, per la luce cotta) per vederla, grossa per le
+    // ombre; la luce cotta si calcola in sottofondo (per gli screenshot subito, aspettando)
+    static Builder crypt, coarse;
+    static Mesh crypt_solid{}, crypt_sided{}, coarse_solid{}, coarse_sided{};
+    static bool built = false, gi_uploaded = false;
+    static Bake bake;
     if (!built) {
+        crypt.max_edge = 0.3f;
         build_crypt(crypt);
+        build_crypt(coarse);
         crypt_solid = crypt.solid.upload();
         if (crypt.sided.count() > 0) crypt_sided = crypt.sided.upload();
+        coarse_solid = coarse.solid.upload();
+        if (coarse.sided.count() > 0) coarse_sided = coarse.sided.upload();
+        bake.start(crypt.solid, crypt.sided);
+        if (std::getenv("STUDIFY_SHOT")) bake.th.join();
         built = true;
+    }
+    if (bake.done && !gi_uploaded) {
+        if (bake.th.joinable()) bake.th.join();
+        UpdateMeshBuffer(crypt_solid, RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT, bake.tan_solid.data(), int(bake.tan_solid.size() * sizeof(float)), 0);
+        if (crypt.sided.count() > 0)
+            UpdateMeshBuffer(crypt_sided, RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT, bake.tan_sided.data(), int(bake.tan_sided.size() * sizeof(float)), 0);
+        TraceLog(LOG_INFO, "PATHTRACING: luce cotta in %.2f s", bake.seconds);
+        gi_uploaded = true;
     }
     static Chains chains;
 
@@ -1051,9 +1378,9 @@ void draw_preview(double now) {
     Matrix bomb_tr = MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(1.5f, 1.5f, 1.5f), MatrixRotateX(s.bomb_pitch * DEG2RAD)),
                                                    MatrixRotateZ(s.bomb_yaw * DEG2RAD)),
                                     MatrixTranslate(at.x, at.y, at.z));
-    auto draw_scene = [&](const Material& m) {
-        DrawMesh(crypt_solid, m, MatrixIdentity());
-        if (crypt.sided.count() > 0) DrawMesh(crypt_sided, m, MatrixIdentity());
+    auto draw_scene = [&](const Material& m) { // per le ombre: la stanza grossa basta
+        DrawMesh(coarse_solid, m, MatrixIdentity());
+        if (coarse.sided.count() > 0) DrawMesh(coarse_sided, m, MatrixIdentity());
         chains.draw(s.t, m);
         if (bomb) DrawMesh(*bomb, m, bomb_tr);
     };
@@ -1067,6 +1394,7 @@ void draw_preview(double now) {
     {
         Pass3D pass(c);
         R.set_lights(L, c.pos, s.per_pixel, shadow_of, SH);
+        R.set_gi(s.gi && gi_uploaded, (flick(1) + flick(2) + flick(3) + flick(4)) / 4);
         rlEnableBackfaceCulling();
         DrawMesh(crypt_solid, R.mat, MatrixIdentity());
         if (crypt.sided.count() > 0) {
@@ -1102,6 +1430,10 @@ void draw_preview(double now) {
     if (c.screen(s.torch, &ts, &td)) {
         draw_flame(ts, c.px(1, td) * 0.45f, s.t, 7); // la fiamma della torcia in mano, come quelle sui muri
     }
+    // la luce cotta: a che punto è
+    if (!gi_uploaded) ui::text_center(TextFormat("Path tracing della luce: %d%%", bake.progress.load() / 10), view.x + view.width / 2, view.y + view.height - 34, 16, col::text, true);
+    else ui::text_center(TextFormat(s.gi ? "Luce cotta col path tracing in %.1f s (G: spenta)" : "Luce cotta spenta (G: accesa)", bake.seconds), view.x + view.width / 2,
+                         view.y + view.height - 34, 14, col::dim);
     if (!game_mesh("bomba")) ui::text_center("manca assets/models/bomba.mesh", view.x + view.width / 2, view.y + view.height / 2, 18, col::red);
     // la vignettatura
     DrawRectangleGradientV(int(view.x), int(view.y), int(view.width), int(view.height * 0.25f), Fade(BLACK, 0.55f), Fade(BLACK, 0));
