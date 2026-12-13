@@ -1569,7 +1569,7 @@ struct Debris {
 struct Blast {
     Vector3 at{0, 0, 0};
     float t = 0;
-    float power() const { return 34.f * std::exp(-t * 11.f) + 3.5f * std::exp(-t * 1.7f); } // il lampo, poi il fuoco che si spegne
+    float power() const { return 60.f * std::exp(-t * 10.f) + 6.f * std::exp(-t * 1.5f); } // il lampo, poi il fuoco che si spegne
 };
 
 // Il mondo fisico della cripta: le scatole ferme dalla stanza costruita (lastre, muri, colonne, porta, soffitto)
@@ -1631,6 +1631,9 @@ struct Statue {
     std::vector<Cluster> clusters;
     Vector3 origin{0, RD - 2.0f, 0};
     bool loaded = false;
+    std::vector<int> head;     // i frammenti della testa
+    bool destroyed = false;    // la testa è saltata via
+    float crumble = -1;        // fra quanto si disintegra il resto (s), -1 niente
 
     void load() {
         if (loaded) return;
@@ -1678,6 +1681,9 @@ struct Statue {
                 if (i >= 0 && i < int(chunks.size())) chunks[size_t(i)].anchored = true, chunks[size_t(i)].anchor_area = a;
             }
         }
+        // la testa: i frammenti sopra il collo, davanti
+        for (size_t i = 0; i < chunks.size(); ++i)
+            if (chunks[i].c.z > 2.2f && chunks[i].c.y < 0.05f) head.push_back(int(i));
         // i gusci: al più 160 punti (i più lontani dal centro contano di più per la forma)
         for (auto& c : chunks)
             if (c.pts.size() > 160) {
@@ -1722,6 +1728,7 @@ struct Statue {
         load();
         clear(W);
         for (auto& b : bonds) b.broken = false;
+        destroyed = false, crumble = -1;
         Cluster cl;
         cl.fixed = true;
         for (size_t i = 0; i < chunks.size(); ++i) cl.ch.push_back(int(i)), cl.off.push_back(chunks[i].c);
@@ -1731,7 +1738,8 @@ struct Statue {
 
     // Una spinta da at: K la forza (N s per m2 a un metro); only: solo quel corpo (-1 tutti). Rompe quello che non regge
     template <class Rng>
-    void damage(physics::World& W, Vector3 at, float K, int only, particles::System& fx, Rng&& rnd) {
+    // all: si disintegra tutto (ogni frammento da solo, con una spinta piccola a caso)
+    void damage(physics::World& W, Vector3 at, float K, int only, particles::System& fx, Rng&& rnd, bool all = false) {
         if (clusters.empty()) return;
         std::vector<Vector3> J(chunks.size(), {0, 0, 0}), dv(chunks.size(), {0, 0, 0}), wc(chunks.size(), {0, 0, 0});
         std::vector<int> owner(chunks.size(), -1);
@@ -1746,7 +1754,7 @@ struct Statue {
                 const Chunk& c = chunks[size_t(i)];
                 Vector3 d = Vector3Subtract(wc[size_t(i)], at);
                 float dist = Vector3Length(d);
-                if (dist > 5.f) continue;
+                if (dist > 10.f) continue;
                 Vector3 dir = dist > 1e-3f ? Vector3Scale(d, 1 / dist) : Vector3{0, 0, 1};
                 float vis = 1;
                 Vector3 hit;
@@ -1759,6 +1767,28 @@ struct Statue {
         }
         // i legami che non reggono
         std::vector<bool> changed(clusters.size(), false);
+        if (all) {
+            for (auto& b : bonds) b.broken = true;
+            for (auto& c : chunks) c.anchored = false;
+            for (size_t i = 0; i < chunks.size(); ++i) {
+                if (owner[i] < 0) continue;
+                changed[size_t(owner[i])] = true;
+                Vector3 out = Vector3Subtract(wc[i], {origin.x, origin.y, wc[i].z - 0.5f});
+                out = Vector3Normalize(Vector3Add(out, {rnd(-0.6f, 0.6f), rnd(-0.6f, 0.6f), rnd(0.f, 0.8f)}));
+                J[i] = Vector3Scale(out, chunks[i].mass * rnd(0.6f, 2.2f));
+                for (int k = 0; k < 2; ++k) { // la polvere della pietra che si sbriciola
+                    particles::Particle pp;
+                    pp.kind = particles::Kind::Dust;
+                    pp.x = wc[i];
+                    pp.v = {rnd(-0.8f, 0.8f), rnd(-0.8f, 0.8f), rnd(0.f, 0.9f)};
+                    pp.drag = 2.0f, pp.accel = {0, 0, 0.1f};
+                    pp.life = rnd(2.f, 4.f), pp.size0 = rnd(0.25f, 0.4f), pp.size1 = rnd(0.9f, 1.6f);
+                    pp.rot = rnd(0, 6.28f), pp.spin = rnd(-1, 1);
+                    pp.c0 = Color{140, 132, 126, 180}, pp.c1 = Color{122, 116, 112, 0};
+                    fx.add(pp);
+                }
+            }
+        }
         for (auto& b : bonds) {
             if (b.broken || owner[size_t(b.a)] < 0 || owner[size_t(b.a)] != owner[size_t(b.b)]) continue;
             const Chunk &ca = chunks[size_t(b.a)], &cb = chunks[size_t(b.b)];
@@ -1832,6 +1862,15 @@ struct Statue {
             }
             W.remove(cl.body);
             if (cl.mesh.vertexCount) UnloadMesh(cl.mesh);
+        }
+        // il drago è distrutto se la testa non è più attaccata alla statua (ferma): fra poco si disintegra il resto
+        if (!destroyed && !head.empty()) {
+            int attached = 0;
+            for (const auto& cl : clusters)
+                if (cl.fixed)
+                    for (int i : cl.ch)
+                        if (std::find(head.begin(), head.end(), i) != head.end()) ++attached;
+            if (attached * 2 < int(head.size())) destroyed = true, crumble = 0.35f;
         }
     }
 };
@@ -2133,7 +2172,7 @@ void explode(Vector3 at, float cam_dist, Rng&& rnd) {
         float d;
     };
     std::vector<Hit> hits;
-    const float reach = 2.2f;
+    const float reach = 4.4f;
     for (int i = 0; i < 42; ++i) {
         float z = 1 - 2 * (float(i) + 0.5f) / 42.f, ph = float(i) * 2.39996f, rr = std::sqrt(std::max(0.f, 1 - z * z));
         Vector3 d{rr * std::cos(ph), rr * std::sin(ph), z};
@@ -2153,8 +2192,8 @@ void explode(Vector3 at, float cam_dist, Rng&& rnd) {
         return Vector3{rr * std::cos(ph), rr * std::sin(ph), z};
     };
     // il fuoco: palle che si gonfiano e salgono; dove c'è una superficie vicina si fermano lì e scivolano lungo di lei
-    const float fire_r = 1.1f;
-    for (int i = 0; i < 110; ++i) {
+    const float fire_r = 2.2f;
+    for (int i = 0; i < 170; ++i) {
         Vector3 d = rand_dir();
         Vector3 n{0, 0, 1};
         float wall = distance_along(d, &n);
@@ -2174,7 +2213,7 @@ void explode(Vector3 at, float cam_dist, Rng&& rnd) {
         p.kind = particles::Kind::Fire;
         p.x = Vector3Add(at, Vector3Scale(d, rnd(0, 0.12f)));
         p.v = v, p.drag = drag, p.accel = {0, 0, rnd(1.5f, 3.5f)};
-        p.life = rnd(0.45f, 0.95f), p.size0 = rnd(0.25f, 0.45f), p.size1 = rnd(0.9f, 1.6f);
+        p.life = rnd(0.55f, 1.15f), p.size0 = rnd(0.5f, 0.9f), p.size1 = rnd(1.8f, 3.2f);
         p.rot = rnd(0, 6.28f), p.spin = rnd(-2, 2);
         p.c0 = rnd(0, 1) < 0.35f ? Color{255, 250, 225, 255} : Color{255, 214, 120, 235};
         p.c1 = Color{190, 50, 15, 0};
@@ -2186,10 +2225,10 @@ void explode(Vector3 at, float cam_dist, Rng&& rnd) {
         if (ground < 1.5f && d.z < 0) d.z = -d.z * 0.3f; // a terra il fumo non va sotto
         particles::Particle p;
         p.kind = particles::Kind::Smoke;
-        p.x = Vector3Add(at, Vector3Scale(d, rnd(0.1f, 0.6f)));
-        p.v = Vector3Add(Vector3Scale(d, rnd(0.8f, 2.8f)), {0, 0, rnd(0.2f, 1.0f)});
+        p.x = Vector3Add(at, Vector3Scale(d, rnd(0.2f, 1.2f)));
+        p.v = Vector3Add(Vector3Scale(d, rnd(1.6f, 5.6f)), {0, 0, rnd(0.4f, 2.0f)});
         p.drag = 1.1f, p.accel = {0, 0, rnd(0.5f, 1.1f)}, p.bounce = 0;
-        p.life = rnd(4.f, 8.f), p.size0 = rnd(0.4f, 0.8f), p.size1 = rnd(1.8f, 3.2f);
+        p.life = rnd(4.f, 8.f), p.size0 = rnd(0.8f, 1.6f), p.size1 = rnd(3.6f, 6.4f);
         p.rot = rnd(0, 6.28f), p.spin = rnd(-0.4f, 0.4f);
         unsigned char g = (unsigned char)rnd(38, 70);
         p.c0 = Color{g, (unsigned char)(g * 0.93f), (unsigned char)(g * 0.88f), 215};
@@ -2210,15 +2249,15 @@ void explode(Vector3 at, float cam_dist, Rng&& rnd) {
         s.fx.add(p);
     }
     // vicino al pavimento: un anello di polvere radente
-    if (ground < 1.4f) {
-        float k = 1 - ground / 1.4f;
+    if (ground < 2.8f) {
+        float k = 1 - ground / 2.8f;
         for (int i = 0; i < int(40 * k) + 8; ++i) {
             float a = rnd(0, 2 * PI);
             Vector3 d{std::cos(a), std::sin(a), 0};
             particles::Particle p;
             p.kind = particles::Kind::Dust;
             p.x = {at.x + d.x * 0.25f, at.y + d.y * 0.25f, 0.12f};
-            p.v = Vector3Add(Vector3Scale(d, rnd(3.f, 7.f) * (0.5f + k)), {0, 0, rnd(0.1f, 0.6f)});
+            p.v = Vector3Add(Vector3Scale(d, rnd(6.f, 14.f) * (0.5f + k)), {0, 0, rnd(0.2f, 1.2f)});
             p.drag = 2.6f, p.accel = {0, 0, 0.25f};
             p.life = rnd(1.6f, 3.2f), p.size0 = rnd(0.25f, 0.45f), p.size1 = rnd(1.0f, 1.8f);
             p.rot = rnd(0, 6.28f), p.spin = rnd(-1, 1);
@@ -2227,11 +2266,11 @@ void explode(Vector3 at, float cam_dist, Rng&& rnd) {
         }
     }
     // l'onda d'urto sui corpi intorno, e le bombe vicine esplodono a catena
-    W.blast(at, 3.8f, 17.f, 17.f); // un po' più forte e più larga
-    statue().damage(W, at, 1400.f, -1, s.fx, rnd);                          // la statua: si rompe quello che non regge
+    W.blast(at, 7.6f, 25.5f, 22.f); // il doppio più larga, il 50% più forte
+    statue().damage(W, at, 2100.f, -1, s.fx, rnd);                          // la statua: si rompe quello che non regge
     for (auto& b : s.bombs) {
         float dist = Vector3Distance(Vector3Transform({-0.03f, 0, -0.08f}, bomb_matrix(b, false)), at);
-        if (dist < 1.9f) b.lit = std::max(b.lit, kFuseTime - (0.12f + dist * 0.12f));
+        if (dist < 3.8f) b.lit = std::max(b.lit, kFuseTime - (0.12f + dist * 0.08f));
     }
     // il guscio della bomba: pezzi di metallo scuro
     auto add_debris = [&](Vector3 p, Vector3 v, Vector3 half, Color col, float mass, float restitution) {
@@ -2249,8 +2288,8 @@ void explode(Vector3 at, float cam_dist, Rng&& rnd) {
     // le schegge di pietra dalle superfici vicine: più sono vicine, più ne saltano
     int chips = 0;
     for (const auto& h : hits) {
-        if (h.d > 1.1f || chips > 26) continue;
-        int n = int((1.1f - h.d) * 3.0f) + (rnd(0, 1) < 0.4f ? 1 : 0);
+        if (h.d > 2.2f || chips > 40) continue;
+        int n = int((2.2f - h.d) * 2.0f) + (rnd(0, 1) < 0.4f ? 1 : 0);
         bool floor = h.n.z > 0.7f;
         for (int k = 0; k < n; ++k, ++chips) {
             Vector3 v = Vector3Add(Vector3Scale(h.n, rnd(2.f, 5.5f)), Vector3Add(Vector3Scale(rand_dir(), 1.4f), {0, 0, rnd(0.5f, 2.f)}));
@@ -2261,11 +2300,11 @@ void explode(Vector3 at, float cam_dist, Rng&& rnd) {
     }
     while (s.debris.size() > 160) W.remove(s.debris.front().body), s.debris.erase(s.debris.begin()); // i più vecchi se ne vanno
     // il segno: la bruciatura, dove c'era l'esplosione (lo shader la mette sulle superfici vicine)
-    s.scorch.push_back({at.x, at.y, at.z, 1.3f});
+    s.scorch.push_back({at.x, at.y, at.z, 2.6f});
     if (s.scorch.size() > 12) s.scorch.erase(s.scorch.begin());
     // la luce, il tremore, il lampo, il suono
     s.blasts.push_back({at, 0});
-    s.shake = std::max(s.shake, 1.4f * std::exp(-cam_dist / 5.f));
+    s.shake = std::max(s.shake, 2.0f * std::exp(-cam_dist / 7.f));
     s.flash = std::max(s.flash, std::exp(-cam_dist / 7.f));
     PlaySound(app->snd.boom);
 }
@@ -2584,6 +2623,16 @@ void draw_preview(double now) {
             b.tube->unload();
             s.bombs.erase(s.bombs.begin() + long(i));
             explode(at, Vector3Distance(at, c.pos), rnd);
+        }
+        // il drago senza testa: fra poco si sbriciola tutto
+        if (statue().crumble > 0) {
+            statue().crumble -= dt;
+            if (statue().crumble <= 0) {
+                statue().crumble = -1;
+                statue().damage(PW, statue().origin, 0, -1, s.fx, rnd, true);
+                PlaySound(app->snd.boom);
+                s.shake = std::max(s.shake, 0.5f);
+            }
         }
         // un pezzo di statua che urta forte si rompe ancora, dal punto più basso
         for (size_t ci = 0; ci < statue().clusters.size(); ++ci) {
