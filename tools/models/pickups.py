@@ -92,7 +92,7 @@ def material(name, rgb, gloss=0.35, rough=0.3, rim=0.55, alpha=1.0):
         fr.inputs['Blend'].default_value = 0.4
         mp = nt.nodes.new('ShaderNodeMapRange')
         mp.inputs['To Min'].default_value = alpha
-        mp.inputs['To Max'].default_value = min(1.0, alpha + 0.5)
+        mp.inputs['To Max'].default_value = min(1.0, alpha + 0.3)
         nt.links.new(fr.outputs['Fresnel'], mp.inputs['Value'])
         nt.links.new(mp.outputs[0], mx.inputs[0])
         nt.links.new(tr.outputs[0], mx.inputs[1])

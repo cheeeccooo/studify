@@ -120,6 +120,40 @@ def paint_stroke(col, name, tree, pts_uv, width, mat, lift=0.0025, step=0.006, f
     return link(col, name, bm, mat)
 
 
+def ribbon_on(col, name, surf_fn, pts_uv, width, mat, lift=0.003, step=0.004):
+    """Un tratto dipinto su una superficie data come funzione (u, v) -> punto, senza raggi: il punto, la normale dalle
+    differenze vicine (girata verso chi guarda, -y), il nastro largo width lungo la spezzata"""
+    samples = []
+    for i in range(len(pts_uv) - 1):
+        a, b = Vector(pts_uv[i]), Vector(pts_uv[i + 1])
+        n = max(2, int((b - a).length / step))
+        for k in range(n + (1 if i == len(pts_uv) - 2 else 0)):
+            samples.append(a.lerp(b, k / n))
+    e = 0.002
+    verts, faces = [], []
+    for i, q in enumerate(samples):
+        p = surf_fn(q.x, q.y)
+        du = surf_fn(q.x + e, q.y) - surf_fn(q.x - e, q.y)
+        dv = surf_fn(q.x, q.y + e) - surf_fn(q.x, q.y - e)
+        nrm = du.cross(dv).normalized()
+        if nrm.y > 0:
+            nrm = -nrm
+        t = (surf_fn(*samples[min(i + 1, len(samples) - 1)]) - surf_fn(*samples[max(i - 1, 0)])).normalized()
+        side = nrm.cross(t).normalized() * (width / 2)
+        verts += [tuple(p + nrm * lift + side), tuple(p + nrm * lift - side)]
+    for i in range(len(samples) - 1):
+        faces.append((2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    for f in bm.faces:
+        f.normal_update()
+        if f.normal.y > 0:
+            f.normal_flip()
+    return link(col, name, bm, mat)
+
+
 # ---------------------------------------------------------------- i modelli
 
 def build_clessidra(col):
@@ -127,7 +161,7 @@ def build_clessidra(col):
     che scende sopra, il mucchio sotto, il filo che cade)"""
     wood = material("legno", WOOD, gloss=0.2, rough=0.4)
     wood_d = material("legno_scuro", WOOD_DARK, gloss=0.15, rough=0.45)
-    glass = material("vetro", (190, 225, 240), gloss=0.7, rough=0.1, rim=0.9, alpha=0.18)
+    glass = material("vetro", (215, 235, 245), gloss=0.7, rough=0.08, rim=0.95, alpha=0.05)
     for zc, sgn in ((0.38, 1), (-0.38, -1)):  # le basi: un disco con il bordo tornito
         prof = [(0.0, -0.04), (0.27, -0.04), (0.29, -0.025), (0.29, 0.015), (0.26, 0.03), (0.24, 0.04), (0.0, 0.04)]
         o = lathe(col, f"base{sgn}", [(r, z * sgn) for r, z in prof][::sgn], wood, center=(0, 0, zc))
@@ -193,11 +227,33 @@ def build_orologio(col):
     paper = material("carta", PAPER, gloss=0.1, rough=0.5, rim=0.8)
     ink = material("inchiostro", INK, gloss=0.25, rough=0.35, rim=0.9)
     glass = material("vetro", (210, 230, 240), gloss=0.7, rough=0.08, rim=0.9, alpha=0.12)
-    crack = material("crepa_vetro", (240, 246, 250), gloss=0.6, rough=0.15, rim=0.95, alpha=0.7)
+    crack = material("crepa_vetro", (250, 252, 255), gloss=0.7, rough=0.12, rim=1.0)
     # la cassa: di profilo bombata, il bordo largo davanti
     prof = [(0.0, -0.09), (0.25, -0.085), (0.36, -0.06), (0.4, -0.02), (0.4, 0.03), (0.37, 0.05), (0.33, 0.05), (0.33, 0.02), (0.0, 0.02)]
     o = lathe(col, "cassa", prof, case, seg=64)
     o.data.transform(Matrix.Rotation(math.pi / 2, 4, 'X'))  # il davanti (z del profilo) verso -y, il fondo dietro
+    # le ammaccature: qualche botta sulla cassa, che spinge dentro la superficie (morbida intorno)
+    import random as _r
+    rd = _r.Random(9)
+    dents = []
+    for _ in range(5):
+        a = rd.uniform(0, 2 * math.pi)
+        dents.append((Vector((math.cos(a) * 0.39, rd.uniform(-0.02, 0.06), math.sin(a) * 0.39)), rd.uniform(0.05, 0.08), rd.uniform(0.012, 0.02)))
+    for _ in range(2):  # e sul fondo
+        dents.append((Vector((rd.uniform(-0.2, 0.2), 0.085, rd.uniform(-0.2, 0.2))), rd.uniform(0.06, 0.09), 0.012))
+    bmd = bmesh.new()
+    bmd.from_mesh(o.data)
+    bmesh.ops.subdivide_edges(bmd, edges=bmd.edges[:], cuts=1, use_grid_fill=True)
+    bmd.normal_update()
+    for v in bmd.verts:
+        for c0, r, depth in dents:
+            d = (v.co - c0).length
+            if d < r:
+                v.co -= v.normal * depth * (1 - (d / r) ** 2) ** 2
+    bmd.to_mesh(o.data)
+    bmd.free()
+    for p in o.data.polygons:
+        p.use_smooth = True
     disk(col, "quadrante", 0, 0, 0.33, paper, -0.035, 0.03, bevel=0.0)
     for k in range(12):  # le tacche delle ore
         a = 2 * math.pi * k / 12
@@ -269,7 +325,7 @@ def build_orologio(col):
         pts = [(hit.x + math.cos(a) * r, -(hit.y + math.sin(a) * r)) for r in [0.005 + end * i / 24 for i in range(25)]]
         pts = [p for p in pts if p[0] ** 2 + p[1] ** 2 < 0.325 ** 2]
         if len(pts) > 1:
-            paint_stroke(col, f"crepa{k}", tree, pts, 0.006, crack, lift=0.003)
+            paint_stroke(col, f"crepa{k}", tree, pts, 0.011, crack, lift=0.003)
     for j, r in enumerate(rings):
         for k in range(len(spokes)):
             a0, a1 = spokes[k], spokes[(k + 1) % len(spokes)] + (2 * math.pi if k == len(spokes) - 1 else 0)
@@ -282,7 +338,7 @@ def build_orologio(col):
                 pts.append((hit.x + math.cos(a) * rr, -(hit.y + math.sin(a) * rr)))
             pts = [p for p in pts if p[0] ** 2 + p[1] ** 2 < 0.325 ** 2]
             if len(pts) > 1:
-                paint_stroke(col, f"arco{j}_{k}", tree, pts, 0.005, crack, lift=0.003)
+                paint_stroke(col, f"arco{j}_{k}", tree, pts, 0.009, crack, lift=0.003)
 
 
 def build_mappa(col):
@@ -292,28 +348,40 @@ def build_mappa(col):
     paper_d = material("carta_ombra", (214, 200, 170), gloss=0.08, rough=0.55, rim=0.75)
     ink = material("inchiostro_seppia", WOOD_DARK, gloss=0.1, rough=0.5, rim=0.85)
     red = material("x_rossa", RED, gloss=0.2, rough=0.4, rim=0.85)
-    # i tre pannelli, come nell'icona: i bordi in alto e in basso inclinati; le pieghe a fisarmonica in profondità
+    # i tre pannelli, come nell'icona: i bordi in alto e in basso inclinati; le pieghe a fisarmonica in profondità. La
+    # superficie davanti è una funzione (u, v) -> punto, la stessa per il foglio e per i segni dipinti sopra
     panels = [((-0.4, -0.3), (-0.13, -0.22), (-0.13, 0.34), (-0.4, 0.26), 0.0, -0.07, paper),
               ((-0.13, -0.22), (0.13, -0.3), (0.13, 0.26), (-0.13, 0.34), -0.07, 0.0, paper_d),
               ((0.13, -0.3), (0.4, -0.22), (0.4, 0.34), (0.13, 0.26), 0.0, -0.07, paper)]
-    surf = []
+
+    def panel_point(k, uu, vv):
+        a, b, c, d, y0, y1, _ = panels[k]
+        top = Vector(a).lerp(Vector(b), uu)
+        bot = Vector(d).lerp(Vector(c), uu)
+        q = top.lerp(bot, vv)
+        curl = 0.0
+        if k == 0:
+            curl = 0.05 * (1 - uu) ** 3 * (abs(vv - 0.5) * 2) ** 2
+        if k == 2:
+            curl = 0.05 * uu ** 3 * (abs(vv - 0.5) * 2) ** 2
+        return Vector((q.x, y0 + (y1 - y0) * uu - curl, -q.y))
+
+    def surface(u, v):  # il punto del foglio davanti alle coordinate (u, v) dell'icona
+        k = 0 if u < -0.13 else (1 if u < 0.13 else 2)
+        a, b = panels[k][0], panels[k][1]
+        uu = (u - a[0]) / (b[0] - a[0])
+        top_v = a[1] + (b[1] - a[1]) * uu
+        d, c = panels[k][3], panels[k][2]
+        bot_v = d[1] + (c[1] - d[1]) * uu
+        vv = (v - top_v) / (bot_v - top_v)
+        return panel_point(k, uu, vv)
     N = 10
-    for k, (a, b, c, d, y0, y1, m) in enumerate(panels):
-        # un pannello: griglia N x N, la profondità lineare da una piega all'altra, gli angoli liberi un po' arricciati
+    for k in range(3):
+        m = panels[k][6]
         verts, faces = [], []
         for j in range(N + 1):
             for i in range(N + 1):
-                u, v = i / N, j / N
-                top = Vector(a).lerp(Vector(b), u)
-                bot = Vector(d).lerp(Vector(c), u)
-                q = top.lerp(bot, v)
-                y = y0 + (y1 - y0) * u
-                curl = 0.0
-                if k == 0:
-                    curl = 0.05 * (1 - u) ** 3 * (abs(v - 0.5) * 2) ** 2
-                if k == 2:
-                    curl = 0.05 * u ** 3 * (abs(v - 0.5) * 2) ** 2
-                verts.append((q.x, y - curl, -q.y))
+                verts.append(tuple(panel_point(k, i / N, j / N)))
         for j in range(N):
             for i in range(N):
                 a0 = j * (N + 1) + i
@@ -332,15 +400,13 @@ def build_mappa(col):
         me2.materials.append(m)
         for p in me2.polygons:
             p.use_smooth = True
-        surf.append(o)
-    # i segni dipinti: nastri d'inchiostro posati sulla carta, che seguono le pieghe
-    tree = surface_tree(surf)
+    # i segni dipinti: nastri d'inchiostro sulla superficie del foglio, che seguono le pieghe
     for k in range(4):
         a = (-0.3 + 0.13 * k, 0.16 - 0.08 * k)
         b = (-0.24 + 0.13 * k, 0.12 - 0.08 * k)
-        paint_stroke(col, f"tratto{k}", tree, [a, b], 0.035, ink)
-    paint_stroke(col, "x0", tree, [(0.2, -0.16), (0.32, -0.04)], 0.05, red, lift=0.003)
-    paint_stroke(col, "x1", tree, [(0.32, -0.16), (0.2, -0.04)], 0.05, red, lift=0.0035)
+        ribbon_on(col, f"tratto{k}", surface, [a, b], 0.035, ink)
+    ribbon_on(col, "x0", surface, [(0.2, -0.16), (0.32, -0.04)], 0.05, red, lift=0.003)
+    ribbon_on(col, "x1", surface, [(0.32, -0.16), (0.2, -0.04)], 0.05, red, lift=0.0036)
 
 
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa})
