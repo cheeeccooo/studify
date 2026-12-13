@@ -1829,19 +1829,31 @@ void draw_preview(double now) {
     } else if (PW.held() >= 0) {
         PW.hand_to(zone_point(m));
         if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
-            // il gesto: la velocità della mano nella vista. La direzione si prende sul pavimento: dal punto sotto dove la si
-            // lascia a quello sotto dove il gesto punta (così le diagonali vanno dove si mira, con la prospettiva)
+            // il gesto: la velocità della mano nella vista. La mira è quello che sta sotto la fine del gesto (il puntatore
+            // quando si lascia, un poco più avanti): il pavimento, o un muro; la bomba parte dal punto sotto di sé verso lì
             Vector3 hv = PW.hand_velocity();
             float up = Vector3DotProduct(hv, c.u), side = Vector3DotProduct(hv, c.r);
             if (up > 0.4f) {
-                auto floor_at = [&](Vector2 sp) {
+                auto room_at = [&](Vector2 sp) { // dove il raggio di un punto dello schermo incontra il pavimento o un muro
                     Vector3 d = screen_dir(sp);
-                    if (d.z < -0.01f) return Vector3Add(c.pos, Vector3Scale(d, -c.pos.z / d.z));
-                    return Vector3Add(c.pos, Vector3Scale(Vector3Normalize({d.x, d.y, 0}), 30));
+                    float t = 1e9f;
+                    if (d.z < 0) t = std::min(t, -c.pos.z / d.z);
+                    if (d.y > 0) t = std::min(t, (RD - c.pos.y) / d.y);
+                    if (d.x > 0) t = std::min(t, (RW / 2 - c.pos.x) / d.x);
+                    if (d.x < 0) t = std::min(t, (-RW / 2 - c.pos.x) / d.x);
+                    return Vector3Add(c.pos, Vector3Scale(d, std::min(t, 40.f)));
                 };
                 Vector2 g = Vector2Normalize({side, -up}); // sullo schermo, y in giù
-                Vector3 f0 = floor_at(m), f1 = floor_at(Vector2Add(m, Vector2Scale(g, 220)));
+                Vector2 p0 = m;
+                for (const auto& b : s.bombs)
+                    if (b.body == PW.held()) c.screen(center_of(b), &p0);
+                Vector3 f0 = room_at(p0), f1 = room_at(Vector2Add(m, Vector2Scale(g, 60)));
+                Vector3 fwd = Vector3Normalize({c.f.x, c.f.y, 0});
                 Vector3 dir = Vector3Normalize({f1.x - f0.x, f1.y - f0.y, 0});
+                if (Vector3Length({f1.x - f0.x, f1.y - f0.y, 0}) < 1e-3f) dir = fwd;
+                // mai indietro, verso chi guarda: almeno un po' in avanti
+                float ahead = Vector3DotProduct(dir, fwd);
+                if (ahead < 0.35f) dir = Vector3Normalize(Vector3Add(dir, Vector3Scale(fwd, 0.35f - ahead + 0.05f)));
                 float speed = std::sqrt(up * up + side * side) * 2.1f;
                 Vector3 v = Vector3Add(Vector3Scale(dir, speed), {0, 0, 1.2f + up * 0.6f});
                 float sp = Vector3Length(v);
