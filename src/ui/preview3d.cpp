@@ -284,7 +284,7 @@ void main() {
     fKind = vertexTexCoord2;
     fGI = vertexTangent;
     fLit = vec3(0.0);
-    if (perPixel == 0 && fKind.x < 1.5) fLit = litColor(fCol.rgb, fPos, fixNormal(fN, fPos, fKind), fMat, fGI);
+    if (perPixel == 0 && (fKind.x < 1.5 || fKind.x > 3.5)) fLit = litColor(fCol.rgb, fPos, fixNormal(fN, fPos, fKind), fMat, fGI);
     gl_Position = mvp * vec4(vertexPosition, 1.0);
 }
 )";
@@ -305,7 +305,13 @@ const char* kFragmentMain = R"(
 void main() {
     vec3 n = normalize(fN);
     vec3 col;
-    if (fKind.x > 2.5) {
+    if (fKind.x > 3.5) {
+        // l'oro: un metallo, che rimanda la luce del suo colore. Il colore pieno (come le monete disegnate) con il volume
+        // delle torce sopra, e il riflesso tinto d'oro invece che bianco: brilla anche nel buio della cripta
+        vec3 lit = perPixel == 1 ? litColor(fCol.rgb, fPos, fixNormal(n, fPos, fKind), fMat, fGI) : fLit;
+        float k = exp(-length(fPos - viewPos) * fogK * 0.6);
+        col = fCol.rgb * (0.62 * k + 0.08) + lit * vec3(0.75, 0.62, 0.38) * 1.1;
+    } else if (fKind.x > 2.5) {
         col = fCol.rgb; // senza luce
     } else if (fKind.x > 1.5) {
         // la fiamma: fasce nette dal centro (verso chi guarda) al bordo e dal basso in alto, come un disegno
@@ -319,7 +325,7 @@ void main() {
     }
     // come nell'icona: i colori piatti, scuri solo sul bordo, il riflesso grigio di una luce fissa; hudMode li mescola
     // con la luce della stanza (1 nella casella, poi via via la stanza mentre la bomba ne esce)
-    if (hudMode > 0.0 && fKind.x < 1.5) {
+    if (hudMode > 0.0 && (fKind.x < 1.5 || fKind.x > 3.5)) {
         vec3 V = normalize(viewPos - fPos);
         float facing = 1.0 - abs(dot(n, V));
         vec3 hud = fCol.rgb * (fKind.x > 0.5 ? 1.0 : mix(1.0, 0.55, smoothstep(0.85, 1.0, facing)));
@@ -1338,7 +1344,9 @@ const Model* game_model(const std::string& name) {
             Mat m;
             ls >> m.name >> r >> g >> b >> m.spec >> m.shin >> kind;
             m.c = {(unsigned char)r, (unsigned char)g, (unsigned char)b, 255};
-            m.kind = kind == "flame" ? 2.f : m.name == "contorno" ? 1.f : 0.f;
+            // i materiali d'oro (oro, oro_scuro, oro_chiaro, dollaro) brillano come metallo
+            bool gold = m.name.rfind("oro", 0) == 0 || m.name == "dollaro";
+            m.kind = kind == "flame" ? 2.f : m.name == "contorno" ? 1.f : gold ? 4.f : 0.f;
             mats.push_back(m);
         } else if (tag == "t") {
             int mi;
