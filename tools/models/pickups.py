@@ -529,20 +529,45 @@ def build_sacco(col):
     neck = Vector((0, 0, 0.24))
     body = union_outline([(0, 0.12, 0.3)], [[(-0.22, -0.02), (0, -0.26), (0.22, -0.02)]], (0, 0.1), n=360)
     o = corpo = pillow(col, "corpo", body, wood, thickness=0.26, falloff=0.24, spacing=0.01)
+    from mathutils import noise
     for v in o.data.vertices:
         x, y, z = v.co
-        # più largo in basso (il peso delle monete), le pieghe verso il collo
+        p3 = Vector((x, 0, z))
+        # più largo e schiacciato in basso (il peso delle monete), un lato più gonfio dell'altro
         down = max(0.0, (-z - 0.05) / 0.37)
         y *= 1 + 0.35 * down
+        y *= 1 + 0.12 * math.tanh(x * 6)
+        # i bozzi delle monete dentro, e un'irregolarità più larga
+        y *= 1 + 0.13 * noise.noise(p3 * 9 + Vector((3.1, 0, 1.7))) + 0.07 * noise.noise(p3 * 22)
+        # le pieghe verso il collo: disuguali, di forza e direzione che cambiano
         d = math.hypot(x, z - neck.z)
-        w = max(0.0, 1 - d / 0.34) ** 1.5
-        th = math.atan2(x, neck.z - z)
-        y *= 1 + 0.22 * w * math.sin(th * 11)
+        w = max(0.0, 1 - d / 0.36) ** 1.3
+        th = math.atan2(x, neck.z - z) + 0.25 * noise.noise(p3 * 5)
+        amp = 0.18 + 0.12 * noise.noise(Vector((th * 3, 0.5, 0)))
+        y *= 1 + amp * w * math.sin(th * 10 + 0.8)
+        # la base schiacciata a terra
+        if z < -0.33:
+            v.co.z = -0.33 + (z + 0.33) * 0.55
+            v.co.x = x * (1 + (-0.33 - z) * 0.5)
         v.co.y = y
     o = pillow(col, "bocca", [(-0.16, -0.4), (0.16, -0.4), (0, -0.2)], wood, thickness=0.09, falloff=0.05, spacing=0.007)
-    for v in o.data.vertices:  # arricciata
+    for v in o.data.vertices:  # arricciata, storta
         x, y, z = v.co
-        v.co.y = y * (1 + 0.45 * math.sin(x * 70)) * (1 + 0.3 * max(0, z - 0.3) / 0.1)
+        v.co.y = y * (1 + 0.5 * math.sin(x * 70 + 4 * noise.noise(Vector((x * 9, z * 9, 0))))) * (1 + 0.35 * max(0, z - 0.3) / 0.1)
+        v.co.x = x + 0.02 * noise.noise(Vector((x * 6, 1, z * 6)))
+    # qualche moneta che spunta dalla bocca
+    m = coin_mats()
+    for k, (u, vv, ang, tilt) in enumerate([(0.03, -0.37, 0.4, 0.5), (-0.05, -0.355, -0.5, 0.8), (0.07, -0.345, 0.9, 1.1)]):
+        tmp = bpy.data.collections.new("tmp")
+        bpy.context.scene.collection.children.link(tmp)
+        coin_at(tmp, f"spunta{k}", 0, 0, 0.07, 0, m)
+        for ob in list(tmp.objects):
+            ob.data.transform(Matrix.Rotation(tilt, 4, 'X'))
+            ob.data.transform(Matrix.Rotation(ang, 4, 'Y'))
+            ob.location = P(u, vv, 0.01 * k - 0.01)
+            tmp.objects.unlink(ob)
+            col.objects.link(ob)
+        bpy.data.collections.remove(tmp)
     # la corda: due giri intorno al collo e il nodo davanti
     for k, vv in enumerate((-0.245, -0.215)):
         torus(col, f"giro{k}", P(0, vv), (0, 0, 1), 0.105 - k * 0.012, 0.075 - k * 0.006, 0.018, rope)
@@ -601,15 +626,67 @@ def build_forziere(col):
         o = link(col, f"coperchio{k}", bm, woods[(k + 1) % 3])
         for p in o.data.polygons:
             p.use_smooth = abs(p.normal.y) < 0.95
-    # le fasce di ferro verticali: sulla cassa (davanti) e sul coperchio (davanti)
+    # le fasce di ferro: davanti e dietro sulla cassa, e sopra il coperchio seguendone la curva, appoggiate alla superficie
+    def lid_top(y):  # l'altezza del coperchio (v) a una profondità, dove è piatto
+        t = (y + D / 2) / D
+        bulge = math.sqrt(max(0.0, 1 - (2 * t - 1) ** 2))
+        return -0.15 + (-0.3 + 0.15) * (0.45 + 0.55 * bulge)
+    th, w = 0.012, 0.035
     for u in (-0.26, 0.26):
-        slab(col, f"ferro_cassa{u}", [(u - 0.035, -0.02), (u + 0.035, -0.02), (u + 0.035, 0.34), (u - 0.035, 0.34)], iron, D + 0.02, -D / 2 - 0.01, bevel=0.005)
-        slab(col, f"ferro_coperchio{u}", [(u - 0.035, -0.3), (u + 0.035, -0.3), (u + 0.035, -0.08), (u - 0.035, -0.08)], iron, 0.02, -D / 2 - 0.012, bevel=0.005)
-        for vv in (0.03, 0.16, 0.28, -0.24, -0.14):
-            rivet(col, f"chiodo{u}{vv}", P(u, vv, -D / 2 - 0.013), (0, -1, 0), 0.014, iron)
-    # gli angolari in basso
-    for u, s_ in ((-0.38, 1), (0.38, -1)):
-        slab(col, f"angolare{u}", [(u, 0.25), (u + s_ * 0.1, 0.34), (u, 0.34)] if s_ > 0 else [(u, 0.25), (u, 0.34), (u + s_ * 0.1, 0.34)], gold, D + 0.02, -D / 2 - 0.01, bevel=0.004)
+        for side in (-1, 1):  # sulla cassa, davanti e dietro
+            f = -D / 2 - th if side < 0 else D / 2
+            slab(col, f"ferro_cassa{u}{side}", [(u - w, -0.02), (u + w, -0.02), (u + w, 0.34), (u - w, 0.34)], iron, th, f, bevel=0.003)
+        # sul coperchio: una striscia dal davanti al dietro, che sale sul davanti, passa sopra e scende dietro
+        path = [(-D / 2 - th, -0.02)]
+        path.append((-D / 2 - th, lid_top(-D / 2 + 1e-4)))
+        for k in range(1, 24):
+            y = -D / 2 + D * k / 24
+            path.append((y, lid_top(y) - th))
+        path.append((D / 2 + th, lid_top(D / 2 - 1e-4)))
+        path.append((D / 2 + th, -0.02))
+        verts, faces = [], []
+        for y, v in path:
+            for uu in (u - w, u + w):
+                verts.append((uu, y, -v))
+        for k in range(len(path) - 1):
+            i = 2 * k
+            faces.append((i, i + 1, i + 3, i + 2))
+        me = bpy.data.meshes.new(f"ferro_coperchio{u}")
+        me.from_pydata(verts, [], faces)
+        o = bpy.data.objects.new(f"ferro_coperchio{u}", me)
+        col.objects.link(o)
+        so = o.modifiers.new("s", 'SOLIDIFY')
+        so.thickness = th
+        so.offset = 1
+        bpy.context.view_layer.update()
+        me2 = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        o.modifiers.clear()
+        o.data = me2
+        me2.materials.append(iron)
+        for vv in (0.03, 0.16, 0.28):
+            for side in (-1, 1):
+                rivet(col, f"chiodo{u}{vv}{side}", P(u, vv, side * (D / 2 + th)), (0, side, 0), 0.013, iron)
+    # gli angolari: piastre sottili sugli spigoli in basso, davanti, dietro e di lato
+    for u, sgn in ((-0.38, 1), (0.38, -1)):
+        for side in (-1, 1):
+            f = -D / 2 - th if side < 0 else D / 2
+            tri = [(u, 0.24), (u + sgn * 0.1, 0.34), (u, 0.34)]
+            slab(col, f"angolare{u}{side}", tri if sgn > 0 else list(reversed(tri)), gold, th, f, bevel=0.002)
+            # sul fianco: un triangolo nella profondità
+            yy = side * (D / 2)
+            verts = [(u, yy, -0.24), (u, yy - side * 0.1, -0.34), (u, yy, -0.34)]
+            me = bpy.data.meshes.new("ang_f")
+            me.from_pydata(verts, [], [(0, 1, 2)])
+            o = bpy.data.objects.new(f"angolare_fianco{u}{side}", me)
+            col.objects.link(o)
+            so = o.modifiers.new("s", 'SOLIDIFY')
+            so.thickness = th
+            so.offset = -sgn
+            bpy.context.view_layer.update()
+            me2 = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+            o.modifiers.clear()
+            o.data = me2
+            me2.materials.append(gold)
     # la fascia d'oro e la serratura
     slab(col, "fascia", [(-0.39, -0.08), (0.39, -0.08), (0.39, -0.02), (-0.39, -0.02)], gold, D + 0.02, -D / 2 - 0.01, bevel=0.006)
     for uu in (-0.33, -0.18, 0.18, 0.33):
