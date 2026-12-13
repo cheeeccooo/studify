@@ -70,6 +70,56 @@ def sphere(col, name, center, radius, mat, scale=(1, 1, 1), seg=(24, 12)):
     return link(col, name, bm, mat)
 
 
+def surface_tree(objs):
+    from mathutils.bvhtree import BVHTree
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    bm = bmesh.new()
+    for o in objs:
+        bm.from_object(o, dg)
+        bmesh.ops.transform(bm, verts=bm.verts[-len(o.data.vertices):], matrix=Matrix.Identity(4))
+    tree = BVHTree.FromBMesh(bm)
+    bm.free()
+    return tree
+
+
+def paint_stroke(col, name, tree, pts_uv, width, mat, lift=0.0025, step=0.006, from_dir=Vector((0, 1, 0))):
+    """Un tratto dipinto: un nastro piatto posato sulla superficie (trovata coi raggi da from_dir), lungo la spezzata
+    (u, v) dell'icona, campionato fitto così segue le pieghe"""
+    samples = []
+    for i in range(len(pts_uv) - 1):
+        a, b = Vector(pts_uv[i]), Vector(pts_uv[i + 1])
+        n = max(2, int((b - a).length / step))
+        for k in range(n + (1 if i == len(pts_uv) - 2 else 0)):
+            samples.append(a.lerp(b, k / n))
+    hits = []
+    for q in samples:
+        o = Vector((q.x, 0, -q.y)) - from_dir * 2
+        h = tree.ray_cast(o, from_dir, 4)
+        if h[0] is not None:
+            nrm = h[1] if h[1].dot(from_dir) < 0 else -h[1]
+            hits.append((h[0], nrm.normalized()))
+    if len(hits) < 2:
+        return None
+    verts, faces = [], []
+    for i, (p, nrm) in enumerate(hits):
+        t = (hits[min(i + 1, len(hits) - 1)][0] - hits[max(i - 1, 0)][0]).normalized()
+        side = nrm.cross(t).normalized() * (width / 2)
+        verts += [tuple(p + nrm * lift + side), tuple(p + nrm * lift - side)]
+    for i in range(len(hits) - 1):
+        faces.append((2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    # il davanti verso chi guarda
+    for f in bm.faces:
+        f.normal_update()
+        if f.normal.dot(from_dir) > 0:
+            f.normal_flip()
+    return link(col, name, bm, mat)
+
+
 # ---------------------------------------------------------------- i modelli
 
 def build_clessidra(col):
@@ -77,7 +127,6 @@ def build_clessidra(col):
     che scende sopra, il mucchio sotto, il filo che cade)"""
     wood = material("legno", WOOD, gloss=0.2, rough=0.4)
     wood_d = material("legno_scuro", WOOD_DARK, gloss=0.15, rough=0.45)
-    sand = material("oro_sabbia", GOLD, gloss=0.3, rough=0.4, rim=0.7)
     glass = material("vetro", (190, 225, 240), gloss=0.7, rough=0.1, rim=0.9, alpha=0.18)
     for zc, sgn in ((0.38, 1), (-0.38, -1)):  # le basi: un disco con il bordo tornito
         prof = [(0.0, -0.04), (0.27, -0.04), (0.29, -0.025), (0.29, 0.015), (0.26, 0.03), (0.24, 0.04), (0.0, 0.04)]
@@ -88,19 +137,27 @@ def build_clessidra(col):
         prof = [(0.0, -0.34), (0.025, -0.34), (0.03, -0.3), (0.018, -0.24), (0.022, -0.12), (0.016, 0.0), (0.022, 0.12), (0.018, 0.24), (0.03, 0.3),
                 (0.025, 0.34), (0.0, 0.34)]
         lathe(col, f"colonna{k}", prof, wood_d, seg=16, center=(x, y, 0))
-    # le ampolle: due bulbi uniti dal collo stretto
-    prof = [(0.0, -0.34)]
-    for i in range(1, 31):
-        z = -0.34 + 0.68 * i / 30
+    # le ampolle: due bulbi uniti dal collo stretto, un contenitore chiuso a parete sottile, vuoto (nel gioco ci scorre la
+    # sabbia vera: il profilo interno va in assets/models/clessidra.profile)
+    def radius(z):
         t = abs(z) / 0.34
-        r = 0.02 + 0.19 * math.sin(min(1.0, t * 1.08) * math.pi * 0.5) ** 0.9 * (1 - max(0.0, t - 0.88) * 3)
-        prof.append((max(r, 0.02), z))
-    prof.append((0.0, 0.34))
-    # la sabbia: sopra un cono che si svuota verso il collo, sotto un mucchio; il filo che cade
-    lathe(col, "sabbia_sopra", [(0.0, 0.03), (0.1, 0.12), (0.15, 0.2), (0.0, 0.2)], sand, seg=40)
-    lathe(col, "sabbia_sotto", [(0.0, -0.33), (0.17, -0.33), (0.13, -0.27), (0.05, -0.2), (0.0, -0.18)], sand, seg=40)
-    cylinder_between(col, "filo", Vector((0, 0, 0.03)), Vector((0, 0, -0.19)), 0.006, sand, seg=8)
-    lathe(col, "ampolle", prof, glass, seg=48)  # per ultimo: il vetro si disegna sopra la sabbia
+        return max(0.022, 0.02 + 0.19 * math.sin(min(1.0, t * 1.08) * math.pi * 0.5) ** 0.9 * (1 - max(0.0, t - 0.88) * 3))
+    outer = [(0.0, -0.34)] + [(radius(-0.34 + 0.68 * i / 40), -0.34 + 0.68 * i / 40) for i in range(1, 40)] + [(0.0, 0.34)]
+    o = lathe(col, "ampolle", outer, glass, seg=48)
+    wall = 0.008
+    inner = [(max(0.0, r - wall), z) for r, z in outer]
+    inner = [(0.0, -0.34 + wall)] + [(r, z) for r, z in inner[1:-1] if -0.34 + wall < z < 0.34 - wall] + [(0.0, 0.34 - wall)]
+    o2 = lathe(col, "ampolle_dentro", inner, glass, seg=48)
+    bm = bmesh.new()
+    bm.from_mesh(o2.data)
+    bmesh.ops.reverse_faces(bm, faces=bm.faces)  # la parete di dentro guarda verso l'interno
+    bm.to_mesh(o2.data)
+    bm.free()
+    path = os.path.join(os.path.dirname(HERE), "..", "assets", "models", "clessidra.profile")
+    with open(os.path.normpath(path), "w", encoding="utf-8", newline=chr(10)) as f:
+        f.write("# Studify: l'interno delle ampolle della clessidra (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
+        for r, z in inner:
+            f.write("%.4f %.4f" % (r, z) + chr(10))
 
 
 def build_dado(col):
@@ -135,8 +192,8 @@ def build_orologio(col):
     bright = material("acciaio", STEEL, gloss=0.6, rough=0.2)
     paper = material("carta", PAPER, gloss=0.1, rough=0.5, rim=0.8)
     ink = material("inchiostro", INK, gloss=0.25, rough=0.35, rim=0.9)
-    red = material("crepa", RED, gloss=0.3, rough=0.3, rim=0.85)
     glass = material("vetro", (210, 230, 240), gloss=0.7, rough=0.08, rim=0.9, alpha=0.12)
+    crack = material("crepa_vetro", (240, 246, 250), gloss=0.6, rough=0.15, rim=0.95, alpha=0.7)
     # la cassa: di profilo bombata, il bordo largo davanti
     prof = [(0.0, -0.09), (0.25, -0.085), (0.36, -0.06), (0.4, -0.02), (0.4, 0.03), (0.37, 0.05), (0.33, 0.05), (0.33, 0.02), (0.0, 0.02)]
     o = lathe(col, "cassa", prof, case, seg=64)
@@ -150,21 +207,82 @@ def build_orologio(col):
     box_between(col, "ore", P(0, 0, -0.046), P(0, -0.2, -0.046), 0.04, 0.008, ink, bevel=0.003)
     box_between(col, "minuti", P(0, 0, -0.054), P(0.16, 0.06, -0.054), 0.03, 0.008, ink, bevel=0.003)
     disk(col, "perno", 0, 0, 0.03, bright, -0.066, 0.02, bevel=0.006)
-    for k, (a, b) in enumerate([((-0.3, -0.12), (-0.08, 0.02)), ((-0.08, 0.02), (-0.2, 0.2)), ((-0.08, 0.02), (0.06, 0.28)), ((-0.08, 0.02), (0.1, -0.12))]):
-        box_between(col, f"crepa{k}", P(a[0], a[1], -0.085), P(b[0], b[1], -0.085), 0.014, 0.004, red, bevel=0.001)
     # la corona e l'anello in cima
     cylinder_between(col, "collo", P(0, -0.39, 0), P(0, -0.46, 0), 0.04, bright, seg=20)
     cylinder_between(col, "corona", P(0, -0.46, 0), P(0, -0.52, 0), 0.055, case, seg=24)
     torus(col, "anello", P(0, -0.62, 0), (0, 1, 0), 0.08, 0.08, 0.018, bright)
-    # il vetro bombato, per ultimo (si disegna sopra)
+    # il vetro bombato e incrinato: spaccato in schegge intorno al punto d'impatto (a spicchi e ad anelli), ogni scheggia
+    # appena inclinata a modo suo, così la luce si rompe lungo le crepe; le crepe sono linee chiare sulla curva del vetro
+    import random
+    rng = random.Random(4)
+    hit = Vector((-0.08, -0.02))  # il punto d'impatto (u, -v)
+    spokes = sorted(rng.uniform(0, 2 * math.pi) for _ in range(9))
+    rings = [0.07, 0.17]
+
+    def shard(x, z):
+        d = Vector((x, z)) - hit
+        a = math.atan2(d.y, d.x) % (2 * math.pi)
+        si = sum(1 for sp in spokes if sp < a) % len(spokes)
+        ri = sum(1 for r in rings if d.length > r)
+        return si * 3 + ri
+    tilts = {}
     bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=16, radius=1)
+    bmesh.ops.create_uvsphere(bm, u_segments=96, v_segments=32, radius=1)
     for v in list(bm.verts):
         if v.co.y > 0.0:
             v.co.y = 0.0
     bmesh.ops.scale(bm, vec=(0.335, 0.06, 0.335), verts=bm.verts)
     bmesh.ops.translate(bm, vec=(0, -0.045, 0), verts=bm.verts)
-    link(col, "vetro", bm, glass)
+    # le facce si staccano per scheggia: ogni scheggia ha i suoi vertici, spostati e inclinati di poco
+    bm.verts.ensure_lookup_table()
+    groups = {}
+    for f in bm.faces:
+        c = f.calc_center_median()
+        groups.setdefault(shard(c.x, c.z), []).append([v.index for v in f.verts])
+    coords = [v.co.copy() for v in bm.verts]
+    bm.free()
+    bm = bmesh.new()
+    for sid, faces in groups.items():
+        idx = sorted({i for f in faces for i in f})
+        cen = sum((coords[i] for i in idx), Vector()) / len(idx)
+        ax = Vector((rng.uniform(-1, 1), 0, rng.uniform(-1, 1))).normalized()
+        R = Matrix.Rotation(rng.uniform(0.015, 0.05), 3, ax)
+        dy = -rng.uniform(0, 0.002)
+        nv = {i: bm.verts.new(cen + R @ (coords[i] - cen) + Vector((0, dy, 0))) for i in idx}
+        for f in faces:
+            try:
+                bm.faces.new([nv[i] for i in f])
+            except ValueError:
+                pass
+    me = bpy.data.meshes.new("vetro")
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new("vetro", me)
+    col.objects.link(ob)
+    me.materials.append(glass)
+    for p in me.polygons:
+        p.use_smooth = True
+    # le crepe: dal punto d'impatto lungo gli spicchi, e gli archi degli anelli
+    tree = surface_tree([ob])
+    for k, a in enumerate(spokes):
+        end = 0.36
+        pts = [(hit.x + math.cos(a) * r, -(hit.y + math.sin(a) * r)) for r in [0.005 + end * i / 24 for i in range(25)]]
+        pts = [p for p in pts if p[0] ** 2 + p[1] ** 2 < 0.325 ** 2]
+        if len(pts) > 1:
+            paint_stroke(col, f"crepa{k}", tree, pts, 0.006, crack, lift=0.003)
+    for j, r in enumerate(rings):
+        for k in range(len(spokes)):
+            a0, a1 = spokes[k], spokes[(k + 1) % len(spokes)] + (2 * math.pi if k == len(spokes) - 1 else 0)
+            if rng.random() < 0.35:
+                continue  # non tutti gli archi
+            pts = []
+            for i in range(9):
+                a = a0 + (a1 - a0) * i / 8
+                rr = r * (1 + rng.uniform(-0.12, 0.12))
+                pts.append((hit.x + math.cos(a) * rr, -(hit.y + math.sin(a) * rr)))
+            pts = [p for p in pts if p[0] ** 2 + p[1] ** 2 < 0.325 ** 2]
+            if len(pts) > 1:
+                paint_stroke(col, f"arco{j}_{k}", tree, pts, 0.005, crack, lift=0.003)
 
 
 def build_mappa(col):
@@ -215,27 +333,14 @@ def build_mappa(col):
         for p in me2.polygons:
             p.use_smooth = True
         surf.append(o)
-    # i segni dipinti: appoggiati alla carta (un raggio trova la superficie davanti)
-    from mathutils.bvhtree import BVHTree
-    bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    bm = bmesh.new()
-    for o in surf:
-        bm.from_object(o, dg)
-    tree = BVHTree.FromBMesh(bm)
-    bm.free()
-
-    def on(u, v):
-        hit = tree.ray_cast(Vector((u, -1, -v)), Vector((0, 1, 0)), 2)
-        return (hit[0] if hit[0] is not None else Vector((u, -0.05, -v))) + Vector((0, -0.004, 0))
+    # i segni dipinti: nastri d'inchiostro posati sulla carta, che seguono le pieghe
+    tree = surface_tree(surf)
     for k in range(4):
         a = (-0.3 + 0.13 * k, 0.16 - 0.08 * k)
         b = (-0.24 + 0.13 * k, 0.12 - 0.08 * k)
-        pts = [tuple(on(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) for t in (0, 0.33, 0.66, 1)]
-        tube_path(col, f"tratto{k}", pts, 0.013, ink, seg=8)
-    for k, (a, b) in enumerate([((0.2, -0.16), (0.32, -0.04)), ((0.32, -0.16), (0.2, -0.04))]):
-        pts = [tuple(on(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) for t in (0, 0.25, 0.5, 0.75, 1)]
-        tube_path(col, f"x{k}", pts, 0.02, red, seg=8)
+        paint_stroke(col, f"tratto{k}", tree, [a, b], 0.035, ink)
+    paint_stroke(col, "x0", tree, [(0.2, -0.16), (0.32, -0.04)], 0.05, red, lift=0.003)
+    paint_stroke(col, "x1", tree, [(0.32, -0.16), (0.2, -0.04)], 0.05, red, lift=0.0035)
 
 
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa})
