@@ -192,11 +192,16 @@ void World::step(float dt, const std::function<void(float)>& after_step) {
     d->acc += std::min(dt, 0.1f);
     while (d->acc >= kStep) {
         for (auto& [id, b] : d->bodies) d->prev[id] = d->bi().GetWorldTransform(b);
-        // la mano insegue il mouse quasi subito (avvicinamento esponenziale, la soluzione esatta: toglie solo i tremolii)
-        float k = 1 - std::exp(-kStep * 50.f);
-        Vector3 before = d->hand_pos;
-        d->hand_pos = Vector3Add(d->hand_pos, Vector3Scale(Vector3Subtract(d->hand_target, d->hand_pos), k));
-        d->hand_vel = Vector3Scale(Vector3Subtract(d->hand_pos, before), 1 / kStep);
+        // la mano insegue il mouse con un po' di inerzia: una molla smorzata in modo critico (arriva senza oscillare),
+        // con la soluzione esatta del passo invece di un passo di Eulero
+        {
+            const float w = 2 * JPH_PI * 2.4f;
+            Vector3 dl = Vector3Subtract(d->hand_pos, d->hand_target);
+            Vector3 tmp = Vector3Scale(Vector3Add(d->hand_vel, Vector3Scale(dl, w)), kStep);
+            float e = std::exp(-w * kStep);
+            d->hand_pos = Vector3Add(d->hand_target, Vector3Scale(Vector3Add(dl, tmp), e));
+            d->hand_vel = Vector3Scale(Vector3Subtract(d->hand_vel, Vector3Scale(tmp, w)), e);
+        }
         // il corpo tenuto: com'era quando lo si è preso, appena inclinato verso dove va (al più 12 gradi), col punto preso
         // sotto la mano
         if (auto it = d->bodies.find(d->held); it != d->bodies.end()) {
