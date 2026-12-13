@@ -623,5 +623,210 @@ def build_bar(col):
     sphere(col, "cucchiaino", Vector((-0.07, -0.21, -0.166)), 0.04, steel, scale=(1.3, 0.9, 0.25))
 
 
+def sweep(col, name, pts, half_w, half_d, mat, round_=0.3, rseg=4):
+    """Una sbarra a sezione rettangolare arrotondata (half_w nel piano della curva, half_d in profondità y) lungo la
+    spezzata, con la sezione che scorre senza girare; chiusa ai due capi"""
+    prof = rounded_rect_outline(-half_w, -half_d, 2 * half_w, 2 * half_d, round_, rseg)
+    verts, faces = [], []
+    n = len(pts)
+    m = len(prof)
+    for i, c in enumerate(pts):
+        c = Vector(c)
+        t = (Vector(pts[min(i + 1, n - 1)]) - Vector(pts[max(i - 1, 0)])).normalized()
+        e2 = Vector((0, 1, 0))
+        e1 = e2.cross(t).normalized()
+        for a, b in prof:
+            verts.append(tuple(c + e1 * a + e2 * b))
+    for i in range(n - 1):
+        for j in range(m):
+            faces.append((i * m + j, i * m + (j + 1) % m, (i + 1) * m + (j + 1) % m, (i + 1) * m + j))
+    faces.append(tuple(reversed(range(m))))
+    faces.append(tuple(range((n - 1) * m, n * m)))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = link(col, name, bm, mat)
+    return o
+
+
+def build_espresso(col):
+    """Il doppio espresso: una tazzina di ceramica spessa, vuota (nel gioco il liquido vero: assets/models/espresso.profile),
+    sul piattino col cucchiaino e una bustina di zucchero"""
+    white = material("bianco", (250, 248, 242), gloss=0.55, rough=0.15, rim=0.8)
+    steel = material("acciaio", STEEL, gloss=0.6, rough=0.2)
+    paper = material("carta", PAPER, gloss=0.1, rough=0.5, rim=0.8)
+    red = material("rosso_bustina", RED, gloss=0.2, rough=0.4, rim=0.85)
+    # una tazza dritta e alta come nell'icona (non la tazza bombata del bar), le pareti spesse
+    outer = [(0.0, -0.2), (0.13, -0.2), (0.15, -0.185), (0.155, -0.15), (0.155, 0.1), (0.153, 0.12)]
+    inner = [(0.135, 0.125), (0.135, 0.0), (0.133, -0.12), (0.12, -0.155), (0.0, -0.16)]
+    lathe(col, "tazzina", outer + [(0.145, 0.13)] + inner, white, seg=64)
+    path = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "assets", "models", "espresso.profile"))
+    with open(path, "w", encoding="utf-8", newline=chr(10)) as f:
+        f.write("# Studify: l'interno della tazzina del doppio espresso (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
+        for r, z in reversed(inner):
+            f.write("%.4f %.4f" % (r, z) + chr(10))
+
+    def r_out(z):
+        for (r0, z0), (r1, z1) in zip(outer, outer[1:]):
+            if z0 <= z <= z1:
+                return r0 + (r1 - r0) * (z - z0) / max(z1 - z0, 1e-6)
+        return outer[-1][0]
+    pts = []
+    for i in range(25):  # il manico ad anello, grande come nell'icona
+        t = math.pi * i / 24
+        z = 0.07 + (-0.11 - 0.07) * (1 - math.cos(t)) / 2
+        pts.append((r_out(z) - 0.01 + 0.12 * math.sin(t), 0, z))
+    tube_path(col, "manico", pts, 0.026, white)
+    lathe(col, "piattino", [(0.0, -0.24), (0.1, -0.24), (0.24, -0.22), (0.27, -0.2), (0.265, -0.19), (0.23, -0.205), (0.1, -0.215), (0.0, -0.215)], white, seg=64)
+    tube_path(col, "cucchiaino_manico", [(-0.02, -0.17, -0.205), (0.08, -0.19, -0.196), (0.17, -0.21, -0.19)], 0.007, steel, seg=8)
+    sphere(col, "cucchiaino", Vector((-0.06, -0.16, -0.206)), 0.032, steel, scale=(1.3, 0.9, 0.25))
+    # la bustina di zucchero appoggiata al piattino
+    o = rounded_box(col, "bustina", (0.09, 0.03, 0.008), 0.006, paper, segs=2, center=(-0.12, 0.12, -0.2))
+    o.rotation_euler = (0.0, 0.08, 0.6)
+    o2 = rounded_box(col, "bustina_riga", (0.091, 0.031, 0.0015), 0.001, red, segs=1, center=(-0.12, 0.12, -0.191))
+    o2.rotation_euler = (0.0, 0.08, 0.6)
+
+
+def build_amaca(col):
+    """L'amaca: due pali di legno sulle loro basi, il telo a strisce arancio e oro che si incurva (e si alza sui lati), le
+    corde dal telo ai pali"""
+    wood = material("legno", WOOD, gloss=0.15, rough=0.45)
+    wood_d = material("legno_scuro", WOOD_DARK, gloss=0.12, rough=0.5)
+    orange = material("tela_arancio", (236, 140, 50), gloss=0.1, rough=0.55, rim=0.7)
+    gold = material("tela_oro", GOLD, gloss=0.1, rough=0.55, rim=0.7)
+    rope = material("corda", (226, 210, 176), gloss=0.12, rough=0.5, rim=0.6)
+    for sx in (-1, 1):
+        x = sx * 0.385
+        lathe(col, f"palo{sx}", [(0.0, -0.4), (0.04, -0.4), (0.042, -0.3), (0.038, 0.0), (0.036, 0.34), (0.03, 0.38), (0.0, 0.39)], wood, seg=16, center=(x, 0, 0))
+        lathe(col, f"base{sx}", [(0.0, -0.42), (0.09, -0.42), (0.1, -0.4), (0.08, -0.38), (0.0, -0.38)], wood_d, seg=24, center=(x, 0, 0))
+    # il telo: dal centro curvo in giù (come nell'icona), largo in profondità, i lati che si alzano; 9 strisce
+    NX, NY = 9 * 6, 12
+
+    def sag(u):
+        return -0.2 + 0.36 * (1 - (u / 0.36) ** 2)  # v dell'icona (giù positivo)
+    for k in range(9):
+        verts, faces = [], []
+        for i in range(7):
+            u = -0.36 + 0.08 * k + 0.08 * i / 6
+            for j in range(NY + 1):
+                w = -0.16 + 0.32 * j / NY
+                lift = 0.09 * (w / 0.16) ** 2 * max(0.0, 1 - (u / 0.36) ** 2) ** 0.5
+                verts.append((u, w, -sag(u) + lift))
+        for i in range(6):
+            for j in range(NY):
+                a0 = i * (NY + 1) + j
+                faces.append((a0, a0 + NY + 1, a0 + NY + 2, a0 + 1))
+        me = bpy.data.meshes.new(f"striscia{k}")
+        me.from_pydata(verts, [], faces)
+        o = bpy.data.objects.new(f"striscia{k}", me)
+        col.objects.link(o)
+        so = o.modifiers.new("s", 'SOLIDIFY')
+        so.thickness = 0.012
+        so.offset = 0
+        bpy.context.view_layer.update()
+        me2 = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        o.modifiers.clear()
+        o.data = me2
+        me2.materials.append(orange if k % 2 else gold)
+        for p in me2.polygons:
+            p.use_smooth = True
+    # le corde: dai capi del telo (a ventaglio) al palo, poco sotto la cima
+    for sx in (-1, 1):
+        u = sx * 0.36
+        top = Vector((sx * 0.37, 0, 0.3))
+        for j in range(5):
+            w = -0.15 + 0.3 * j / 4
+            a = Vector((u, w, -sag(u) + 0.09 * (w / 0.16) ** 2 * 0.0))
+            mid = a.lerp(top, 0.5) + Vector((0, 0, -0.02))
+            tube_path(col, f"corda{sx}{j}", [tuple(a), tuple(mid), tuple(top)], 0.006, rope, seg=6)
+        torus(col, f"nodo{sx}", top, (0, 0, 1), 0.045, 0.045, 0.012, rope)
+
+
+def build_calamita(col):
+    """La calamita a ferro di cavallo: rossa, a sezione squadrata arrotondata, i poli d'acciaio con N e S incise"""
+    red = material("rosso", (208, 52, 52), gloss=0.5, rough=0.2, rim=0.7)
+    steel = material("acciaio", (220, 224, 230), gloss=0.6, rough=0.18)
+    ink = material("inchiostro", INK, gloss=0.2, rough=0.4, rim=0.9)
+    # il percorso: la gamba sinistra in su, l'arco sotto (verso il basso dell'icona), la gamba destra
+    r = 0.26
+    pts = []
+    for i in range(10):
+        pts.append((-r, 0, 0.3 - (0.3 - 0.02) * i / 9))
+    for i in range(1, 32):
+        a = math.pi + math.pi * i / 32
+        pts.append((math.cos(a) * r, 0, -0.02 + math.sin(a) * r))
+    for i in range(10):
+        pts.append((r, 0, -0.02 + (0.3 + 0.02) * i / 9))
+    sweep(col, "ferro", pts, 0.1, 0.1, red, round_=0.35)
+    for sx, letter in ((-1, "N"), (1, "S")):
+        o = rounded_box(col, f"polo{sx}", (0.1, 0.1, 0.06), 0.02, steel, segs=3, center=(sx * r, 0, 0.34))
+        g = pk.glyph(col, f"lettera{sx}", letter, (sx * r - 0.04, sx * r + 0.04, -0.37, -0.31), ink, -0.106, 0.008)
+
+
+def build_pane(col):
+    """La pagnotta: la crosta dorata (più scura sotto), tre tagli che si aprono sulla mollica chiara, la farina sopra"""
+    import random
+    crust = material("crosta", (206, 150, 84), gloss=0.25, rough=0.35, rim=0.65)
+    crust_d = material("crosta_scura", (150, 96, 50), gloss=0.2, rough=0.4, rim=0.6)
+    crumb = material("mollica", (240, 214, 166), gloss=0.05, rough=0.6, rim=0.8)
+    flour = material("farina", (246, 240, 228), gloss=0.0, rough=0.7, rim=0.95)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=96, v_segments=48, radius=1)
+    cuts = [((k * 0.16 - 0.04, 0.0), (k * 0.16 + 0.04, 0.0)) for k in (-1, 0, 1)]  # x da a b (in alto)
+    rng = random.Random(3)
+    for v in bm.verts:
+        x, y, z = v.co
+        z = z if z > 0 else z * 0.55  # il fondo schiacciato
+        v.co = Vector((x * 0.4, y * 0.28, z * 0.24 + 0.02))
+    # i tagli: solchi obliqui sulla cima; la superficie si abbassa e si apre
+    bm.normal_update()
+    in_cut = set()
+    for v in bm.verts:
+        if v.co.z < 0.08:
+            continue
+        for k in (-1, 0, 1):
+            # la linea del taglio: obliqua, da (x0, y -0.18) a (x1, y 0.18)
+            x0, x1 = k * 0.16 - 0.04, k * 0.16 + 0.05
+            t = (v.co.y + 0.2) / 0.4
+            if not 0 <= t <= 1:
+                continue
+            xc = x0 + (x1 - x0) * t
+            d = abs(v.co.x - xc)
+            if d < 0.035:
+                depth = 0.03 * (1 - d / 0.035) ** 1.5 * math.sin(math.pi * t) ** 0.5
+                v.co.z -= depth
+                if d < 0.022:
+                    in_cut.add(v.index)
+    bm.verts.ensure_lookup_table()
+    me = bpy.data.meshes.new("pagnotta")
+    bm.to_mesh(me)
+    bm.free()
+    for m in (crust, crust_d, crumb):
+        me.materials.append(m)
+    for p in me.polygons:
+        p.use_smooth = True
+        c = p.center
+        if sum(1 for i in p.vertices if i in in_cut) >= 3:
+            p.material_index = 2
+        elif c.z < -0.02:
+            p.material_index = 1
+    o = bpy.data.objects.new("pagnotta", me)
+    col.objects.link(o)
+    # la farina: puntini bianchi sulla cima
+    from mathutils.bvhtree import BVHTree
+    tree = surface_tree([o])
+    for k in range(70):
+        x, y = rng.uniform(-0.3, 0.3), rng.uniform(-0.18, 0.18)
+        if (x / 0.36) ** 2 + (y / 0.24) ** 2 > 1:
+            continue
+        hit = tree.ray_cast(Vector((x, y, 1)), Vector((0, 0, -1)), 2)
+        if hit[0] is None:
+            continue
+        sphere(col, f"farina{k}", hit[0] + hit[1] * 0.002, rng.uniform(0.006, 0.012), flour, scale=(1, 1, 0.3), seg=(8, 4))
+
+
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa, "scudo": build_scudo,
-                    "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar})
+                    "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar, "espresso": build_espresso, "amaca": build_amaca,
+                    "calamita": build_calamita, "pane": build_pane})
