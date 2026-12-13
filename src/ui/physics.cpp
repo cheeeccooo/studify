@@ -279,6 +279,16 @@ void World::release() {
     d->bi().SetLinearAndAngularVelocity(it->second, v, Vec3::sZero());
 }
 
+void World::release(Vector3 velocity, Vector3 spin) {
+    auto it = d->bodies.find(d->held);
+    d->held = -1;
+    if (it == d->bodies.end()) return;
+    d->bi().SetMotionType(it->second, EMotionType::Dynamic, EActivation::Activate);
+    d->bi().SetLinearAndAngularVelocity(it->second, J(velocity), J(spin));
+}
+
+Vector3 World::hand_velocity() const { return d->hand_vel; }
+
 int World::held() const { return d->held; }
 
 int World::pick(Ray ray, float max_dist, Vector3* hit) const {

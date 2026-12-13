@@ -271,12 +271,7 @@ const char* kFragmentMain = R"(
 void main() {
     vec3 n = normalize(fN);
     vec3 col;
-    if (hudMode > 0.5 && fKind.x < 1.5) {
-        vec3 V = normalize(viewPos - fPos);
-        float facing = 1.0 - abs(dot(n, V));
-        col = fCol.rgb * (fKind.x > 0.5 ? 1.0 : mix(1.0, 0.55, smoothstep(0.85, 1.0, facing)));
-        if (fMat.x > 0.0) col += vec3(pow(max(dot(n, normalize(hudLight + V)), 0.0), fMat.y * 40.0) * fMat.x * 0.55); // morbido e grigio, come il riflesso dell'icona
-    } else if (fKind.x > 2.5) {
+    if (fKind.x > 2.5) {
         col = fCol.rgb; // senza luce
     } else if (fKind.x > 1.5) {
         // la fiamma: fasce nette dal centro (verso chi guarda) al bordo e dal basso in alto, come un disegno
@@ -287,6 +282,15 @@ void main() {
         col = litColor(fCol.rgb, fPos, fixNormal(n, fPos, fKind), fMat, fGI);
     } else {
         col = fLit;
+    }
+    // come nell'icona: i colori piatti, scuri solo sul bordo, il riflesso grigio di una luce fissa; hudMode li mescola
+    // con la luce della stanza (1 nella casella, poi via via la stanza mentre la bomba ne esce)
+    if (hudMode > 0.0 && fKind.x < 1.5) {
+        vec3 V = normalize(viewPos - fPos);
+        float facing = 1.0 - abs(dot(n, V));
+        vec3 hud = fCol.rgb * (fKind.x > 0.5 ? 1.0 : mix(1.0, 0.55, smoothstep(0.85, 1.0, facing)));
+        if (fMat.x > 0.0) hud += vec3(pow(max(dot(n, normalize(hudLight + V)), 0.0), fMat.y * 40.0) * fMat.x * 0.55);
+        col = mix(col, hud, hudMode);
     }
     finalColor = vec4(col, fCol.a);
 }
@@ -448,8 +452,7 @@ struct Renderer {
         SetShaderValue(sh, loc_nocc, &n, SHADER_UNIFORM_INT);
         SetShaderValueV(sh, loc_occ, a.data(), SHADER_UNIFORM_VEC4, 6);
     }
-    void set_hud(bool on) {
-        float o = on ? 1.f : 0.f;
+    void set_hud(float o) { // 0 la luce della stanza, 1 quella dell'icona
         Vector3 l = Vector3Normalize({-0.63f, -0.46f, 0.63f}); // in alto a sinistra, davanti
         SetShaderValue(sh, loc_hud, &o, SHADER_UNIFORM_FLOAT);
         SetShaderValue(sh, loc_hudl, &l, SHADER_UNIFORM_VEC3);
@@ -1486,8 +1489,10 @@ struct State {
     float t = 0;
     std::vector<Bomb> bombs;
     bool auto_hand = false; // la prova: la mano porta da sola una bomba avanti e indietro (per gli screenshot)
-    bool icon_drag = false; // l'icona presa dalla casella, che segue il puntatore finché non trova dove stare nella stanza
-    float icon_size = 46;
+    // la bomba presa dalla casella: il modello 3D sotto il puntatore, grande come l'icona e con la sua luce, che cresce
+    // mentre esce dalla casella; cresciuto del tutto diventa un corpo fisico tenuto in mano
+    bool from_hud = false;
+    float grow = 0;
     bool per_pixel = true; // la luce su ogni pixel (L: sui vertici, come nel 2d)
     bool gi = true;        // la luce cotta col path tracing (G: spenta, per confrontare)
 };
@@ -1679,9 +1684,9 @@ void draw_preview(double now) {
     float lx = 24, ly = 120;
     btn({lx, ly, 300, 48}, "La bomba 3D", true, col::gold, 18);
     ly += 58;
-    ui::text_wrapped("Trascina la bomba dalla casella in alto nella stanza: sta sospesa sopra il punto del pavimento che indichi; muovila in fretta e lasciala "
-                     "per lanciarla: urta, rimbalza e rotola come un corpo vero (Jolt Physics). La miccia si piega quando la bomba si muove e "
-                     "torna com'era. Clicca una bomba per riprenderla dal punto che tocchi. La luce è cotta col path tracing (sei torce, due "
+    ui::text_wrapped("Tira fuori la bomba dalla casella: cresce mentre la porti giù e la tieni in mano, davanti a te. Lanciala col gesto: "
+                     "lasciala mentre muovi il mouse verso l'alto e parte ad arco, più lontano quanto più il gesto è veloce; lasciata da ferma "
+                     "cade. Urta, rimbalza e rotola come un corpo vero (Jolt Physics); la miccia si piega e torna. Clicca una bomba per riprenderla. La luce è cotta col path tracing (sei torce, due "
                      "dietro di te). G: luce cotta accesa o spenta; L: luce su ogni pixel o sui vertici come nel 2d.",
                      lx, ly + 10, 300, 16, col::dim, 16);
     if (btn({lx, H - 70, 300, 46}, "RICOMINCIA LA PROVA", true, col::panel_hi, 16)) reset();
@@ -1743,10 +1748,10 @@ void draw_preview(double now) {
         std::array<int, 8> no_shadow;
         no_shadow.fill(-1);
         R.set_lights(none, {0, -50, 0}, true, no_shadow, shadows());
-        R.set_hud(true);
+        R.set_hud(1);
         DrawMesh(bomb->all, R.mat, MatrixIdentity());
         rlDrawRenderBatchActive();
-        R.set_hud(false);
+        R.set_hud(0);
         rlDisableDepthTest();
         rlMatrixMode(RL_PROJECTION);
         rlPopMatrix();
@@ -1757,29 +1762,31 @@ void draw_preview(double now) {
         SetTextureFilter(hud_rt.texture, TEXTURE_FILTER_TRILINEAR);
     }
 
-    // le bombe: si prendono dalla casella (per la cima del tappo) o nella stanza (dove si clicca); la mano le tiene per quel
-    // punto e le porta dove punta il mouse, a un'altezza fissa; lasciate, vanno con la velocità che avevano
+    // le bombe in mano: stanno nella zona della mano, la metà bassa della vista davanti a chi guarda (più in basso, più
+    // vicine), e seguono il puntatore con un po' di inerzia; fuori dalla zona restano sul suo bordo. Si lanciano col gesto:
+    // lasciate mentre il puntatore sale partono in avanti ad arco, tanto più lontano quanto è veloce il gesto
     physics::World& PW = world();
     Rectangle slot{view.x + 16, view.y + 14, 76, 76};
-    bool slot_hover = CheckCollisionPointRec(m, slot) && PW.held() < 0 && !s.icon_drag;
-    // dove va la bomba tenuta: sopra il punto del pavimento che il puntatore tocca, con il centro sempre alla stessa altezza
-    const float hold_h = 0.9f;
-    static Vector3 last_floor{0, 5, 0};
-    auto hand_target = [&] {
-        Ray r = c.mouse_ray();
-        if (r.direction.z < -0.01f) last_floor = Vector3Add(r.position, Vector3Scale(r.direction, -r.position.z / r.direction.z));
-        Vector3 tp = last_floor; // se il puntatore guarda sopra l'orizzonte resta dov'era
-        tp.x = std::clamp(tp.x, -RW / 2 + 0.7f, RW / 2 - 0.7f);
-        tp.y = std::clamp(tp.y, 3.0f, RD - 0.8f);
-        tp.z = hold_h;
-        return tp;
+    Vector2 slot_c{slot.x + 38, slot.y + 31};
+    bool slot_hover = CheckCollisionPointRec(m, slot) && PW.held() < 0 && !s.from_hud;
+    Rectangle zone{view.x + view.width * 0.1f, view.y + view.height * 0.45f, view.width * 0.8f, view.height * 0.45f};
+    auto screen_dir = [&](Vector2 sp) {
+        float x = (sp.x - c.cx) / c.focal, y = -(sp.y - c.cy) / c.focal;
+        return Vector3Normalize(Vector3Add(Vector3Add(c.f, Vector3Scale(c.r, x)), Vector3Scale(c.u, y)));
     };
-    // la bomba si tiene per il centro del corpo: così sta alla stessa altezza comunque la si prenda
-    const Vector3 body_center = Vector3Scale({-0.03f, 0, -0.08f}, kBombSize);
-    auto center_of = [&](const Bomb& b) { return Vector3Transform({-0.03f, 0, -0.08f}, bomb_matrix(b, false)); };
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PW.held() < 0 && !s.icon_drag) {
+    auto zone_point = [&](Vector2 sp) { // il punto della mano per un punto dello schermo
+        sp.x = std::clamp(sp.x, zone.x, zone.x + zone.width), sp.y = std::clamp(sp.y, zone.y, zone.y + zone.height);
+        float depth = 2.4f - 1.0f * (sp.y - zone.y) / zone.height;
+        Vector3 d = screen_dir(sp);
+        return Vector3Add(c.pos, Vector3Scale(d, depth / Vector3DotProduct(d, c.f)));
+    };
+    const Vector3 body_center{-0.03f, 0, -0.08f}; // nel modello: si tiene per il centro del corpo
+    auto center_of = [&](const Bomb& b) { return Vector3Transform(body_center, bomb_matrix(b, false)); };
+    // la bomba girata verso chi guarda, come nell'icona
+    Quaternion facing = QuaternionFromAxisAngle({1, 0, 0}, c.pitch);
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PW.held() < 0 && !s.from_hud) {
         if (slot_hover) {
-            s.icon_drag = true, s.icon_size = 46;
+            s.from_hud = true, s.grow = 0;
         } else if (inside) {
             Vector3 hit;
             int id = PW.pick(c.mouse_ray(), 30, &hit);
@@ -1787,39 +1794,54 @@ void draw_preview(double now) {
                 if (b.body == id) PW.grab(id, center_of(b));
         }
     }
-    // l'icona tirata fuori dalla casella: segue il puntatore e cresce con la distanza dalla casella, fino alla grandezza
-    // che la bomba avrà nel punto della stanza dove il raggio del puntatore incontra l'altezza fissata; appena quel punto
-    // è nella stanza (e l'icona è cresciuta del tutto) diventa la bomba, lì, grande uguale
-    if (s.icon_drag) {
-        Ray r = c.mouse_ray();
-        bool down = r.direction.z < -0.01f;
-        Vector3 P = down ? Vector3Add(r.position, Vector3Scale(r.direction, (hold_h - r.position.z) / r.direction.z)) : Vector3Add(r.position, Vector3Scale(r.direction, 20));
-        bool valid = down && P.x > -RW / 2 + 0.7f && P.x < RW / 2 - 0.7f && P.y > 3.0f && P.y < RD - 0.8f;
-        Vector3 Pc{std::clamp(P.x, -RW / 2 + 0.7f, RW / 2 - 0.7f), std::clamp(P.y, 3.0f, RD - 0.8f), hold_h};
-        float depth = std::max(0.3f, c.to_cam(Pc).z);
-        float grown = std::clamp(Vector2Distance(m, {slot.x + 38, slot.y + 31}) / 170.f, 0.f, 1.f);
-        grown = grown * grown * (3 - 2 * grown);
-        s.icon_size = 46 + (c.px(1.1f * kBombSize, depth) - 46) * grown;
-        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) s.icon_drag = false; // lasciata prima: torna nella casella
-        else if (valid && grown >= 0.999f) {
-            Bomb b = make_bomb(P, QuaternionIdentity()); // l'origine del modello sotto il puntatore, come l'icona
+    // dalla casella: cresce con la distanza dalla casella; dove sta: sotto il puntatore, alla profondità della zona
+    Matrix hud_tr = MatrixIdentity();
+    if (s.from_hud) {
+        float g = std::clamp(Vector2Distance(m, slot_c) / 220.f, 0.f, 1.f);
+        s.grow = g * g * (3 - 2 * g);
+        Vector2 sp = Vector2Lerp(m, {std::clamp(m.x, zone.x, zone.x + zone.width), std::clamp(m.y, zone.y, zone.y + zone.height)}, s.grow);
+        Vector3 at = zone_point(sp);
+        float depth = Vector3DotProduct(Vector3Subtract(at, c.pos), c.f);
+        // grande come l'icona nella casella (46 px per 1.1 del modello), poi la grandezza vera
+        float s0 = 46.f * depth / (1.1f * kBombSize * c.focal);
+        float sc = kBombSize * (s0 + (1 - s0) * s.grow);
+        Vector3 cen = Vector3Transform(Vector3Scale(body_center, sc), QuaternionToMatrix(facing));
+        Vector3 d = screen_dir(sp);
+        at = Vector3Subtract(Vector3Add(c.pos, Vector3Scale(d, depth / Vector3DotProduct(d, c.f))), Vector3Scale(cen, 1 - s.grow)); // l'origine sotto il puntatore, poi il centro
+        hud_tr = MatrixMultiply(MatrixMultiply(MatrixScale(sc, sc, sc), QuaternionToMatrix(facing)), MatrixTranslate(at.x, at.y, at.z));
+        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && s.grow < 0.999f) s.from_hud = false; // lasciata prima: torna nella casella
+        else if (s.grow >= 0.999f) {
+            Bomb b = make_bomb({hud_tr.m12, hud_tr.m13, hud_tr.m14}, facing);
             s.bombs.push_back(b);
             if (s.bombs.size() > 6) PW.remove(s.bombs.front().body), s.bombs.front().tube->unload(), s.bombs.erase(s.bombs.begin());
             PW.grab(b.body, center_of(b));
-            s.icon_drag = false;
+            s.from_hud = false;
         }
     }
     if (s.auto_hand) {
-        Vector3 hp{std::sin(s.t * 3.2f) * 1.3f, 5.0f, hold_h};
+        Vector3 hp = zone_point({view.x + view.width * (0.5f + 0.3f * std::sin(s.t * 3.2f)), view.y + view.height * 0.7f});
         if (s.bombs.empty()) {
-            Bomb b = make_bomb(Vector3Subtract(hp, body_center), QuaternionIdentity());
+            Bomb b = make_bomb(Vector3Subtract(hp, Vector3Scale(body_center, kBombSize)), facing);
             s.bombs.push_back(b);
             PW.grab(b.body, hp);
         }
         PW.hand_to(hp);
     } else if (PW.held() >= 0) {
-        PW.hand_to(hand_target());
-        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) PW.release();
+        PW.hand_to(zone_point(m));
+        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+            // il gesto: la velocità della mano nella vista; verso l'alto diventa avanti e un arco, di lato resta di lato
+            Vector3 hv = PW.hand_velocity();
+            float up = Vector3DotProduct(hv, c.u), side = Vector3DotProduct(hv, c.r);
+            if (up > 0.4f) {
+                Vector3 fwd = Vector3Normalize({c.f.x, c.f.y, 0});
+                Vector3 v = Vector3Add(Vector3Add(Vector3Scale(fwd, up * 2.2f), Vector3Scale(c.r, side * 1.6f)), {0, 0, 1.2f + up * 0.6f});
+                float sp = Vector3Length(v);
+                if (sp > 11.f) v = Vector3Scale(v, 11.f / sp);
+                PW.release(v, Vector3Scale(Vector3CrossProduct({0, 0, 1}, v), -0.6f)); // un po' di rotazione, in avanti
+            } else {
+                PW.release(); // lasciata: cade da lì
+            }
+        }
     }
     // la fisica: i passi fissi, e dopo ognuno le micce
     PW.step(dt, [&](float h) {
@@ -1897,6 +1919,15 @@ void draw_preview(double now) {
                 if (bomb->flame.vertexCount) DrawMesh(bomb->flame, R.mat, flame_tr(b));
                 R.set_probe(nullptr);
             }
+        if (bomb && s.from_hud) { // la bomba che esce dalla casella: il modello intero, con la luce dell'icona che sfuma
+            std::array<Vector3, 6> pr = bake.probe_at({hud_tr.m12, hud_tr.m13, hud_tr.m14});
+            if (s.gi && gi_uploaded) R.set_probe(&pr);
+            R.set_hud(1 - s.grow);
+            DrawMesh(bomb->all, R.mat, hud_tr);
+            rlDrawRenderBatchActive();
+            R.set_hud(0);
+            R.set_probe(nullptr);
+        }
         rlDrawRenderBatchActive();
         draw_ribbons(crypt.ribbons, c, L);
         draw_dust(c, s.t);
@@ -1929,8 +1960,7 @@ void draw_preview(double now) {
         DrawTexturePro(hud_rt.texture, {0, 0, 256, -256}, {slot.x + 38 - sz / 2, slot.y + 31 - sz / 2 - (slot_hover ? 3.f : 0.f), sz, sz}, {0, 0}, 0, WHITE);
     }
     ui::text_center("Bomba", slot.x + 38, slot.y + 58, 13, col::text);
-    if (s.icon_drag && hud_rt.id) // l'icona che si porta nella stanza
-        DrawTexturePro(hud_rt.texture, {0, 0, 256, -256}, {m.x - s.icon_size / 2, m.y - s.icon_size / 2, s.icon_size, s.icon_size}, {0, 0}, 0, WHITE);
+
     // la luce cotta: a che punto è
     if (!gi_uploaded) ui::text_center(TextFormat("Path tracing della luce: %d%%", bake.progress.load() / 10), view.x + view.width / 2, view.y + view.height - 34, 16, col::text, true);
     else ui::text_center(TextFormat(s.gi ? "Luce cotta col path tracing in %.1f s (G: spenta)" : "Luce cotta spenta (G: accesa)", bake.seconds), view.x + view.width / 2,

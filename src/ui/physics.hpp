@@ -40,7 +40,9 @@ public:
     // La mano: tiene un corpo per un punto del mondo (un vincolo a quel punto), e va dove le si dice
     void grab(int id, Vector3 world_point);
     void hand_to(Vector3 target);
-    void release();
+    void release();                                   // lascia con la velocità della mano
+    void release(Vector3 velocity, Vector3 spin);     // lascia con questa velocità (un lancio)
+    Vector3 hand_velocity() const;
     int held() const;
 
     // Il corpo che si muove sotto un raggio (-1 nessuno, o c'è un muro davanti); hit: il punto colpito
