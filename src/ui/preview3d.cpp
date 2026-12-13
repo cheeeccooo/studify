@@ -1829,12 +1829,21 @@ void draw_preview(double now) {
     } else if (PW.held() >= 0) {
         PW.hand_to(zone_point(m));
         if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
-            // il gesto: la velocità della mano nella vista; verso l'alto diventa avanti e un arco, di lato resta di lato
+            // il gesto: la velocità della mano nella vista. La direzione si prende sul pavimento: dal punto sotto dove la si
+            // lascia a quello sotto dove il gesto punta (così le diagonali vanno dove si mira, con la prospettiva)
             Vector3 hv = PW.hand_velocity();
             float up = Vector3DotProduct(hv, c.u), side = Vector3DotProduct(hv, c.r);
             if (up > 0.4f) {
-                Vector3 fwd = Vector3Normalize({c.f.x, c.f.y, 0});
-                Vector3 v = Vector3Add(Vector3Add(Vector3Scale(fwd, up * 2.2f), Vector3Scale(c.r, side * 1.6f)), {0, 0, 1.2f + up * 0.6f});
+                auto floor_at = [&](Vector2 sp) {
+                    Vector3 d = screen_dir(sp);
+                    if (d.z < -0.01f) return Vector3Add(c.pos, Vector3Scale(d, -c.pos.z / d.z));
+                    return Vector3Add(c.pos, Vector3Scale(Vector3Normalize({d.x, d.y, 0}), 30));
+                };
+                Vector2 g = Vector2Normalize({side, -up}); // sullo schermo, y in giù
+                Vector3 f0 = floor_at(m), f1 = floor_at(Vector2Add(m, Vector2Scale(g, 220)));
+                Vector3 dir = Vector3Normalize({f1.x - f0.x, f1.y - f0.y, 0});
+                float speed = std::sqrt(up * up + side * side) * 2.1f;
+                Vector3 v = Vector3Add(Vector3Scale(dir, speed), {0, 0, 1.2f + up * 0.6f});
                 float sp = Vector3Length(v);
                 if (sp > 11.f) v = Vector3Scale(v, 11.f / sp);
                 PW.release(v, Vector3Scale(Vector3CrossProduct({0, 0, 1}, v), -0.6f)); // un po' di rotazione, in avanti
