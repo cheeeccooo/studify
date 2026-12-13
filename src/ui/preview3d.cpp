@@ -928,27 +928,6 @@ void draw_dust(const Cam& c, float t) {
     rlEnableDepthMask();
 }
 
-// L'ombra morbida sotto un oggetto: tre dischi scuri trasparenti, appena sopra il pavimento
-void draw_floor_shadow(Vector3 at, float rad, float a) {
-    rlDisableDepthMask();
-    rlBegin(RL_TRIANGLES);
-    for (int ring = 0; ring < 3; ++ring) {
-        float rr = rad * (1.f - 0.25f * float(ring));
-        unsigned char al = (unsigned char)(255 * std::clamp(a, 0.f, 1.f) * 0.35f);
-        rlColor4ub(0, 0, 0, al);
-        for (int i = 0; i < 24; ++i) {
-            float a0 = float(i) * 2 * PI / 24, a1 = float(i + 1) * 2 * PI / 24;
-            float z = 0.04f + 0.001f * float(ring);
-            rlVertex3f(at.x, at.y, z);
-            rlVertex3f(at.x + std::cos(a0) * rr, at.y + std::sin(a0) * rr, z);
-            rlVertex3f(at.x + std::cos(a1) * rr, at.y + std::sin(a1) * rr, z);
-        }
-    }
-    rlEnd();
-    rlDrawRenderBatchActive();
-    rlEnableDepthMask();
-}
-
 // La fiamma di una torcia e il suo alone, disegnati sopra la scena come nel 2d
 void draw_flame(Vector2 s, float k, float t, float seed) {
     float f = 0.85f + 0.15f * std::sin(t * 13 + seed) * std::sin(t * 7.3f + seed * 2);
@@ -1099,7 +1078,6 @@ void draw_preview(double now) {
         if (bomb) DrawMesh(*bomb, R.mat, bomb_tr);
         rlDrawRenderBatchActive();
         draw_ribbons(crypt.ribbons, c, L);
-        draw_floor_shadow({at.x, at.y, 0}, 0.5f, 0.3f); // il buio sotto la bomba, che la luce di chi guarda non fa
         draw_dust(c, s.t);
         if (!bomb) {
             // niente modello: lo si dice sopra la scena, dopo
