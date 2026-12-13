@@ -410,7 +410,22 @@ def build_mappa(col):
 
 
 def bend(objs, k):
-    """Curva gli oggetti come uno scudo: i lati vanno indietro (y += k * x^2)"""
+    """Curva gli oggetti come uno scudo: i lati vanno indietro (y += k * x^2). I lati lunghi si dividono prima, così si
+    curvano davvero invece di restare dritti tra due punti"""
+    for o in objs:
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        # le facce grandi (le lastre hanno davanti e dietro un poligono solo, coi vertici solo sul bordo): triangolate e
+        # divise finché nessun lato è più lungo di 4 cm, così anche l'interno si curva
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        for _ in range(8):
+            long = [e for e in bm.edges if e.calc_length() > 0.04]
+            if not long:
+                break
+            bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=False)
+            bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        bm.to_mesh(o.data)
+        bm.free()
     for o in objs:
         for v in o.data.vertices:
             v.co.y += k * v.co.x ** 2
@@ -437,62 +452,56 @@ def build_scudo(col):
         parts.append(rivet(col, f"chiodo{k}", P(u, v, -0.032), (0, -1, 0), 0.026, steel_d))
     # dietro: due cinghie di cuoio e l'impugnatura
     for k, v in enumerate((-0.18, 0.02)):
-        parts.append(box_between(col, f"cinghia{k}", P(-0.22, v, 0.04), P(0.22, v, 0.04), 0.06, 0.02, leather, bevel=0.004))
-    pts = [tuple(P(u, -0.08, 0.04 + 0.08 * math.sin(math.pi * (u + 0.1) / 0.2))) for u in [-0.1 + 0.2 * i / 12 for i in range(13)]]
+        parts.append(box_between(col, f"cinghia{k}", P(-0.2, v, 0.039), P(0.2, v, 0.039), 0.06, 0.018, leather, bevel=0.004))
+    pts = [tuple(P(u, -0.08, 0.045 + 0.08 * math.sin(math.pi * (u + 0.1) / 0.2))) for u in [-0.1 + 0.2 * i / 12 for i in range(13)]]
     parts.append(tube_path(col, "impugnatura", pts, 0.022, leather))
     bend(parts, 0.9)
 
 
 def build_salvadanaio(col):
-    """Il salvadanaio: un maialino di ceramica lucida (di profilo come nell'icona, col muso a destra), la fessura sul
-    dorso con una moneta mezza dentro, le orecchie, le zampette, la codina a ricciolo"""
+    """Il salvadanaio: un maialino di ceramica lucida, dritto e simmetrico, che guarda chi lo guarda; il muso con le narici,
+    gli occhi, le orecchie, le quattro zampe, la codina dietro, la fessura sul dorso con una moneta mezza dentro"""
     pink = material("rosa", (240, 150, 170), gloss=0.55, rough=0.18, rim=0.7)
     snout_m = material("rosa_muso", (250, 180, 196), gloss=0.55, rough=0.18, rim=0.75)
     ink = material("inchiostro", INK, gloss=0.4, rough=0.2, rim=0.9)
-    sphere(col, "corpo", P(0, 0.04), 1.0, pink, scale=(0.36, 0.25, 0.27), seg=(48, 24))
-    # il muso: un cilindro corto e tondo che guarda avanti a destra (come nell'icona, dove lo si vede di fronte), con le narici
-    d = Vector((0.55, -0.83, 0)).normalized()
-    base = Vector((0.27, -0.14, 0.02))
-    o = pk.disk(col, "muso", 0.0, 0.0, 0.12, snout_m, -0.05, 0.1, bevel=0.035)
-    R = Vector((0, -1, 0)).rotation_difference(d).to_matrix().to_4x4()
-    o.data.transform(Matrix.Translation(base + d * 0.03) @ R)
-    side = d.cross(Vector((0, 0, 1))).normalized()
-    for k, sx in enumerate((-0.035, 0.035)):
-        sphere(col, f"narice{k}", base + d * 0.085 + side * sx, 0.026, ink, scale=(1, 1, 1.25))
-    # gli occhi, da tutte e due le parti
-    for side in (-1, 1):
-        sphere(col, f"occhio{side}", Vector((0.15, side * 0.2, 0.1)), 0.032, ink)
-        # le orecchie: un triangolo gonfio, piegato in avanti
-        ear = pk.pillow(col, f"orecchio{side}", [(0.04, -0.2), (0.2, -0.22), (0.1, -0.38)], pink, thickness=0.025, falloff=0.03, spacing=0.008)
+    C = Vector((0, 0.08, 0.0))
+    RX, RY, RZ = 0.27, 0.36, 0.26
+    sphere(col, "corpo", C, 1.0, pink, scale=(RX, RY, RZ), seg=(48, 24))
+
+    def front_y(x, z):  # il davanti del corpo, a (x, z)
+        q = 1 - (x / RX) ** 2 - ((z - C.z) / RZ) ** 2
+        return C.y - RY * math.sqrt(max(q, 0.0))
+    # il muso: un cilindro tondo al centro davanti, con le narici
+    o = pk.disk(col, "muso", 0.0, 0.0, 0.11, snout_m, -0.07, 0.1, bevel=0.035)
+    o.data.transform(Matrix.Translation((0, front_y(0, 0.0) + 0.045, -0.0)))
+    for sx in (-1, 1):
+        sphere(col, f"narice{sx}", Vector((sx * 0.035, front_y(0, 0) - 0.03, 0.0)), 0.024, ink, scale=(1, 0.6, 1.3))
+        sphere(col, f"occhio{sx}", Vector((sx * 0.1, front_y(0.1, 0.1) - 0.004, 0.1)), 0.03, ink)
+        # le orecchie: triangoli gonfi in alto, un po' piegati in avanti
+        ear = pk.pillow(col, f"orecchio{sx}", [(sx * 0.07, -0.2), (sx * 0.22, -0.17), (sx * 0.19, -0.36)], pink, thickness=0.025, falloff=0.03, spacing=0.008)
         for v in ear.data.vertices:
-            v.co.y = v.co.y + side * 0.13 - 0.04 * ((v.co.z - 0.2) / 0.18)
-            v.co.x += 0.03 * max(0.0, (v.co.z - 0.25) / 0.13)
+            v.co.y += -0.05 - 0.06 * max(0.0, (v.co.z - 0.2) / 0.16)
         ear.data.update()
-    # le zampette: quattro cilindri tondi sotto
-    for u in (-0.2, 0.16):
-        for y in (-0.12, 0.12):
-            o = pk.disk(col, f"zampa{u}{y}", 0, 0, 0.055, pink, -0.07, 0.14, bevel=0.025)
-            for v in o.data.vertices:
-                x, yy, z = v.co
-                v.co = Vector((u + x, y + z, -0.28 + (yy + 0.07) * 0.9 - 0.04))
-            o.data.update()
-    # la codina a ricciolo, dietro a sinistra
+        # le zampe
+        for y in (-0.1, 0.24):
+            lathe(col, f"zampa{sx}{y}", [(0.0, -0.33), (0.05, -0.33), (0.058, -0.31), (0.06, -0.24), (0.06, -0.15), (0.0, -0.15)], pink, seg=24,
+                  center=(sx * 0.15, y, 0))
+    # la codina a ricciolo, dietro al centro
     pts = []
     for i in range(30):
         t = i / 29
         a = t * 3.6 * math.pi
         r = 0.045 * (1 - 0.5 * t)
-        pts.append((-0.36 - 0.03 * t + r * math.cos(a) * 0.3, r * math.sin(a), 0.05 + t * 0.06 + r * math.cos(a)))
+        pts.append((r * math.sin(a), C.y + RY - 0.01 + 0.04 * t + r * 0.3 * math.cos(a), 0.06 + t * 0.05 + r * math.cos(a)))
     tube_path(col, "coda", pts, 0.013, pink)
-    # la fessura sul dorso (una feritoia scura nella ceramica) e la moneta mezza dentro
-    rounded_box(col, "fessura", (0.1, 0.02, 0.012), 0.008, ink, segs=2, center=(-0.04, 0, 0.222))
+    # la fessura sul dorso, di traverso, e la moneta mezza dentro (di fronte a chi guarda)
+    rounded_box(col, "fessura", (0.1, 0.02, 0.012), 0.008, ink, segs=2, center=(0, 0.1, C.z + RZ - 0.008))
     coins = pk.coin_mats()
     tmp = bpy.data.collections.new("tmp")
     bpy.context.scene.collection.children.link(tmp)
     pk.coin_at(tmp, "moneta", 0, 0, 0.09, 0, coins)
     for ob in list(tmp.objects):
-        ob.data.transform(Matrix.Rotation(0.12, 4, 'Y'))
-        ob.location = (-0.04, 0, 0.265)
+        ob.location = (0, 0.1, C.z + RZ + 0.03)
         tmp.objects.unlink(ob)
         col.objects.link(ob)
     bpy.data.collections.remove(tmp)
@@ -533,6 +542,24 @@ def card(col, w, h, rnd, plastic, stripe_mat, hole=None):
     o = link(col, "tessera", bm, plastic)
     for p in o.data.polygons:
         p.use_smooth = abs(p.normal.y) < 0.95
+    # il contorno nero, come la bomba: un guscio appena più grande, girato al contrario, che si vede solo sul bordo (segue
+    # anche il foro, che resta passante)
+    outline = bpy.data.materials.get("contorno") or material("contorno", INK, gloss=0.0, rough=0.5, rim=1.0)
+    outline.use_backface_culling = True
+    shell = o.data.copy()
+    shell.name = "contorno"
+    bmc = bmesh.new()
+    bmc.from_mesh(shell)
+    bmc.normal_update()
+    for v in bmc.verts:
+        v.co += v.normal * 0.014
+    bmesh.ops.reverse_faces(bmc, faces=bmc.faces)
+    bmc.to_mesh(shell)
+    bmc.free()
+    shell.materials.clear()
+    shell.materials.append(outline)
+    so = bpy.data.objects.new("contorno", shell)
+    col.objects.link(so)
     # dietro: la banda magnetica e lo spazio per la firma
     slab(col, "banda", [(-w / 2, -h / 2 + 0.08), (w / 2, -h / 2 + 0.08), (w / 2, -h / 2 + 0.17), (-w / 2, -h / 2 + 0.17)], stripe_mat, 0.004, 0.02, bevel=0.0)
     return o
@@ -566,10 +593,17 @@ def build_bar(col):
         for r, z in reversed(inner):
             f.write("%.4f %.4f" % (r, z) + chr(10))
     # il manico: un orecchio a destra, dal bordo alla pancia
+    def r_out(z):  # il raggio esterno della tazza a quell'altezza
+        for (r0, z0), (r1, z1) in zip(outer, outer[1:]):
+            if z0 <= z <= z1:
+                return r0 + (r1 - r0) * (z - z0) / max(z1 - z0, 1e-6)
+        return outer[-1][0]
     pts = []
+    z_top, z_bot = 0.08, -0.06
     for i in range(25):
         t = math.pi * i / 24
-        pts.append((0.19 + 0.11 * math.sin(t), 0, 0.08 - 0.15 * (1 - math.cos(t)) / 2 - 0.02 * math.sin(t)))
+        z = z_top + (z_bot - z_top) * (1 - math.cos(t)) / 2 - 0.02 * math.sin(t)
+        pts.append((r_out(z) - 0.012 + 0.11 * math.sin(t), 0, z))
     tube_path(col, "manico", pts, 0.025, white)
     # il piattino col bordo rialzato e il cucchiaino
     lathe(col, "piattino", [(0.0, -0.2), (0.14, -0.2), (0.3, -0.175), (0.34, -0.15), (0.335, -0.14), (0.29, -0.16), (0.14, -0.175), (0.0, -0.175)], white, seg=64)
