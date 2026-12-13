@@ -137,6 +137,14 @@ uniform float giOn;           // la luce cotta col path tracing: 1 accesa
 uniform float giScale;        // quanto tremano le torce, in media (la luce cotta trema con loro)
 uniform float probeOn;        // per gli oggetti senza luce cotta: la luce della stanza dalla sonda, nelle sei direzioni
 uniform vec3 probe[6];
+uniform int nOcc;             // gli oggetti che si muovono, come sfere: tolgono luce rimbalzata a quello che hanno vicino
+uniform vec4 occ[6];
+// quanto una sfera copre del cielo di un punto (la formula esatta per una sfera, verso la normale)
+float sphereOcc(vec3 p, vec3 n, vec4 s) {
+    vec3 r = s.xyz - p;
+    float l = length(r);
+    return clamp(dot(n, r) * s.w * s.w / (l * l * l), 0.0, 1.0);
+}
 const float SHADOW_NEAR = 0.05;
 const float SHADOW_FAR = 30.0;
 // Quanto un punto vede la torcia: 1 in luce, 0 in ombra; i bordi morbidi su 3 x 3 campioni. Il confronto è in metri,
@@ -179,7 +187,14 @@ vec3 litColor(vec3 base, vec3 p, vec3 n, vec2 mat, vec4 gi) {
     float fake = (baked || probed) ? 0.0 : 0.25;
     vec3 c = ambient * (0.75 + 0.35 * max(n.z, 0.0));
     // il rimbalzo, più forte del vero (le pietre scure ne rimanderebbero poco); l'ambiente cala dove il punto vede poco
-    if (baked) c = c * 0.6 * (0.12 + 0.88 * gi.w * gi.w) + gi.rgb * giScale * 4.0;
+    if (baked) {
+        float vis = 1.0;
+        for (int i = 0; i < 6; i++) {
+            if (i >= nOcc) break;
+            vis *= 1.0 - sphereOcc(p, n, occ[i]);
+        }
+        c = (c * 0.6 * (0.12 + 0.88 * gi.w * gi.w) + gi.rgb * giScale * 4.0) * vis;
+    }
     if (probed) {
         vec3 n2 = n * n;
         vec3 g = n2.x * (n.x > 0.0 ? probe[0] : probe[1]) + n2.y * (n.y > 0.0 ? probe[2] : probe[3]) + n2.z * (n.z > 0.0 ? probe[4] : probe[5]);
@@ -246,13 +261,20 @@ in vec2 fKind;
 in vec3 fLit;
 in vec4 fGI;
 uniform int perPixel;
+uniform float hudMode;   // nella HUD: i colori dell'icona, piatti, scuri solo sul bordo, e il riflesso di una luce fissa
+uniform vec3 hudLight;
 out vec4 finalColor;
 )";
 const char* kFragmentMain = R"(
 void main() {
     vec3 n = normalize(fN);
     vec3 col;
-    if (fKind.x > 2.5) {
+    if (hudMode > 0.5 && fKind.x < 1.5) {
+        vec3 V = normalize(viewPos - fPos);
+        float facing = 1.0 - abs(dot(n, V));
+        col = fCol.rgb * (fKind.x > 0.5 ? 1.0 : mix(1.0, 0.55, smoothstep(0.85, 1.0, facing)));
+        if (fMat.x > 0.0) col += vec3(pow(max(dot(n, normalize(hudLight + V)), 0.0), fMat.y * 40.0) * fMat.x * 0.55); // morbido e grigio, come il riflesso dell'icona
+    } else if (fKind.x > 2.5) {
         col = fCol.rgb; // senza luce
     } else if (fKind.x > 1.5) {
         // la fiamma: fasce nette dal centro (verso chi guarda) al bordo e dal basso in alto, come un disegno
@@ -352,7 +374,8 @@ struct Renderer {
     Shader sh{};
     Material mat{};
     int loc_view = -1, loc_n = -1, loc_pos = -1, loc_col = -1, loc_pow = -1, loc_amb = -1, loc_fog = -1, loc_fogk = -1, loc_pp = -1;
-    int loc_shadow = -1, loc_tiles = -1, loc_gi = -1, loc_gis = -1, loc_probe_on = -1, loc_probe = -1;
+    int loc_shadow = -1, loc_tiles = -1, loc_gi = -1, loc_gis = -1, loc_probe_on = -1, loc_probe = -1, loc_nocc = -1, loc_occ = -1, loc_hud = -1,
+        loc_hudl = -1;
     std::array<int, 36> loc_vp{};
     bool ready = false;
     void init() {
@@ -377,6 +400,10 @@ struct Renderer {
         loc_gis = GetShaderLocation(sh, "giScale");
         loc_probe_on = GetShaderLocation(sh, "probeOn");
         loc_probe = GetShaderLocation(sh, "probe");
+        loc_nocc = GetShaderLocation(sh, "nOcc");
+        loc_occ = GetShaderLocation(sh, "occ");
+        loc_hud = GetShaderLocation(sh, "hudMode");
+        loc_hudl = GetShaderLocation(sh, "hudLight");
         for (int k = 0; k < 36; ++k) loc_vp[size_t(k)] = GetShaderLocation(sh, TextFormat("lightVP[%i]", k));
         mat = LoadMaterialDefault();
         mat.shader = sh;
@@ -411,6 +438,19 @@ struct Renderer {
         SetShaderValue(sh, loc_gi, &o, SHADER_UNIFORM_FLOAT);
         SetShaderValue(sh, loc_gis, &scale, SHADER_UNIFORM_FLOAT);
         set_probe(nullptr);
+    }
+    void set_occluders(const std::vector<Vector4>& o) {
+        int n = std::min(int(o.size()), 6);
+        std::array<Vector4, 6> a{};
+        for (int i = 0; i < n; ++i) a[size_t(i)] = o[size_t(i)];
+        SetShaderValue(sh, loc_nocc, &n, SHADER_UNIFORM_INT);
+        SetShaderValueV(sh, loc_occ, a.data(), SHADER_UNIFORM_VEC4, 6);
+    }
+    void set_hud(bool on) {
+        float o = on ? 1.f : 0.f;
+        Vector3 l = Vector3Normalize({-0.63f, -0.46f, 0.63f}); // in alto a sinistra, davanti
+        SetShaderValue(sh, loc_hud, &o, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(sh, loc_hudl, &l, SHADER_UNIFORM_VEC3);
     }
     // la sonda per il prossimo oggetto disegnato (nullptr: niente)
     void set_probe(const std::array<Vector3, 6>* p) {
@@ -770,6 +810,8 @@ void build_crypt(Builder& P) {
     torch(P, {RW / 2, 6.5f, 2.2f}, {-1, 0, 0});
     torch(P, {-2.2f, RD, 2.2f}, {0, -1, 0});
     torch(P, {2.2f, RD, 2.2f}, {0, -1, 0});
+    torch(P, {-2.2f, 0, 2.2f}, {0, 1, 0}); // sulla parete dietro la camera, a specchio di quelle in fondo
+    torch(P, {2.2f, 0, 2.2f}, {0, 1, 0});
     // le ragnatele negli angoli in alto
     for (float sx : {-1.f, 1.f}) {
         Vector3 c{sx * (RW / 2 - 0.65f), RD - 0.02f, RH - 0.38f};
@@ -810,10 +852,12 @@ struct StaticLight {
     Vector3 p, col;
     float power;
 };
-const StaticLight kTorches[4] = {{{-RW / 2 + 0.6f, 6.5f, 2.6f}, {1.0f, 0.55f, 0.22f}, 2.6f},
+const StaticLight kTorches[6] = {{{-RW / 2 + 0.6f, 6.5f, 2.6f}, {1.0f, 0.55f, 0.22f}, 2.6f},
                                  {{RW / 2 - 0.6f, 6.5f, 2.6f}, {1.0f, 0.55f, 0.22f}, 2.6f},
                                  {{-2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f},
-                                 {{2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f}};
+                                 {{2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f},
+                                 {{-2.2f, 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f}, // sulla parete dietro la camera, a specchio
+                                 {{2.2f, 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f}};
 
 // Un albero di scatole sui triangoli della stanza, per tirare raggi in fretta
 struct BVH {
@@ -928,11 +972,11 @@ struct Bake {
     double seconds = 0;
     std::thread th;
     std::vector<float> tan_solid, tan_sided;
-    // la sonda: la luce che arriva in un punto (dove sta la bomba) da sei direzioni, per gli oggetti che non hanno luce cotta
-    Vector3 probe_at{0, 0, 0};
-    float probe_clear = 0.5f; // i raggi della sonda partono da qui in fuori (fuori dall'oggetto)
-    std::array<Vector3, 6> probe{};
-
+    // le sonde: in una griglia nella stanza, la luce che arriva da sei direzioni, per gli oggetti che si muovono
+    static constexpr int PX = 13, PY = 17, PZ = 5;
+    static constexpr float P0X = -4.5f, P0Y = 0.75f, P0Z = 0.3f, PSX = 0.75f, PSY = 0.75f, PSZ = 0.5f;
+    std::vector<std::array<Vector3, 6>> probes;
+    std::vector<float> probe_ok; // quanto la sonda è valida (fuori da colonne e muri)
     void add(const MeshData& m, std::vector<int>& map, std::unordered_map<std::string, int>& seen, bool two) {
         map.resize(size_t(m.count()));
         for (int i = 0; i < m.count(); ++i) {
@@ -989,7 +1033,7 @@ struct Bake {
         direct.assign(size_t(n), {0, 0, 0});
         indirect.assign(size_t(n), {0, 0, 0});
         sky.assign(size_t(n), 1);
-        const int passes = 3;
+        const int passes = 4;
         // la luce diretta, con le ombre (come nello shader, senza il quarto di luce finta)
         parallel(n, 0, passes, [&](int i) {
             Vector3 p = up[size_t(i)], nn = un[size_t(i)];
@@ -1044,7 +1088,7 @@ struct Bake {
             });
             indirect = fresh;
         }
-        compute_probe();
+        compute_probes();
         seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         auto fill = [&](const std::vector<int>& map, std::vector<float>& out) {
             out.resize(map.size() * 4);
@@ -1058,25 +1102,6 @@ struct Bake {
         fill(map_sided, tan_sided);
         progress = 1000;
         done = true;
-    }
-
-    // Un oggetto che fa ombra alla luce della stanza ma non la riceve (la bomba, dove sta): i suoi triangoli rimandano buio
-    void add_occluder(const Mesh& m, Matrix tr) {
-        int dark = int(up.size());
-        up.push_back({0, -100, 0}), un.push_back({0, 0, 1}), ualb.push_back({0, 0, 0});
-        for (int i = 0; i + 2 < m.vertexCount; i += 3) {
-            Vector3 v[3];
-            for (int k = 0; k < 3; ++k)
-                v[k] = Vector3Transform({m.vertices[(i + k) * 3], m.vertices[(i + k) * 3 + 1], m.vertices[(i + k) * 3 + 2]}, tr);
-            BVH::Tri t;
-            t.a = v[0], t.e1 = Vector3Subtract(v[1], v[0]), t.e2 = Vector3Subtract(v[2], v[0]);
-            Vector3 cr = Vector3CrossProduct(t.e1, t.e2);
-            if (Vector3Length(cr) < 1e-10f) continue;
-            t.n = Vector3Normalize(cr);
-            t.u[0] = t.u[1] = t.u[2] = dark;
-            t.two = true;
-            bvh.tris.push_back(t);
-        }
     }
 
     // la luce rimandata da quello che un raggio colpisce (con i rimbalzi già calcolati)
@@ -1093,30 +1118,62 @@ struct Bake {
         return out;
     }
 
-    void compute_probe() {
+    void compute_probes() {
         static const Vector3 axes[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
-        std::array<Vector3, 6> sum{};
-        std::array<float, 6> wsum{};
-        Rnd R(4242);
-        for (int k = 0; k < 2048; ++k) {
-            float z = R.r(-1, 1), ph = R.r(0, 2 * PI), rr = std::sqrt(std::max(0.f, 1 - z * z));
-            Vector3 d{rr * std::cos(ph), rr * std::sin(ph), z};
-            BVH::Hit h;
-            if (!bvh.trace(Vector3Add(probe_at, Vector3Scale(d, probe_clear)), d, 40, &h, false)) continue;
-            Vector3 L = radiance(h, d);
-            for (int a = 0; a < 6; ++a) {
-                float w = std::max(Vector3DotProduct(d, axes[a]), 0.f);
-                sum[size_t(a)] = Vector3Add(sum[size_t(a)], Vector3Scale(L, w)), wsum[size_t(a)] += w;
+        int n = PX * PY * PZ;
+        probes.assign(size_t(n), {});
+        probe_ok.assign(size_t(n), 0);
+        parallel(n, 3, 4, [&](int i) {
+            int ix = i % PX, iy = (i / PX) % PY, iz = i / (PX * PY);
+            Vector3 at{P0X + float(ix) * PSX, P0Y + float(iy) * PSY, P0Z + float(iz) * PSZ};
+            std::array<Vector3, 6> sum{};
+            std::array<float, 6> wsum{};
+            Rnd R(uint32_t(i * 31 + 7));
+            int front = 0, total = 0;
+            for (int k = 0; k < 384; ++k) {
+                float z = R.r(-1, 1), ph = R.r(0, 2 * PI), rr = std::sqrt(std::max(0.f, 1 - z * z));
+                Vector3 d{rr * std::cos(ph), rr * std::sin(ph), z};
+                BVH::Hit h;
+                if (!bvh.trace(at, d, 40, &h, false)) continue;
+                ++total;
+                const BVH::Tri& t = bvh.tris[size_t(h.tri)];
+                if (t.two || Vector3DotProduct(t.n, d) < 0) ++front;
+                Vector3 L = radiance(h, d);
+                for (int a = 0; a < 6; ++a) {
+                    float w = std::max(Vector3DotProduct(d, axes[a]), 0.f);
+                    sum[size_t(a)] = Vector3Add(sum[size_t(a)], Vector3Scale(L, w)), wsum[size_t(a)] += w;
+                }
             }
-        }
-        for (int a = 0; a < 6; ++a) probe[size_t(a)] = Vector3Scale(sum[size_t(a)], 1 / std::max(wsum[size_t(a)], 1e-6f));
+            for (int a = 0; a < 6; ++a) probes[size_t(i)][size_t(a)] = Vector3Scale(sum[size_t(a)], 1 / std::max(wsum[size_t(a)], 1e-6f));
+            probe_ok[size_t(i)] = total > 0 && float(front) / float(total) > 0.9f ? 1.f : 0.f; // dentro una colonna: no
+        });
     }
 
-    void start(const MeshData& solid, const MeshData& sided, const Mesh* occluder, Matrix occluder_tr) {
+    // la luce delle sonde in un punto: tra le otto intorno, pesate per distanza e per validità
+    std::array<Vector3, 6> probe_at(Vector3 p) const {
+        std::array<Vector3, 6> out{};
+        if (probes.empty()) return out;
+        float fx = std::clamp((p.x - P0X) / PSX, 0.f, float(PX - 1) - 0.001f), fy = std::clamp((p.y - P0Y) / PSY, 0.f, float(PY - 1) - 0.001f),
+              fz = std::clamp((p.z - P0Z) / PSZ, 0.f, float(PZ - 1) - 0.001f);
+        int x0 = int(fx), y0 = int(fy), z0 = int(fz);
+        float wsum = 0;
+        for (int c = 0; c < 8; ++c) {
+            int x = x0 + (c & 1), y = y0 + ((c >> 1) & 1), z = z0 + ((c >> 2) & 1);
+            float w = ((c & 1) ? fx - float(x0) : 1 - (fx - float(x0))) * (((c >> 1) & 1) ? fy - float(y0) : 1 - (fy - float(y0))) *
+                      (((c >> 2) & 1) ? fz - float(z0) : 1 - (fz - float(z0)));
+            int i = x + y * PX + z * PX * PY;
+            w *= probe_ok[size_t(i)];
+            for (int a = 0; a < 6; ++a) out[size_t(a)] = Vector3Add(out[size_t(a)], Vector3Scale(probes[size_t(i)][size_t(a)], w));
+            wsum += w;
+        }
+        for (auto& v : out) v = Vector3Scale(v, 1 / std::max(wsum, 1e-6f));
+        return out;
+    }
+
+    void start(const MeshData& solid, const MeshData& sided) {
         std::unordered_map<std::string, int> seen;
         add(solid, map_solid, seen, false);
         add(sided, map_sided, seen, true);
-        if (occluder) add_occluder(*occluder, occluder_tr);
         TraceLog(LOG_INFO, "PATHTRACING: %d punti, %d triangoli", int(up.size()), int(bvh.tris.size()));
         th = std::thread([this] { run(); });
     }
@@ -1200,12 +1257,20 @@ Mesh* game_mesh(const std::string& name) {
 
 // ---------------------------------------------------------------- lo stato
 
+// Una bomba nella stanza: trascinata (sotto il mouse, con una molla), che cade, o ferma sul pavimento
+struct Bomb {
+    Vector3 p{0, 0, 0}, v{0, 0, 0};
+    float yaw = 0, roll = 0, roll_v = 0;
+    int phase = 0; // 0 trascinata, 1 cade, 2 ferma
+};
+constexpr float kBombSize = 0.9f;                       // l'icona larga 1 diventa larga tanto
+constexpr float kBombRest = 0.38f * kBombSize + 0.02f;   // l'altezza del centro, posata (il fondo del contorno a -0.38)
+
 struct State {
     bool exported = false;
     float t = 0;
-    float bomb_yaw = 0, bomb_pitch = 0, bomb_spin = 1; // come è girata la bomba, e se gira da sola
-    bool torch_fixed = false;                          // la torcia ferma (per le foto), non sul mouse
-    Vector3 torch{-0.7f, 3.5f, 1.85f};
+    std::vector<Bomb> bombs;
+    int dragging = -1;
     bool per_pixel = true; // la luce su ogni pixel (L: sui vertici, come nel 2d)
     bool gi = true;        // la luce cotta col path tracing (G: spenta, per confrontare)
 };
@@ -1300,10 +1365,12 @@ void draw_dust(const Cam& c, float t) {
         Vector3 p{x, y, z};
         float d = Vector3Distance(p, c.pos);
         float rad = std::max(0.008f, d / c.focal);
-        Vector3 rr = Vector3Scale(c.r, rad), uu = Vector3Scale(c.u, rad);
-        Vector3 q[4] = {Vector3Subtract(Vector3Subtract(p, rr), uu), Vector3Subtract(Vector3Add(p, rr), uu), Vector3Add(Vector3Add(p, rr), uu),
-                        Vector3Add(Vector3Subtract(p, rr), uu)};
-        for (int k : {0, 1, 2, 0, 2, 3}) rlVertex3f(q[k].x, q[k].y, q[k].z);
+        for (int k = 0; k < 10; ++k) { // un dischetto rivolto a chi guarda, come i puntini del 2d
+            float a0 = float(k) * 2 * PI / 10, a1 = float(k + 1) * 2 * PI / 10;
+            Vector3 q0 = Vector3Add(p, Vector3Add(Vector3Scale(c.r, std::cos(a0) * rad), Vector3Scale(c.u, std::sin(a0) * rad)));
+            Vector3 q1 = Vector3Add(p, Vector3Add(Vector3Scale(c.r, std::cos(a1) * rad), Vector3Scale(c.u, std::sin(a1) * rad)));
+            rlVertex3f(p.x, p.y, p.z), rlVertex3f(q0.x, q0.y, q0.z), rlVertex3f(q1.x, q1.y, q1.z);
+        }
     }
     rlEnd();
     rlDrawRenderBatchActive();
@@ -1332,14 +1399,20 @@ void preview_demo(int test, int state) {
     (void)test;
     reset();
     State& s = st();
-    // lo stato è il giro della bomba (0, 45, 90, ...); 10 in poi senza torcia in mano, 20 in poi con la luce sui vertici
-    // ferme solo per gli screenshot (STUDIFY_SHOT); altrimenti si gioca
-    bool shot = std::getenv("STUDIFY_SHOT") != nullptr;
-    s.bomb_spin = shot ? 0.f : 1.f, s.torch_fixed = shot;
-    s.bomb_yaw = float(state % 10) * 45;
-    if (state % 20 >= 10) s.torch = {0, -50, 0};
+    // 1: tre bombe già posate (vicino, in mezzo, verso il fondo) e una in aria; 20 in poi: la luce sui vertici;
+    // 40 in poi: senza la luce cotta
+    if (state % 20 >= 1) {
+        for (Vector3 p : {Vector3{0.7f, 3.9f, kBombRest}, Vector3{-1.7f, 6.2f, kBombRest}, Vector3{2.0f, 9.0f, kBombRest}}) {
+            Bomb b;
+            b.p = p, b.phase = 2, b.yaw = p.x * 40;
+            s.bombs.push_back(b);
+        }
+        Bomb air;
+        air.p = {-0.6f, 4.8f, 1.15f}, air.phase = 1, air.roll = 18, air.yaw = 20;
+        s.bombs.push_back(air);
+    }
     s.per_pixel = state < 20;
-    s.gi = state < 40; // 40 in poi: senza la luce cotta
+    s.gi = state < 40;
 }
 
 // ---------------------------------------------------------------- la pagina
@@ -1380,10 +1453,11 @@ void draw_preview(double now) {
     float lx = 24, ly = 120;
     btn({lx, ly, 300, 48}, "La bomba 3D", true, col::gold, 18);
     ly += 58;
-    ui::text_wrapped("Il modello fatto in Blender, nella cripta del branch 2d rifatta in 3D vero. Hai una torcia in mano: segue il mouse. "
-                     "Trascina per girare la bomba; spazio: gira da sola o si ferma; G: la luce cotta col path tracing accesa o spenta; "
-                     "L: la luce su ogni pixel o sui vertici come nel 2d.",
-                     lx, ly + 10, 300, 16, col::dim, 6);
+    ui::text_wrapped("Trascina la bomba dalla casella in alto nella stanza: la tieni sospesa, la lasci e cade, rimbalza e resta sul pavimento; "
+                     "clicca una bomba posata per riprenderla. La luce della cripta è cotta col path tracing (sei torce, due dietro di te); "
+                     "le bombe la ricevono dalle sonde e la tolgono a quello che hanno vicino. G: luce cotta accesa o spenta; L: luce su ogni pixel "
+                     "o sui vertici come nel 2d.",
+                     lx, ly + 10, 300, 16, col::dim, 16);
     if (btn({lx, H - 70, 300, 46}, "RICOMINCIA LA PROVA", true, col::panel_hi, 16)) reset();
 
     Rectangle view{344, 110, W - 364, H - 130};
@@ -1392,7 +1466,7 @@ void draw_preview(double now) {
     Cam c = room_cam(view, {0, 0});
     c.setup();
 
-    // la stanza, costruita una volta: fine (i quadrilateri a pezzi di 30 cm, per la luce cotta) per vederla, grossa per le
+    // la stanza, costruita una volta: fine (i quadrilateri a pezzi di 18 cm, per la luce cotta) per vederla, grossa per le
     // ombre; la luce cotta si calcola in sottofondo (per gli screenshot subito, aspettando)
     static Builder crypt, coarse;
     static Mesh crypt_solid{}, crypt_sided{}, coarse_solid{}, coarse_sided{};
@@ -1406,13 +1480,7 @@ void draw_preview(double now) {
         if (crypt.sided.count() > 0) crypt_sided = crypt.sided.upload();
         coarse_solid = coarse.solid.upload();
         if (coarse.sided.count() > 0) coarse_sided = coarse.sided.upload();
-        // la bomba fa ombra alla luce della stanza, dove sta (girata come all'inizio); la sonda nel suo centro
-        Mesh* bm = game_mesh("bomba");
-        Matrix btr = MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(1.5f, 1.5f, 1.5f), MatrixRotateX(s.bomb_pitch * DEG2RAD)),
-                                                   MatrixRotateZ(s.bomb_yaw * DEG2RAD)),
-                                    MatrixTranslate(0, 4.3f, 1.25f));
-        bake.probe_at = {0, 4.3f, 1.25f};
-        bake.start(crypt.solid, crypt.sided, bm, btr);
+        bake.start(crypt.solid, crypt.sided);
         if (std::getenv("STUDIFY_SHOT")) bake.th.join();
         built = true;
     }
@@ -1421,63 +1489,144 @@ void draw_preview(double now) {
         UpdateMeshBuffer(crypt_solid, RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT, bake.tan_solid.data(), int(bake.tan_solid.size() * sizeof(float)), 0);
         if (crypt.sided.count() > 0)
             UpdateMeshBuffer(crypt_sided, RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT, bake.tan_sided.data(), int(bake.tan_sided.size() * sizeof(float)), 0);
-        TraceLog(LOG_INFO, "PATHTRACING: luce cotta in %.2f s", bake.seconds);
         gi_uploaded = true;
     }
     static Chains chains;
-
-    // la luce: le torce che tremano, la luce morbida di chi guarda, la torcia in mano
-    const Vector3 at{0, 4.3f, 1.25f};
-    if (inside && !s.torch_fixed) {
-        Ray r = c.mouse_ray();
-        if (r.direction.y > 0.01f) {
-            float k = (at.y - 1.2f - r.position.y) / r.direction.y;
-            s.torch = Vector3Add(r.position, Vector3Scale(r.direction, k));
-        }
-    }
-    auto flick = [&](float sd) { return 0.85f + 0.15f * std::sin(s.t * 11 + sd) * std::sin(s.t * 6.1f + sd * 3); };
-    float fl = 0.9f + 0.1f * std::sin(s.t * 13) * std::sin(s.t * 7.3f);
-    Lights L;
-    L.cam = c.pos;
-    L.pts.push_back({{-RW / 2 + 0.6f, 6.5f, 2.6f}, {1.0f, 0.55f, 0.22f}, 2.6f * flick(1)});
-    L.pts.push_back({{RW / 2 - 0.6f, 6.5f, 2.6f}, {1.0f, 0.55f, 0.22f}, 2.6f * flick(2)});
-    L.pts.push_back({{-2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f * flick(3)});
-    L.pts.push_back({{2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f * flick(4)});
-    // la luce di chi guarda, morbida (con la luce cotta più debole: la stanza la illuminano le torce)
-    L.pts.push_back({Vector3Add(c.pos, {0, 0.6f, 0.6f}), {0.55f, 0.5f, 0.55f}, s.gi && gi_uploaded ? 0.5f : 1.1f});
-    L.pts.push_back({s.torch, {1.0f, 0.62f, 0.3f}, 2.2f * fl});
-
-    // la bomba: si gira trascinando, o gira da sola
-    if (IsKeyPressed(KEY_SPACE)) s.bomb_spin = s.bomb_spin > 0 ? 0 : 1;
-    if (inside && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
-        Vector2 d = GetMouseDelta();
-        s.bomb_yaw += d.x * 0.5f, s.bomb_pitch = std::clamp(s.bomb_pitch + d.y * 0.3f, -60.f, 60.f);
-    } else {
-        s.bomb_yaw += dt * 25 * s.bomb_spin;
-    }
-
     Renderer& R = renderer();
     Mesh* bomb = game_mesh("bomba");
-    Matrix bomb_tr = MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(1.5f, 1.5f, 1.5f), MatrixRotateX(s.bomb_pitch * DEG2RAD)),
-                                                   MatrixRotateZ(s.bomb_yaw * DEG2RAD)),
-                                    MatrixTranslate(at.x, at.y, at.z));
-    auto draw_scene = [&](const Material& m) { // per le ombre: la stanza grossa basta
-        DrawMesh(coarse_solid, m, MatrixIdentity());
-        if (coarse.sided.count() > 0) DrawMesh(coarse_sided, m, MatrixIdentity());
-        chains.draw(s.t, m);
-        if (bomb) DrawMesh(*bomb, m, bomb_tr);
+
+    // la casella della HUD: la bomba 3D vista di fronte, con i colori dell'icona; disegnata una volta in una texture
+    static RenderTexture2D hud_rt{};
+    shadows(); // prima: preparare le mappe d'ombra cambia il framebuffer attivo, e la texture della HUD resterebbe vuota
+    if (bomb && hud_rt.id == 0) {
+        hud_rt = LoadRenderTexture(256, 256);
+        BeginTextureMode(hud_rt);
+        ClearBackground(BLANK);
+        rlDrawRenderBatchActive();
+        rlMatrixMode(RL_PROJECTION);
+        rlPushMatrix();
+        rlLoadIdentity();
+        rlMultMatrixf(MatrixToFloat(MatrixOrtho(-0.55, 0.55, -0.55, 0.55, 0.01, 100.0)));
+        rlMatrixMode(RL_MODELVIEW);
+        rlLoadIdentity();
+        rlMultMatrixf(MatrixToFloat(MatrixLookAt({0, -50, 0}, {0, 0, 0}, {0, 0, 1})));
+        rlEnableDepthTest();
+        rlEnableBackfaceCulling();
+        Lights none;
+        none.fog_k = 0; // nella HUD niente buio della distanza
+        std::array<int, 8> no_shadow;
+        no_shadow.fill(-1);
+        R.set_lights(none, {0, -50, 0}, true, no_shadow, shadows());
+        R.set_hud(true);
+        DrawMesh(*bomb, R.mat, MatrixIdentity());
+        rlDrawRenderBatchActive();
+        R.set_hud(false);
+        rlDisableDepthTest();
+        rlMatrixMode(RL_PROJECTION);
+        rlPopMatrix();
+        rlMatrixMode(RL_MODELVIEW);
+        rlLoadIdentity();
+        EndTextureMode();
+        GenTextureMipmaps(&hud_rt.texture);
+        SetTextureFilter(hud_rt.texture, TEXTURE_FILTER_TRILINEAR);
+    }
+
+    // le bombe: prese dalla casella o dal pavimento, trascinate, lasciate
+    Rectangle slot{view.x + 16, view.y + 14, 76, 76};
+    bool slot_hover = CheckCollisionPointRec(m, slot) && s.dragging < 0;
+    auto mouse_target = [&] {
+        Ray r = c.mouse_ray();
+        Vector3 tp = r.direction.z < -0.01f ? Vector3Add(r.position, Vector3Scale(r.direction, (1.1f - r.position.z) / r.direction.z))
+                                            : Vector3Add(r.position, Vector3Scale(r.direction, 8));
+        tp.x = std::clamp(tp.x, -RW / 2 + 0.6f, RW / 2 - 0.6f);
+        tp.y = std::clamp(tp.y, 2.9f, RD - 0.7f);
+        tp.z = 1.1f;
+        return tp;
     };
-    // le ombre: le quattro torce sui muri e quella in mano (la luce di chi guarda no: le sue ombre stanno dietro le cose)
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && s.dragging < 0) {
+        if (slot_hover) {
+            Bomb b;
+            b.p = mouse_target(), b.yaw = float(GetRandomValue(-30, 30));
+            s.bombs.push_back(b);
+            if (s.bombs.size() > 6) s.bombs.erase(s.bombs.begin());
+            s.dragging = int(s.bombs.size()) - 1;
+        } else if (inside) {
+            float best = 1e9f;
+            for (size_t i = 0; i < s.bombs.size(); ++i) {
+                Vector2 sc;
+                float d;
+                if (!c.screen(s.bombs[i].p, &sc, &d)) continue;
+                float dist = Vector2Distance(sc, m);
+                if (dist < c.px(0.42f * kBombSize, d) && d < best) best = d, s.dragging = int(i);
+            }
+            if (s.dragging >= 0) s.bombs[size_t(s.dragging)].phase = 0;
+        }
+    }
+    for (size_t i = 0; i < s.bombs.size(); ++i) {
+        Bomb& b = s.bombs[i];
+        if (b.phase == 0 && int(i) == s.dragging) {
+            Vector3 a = Vector3Subtract(Vector3Scale(Vector3Subtract(mouse_target(), b.p), 110), Vector3Scale(b.v, 12));
+            b.v = Vector3Add(b.v, Vector3Scale(a, dt));
+            b.p = Vector3Add(b.p, Vector3Scale(b.v, dt));
+            // in mano si inclina col movimento: la cima resta indietro
+            b.roll += (std::clamp(-b.v.x * 9, -35.f, 35.f) - b.roll) * std::min(1.f, dt * 12);
+            if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) b.phase = 1, s.dragging = -1;
+        } else if (b.phase == 1) {
+            b.v.z -= 12 * dt;
+            b.p = Vector3Add(b.p, Vector3Scale(b.v, dt));
+            b.p.x = std::clamp(b.p.x, -RW / 2 + 0.6f, RW / 2 - 0.6f), b.p.y = std::clamp(b.p.y, 2.9f, RD - 0.7f);
+            if (b.p.z < kBombRest) {
+                b.p.z = kBombRest;
+                if (std::fabs(b.v.z) > 0.6f) b.roll_v += b.v.x * 40, PlaySound(app->snd.click);
+                b.v.z *= -0.38f, b.v.x *= 0.6f, b.v.y *= 0.6f;
+                if (std::fabs(b.v.z) < 0.4f) b.phase = 2, b.v = {0, 0, 0};
+            }
+        }
+        if (b.phase != 0) { // posata o in caduta: torna dritta, oscillando
+            b.roll_v += (-b.roll * 60 - b.roll_v * 6) * dt;
+            b.roll += b.roll_v * dt;
+        }
+    }
+
+    // la luce: le sei torce che tremano, la luce morbida di chi guarda
+    auto flick = [&](float sd) { return 0.85f + 0.15f * std::sin(s.t * 11 + sd) * std::sin(s.t * 6.1f + sd * 3); };
+    Lights L;
+    L.cam = c.pos;
+    for (int i = 0; i < 6; ++i) L.pts.push_back({kTorches[i].p, kTorches[i].col, kTorches[i].power * flick(float(i + 1))});
+    L.pts.push_back({Vector3Add(c.pos, {0, 0.6f, 0.6f}), {0.55f, 0.5f, 0.55f}, s.gi && gi_uploaded ? 0.5f : 1.1f});
+    float gi_scale = 0;
+    for (int i = 0; i < 6; ++i) gi_scale += flick(float(i + 1)) / 6;
+
+    auto bomb_tr = [&](const Bomb& b) {
+        return MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(kBombSize, kBombSize, kBombSize), MatrixRotateZ(b.yaw * DEG2RAD)),
+                                             MatrixRotateY(b.roll * DEG2RAD)),
+                              MatrixTranslate(b.p.x, b.p.y, b.p.z));
+    };
+    auto draw_scene = [&](const Material& mt) { // per le ombre: la stanza grossa basta
+        DrawMesh(coarse_solid, mt, MatrixIdentity());
+        if (coarse.sided.count() > 0) DrawMesh(coarse_sided, mt, MatrixIdentity());
+        chains.draw(s.t, mt);
+        if (bomb)
+            for (const auto& b : s.bombs) DrawMesh(*bomb, mt, bomb_tr(b));
+    };
+    // le ombre: le sei torce (la luce di chi guarda no: le sue ombre stanno dietro le cose)
     std::array<int, 8> shadow_of;
     shadow_of.fill(-1);
     std::vector<Vector3> shadow_lights;
-    for (int i : {0, 1, 2, 3, 5}) shadow_of[size_t(i)] = int(shadow_lights.size()), shadow_lights.push_back(L.pts[size_t(i)].p);
+    for (int i = 0; i < 6; ++i) shadow_of[size_t(i)] = i, shadow_lights.push_back(L.pts[size_t(i)].p);
     Shadows& SH = shadows();
     SH.render(shadow_lights, draw_scene);
+    // le bombe come sfere: tolgono luce rimbalzata a pavimento e muri vicini
+    std::vector<Vector4> occl;
+    for (const auto& b : s.bombs) {
+        Vector3 cc = Vector3Transform({-0.03f, 0, -0.08f}, bomb_tr(b));
+        occl.push_back({cc.x, cc.y, cc.z, 0.3f * kBombSize});
+    }
     {
         Pass3D pass(c);
         R.set_lights(L, c.pos, s.per_pixel, shadow_of, SH);
-        R.set_gi(s.gi && gi_uploaded, (flick(1) + flick(2) + flick(3) + flick(4)) / 4);
+        R.set_gi(s.gi && gi_uploaded, gi_scale);
+        R.set_occluders(occl);
         rlEnableBackfaceCulling();
         DrawMesh(crypt_solid, R.mat, MatrixIdentity());
         if (crypt.sided.count() > 0) {
@@ -1485,48 +1634,52 @@ void draw_preview(double now) {
             DrawMesh(crypt_sided, R.mat, MatrixIdentity());
             rlEnableBackfaceCulling();
         }
+        R.set_occluders({});
         chains.draw(s.t, R.mat);
-        if (bomb) {
-            if (s.gi && gi_uploaded) R.set_probe(&bake.probe);
-            DrawMesh(*bomb, R.mat, bomb_tr);
-            R.set_probe(nullptr);
-        }
+        if (bomb)
+            for (const auto& b : s.bombs) {
+                std::array<Vector3, 6> pr = bake.probe_at(b.p);
+                if (s.gi && gi_uploaded) R.set_probe(&pr);
+                DrawMesh(*bomb, R.mat, bomb_tr(b));
+                R.set_probe(nullptr);
+            }
         rlDrawRenderBatchActive();
         draw_ribbons(crypt.ribbons, c, L);
         draw_dust(c, s.t);
-        if (!bomb) {
-            // niente modello: lo si dice sopra la scena, dopo
-        }
     }
 
-    // sopra la scena: le fiamme delle torce, la torcia in mano
+    // sopra la scena: le fiamme delle torce, la HUD
     BeginScissorMode(int(view.x), int(view.y), int(view.width), int(view.height));
     struct Flame {
         Vector3 p;
         float seed;
     };
     Flame flames[] = {{torch_flame({-RW / 2, 6.5f, 2.2f}, {1, 0, 0}), 1}, {torch_flame({RW / 2, 6.5f, 2.2f}, {-1, 0, 0}), 2},
-                      {torch_flame({-2.2f, RD, 2.2f}, {0, -1, 0}), 3}, {torch_flame({2.2f, RD, 2.2f}, {0, -1, 0}), 4}};
+                      {torch_flame({-2.2f, RD, 2.2f}, {0, -1, 0}), 3},     {torch_flame({2.2f, RD, 2.2f}, {0, -1, 0}), 4},
+                      {torch_flame({-2.2f, 0, 2.2f}, {0, 1, 0}), 5},       {torch_flame({2.2f, 0, 2.2f}, {0, 1, 0}), 6}};
     for (const auto& f : flames) {
         Vector2 sc;
         float d;
         if (c.screen(f.p, &sc, &d)) draw_flame(sc, c.px(1, d), s.t, f.seed);
     }
-    Vector2 ts;
-    float td;
-    if (c.screen(s.torch, &ts, &td)) {
-        draw_flame(ts, c.px(1, td) * 0.45f, s.t, 7); // la fiamma della torcia in mano, come quelle sui muri
-    }
-    // la luce cotta: a che punto è
-    if (!gi_uploaded) ui::text_center(TextFormat("Path tracing della luce: %d%%", bake.progress.load() / 10), view.x + view.width / 2, view.y + view.height - 34, 16, col::text, true);
-    else ui::text_center(TextFormat(s.gi ? "Luce cotta col path tracing in %.1f s (G: spenta)" : "Luce cotta spenta (G: accesa)", bake.seconds), view.x + view.width / 2,
-                         view.y + view.height - 34, 14, col::dim);
-    if (!game_mesh("bomba")) ui::text_center("manca assets/models/bomba.mesh", view.x + view.width / 2, view.y + view.height / 2, 18, col::red);
     // la vignettatura
     DrawRectangleGradientV(int(view.x), int(view.y), int(view.width), int(view.height * 0.25f), Fade(BLACK, 0.55f), Fade(BLACK, 0));
     DrawRectangleGradientV(int(view.x), int(view.y + view.height * 0.75f), int(view.width), int(view.height * 0.25f), Fade(BLACK, 0), Fade(BLACK, 0.6f));
     DrawRectangleGradientH(int(view.x), int(view.y), int(view.width * 0.18f), int(view.height), Fade(BLACK, 0.5f), Fade(BLACK, 0));
     DrawRectangleGradientH(int(view.x + view.width * 0.82f), int(view.y), int(view.width * 0.18f), int(view.height), Fade(BLACK, 0), Fade(BLACK, 0.5f));
+    // la casella della bomba, come nel 2d
+    DrawRectangleRounded(slot, 0.25f, 8, Fade(BLACK, slot_hover ? 0.6f : 0.45f));
+    DrawRectangleRoundedLinesEx(slot, 0.25f, 8, 2, Fade(col::gold, slot_hover ? 0.9f : 0.4f));
+    if (hud_rt.id) {
+        float sz = slot_hover ? 50.f : 46.f;
+        DrawTexturePro(hud_rt.texture, {0, 0, 256, -256}, {slot.x + 38 - sz / 2, slot.y + 31 - sz / 2 - (slot_hover ? 3.f : 0.f), sz, sz}, {0, 0}, 0, WHITE);
+    }
+    ui::text_center("Bomba", slot.x + 38, slot.y + 58, 13, col::text);
+    // la luce cotta: a che punto è
+    if (!gi_uploaded) ui::text_center(TextFormat("Path tracing della luce: %d%%", bake.progress.load() / 10), view.x + view.width / 2, view.y + view.height - 34, 16, col::text, true);
+    else ui::text_center(TextFormat(s.gi ? "Luce cotta col path tracing in %.1f s (G: spenta)" : "Luce cotta spenta (G: accesa)", bake.seconds), view.x + view.width / 2,
+                         view.y + view.height - 34, 14, col::dim);
+    if (!bomb) ui::text_center("manca assets/models/bomba.mesh", view.x + view.width / 2, view.y + view.height / 2, 18, col::red);
     EndScissorMode();
 }
 
