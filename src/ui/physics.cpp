@@ -12,6 +12,9 @@
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
@@ -115,6 +118,12 @@ struct World::Impl {
     Impacts impacts;
     std::unordered_map<int, BodyID> bodies;
     std::unordered_map<int, RMat44> prev; // la posa al passo prima, per interpolare
+    std::unordered_map<int, float> mass;
+    struct Joint {
+        Constraint* c;
+        int a, b;
+    };
+    std::vector<Joint> joints;
     int next_id = 1;
     float acc = 0;
     // la mano: il corpo tenuto diventa guidato (cinematico) e va dove va la mano, con il punto preso sotto la mano
@@ -139,6 +148,7 @@ World::World() : d(std::make_unique<Impl>()) {
 
 World::~World() {
     release();
+    for (auto& j : d->joints) d->sys.RemoveConstraint(j.c), j.c->Release();
     for (auto& [id, b] : d->bodies) d->bi().RemoveBody(b), d->bi().DestroyBody(b);
 }
 
@@ -169,7 +179,66 @@ int World::add_bomb(Vector3 pos, Quaternion rot, float radius, Vector3 sphere_at
     BodyID b = d->bi().CreateAndAddBody(s, EActivation::Activate);
     d->bodies[id] = b;
     d->prev[id] = d->bi().GetWorldTransform(b);
+    d->mass[id] = mass;
     return id;
+}
+
+namespace {
+int add_simple(World::Impl& d, const Shape* shape, Vector3 pos, Quaternion rot, float mass, float friction, float restitution, float ang_damp) {
+    BodyCreationSettings s(shape, RVec3(pos.x, pos.y, pos.z), Quat(rot.x, rot.y, rot.z, rot.w), EMotionType::Dynamic, Layers::MOVING);
+    s.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
+    s.mMassPropertiesOverride.mMass = mass;
+    s.mFriction = friction;
+    s.mRestitution = restitution;
+    s.mLinearDamping = 0.05f;
+    s.mAngularDamping = ang_damp;
+    s.mMotionQuality = EMotionQuality::LinearCast;
+    int id = d.next_id++;
+    s.mUserData = uint64(id);
+    BodyID b = d.sys.GetBodyInterface().CreateAndAddBody(s, EActivation::Activate);
+    d.bodies[id] = b;
+    d.prev[id] = d.sys.GetBodyInterface().GetWorldTransform(b);
+    d.mass[id] = mass;
+    return id;
+}
+} // namespace
+
+int World::add_cylinder(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution) {
+    // in Jolt il cilindro sta lungo y: girato perché stia lungo z
+    RotatedTranslatedShapeSettings rs(Vec3::sZero(), Quat::sRotation(Vec3::sAxisX(), 0.5f * JPH_PI), new CylinderShape(half_height, radius, std::min(half_height, radius) * 0.4f));
+    return add_simple(*d, rs.Create().Get(), pos, rot, mass, friction, restitution, 0.25f);
+}
+
+int World::add_capsule(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution) {
+    RotatedTranslatedShapeSettings rs(Vec3::sZero(), Quat::sRotation(Vec3::sAxisX(), 0.5f * JPH_PI), new CapsuleShape(half_height, radius));
+    return add_simple(*d, rs.Create().Get(), pos, rot, mass, friction, restitution, 0.3f);
+}
+
+int World::add_sphere(Vector3 pos, float radius, float mass, float friction, float restitution) {
+    return add_simple(*d, new SphereShape(radius), pos, QuaternionIdentity(), mass, friction, restitution, 0.6f);
+}
+
+void World::joint(int a, int b, Vector3 world_point) {
+    auto ib = d->bodies.find(b);
+    if (ib == d->bodies.end()) return;
+    PointConstraintSettings ps;
+    ps.mSpace = EConstraintSpace::WorldSpace;
+    ps.mPoint1 = ps.mPoint2 = RVec3(world_point.x, world_point.y, world_point.z);
+    Constraint* c = nullptr;
+    if (a < 0) {
+        BodyLockWrite lb(d->sys.GetBodyLockInterface(), ib->second);
+        if (lb.Succeeded()) c = ps.Create(Body::sFixedToWorld, lb.GetBody());
+    } else {
+        auto ia = d->bodies.find(a);
+        if (ia == d->bodies.end()) return;
+        BodyLockWrite la(d->sys.GetBodyLockInterface(), ia->second);
+        BodyLockWrite lb(d->sys.GetBodyLockInterface(), ib->second);
+        if (la.Succeeded() && lb.Succeeded()) c = ps.Create(la.GetBody(), lb.GetBody());
+    }
+    if (!c) return;
+    c->AddRef();
+    d->sys.AddConstraint(c);
+    d->joints.push_back({c, a, b});
 }
 
 int World::add_box(Vector3 pos, Quaternion rot, Vector3 half, float mass, float friction, float restitution) {
@@ -187,10 +256,14 @@ int World::add_box(Vector3 pos, Quaternion rot, Vector3 half, float mass, float 
     BodyID b = d->bi().CreateAndAddBody(s, EActivation::Activate);
     d->bodies[id] = b;
     d->prev[id] = d->bi().GetWorldTransform(b);
+    d->mass[id] = mass;
     return id;
 }
 
 void World::remove(int id) {
+    for (auto& j : d->joints)
+        if (j.a == id || j.b == id) d->sys.RemoveConstraint(j.c), j.c->Release(), j.c = nullptr;
+    std::erase_if(d->joints, [](const Impl::Joint& j) { return j.c == nullptr; });
     auto it = d->bodies.find(id);
     if (it == d->bodies.end()) return;
     if (d->held == id) release();
@@ -198,6 +271,7 @@ void World::remove(int id) {
     d->bi().DestroyBody(it->second);
     d->bodies.erase(it);
     d->prev.erase(id);
+    d->mass.erase(id);
 }
 
 void World::set_velocity(int id, Vector3 linear, Vector3 angular) {
@@ -334,7 +408,7 @@ bool World::raycast(Vector3 origin, Vector3 dir, float max_dist, Vector3* hit, V
     return true;
 }
 
-void World::blast(Vector3 center, float radius, float impulse) {
+void World::blast(Vector3 center, float radius, float impulse, float max_speed) {
     for (auto& [id, b] : d->bodies) {
         if (id == d->held) continue;
         Vec3 p = Vec3(d->bi().GetCenterOfMassPosition(b));
@@ -344,8 +418,10 @@ void World::blast(Vector3 center, float radius, float impulse) {
         float k = 1 - dist / radius;
         Vec3 dir = dist > 1e-3f ? dv / dist : Vec3(0, 0, 1);
         dir = (dir + Vec3(0, 0, 0.35f)).Normalized(); // l'onda solleva un po'
-        d->bi().AddImpulse(b, dir * (impulse * k * k));
-        d->bi().AddAngularImpulse(b, Vec3(dir.GetY(), -dir.GetX(), 0.3f) * (impulse * k * k * 0.02f));
+        float m = d->mass.count(id) ? d->mass[id] : 1.f;
+        float J = std::min(impulse, m * max_speed) * k * k;
+        d->bi().AddImpulse(b, dir * J);
+        d->bi().AddAngularImpulse(b, Vec3(dir.GetY(), -dir.GetX(), 0.3f) * (J * 0.02f * std::min(1.f, m * 5)));
     }
 }
 

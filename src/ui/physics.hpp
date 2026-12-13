@@ -27,7 +27,13 @@ public:
     int add_bomb(Vector3 pos, Quaternion rot, float radius, Vector3 sphere_at, float cap_radius, float cap_height, Vector3 cap_at, float mass);
     // Una scatola che si muove (frammenti, detriti): centro, rotazione, mezze misure, massa, attrito, rimbalzo
     int add_box(Vector3 pos, Quaternion rot, Vector3 half, float mass, float friction, float restitution);
-    void remove(int id);
+    // Un cilindro (asse z: le monete), una capsula (asse z: ossa, maglie di catena), una sfera (il teschio)
+    int add_cylinder(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution);
+    int add_capsule(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution);
+    int add_sphere(Vector3 pos, float radius, float mass, float friction, float restitution);
+    // Uno snodo sferico in un punto del mondo: tra due corpi, o (a = -1) tra un corpo e il mondo fermo (le catene appese)
+    void joint(int a, int b, Vector3 world_point);
+    void remove(int id); // anche gli snodi del corpo
     void set_velocity(int id, Vector3 linear, Vector3 angular);
 
     // Fa avanzare il tempo di dt: tanti passi fissi quanti ne servono; after_step a ogni passo (per la miccia)
@@ -52,13 +58,15 @@ public:
     // Un raggio contro tutto (anche la stanza): il primo punto colpito e la normale della superficie lì
     bool raycast(Vector3 origin, Vector3 dir, float max_dist, Vector3* hit, Vector3* normal) const;
     // L'onda d'urto: una spinta (impulso, N s) a ogni corpo che si muove entro il raggio, via dal centro, che cala col
-    // quadrato della distanza dal bordo
-    void blast(Vector3 center, float radius, float impulse);
+    // quadrato della distanza dal bordo; ai corpi leggeri al più max_speed (m/s): la spinta dipende dalla superficie
+    // esposta, non dalla massa, e una moneta non può partire a centinaia di metri al secondo
+    void blast(Vector3 center, float radius, float impulse, float max_speed = 14.f);
     // L'urto più forte subito dal corpo dall'ultima volta che lo si è chiesto (la velocità d'impatto, m/s)
     float take_impact(int id);
 
+    struct Impl; // definito in physics.cpp
+
 private:
-    struct Impl;
     std::unique_ptr<Impl> d;
 };
 

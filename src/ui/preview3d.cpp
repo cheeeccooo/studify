@@ -203,11 +203,11 @@ float scorchAt(vec3 p, vec3 n) {
         if (i >= nScorch) break;
         vec3 d = scorch[i].xyz - p;
         float dist = length(d), r = scorch[i].w;
-        if (dist > r * 2.4) continue;
+        if (dist > r * 3.4) continue;
         float facing = 0.5 + 0.5 * max(dot(n, d / max(dist, 1e-3)), 0.0);
         float nz = vnoise(p * 5.0) * 0.6 + vnoise(p * 19.0) * 0.4;
         float core = 1.0 - smoothstep(r * 0.15, r, dist + (nz - 0.5) * r * 0.6);
-        float soot = (1.0 - smoothstep(r * 0.4, r * 2.4, dist)) * 0.5;
+        float soot = (1.0 - smoothstep(r * 0.4, r * 3.4, dist)) * 0.5;
         sc = max(sc, max(core * 0.96, soot) * facing);
     }
     return sc;
@@ -568,6 +568,12 @@ struct Builder {
     Vector2 mat{0, 0}; // il materiale corrente: quanto riflette, lucentezza/100
     bool unlit = false; // colori pieni, senza luce (come le monete disegnate del 2d)
     std::vector<std::pair<Vector3, Vector3>> colliders; // per la fisica: scatole ferme (centro, mezze misure)
+    struct Spawn {
+        int kind; // 0 moneta, 1 osso, 2 teschio
+        Vector3 p;
+        float ang;
+    };
+    std::vector<Spawn> spawns; // gli oggetti che si muovono, da mettere nel mondo fisico
 
     void poly(std::initializer_list<Vector3> pts, Vector3 n, Color base, float bias = 0, bool two_sided = false) {
         poly_n(pts.begin(), int(pts.size()), n, base, two_sided);
@@ -883,21 +889,18 @@ void build_crypt(Builder& P) {
             }
     }
     // ossa e un teschio nell'angolo, monete sparse
+    // ossa, teschio, monete: corpi fisici (dove stanno all'inizio; gli stessi numeri del 2d)
     Rnd R(17);
     for (int i = 0; i < 5; ++i) {
-        Vector3 a{-RW / 2 + R.r(0.5f, 1.6f), RD - R.r(0.5f, 1.8f), 0.05f};
+        Vector3 a{-RW / 2 + R.r(0.5f, 1.6f), RD - R.r(0.5f, 1.8f), 0.06f};
         float ang = R.r(0, 3.14f);
-        P.line(a, {a.x + std::cos(ang) * 0.4f, a.y + std::sin(ang) * 0.4f, 0.05f}, 0.05f, Color{210, 200, 176, 255});
+        P.spawns.push_back({1, {a.x + std::cos(ang) * 0.2f, a.y + std::sin(ang) * 0.2f, 0.06f}, ang});
     }
-    P.sphere({-RW / 2 + 0.9f, RD - 0.9f, 0.14f}, 0.14f, Color{220, 210, 186, 255}, 0.2f);
-    for (float sx : {-0.045f, 0.045f}) P.sphere({-RW / 2 + 0.88f + sx, RD - 1.02f, 0.16f}, 0.035f, Color{30, 24, 24, 255}, 0);
-    P.unlit = true; // le monete, piene e brillanti come nel 2d
+    P.spawns.push_back({2, {-RW / 2 + 0.9f, RD - 0.9f, 0.16f}, 0});
     for (int i = 0; i < 26; ++i) {
-        Vector3 c{R.r(-3.5f, 3.5f), R.r(6.5f, RD - 1), 0.04f};
-        P.cylinder({c.x, c.y, 0.022f}, 0.078f, 0.022f, Color{170, 120, 30, 255}, 14);
-        P.cylinder({c.x, c.y, 0.043f}, 0.07f, 0.004f, Color{236, 186, 60, 255}, 14);
+        Vector3 c{R.r(-3.5f, 3.5f), R.r(6.5f, RD - 1), 0.06f};
+        P.spawns.push_back({0, c, R.r(0, 6.28f)});
     }
-    P.unlit = false;
     door(P, 0);
     P.colliders.push_back({{0, RD / 2, RH + 0.25f}, {RW / 2, RD / 2, 0.25f}}); // il soffitto
 }
@@ -1236,29 +1239,61 @@ struct Bake {
     }
 };
 
-// Le catene che pendono dal soffitto: maglie vere, una di piatto e una di taglio, che oscillano
-struct Chains {
-    Mesh flat{}, edge{};
+// Gli oggetti che si muovono: le forme da disegnare (nel loro corpo, all'origine)
+enum PropKind { kCoin, kBone, kSkull, kLinkFlat, kLinkEdge, kPropKinds };
+
+struct PropMeshes {
+    std::array<Mesh, kPropKinds> mesh{};
     bool ready = false;
     void init() {
         if (ready) return;
-        Builder a, b;
-        a.mat = b.mat = {0.35f, 0.2f};
-        a.ring({0, 0, 0}, {1, 0, 0}, {0, 0, 1}, 0.03f, 0.06f, 0.008f, Color{110, 110, 120, 255}, 14);
-        b.ring({0, 0, 0}, {0, 1, 0}, {0, 0, 1}, 0.03f, 0.06f, 0.008f, Color{140, 140, 150, 255}, 14);
-        flat = a.solid.upload(), edge = b.solid.upload();
         ready = true;
-    }
-    void draw(float t, const Material& m) {
-        init();
-        for (float x : {-3.2f, 3.2f}) {
-            float sw = std::sin(t * 0.7f + x) * 0.05f;
-            for (int i = 0; i < 10; ++i) {
-                Vector3 p{x + sw * float(i) / 10, 9.5f, RH - 0.2f - float(i) * 0.16f};
-                DrawMesh(i % 2 ? flat : edge, m, MatrixTranslate(p.x, p.y, p.z));
-            }
+        { // la moneta: il bordo (con la luce), le due facce d'oro piene come nel 2d
+            Builder b;
+            b.mat = {0.5f, 0.25f};
+            b.cylinder({0, 0, -0.011f}, 0.078f, 0.022f, Color{170, 120, 30, 255}, 16);
+            b.unlit = true;
+            for (float side : {1.f, -1.f})
+                for (int i = 0; i < 16; i += 2) {
+                    float a0 = 2 * PI * float(i) / 16, a1 = 2 * PI * float(i + 1) / 16, a2 = 2 * PI * float(i + 2) / 16;
+                    float z = 0.0115f * side, r = 0.07f;
+                    b.poly({{0, 0, z}, {std::cos(a0) * r, std::sin(a0) * r, z}, {std::cos(a1) * r, std::sin(a1) * r, z}, {std::cos(a2) * r, std::sin(a2) * r, z}},
+                           {0, 0, side}, Color{236, 186, 60, 255});
+                }
+            mesh[kCoin] = b.solid.upload();
+        }
+        { // l'osso: un tubo con le due teste, lungo z
+            Builder b;
+            b.tube({0, 0, -0.17f}, {0, 0, 0.17f}, 0.025f, Color{210, 200, 176, 255}, 8);
+            b.sphere({0, 0, -0.19f}, 0.04f, Color{214, 204, 180, 255}, 0.1f);
+            b.sphere({0, 0, 0.19f}, 0.04f, Color{214, 204, 180, 255}, 0.1f);
+            mesh[kBone] = b.solid.upload();
+        }
+        { // il teschio con gli occhi (davanti: -y)
+            Builder b;
+            b.sphere({0, 0, 0}, 0.14f, Color{220, 210, 186, 255}, 0.2f);
+            for (float sx : {-0.045f, 0.045f}) b.sphere({sx, -0.115f, 0.02f}, 0.035f, Color{30, 24, 24, 255}, 0);
+            mesh[kSkull] = b.solid.upload();
+        }
+        { // le maglie della catena: una di piatto, una di taglio
+            Builder a, b;
+            a.mat = b.mat = {0.35f, 0.2f};
+            a.ring({0, 0, 0}, {1, 0, 0}, {0, 0, 1}, 0.03f, 0.06f, 0.008f, Color{110, 110, 120, 255}, 14);
+            b.ring({0, 0, 0}, {0, 1, 0}, {0, 0, 1}, 0.03f, 0.06f, 0.008f, Color{140, 140, 150, 255}, 14);
+            mesh[kLinkFlat] = a.solid.upload(), mesh[kLinkEdge] = b.solid.upload();
         }
     }
+};
+
+PropMeshes& prop_meshes() {
+    static PropMeshes m;
+    m.init();
+    return m;
+}
+
+struct Prop {
+    int body = -1;
+    PropKind kind = kCoin;
 };
 
 // ---------------------------------------------------------------- i modelli da Blender
@@ -1549,6 +1584,49 @@ physics::World& world() {
     return *w;
 }
 
+// Gli oggetti che si muovono nella cripta: monete, ossa, teschio (dai posti del 2d) e le due catene appese al soffitto,
+// maglie vere unite da snodi sferici
+std::vector<Prop>& props() {
+    static std::vector<Prop> v;
+    return v;
+}
+
+void spawn_props() {
+    physics::World& W = world();
+    for (const auto& p : props()) W.remove(p.body);
+    props().clear();
+    Builder b;
+    build_crypt(b);
+    for (const auto& sp : b.spawns) {
+        Prop p;
+        if (sp.kind == 0) {
+            p.kind = kCoin;
+            p.body = W.add_cylinder(sp.p, QuaternionFromEuler(0, 0, sp.ang), 0.078f, 0.011f, 0.008f, 0.45f, 0.35f); // 8 g d'oro
+        } else if (sp.kind == 1) {
+            p.kind = kBone;
+            // l'osso sdraiato: l'asse z del corpo in orizzontale, lungo l'angolo
+            Quaternion q = QuaternionMultiply(QuaternionFromAxisAngle({0, 0, 1}, sp.ang), QuaternionFromAxisAngle({0, 1, 0}, PI / 2));
+            p.body = W.add_capsule(sp.p, q, 0.035f, 0.17f, 0.12f, 0.6f, 0.25f);
+        } else {
+            p.kind = kSkull;
+            p.body = W.add_sphere(sp.p, 0.14f, 0.9f, 0.7f, 0.2f);
+        }
+        props().push_back(p);
+    }
+    for (float x : {-3.2f, 3.2f}) {
+        int prev = -1;
+        for (int i = 0; i < 10; ++i) {
+            Vector3 c{x, 9.5f, RH - 0.2f - float(i) * 0.16f};
+            Prop p;
+            p.kind = i % 2 ? kLinkFlat : kLinkEdge;
+            p.body = W.add_capsule(c, QuaternionIdentity(), 0.014f, 0.045f, 0.08f, 0.5f, 0.1f);
+            W.joint(prev < 0 ? -1 : props()[size_t(prev)].body, p.body, {c.x, c.y, c.z + 0.08f}); // la prima al soffitto
+            props().push_back(p);
+            prev = int(props().size()) - 1;
+        }
+    }
+}
+
 // Una bomba nuova: la forma (la sfera del corpo con il contorno, il cilindro del tappo) dalle misure del modello; 2 kg
 Bomb make_bomb(Vector3 pos, Quaternion rot) {
     float sz = kBombSize;
@@ -1591,6 +1669,7 @@ void reset() {
     for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
     for (auto& d : s.debris) world().remove(d.body);
     s.fx.clear();
+    spawn_props(); // monete, ossa, teschio e catene al loro posto
     State fresh;
     fresh.t = s.t;
     fresh.per_pixel = s.per_pixel;
@@ -1978,7 +2057,7 @@ void draw_preview(double now) {
             UpdateMeshBuffer(crypt_sided, RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT, bake.tan_sided.data(), int(bake.tan_sided.size() * sizeof(float)), 0);
         gi_uploaded = true;
     }
-    static Chains chains;
+    if (props().empty()) spawn_props();
     Renderer& R = renderer();
     const Model* bomb = game_model("bomba");
 
@@ -2204,7 +2283,7 @@ void draw_preview(double now) {
     auto draw_scene = [&](const Material& mt) { // per le ombre: la stanza grossa basta
         DrawMesh(coarse_solid, mt, MatrixIdentity());
         if (coarse.sided.count() > 0) DrawMesh(coarse_sided, mt, MatrixIdentity());
-        chains.draw(s.t, mt);
+        for (const auto& pr : props()) DrawMesh(prop_meshes().mesh[pr.kind], mt, PW.transform(pr.body));
         if (bomb)
             for (const auto& b : s.bombs) {
                 DrawMesh(bomb->body, mt, bomb_matrix(b));
@@ -2241,7 +2320,13 @@ void draw_preview(double now) {
         }
         R.set_occluders({});
         R.set_scorch({});
-        chains.draw(s.t, R.mat);
+        for (const auto& pr : props()) {
+            Matrix tr = PW.transform(pr.body);
+            std::array<Vector3, 6> prb = bake.probe_at({tr.m12, tr.m13, tr.m14});
+            if (s.gi && gi_uploaded) R.set_probe(&prb);
+            DrawMesh(prop_meshes().mesh[pr.kind], R.mat, tr);
+            R.set_probe(nullptr);
+        }
         for (const auto& d : s.debris) {
             Matrix tr = debris_tr(d);
             std::array<Vector3, 6> pr = bake.probe_at({tr.m12, tr.m13, tr.m14});
