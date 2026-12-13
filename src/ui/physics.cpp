@@ -186,7 +186,8 @@ int World::add_bomb(Vector3 pos, Quaternion rot, float radius, Vector3 sphere_at
 }
 
 namespace {
-int add_simple(World::Impl& d, const Shape* shape, Vector3 pos, Quaternion rot, float mass, float friction, float restitution, float ang_damp) {
+int add_simple(World::Impl& d, const Shape* shape, Vector3 pos, Quaternion rot, float mass, float friction, float restitution, float ang_damp,
+               bool asleep = false) {
     BodyCreationSettings s(shape, RVec3(pos.x, pos.y, pos.z), Quat(rot.x, rot.y, rot.z, rot.w), EMotionType::Dynamic, Layers::MOVING);
     s.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
     s.mMassPropertiesOverride.mMass = mass;
@@ -197,7 +198,7 @@ int add_simple(World::Impl& d, const Shape* shape, Vector3 pos, Quaternion rot, 
     s.mMotionQuality = EMotionQuality::LinearCast;
     int id = d.next_id++;
     s.mUserData = uint64(id);
-    BodyID b = d.sys.GetBodyInterface().CreateAndAddBody(s, EActivation::Activate);
+    BodyID b = d.sys.GetBodyInterface().CreateAndAddBody(s, asleep ? EActivation::DontActivate : EActivation::Activate);
     d.bodies[id] = b;
     d.prev[id] = d.sys.GetBodyInterface().GetWorldTransform(b);
     d.mass[id] = mass;
@@ -205,10 +206,10 @@ int add_simple(World::Impl& d, const Shape* shape, Vector3 pos, Quaternion rot, 
 }
 } // namespace
 
-int World::add_cylinder(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution) {
+int World::add_cylinder(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution, bool asleep) {
     // in Jolt il cilindro sta lungo y: girato perché stia lungo z
     RotatedTranslatedShapeSettings rs(Vec3::sZero(), Quat::sRotation(Vec3::sAxisX(), 0.5f * JPH_PI), new CylinderShape(half_height, radius, std::min(half_height, radius) * 0.4f));
-    return add_simple(*d, rs.Create().Get(), pos, rot, mass, friction, restitution, 0.25f);
+    return add_simple(*d, rs.Create().Get(), pos, rot, mass, friction, restitution, 0.25f, asleep);
 }
 
 int World::add_capsule(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution) {

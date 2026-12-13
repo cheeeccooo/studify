@@ -1980,26 +1980,64 @@ void spawn_props() {
     Vector3 o = statue().origin;
     Rnd R(808);
     int pile = 0;
-    for (int k = 0; k < 6; ++k) {
+    // il mucchio sul basamento: uno strato basso intorno, e la montagnola davanti al drago, nella conca tra le zampe e la
+    // coda, alta come il ventre, su cui il drago sta seduto. Le monete nascono a riposo, già assestate, coricate sul
+    // pendio; si svegliano quando qualcosa le tocca (un'esplosione, una bomba, un pezzo di statua)
+    auto pile_h = [](float x, float y) {
+        float rr = std::sqrt(x * x + y * y);
+        float low = rr > 0.9f ? 0.f : (1 - std::pow(rr / 0.95f, 1.5f)) * 0.07f;
+        float dx = x / 0.72f, dy = (y + 0.42f) / 0.55f;
+        float m2 = dx * dx + dy * dy;
+        float mound = m2 < 1 ? 0.42f * std::pow(1 - m2, 0.85f) : 0.f;
+        return std::max(low, mound);
+    };
+    const float layer = 0.0235f;
+    // la statua sotto ogni posto, guardata prima di mettere le monete
+    std::map<std::pair<int, int>, float> under;
+    for (int par = 0; par < 2; ++par)
+        for (float y = -0.96f + par * 0.08f; y <= 0.96f; y += 0.16f)
+            for (float x = -0.96f + par * 0.08f; x <= 0.96f; x += 0.16f) {
+                Vector3 hit;
+                // dall'altezza del mucchio in giù: sotto la testa e il collo c'è posto, sotto il ventre no
+                float from = 0.66f + pile_h(x, y) + 0.1f;
+                under[{int(std::lround(x * 100)), int(std::lround(y * 100))}] = W.raycast({o.x + x, o.y + y, from}, {0, 0, -1}, from + 0.5f, &hit, nullptr) ? hit.z : -1.f;
+            }
+    for (int k = 0; k < 18; ++k) {
         float sh = (k % 2) * 0.08f; // ogni strato spostato di mezza moneta
         for (float y = -0.96f + sh; y <= 0.96f; y += 0.16f)
             for (float x = -0.96f + sh; x <= 0.96f; x += 0.16f) {
-                float rr = std::sqrt(x * x + y * y);
-                if (rr > 0.9f) continue;
-                int layers = 1 + int((1 - std::pow(rr / 0.95f, 1.5f)) * 5.f);
-                if (k >= layers) continue;
-                Vector3 hit;
-                if (!W.raycast({o.x + x, o.y + y, 4.f}, {0, 0, -1}, 5.f, &hit, nullptr) || hit.z > 0.7f) continue;
+                if (std::sqrt(x * x + y * y) > 0.92f) continue;
+                float h = pile_h(x, y);
+                if (float(k) * layer > h) continue;
+                float hz = under[{int(std::lround(x * 100)), int(std::lround(y * 100))}];
+                if (hz < 0) continue;
+                bool on_base = hz <= 0.7f; // sul basamento; nella montagnola le monete possono coprire zampe e coda
+                float z = 0.66f + 0.012f + float(k) * layer;
+                if (!on_base && z < hz + 0.02f) continue; // dentro la statua: no
+                // coricata sul pendio (in cima allo strato che la copre: sotto, quasi piatta)
+                float e = 0.02f;
+                Vector3 n = Vector3Normalize({-(pile_h(x + e, y) - pile_h(x - e, y)) / (2 * e), -(pile_h(x, y + e) - pile_h(x, y - e)) / (2 * e), 1});
+                float top = std::clamp(1 - (h - float(k) * layer) / 0.06f, 0.f, 1.f);
+                n = Vector3Normalize(Vector3Lerp({0, 0, 1}, n, top * 0.85f));
+                Quaternion tilt = QuaternionFromVector3ToVector3({0, 0, 1}, n);
+                Quaternion q = QuaternionMultiply(tilt, QuaternionFromAxisAngle({0, 0, 1}, R.r(0, 6.28f)));
                 Prop p;
                 p.kind = kCoin;
-                Vector3 at{o.x + x + R.r(-0.01f, 0.01f), o.y + y + R.r(-0.01f, 0.01f), hit.z + 0.012f + float(k) * 0.0235f};
-                p.body = W.add_cylinder(at, QuaternionFromEuler(0, 0, R.r(0, 6.28f)), 0.078f, 0.011f, 0.008f, 0.8f, 0.25f);
+                Vector3 at{o.x + x + R.r(-0.012f, 0.012f), o.y + y + R.r(-0.012f, 0.012f), z};
+                p.body = W.add_cylinder(at, q, 0.078f, 0.011f, 0.008f, 0.85f, 0.2f, true);
                 props().push_back(p);
                 ++pile;
             }
     }
     TraceLog(LOG_INFO, "STATUA: %d monete nel mucchio", pile);
-    for (int i = 0; i < 90; ++i) W.step(1.f / 60.f); // si assestano, prima di guardare
+    // le altre (ossa, teschio, monete per terra, catene) si assestano; il mucchio resta a riposo
+    for (int i = 0; i < 150; ++i) W.step(1.f / 60.f); // si assestano, prima di guardare
+    if (std::getenv("STUDIFY_DEBUG_PILE")) {
+        int n = 0;
+        for (const auto& pr : props())
+            if (pr.kind == kCoin && W.transform(pr.body, false).m14 > 0.8f) ++n;
+        std::fprintf(stderr, "mucchio %d monete, sopra 0.8 m dopo l'assestamento: %d\n", pile, n);
+    }
 }
 
 // Una bomba nuova: la forma (la sfera del corpo con il contorno, il cilindro del tappo) dalle misure del modello; 2 kg

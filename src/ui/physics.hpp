@@ -29,7 +29,8 @@ public:
     // Una scatola che si muove (frammenti, detriti): centro, rotazione, mezze misure, massa, attrito, rimbalzo
     int add_box(Vector3 pos, Quaternion rot, Vector3 half, float mass, float friction, float restitution);
     // Un cilindro (asse z: le monete), una capsula (asse z: ossa, maglie di catena), una sfera (il teschio)
-    int add_cylinder(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution);
+    // asleep: nasce fermo, a riposo (un mucchio già assestato), finché qualcosa non lo tocca
+    int add_cylinder(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution, bool asleep = false);
     int add_capsule(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution);
     int add_sphere(Vector3 pos, float radius, float mass, float friction, float restitution);
     // Un corpo fatto di pezzi (i frammenti di una statua): per ogni pezzo la posizione nel corpo e i punti del suo guscio
