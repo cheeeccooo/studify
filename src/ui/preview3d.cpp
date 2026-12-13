@@ -1785,7 +1785,7 @@ void draw_preview(double now) {
         }
     }
     if (s.auto_hand) {
-        Vector3 hp{std::sin(s.t * 1.6f) * 0.8f, 5.0f, hold_h};
+        Vector3 hp{std::sin(s.t * 3.2f) * 1.3f, 5.0f, hold_h};
         if (s.bombs.empty()) {
             Bomb b = make_bomb(Vector3Subtract(hp, Vector3Scale({-0.03f, 0, 0.3f}, kBombSize)), QuaternionIdentity());
             s.bombs.push_back(b);
