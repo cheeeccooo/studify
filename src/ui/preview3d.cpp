@@ -18,6 +18,7 @@
 #include <unordered_map>
 
 #include "ui/app_state.hpp"
+#include "ui/particles3d.hpp"
 #include "ui/physics.hpp"
 
 #include <raymath.h> // dopo raylib.h
@@ -132,7 +133,7 @@ uniform vec3 ambient;
 uniform vec3 fogColor;
 uniform float fogK;
 uniform sampler2D texture0;   // le mappe d'ombra: per ogni torcia sei facce da 512 px, 3 x 2
-uniform mat4 lightVP[36];
+uniform mat4 lightVP[42];
 uniform int lightShadow[8];   // la riga della torcia nella mappa, -1 senza ombre
 uniform vec2 atlasTiles;      // le facce nella mappa: 3 x (2 per torcia)
 uniform float giOn;           // la luce cotta col path tracing: 1 accesa
@@ -181,7 +182,38 @@ vec3 fixNormal(vec3 n, vec3 p, vec2 kind) {
     return n;
 }
 // la luce di un punto, come Lights::lit del 2d; il riflesso delle torce si somma dopo la curva dei colori
+// Le bruciature delle esplosioni sulla stanza: nere vicino, con i bordi irregolari (rumore), e un velo di fuliggine più
+// largo; più forti sulle facce rivolte all'esplosione. xyz il centro, w il raggio
+uniform int nScorch;
+uniform vec4 scorch[12];
+float hash3(vec3 q) {
+    q = fract(q * 0.3183099 + 0.1);
+    q *= 17.0;
+    return fract(q.x * q.y * q.z * (q.x + q.y + q.z));
+}
+float vnoise(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float scorchAt(vec3 p, vec3 n) {
+    float sc = 0.0;
+    for (int i = 0; i < 12; i++) {
+        if (i >= nScorch) break;
+        vec3 d = scorch[i].xyz - p;
+        float dist = length(d), r = scorch[i].w;
+        if (dist > r * 2.4) continue;
+        float facing = 0.5 + 0.5 * max(dot(n, d / max(dist, 1e-3)), 0.0);
+        float nz = vnoise(p * 5.0) * 0.6 + vnoise(p * 19.0) * 0.4;
+        float core = 1.0 - smoothstep(r * 0.15, r, dist + (nz - 0.5) * r * 0.6);
+        float soot = (1.0 - smoothstep(r * 0.4, r * 2.4, dist)) * 0.5;
+        sc = max(sc, max(core * 0.96, soot) * facing);
+    }
+    return sc;
+}
 vec3 litColor(vec3 base, vec3 p, vec3 n, vec2 mat, vec4 gi) {
+    if (gi.w >= 0.0 && nScorch > 0) base *= 1.0 - scorchAt(p, n); // solo la stanza si brucia
     // con la luce cotta: il rimbalzo vero delle torce prende il posto di quello finto (il quarto di luce che arrivava
     // ovunque), e l'ambiente cala negli angoli e nelle fessure, dove il punto vede poco della stanza
     bool baked = giOn > 0.5 && gi.w >= 0.0;
@@ -232,6 +264,7 @@ in vec4 vertexTangent;
 uniform mat4 mvp;
 uniform mat4 matModel;
 uniform mat4 matNormal;
+uniform vec4 colDiffuse; // il colore di un oggetto disegnato più volte (i frammenti)
 uniform int perPixel;
 out vec3 fPos;
 out vec3 fN;
@@ -245,7 +278,7 @@ const char* kVertexMain = R"(
 void main() {
     fPos = vec3(matModel * vec4(vertexPosition, 1.0));
     fN = normalize(vec3(matNormal * vec4(vertexNormal, 0.0)));
-    fCol = vertexColor;
+    fCol = vertexColor * colDiffuse;
     fMat = vertexTexCoord;
     fKind = vertexTexCoord2;
     fGI = vertexTangent;
@@ -312,7 +345,7 @@ void main() { if (kind > 0.5 && kind < 1.5) discard; finalColor = vec4(1.0); }
 )";
 
 struct Shadows {
-    static constexpr int S = 512, MAXL = 6;
+    static constexpr int S = 512, MAXL = 7;
     unsigned fbo = 0, depth = 0;
     Shader sh{};
     Material mat{};
@@ -382,7 +415,8 @@ struct Renderer {
     int loc_view = -1, loc_n = -1, loc_pos = -1, loc_col = -1, loc_pow = -1, loc_amb = -1, loc_fog = -1, loc_fogk = -1, loc_pp = -1;
     int loc_shadow = -1, loc_tiles = -1, loc_gi = -1, loc_gis = -1, loc_probe_on = -1, loc_probe = -1, loc_nocc = -1, loc_occ = -1, loc_hud = -1,
         loc_hudl = -1;
-    std::array<int, 36> loc_vp{};
+    std::array<int, 42> loc_vp{};
+    int loc_nscorch = -1, loc_scorch = -1;
     bool ready = false;
     void init() {
         if (ready) return;
@@ -410,7 +444,9 @@ struct Renderer {
         loc_occ = GetShaderLocation(sh, "occ");
         loc_hud = GetShaderLocation(sh, "hudMode");
         loc_hudl = GetShaderLocation(sh, "hudLight");
-        for (int k = 0; k < 36; ++k) loc_vp[size_t(k)] = GetShaderLocation(sh, TextFormat("lightVP[%i]", k));
+        for (int k = 0; k < 42; ++k) loc_vp[size_t(k)] = GetShaderLocation(sh, TextFormat("lightVP[%i]", k));
+        loc_nscorch = GetShaderLocation(sh, "nScorch");
+        loc_scorch = GetShaderLocation(sh, "scorch");
         mat = LoadMaterialDefault();
         mat.shader = sh;
         ready = true;
@@ -422,7 +458,7 @@ struct Renderer {
         SetShaderValueV(sh, loc_shadow, sl.data(), SHADER_UNIFORM_INT, 8);
         Vector2 tiles{3, float(2 * Shadows::MAXL)};
         SetShaderValue(sh, loc_tiles, &tiles, SHADER_UNIFORM_VEC2);
-        for (int k = 0; k < 36; ++k) SetShaderValueMatrix(sh, loc_vp[size_t(k)], S.vp[size_t(k)]);
+        for (int k = 0; k < 42; ++k) SetShaderValueMatrix(sh, loc_vp[size_t(k)], S.vp[size_t(k)]);
         mat.maps[MATERIAL_MAP_DIFFUSE].texture = S.texture();
         int n = std::min(int(L.pts.size()), 8);
         std::array<Vector3, 8> p{}, c{};
@@ -438,6 +474,13 @@ struct Renderer {
         SetShaderValue(sh, loc_fog, &L.fog, SHADER_UNIFORM_VEC3);
         SetShaderValue(sh, loc_fogk, &L.fog_k, SHADER_UNIFORM_FLOAT);
         SetShaderValue(sh, loc_pp, &pp, SHADER_UNIFORM_INT);
+    }
+    void set_scorch(const std::vector<Vector4>& marks) {
+        int n = std::min(int(marks.size()), 12);
+        std::array<Vector4, 12> a{};
+        for (int i = 0; i < n; ++i) a[size_t(i)] = marks[marks.size() - size_t(n) + size_t(i)];
+        SetShaderValue(sh, loc_nscorch, &n, SHADER_UNIFORM_INT);
+        SetShaderValueV(sh, loc_scorch, a.data(), SHADER_UNIFORM_VEC4, 12);
     }
     void set_gi(bool on, float scale) {
         float o = on ? 1.f : 0.f;
@@ -1392,10 +1435,15 @@ struct FuseTube {
     static constexpr int SIDES = 8;
     Mesh mesh{};
     std::vector<float> pos, nrm;
-    void build(const Fuse& f, float a, float radius) {
+    // end: fin dove arriva la miccia (indice dei punti, con la parte frazionaria): il resto è bruciato
+    void build(const Fuse& f, float a, float radius, float end = Fuse::N - 1) {
         const int N = Fuse::N;
         std::array<Vector3, N> c;
-        for (int i = 0; i < N; ++i) c[size_t(i)] = f.at(i, a);
+        for (int i = 0; i < N; ++i) {
+            float e = std::min(float(i), end);
+            int i0 = int(e), i1 = std::min(i0 + 1, N - 1);
+            c[size_t(i)] = Vector3Lerp(f.at(i0, a), f.at(i1, a), e - float(i0));
+        }
         pos.clear(), nrm.clear();
         // un riferimento che scorre lungo il tubo senza girare su se stesso (trasporto parallelo)
         Vector3 t0 = Vector3Normalize(Vector3Subtract(c[1], c[0]));
@@ -1452,12 +1500,41 @@ struct FuseTube {
 // ---------------------------------------------------------------- lo stato
 
 // Una bomba nella stanza: un corpo del mondo fisico, la sua miccia e il tubo che la disegna
+constexpr float kFuseTime = 5.0f; // secondi dalla casella all'esplosione
+
 struct Bomb {
     int body = -1;
+    float lit = 0; // da quanto brucia la miccia
     Fuse fuse;
     std::shared_ptr<FuseTube> tube = std::make_shared<FuseTube>();
 };
 constexpr float kBombSize = 0.9f; // l'icona larga 1 diventa larga tanto
+
+// Fin dove arriva la miccia che brucia (indice dei punti): dalla punta giù fino al tappo, in kFuseTime secondi
+float fuse_end(const Bomb& b) {
+    int first = 0;
+    while (first < Fuse::N - 1 && b.fuse.pinned[size_t(first + 1)]) ++first; // l'ultimo punto dentro il tappo
+    float burnt = std::clamp(b.lit / kFuseTime, 0.f, 1.f);
+    return float(Fuse::N - 1) - burnt * float(Fuse::N - 1 - first);
+}
+Vector3 fuse_point(const Bomb& b, float e, float a) {
+    int i0 = std::min(int(e), Fuse::N - 1), i1 = std::min(i0 + 1, Fuse::N - 1);
+    return Vector3Lerp(b.fuse.at(i0, a), b.fuse.at(i1, a), e - float(i0));
+}
+
+// Un frammento a terra o in volo: un corpo del mondo fisico (una scatola), la sua misura e il colore
+struct Debris {
+    int body = -1;
+    Vector3 half{0.02f, 0.02f, 0.02f};
+    Color col = GRAY;
+};
+
+// Un'esplosione: dove, e da quanto (per la sua luce)
+struct Blast {
+    Vector3 at{0, 0, 0};
+    float t = 0;
+    float power() const { return 34.f * std::exp(-t * 11.f) + 3.5f * std::exp(-t * 1.7f); } // il lampo, poi il fuoco che si spegne
+};
 
 // Il mondo fisico della cripta: le scatole ferme dalla stanza costruita (lastre, muri, colonne, porta, soffitto)
 physics::World& world() {
@@ -1493,6 +1570,12 @@ struct State {
     // mentre esce dalla casella; cresciuto del tutto diventa un corpo fisico tenuto in mano
     bool from_hud = false;
     float grow = 0;
+    // le esplosioni: le particelle, le luci, i frammenti, le bruciature, il tremore e il lampo sullo schermo
+    particles::System fx;
+    std::vector<Blast> blasts;
+    std::vector<Debris> debris;
+    std::vector<Vector4> scorch;
+    float shake = 0, flash = 0;
     bool per_pixel = true; // la luce su ogni pixel (L: sui vertici, come nel 2d)
     bool gi = true;        // la luce cotta col path tracing (G: spenta, per confrontare)
 };
@@ -1506,6 +1589,8 @@ void reset() {
     State& s = st();
     world().release();
     for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
+    for (auto& d : s.debris) world().remove(d.body);
+    s.fx.clear();
     State fresh;
     fresh.t = s.t;
     fresh.per_pixel = s.per_pixel;
@@ -1617,6 +1702,158 @@ void draw_flame(Vector2 s, float k, float t, float seed) {
     EndBlendMode();
 }
 
+
+// Un'esplosione nel punto at. Si adatta a quello che ha intorno: prima si guarda intorno con dei raggi (pavimento, muri,
+// soffitto, altri oggetti) e poi: il fuoco si ferma sulle superfici vicine e ci scivola sopra (a terra mezza sfera, contro
+// un muro si allarga sul muro, in aria una sfera), il fumo sale e si spande sotto il soffitto, dal pavimento vicino si
+// alza un anello di polvere, dalle superfici vicine saltano schegge di pietra, il guscio della bomba si rompe in pezzi di
+// metallo; l'onda d'urto spinge i corpi intorno (e fa esplodere le bombe vicine); restano le bruciature e i frammenti
+template <class Rng>
+void explode(Vector3 at, float cam_dist, Rng&& rnd) {
+    State& s = st();
+    physics::World& W = world();
+    // intorno: 42 raggi, a sfera
+    struct Hit {
+        Vector3 dir, p, n;
+        float d;
+    };
+    std::vector<Hit> hits;
+    const float reach = 2.2f;
+    for (int i = 0; i < 42; ++i) {
+        float z = 1 - 2 * (float(i) + 0.5f) / 42.f, ph = float(i) * 2.39996f, rr = std::sqrt(std::max(0.f, 1 - z * z));
+        Vector3 d{rr * std::cos(ph), rr * std::sin(ph), z};
+        Vector3 p, n;
+        if (W.raycast(at, d, reach, &p, &n)) hits.push_back({d, p, n, Vector3Distance(at, p)});
+    }
+    auto distance_along = [&](Vector3 d, Vector3* n) { // la superficie più vicina in quella direzione (tra i raggi)
+        float best = 1e9f;
+        for (const auto& h : hits)
+            if (Vector3DotProduct(h.dir, d) > 0.93f && h.d < best) best = h.d, *n = h.n;
+        return best;
+    };
+    Vector3 dn;
+    float ground = distance_along({0, 0, -1}, &dn); // l'altezza dal pavimento
+    auto rand_dir = [&] {
+        float z = rnd(-1, 1), ph = rnd(0, 2 * PI), rr = std::sqrt(std::max(0.f, 1 - z * z));
+        return Vector3{rr * std::cos(ph), rr * std::sin(ph), z};
+    };
+    // il fuoco: palle che si gonfiano e salgono; dove c'è una superficie vicina si fermano lì e scivolano lungo di lei
+    const float fire_r = 1.1f;
+    for (int i = 0; i < 110; ++i) {
+        Vector3 d = rand_dir();
+        Vector3 n{0, 0, 1};
+        float wall = distance_along(d, &n);
+        float drag = 6.f;
+        float travel = rnd(0.35f, 1.0f) * fire_r; // quanto va lontano (con la resistenza: v0 / k)
+        Vector3 v;
+        if (wall < travel + 0.15f) {
+            // contro la superficie: arriva fin lì, il resto lo spende scivolando sulla superficie
+            Vector3 along = Vector3Subtract(d, Vector3Scale(n, Vector3DotProduct(d, n)));
+            if (Vector3Length(along) < 0.1f) along = Vector3Normalize(Vector3CrossProduct(n, rand_dir()));
+            along = Vector3Normalize(along);
+            v = Vector3Add(Vector3Scale(d, std::max(0.f, wall - 0.12f) * drag), Vector3Scale(along, (travel - wall + 0.25f) * drag * 1.2f));
+        } else {
+            v = Vector3Scale(d, travel * drag);
+        }
+        particles::Particle p;
+        p.kind = particles::Kind::Fire;
+        p.x = Vector3Add(at, Vector3Scale(d, rnd(0, 0.12f)));
+        p.v = v, p.drag = drag, p.accel = {0, 0, rnd(1.5f, 3.5f)};
+        p.life = rnd(0.45f, 0.95f), p.size0 = rnd(0.25f, 0.45f), p.size1 = rnd(0.9f, 1.6f);
+        p.rot = rnd(0, 6.28f), p.spin = rnd(-2, 2);
+        p.c0 = rnd(0, 1) < 0.35f ? Color{255, 250, 225, 255} : Color{255, 214, 120, 235};
+        p.c1 = Color{190, 50, 15, 0};
+        s.fx.add(p);
+    }
+    // il fumo: dal fuoco, scuro, sale e si allarga; sotto il soffitto si ferma e scorre
+    for (int i = 0; i < 55; ++i) {
+        Vector3 d = rand_dir();
+        if (ground < 1.5f && d.z < 0) d.z = -d.z * 0.3f; // a terra il fumo non va sotto
+        particles::Particle p;
+        p.kind = particles::Kind::Smoke;
+        p.x = Vector3Add(at, Vector3Scale(d, rnd(0.1f, 0.6f)));
+        p.v = Vector3Add(Vector3Scale(d, rnd(0.8f, 2.8f)), {0, 0, rnd(0.2f, 1.0f)});
+        p.drag = 1.1f, p.accel = {0, 0, rnd(0.5f, 1.1f)}, p.bounce = 0;
+        p.life = rnd(4.f, 8.f), p.size0 = rnd(0.4f, 0.8f), p.size1 = rnd(1.8f, 3.2f);
+        p.rot = rnd(0, 6.28f), p.spin = rnd(-0.4f, 0.4f);
+        unsigned char g = (unsigned char)rnd(38, 70);
+        p.c0 = Color{g, (unsigned char)(g * 0.93f), (unsigned char)(g * 0.88f), 215};
+        p.c1 = Color{(unsigned char)(g + 30), (unsigned char)(g + 28), (unsigned char)(g + 26), 0};
+        s.fx.add(p);
+    }
+    // le scintille: volano, cadono, rimbalzano
+    for (int i = 0; i < 70; ++i) {
+        Vector3 d = rand_dir();
+        d.z = std::fabs(d.z) * 0.8f + 0.2f;
+        particles::Particle p;
+        p.kind = particles::Kind::Spark;
+        p.x = at;
+        p.v = Vector3Scale(Vector3Normalize(d), rnd(3.5f, 11.f));
+        p.drag = 0.35f, p.accel = {0, 0, -9.81f}, p.bounce = 0.45f;
+        p.life = rnd(0.7f, 1.9f), p.size0 = p.size1 = rnd(0.018f, 0.032f);
+        p.c0 = Color{255, 236, 170, 255}, p.c1 = Color{255, 110, 30, 180};
+        s.fx.add(p);
+    }
+    // vicino al pavimento: un anello di polvere radente
+    if (ground < 1.4f) {
+        float k = 1 - ground / 1.4f;
+        for (int i = 0; i < int(40 * k) + 8; ++i) {
+            float a = rnd(0, 2 * PI);
+            Vector3 d{std::cos(a), std::sin(a), 0};
+            particles::Particle p;
+            p.kind = particles::Kind::Dust;
+            p.x = {at.x + d.x * 0.25f, at.y + d.y * 0.25f, 0.12f};
+            p.v = Vector3Add(Vector3Scale(d, rnd(3.f, 7.f) * (0.5f + k)), {0, 0, rnd(0.1f, 0.6f)});
+            p.drag = 2.6f, p.accel = {0, 0, 0.25f};
+            p.life = rnd(1.6f, 3.2f), p.size0 = rnd(0.25f, 0.45f), p.size1 = rnd(1.0f, 1.8f);
+            p.rot = rnd(0, 6.28f), p.spin = rnd(-1, 1);
+            p.c0 = Color{128, 116, 104, 170}, p.c1 = Color{110, 102, 96, 0};
+            s.fx.add(p);
+        }
+    }
+    // l'onda d'urto sui corpi intorno, e le bombe vicine esplodono a catena
+    W.blast(at, 3.4f, 13.f);
+    for (auto& b : s.bombs) {
+        float dist = Vector3Distance(Vector3Transform({-0.03f, 0, -0.08f}, bomb_matrix(b, false)), at);
+        if (dist < 1.9f) b.lit = std::max(b.lit, kFuseTime - (0.12f + dist * 0.12f));
+    }
+    // il guscio della bomba: pezzi di metallo scuro
+    auto add_debris = [&](Vector3 p, Vector3 v, Vector3 half, Color col, float mass, float restitution) {
+        Debris d;
+        d.half = half, d.col = col;
+        d.body = W.add_box(p, QuaternionFromEuler(rnd(0, 6.28f), rnd(0, 6.28f), rnd(0, 6.28f)), half, mass, 0.6f, restitution);
+        W.set_velocity(d.body, v, {rnd(-20, 20), rnd(-20, 20), rnd(-20, 20)});
+        s.debris.push_back(d);
+    };
+    for (int i = 0; i < 12; ++i) {
+        Vector3 d = rand_dir();
+        add_debris(Vector3Add(at, Vector3Scale(d, 0.2f)), Vector3Scale(d, rnd(5.f, 11.f)), {rnd(0.025f, 0.045f), rnd(0.02f, 0.04f), rnd(0.006f, 0.01f)},
+                   Color{(unsigned char)rnd(36, 52), 34, (unsigned char)rnd(38, 48), 255}, 0.05f, 0.25f);
+    }
+    // le schegge di pietra dalle superfici vicine: più sono vicine, più ne saltano
+    int chips = 0;
+    for (const auto& h : hits) {
+        if (h.d > 1.1f || chips > 26) continue;
+        int n = int((1.1f - h.d) * 3.0f) + (rnd(0, 1) < 0.4f ? 1 : 0);
+        bool floor = h.n.z > 0.7f;
+        for (int k = 0; k < n; ++k, ++chips) {
+            Vector3 v = Vector3Add(Vector3Scale(h.n, rnd(2.f, 5.5f)), Vector3Add(Vector3Scale(rand_dir(), 1.4f), {0, 0, rnd(0.5f, 2.f)}));
+            Color col = floor ? Color{(unsigned char)rnd(86, 116), (unsigned char)rnd(80, 108), (unsigned char)rnd(82, 110), 255}
+                              : Color{(unsigned char)rnd(80, 108), (unsigned char)rnd(74, 100), (unsigned char)rnd(78, 104), 255};
+            add_debris(Vector3Add(h.p, Vector3Scale(h.n, 0.05f)), v, {rnd(0.015f, 0.04f), rnd(0.012f, 0.035f), rnd(0.01f, 0.025f)}, col, 0.04f, 0.2f);
+        }
+    }
+    while (s.debris.size() > 160) W.remove(s.debris.front().body), s.debris.erase(s.debris.begin()); // i più vecchi se ne vanno
+    // il segno: la bruciatura, dove c'era l'esplosione (lo shader la mette sulle superfici vicine)
+    s.scorch.push_back({at.x, at.y, at.z, 1.3f});
+    if (s.scorch.size() > 12) s.scorch.erase(s.scorch.begin());
+    // la luce, il tremore, il lampo, il suono
+    s.blasts.push_back({at, 0});
+    s.shake = std::max(s.shake, 1.4f * std::exp(-cam_dist / 5.f));
+    s.flash = std::max(s.flash, std::exp(-cam_dist / 7.f));
+    PlaySound(app->snd.boom);
+}
+
 } // namespace
 
 void preview_demo(int test, int state) {
@@ -1641,6 +1878,24 @@ void preview_demo(int test, int state) {
         for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
         s.bombs.clear();
         s.auto_hand = true;
+    }
+    // 3: due bombe a terra vicino al muro di sinistra, la prima a un soffio dall'esplosione (la seconda esplode a catena)
+    if (state % 20 == 3) {
+        for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
+        s.bombs.clear();
+        Bomb a = make_bomb({-0.7f, 6.0f, 0.42f}, QuaternionIdentity());
+        a.lit = kFuseTime - 0.15f;
+        Bomb b = make_bomb({0.5f, 6.4f, 0.42f}, QuaternionFromEuler(0, 0, 0.8f));
+        b.lit = 1.0f;
+        s.bombs.push_back(a), s.bombs.push_back(b);
+    }
+    // 4: una bomba in aria vicino al muro di fondo, che esplode cadendo (il fuoco si schiaccia sul muro, il segno resta lì)
+    if (state % 20 == 4) {
+        for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
+        s.bombs.clear();
+        Bomb a = make_bomb({0.9f, RD - 0.6f, 1.9f}, QuaternionIdentity());
+        a.lit = kFuseTime - 0.15f;
+        s.bombs.push_back(a);
     }
     s.per_pixel = state < 20;
     s.gi = state < 40;
@@ -1694,7 +1949,8 @@ void draw_preview(double now) {
     Rectangle view{344, 110, W - 364, H - 130};
     bool inside = CheckCollisionPointRec(m, view);
     DrawRectangleRec(view, Color{6, 5, 6, 255});
-    Cam c = room_cam(view, {0, 0});
+    s.shake *= std::exp(-dt * 4.f), s.flash *= std::exp(-dt * 9.f);
+    Cam c = room_cam(view, {std::sin(s.t * 71.f) * s.shake * 6.f, std::cos(s.t * 63.f) * s.shake * 6.f});
     c.setup();
 
     // la stanza, costruita una volta: fine (i quadrilateri a pezzi di 18 cm, per la luce cotta) per vederla, grossa per le
@@ -1874,6 +2130,41 @@ void draw_preview(double now) {
     });
     for (auto& b : s.bombs)
         if (PW.take_impact(b.body) > 1.3f) PlaySound(app->snd.click);
+    // le micce accese: bruciano, fanno scintille dove arriva il fuoco; a tempo la bomba esplode (anche in mano)
+    {
+        auto rnd = [](float a, float b) { return a + (b - a) * float(GetRandomValue(0, 100000)) / 100000.f; };
+        for (auto& b : s.bombs) {
+            b.lit += dt;
+            if (!b.fuse.ready) continue;
+            Vector3 fp = fuse_point(b, fuse_end(b), 1);
+            for (int k = 0; k < 2; ++k) {
+                particles::Particle e;
+                e.kind = particles::Kind::Ember;
+                e.x = fp;
+                e.v = {rnd(-0.9f, 0.9f), rnd(-0.9f, 0.9f), rnd(0.3f, 1.6f)};
+                e.drag = 1.5f, e.accel = {0, 0, -4.f}, e.bounce = 0.3f;
+                e.life = rnd(0.2f, 0.45f), e.size0 = 0.035f, e.size1 = 0.01f;
+                e.c0 = Color{255, 230, 150, 255}, e.c1 = Color{255, 110, 30, 200};
+                s.fx.add(e);
+            }
+        }
+        for (size_t i = 0; i < s.bombs.size();) {
+            Bomb& b = s.bombs[i];
+            if (b.lit < kFuseTime) {
+                ++i;
+                continue;
+            }
+            if (PW.held() == b.body) PW.release();
+            Vector3 at = Vector3Transform({-0.03f, 0, -0.08f}, bomb_matrix(b, false));
+            PW.remove(b.body);
+            b.tube->unload();
+            s.bombs.erase(s.bombs.begin() + long(i));
+            explode(at, Vector3Distance(at, c.pos), rnd);
+        }
+        for (auto& bl : s.blasts) bl.t += dt;
+        std::erase_if(s.blasts, [](const Blast& b) { return b.t > 3.f; });
+        s.fx.update(dt, {-RW / 2 + 0.03f, 0.03f, 0.0f}, {RW / 2 - 0.03f, RD - 0.03f, RH - 0.2f});
+    }
 
     // la luce: le sei torce che tremano, la luce morbida di chi guarda
     auto flick = [&](float sd) { return 0.85f + 0.15f * std::sin(s.t * 11 + sd) * std::sin(s.t * 6.1f + sd * 3); };
@@ -1881,18 +2172,35 @@ void draw_preview(double now) {
     L.cam = c.pos;
     for (int i = 0; i < 6; ++i) L.pts.push_back({kTorches[i].p, kTorches[i].col, kTorches[i].power * flick(float(i + 1))});
     L.pts.push_back({Vector3Add(c.pos, {0, 0.6f, 0.6f}), {0.55f, 0.5f, 0.55f}, s.gi && gi_uploaded ? 0.5f : 1.1f});
+    const Blast* boom = nullptr;
+    for (const auto& b : s.blasts)
+        if (!boom || b.power() > boom->power()) boom = &b;
+    float boom_power = boom ? boom->power() : 0.f;
+    if (boom) {
+        Vector3 lp = boom->at;
+        lp.z = std::max(lp.z, 0.25f);
+        L.pts.push_back({lp, {1.0f, 0.72f, 0.42f}, boom_power});
+    }
     float gi_scale = 0;
     for (int i = 0; i < 6; ++i) gi_scale += flick(float(i + 1)) / 6;
 
     // le micce: i tubi lungo i punti, interpolati come i corpi
     float pa = PW.alpha();
     for (auto& b : s.bombs)
-        if (b.fuse.ready) b.tube->build(b.fuse, pa, Fuse::kRadius * kBombSize);
-    auto flame_tr = [&](const Bomb& b) { // la fiamma sulla punta, dritta: il fuoco va sempre in alto
-        Vector3 tip = b.fuse.at(Fuse::N - 1, pa);
+        if (b.fuse.ready) b.tube->build(b.fuse, pa, Fuse::kRadius * kBombSize, fuse_end(b));
+    auto flame_tr = [&](const Bomb& b) { // la fiamma dove brucia la miccia, dritta: il fuoco va sempre in alto
+        Vector3 tip = fuse_point(b, fuse_end(b), pa);
         Vector3 off = Vector3Scale(Vector3Subtract(bomb ? bomb->flame_at : Vector3{0, 0, 0}, Fuse::kPath.back()), kBombSize);
         return MatrixMultiply(MatrixScale(kBombSize, kBombSize, kBombSize), MatrixTranslate(tip.x + off.x, tip.y + off.y, tip.z + off.z));
     };
+    static Mesh cube{};
+    if (cube.vertexCount == 0) {
+        Builder cb;
+        cb.mat = {0.25f, 0.2f};
+        cb.box({0, 0, 0}, {2, 2, 2}, WHITE);
+        cube = cb.solid.upload();
+    }
+    auto debris_tr = [&](const Debris& d) { return MatrixMultiply(MatrixScale(d.half.x, d.half.y, d.half.z), PW.transform(d.body)); };
     auto draw_scene = [&](const Material& mt) { // per le ombre: la stanza grossa basta
         DrawMesh(coarse_solid, mt, MatrixIdentity());
         if (coarse.sided.count() > 0) DrawMesh(coarse_sided, mt, MatrixIdentity());
@@ -1902,12 +2210,14 @@ void draw_preview(double now) {
                 DrawMesh(bomb->body, mt, bomb_matrix(b));
                 if (b.tube->mesh.vertexCount) DrawMesh(b.tube->mesh, mt, MatrixIdentity());
             }
+        for (const auto& d : s.debris) DrawMesh(cube, mt, debris_tr(d));
     };
     // le ombre: le sei torce (la luce di chi guarda no: le sue ombre stanno dietro le cose)
     std::array<int, 8> shadow_of;
     shadow_of.fill(-1);
     std::vector<Vector3> shadow_lights;
     for (int i = 0; i < 6; ++i) shadow_of[size_t(i)] = i, shadow_lights.push_back(L.pts[size_t(i)].p);
+    if (boom) shadow_of[7] = 6, shadow_lights.push_back(L.pts[7].p); // anche l'esplosione fa ombre
     Shadows& SH = shadows();
     SH.render(shadow_lights, draw_scene);
     // le bombe come sfere: tolgono luce rimbalzata a pavimento e muri vicini
@@ -1921,6 +2231,7 @@ void draw_preview(double now) {
         R.set_lights(L, c.pos, s.per_pixel, shadow_of, SH);
         R.set_gi(s.gi && gi_uploaded, gi_scale);
         R.set_occluders(occl);
+        R.set_scorch(s.scorch);
         rlEnableBackfaceCulling();
         DrawMesh(crypt_solid, R.mat, MatrixIdentity());
         if (crypt.sided.count() > 0) {
@@ -1929,7 +2240,17 @@ void draw_preview(double now) {
             rlEnableBackfaceCulling();
         }
         R.set_occluders({});
+        R.set_scorch({});
         chains.draw(s.t, R.mat);
+        for (const auto& d : s.debris) {
+            Matrix tr = debris_tr(d);
+            std::array<Vector3, 6> pr = bake.probe_at({tr.m12, tr.m13, tr.m14});
+            if (s.gi && gi_uploaded) R.set_probe(&pr);
+            R.mat.maps[MATERIAL_MAP_DIFFUSE].color = d.col;
+            DrawMesh(cube, R.mat, tr);
+            R.set_probe(nullptr);
+        }
+        R.mat.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
         if (bomb)
             for (const auto& b : s.bombs) {
                 Matrix tr = bomb_matrix(b);
@@ -1952,6 +2273,7 @@ void draw_preview(double now) {
         rlDrawRenderBatchActive();
         draw_ribbons(crypt.ribbons, c, L);
         draw_dust(c, s.t);
+        s.fx.draw(c.pos, c.r, c.u, 1.f + boom_power * 0.12f);
     }
 
     // sopra la scena: le fiamme delle torce, la HUD
@@ -1968,6 +2290,7 @@ void draw_preview(double now) {
         float d;
         if (c.screen(f.p, &sc, &d)) draw_flame(sc, c.px(1, d), s.t, f.seed);
     }
+    if (s.flash > 0.01f) DrawRectangleRec(view, Fade(Color{255, 226, 180, 255}, s.flash * 0.55f)); // il lampo
     // la vignettatura
     DrawRectangleGradientV(int(view.x), int(view.y), int(view.width), int(view.height * 0.25f), Fade(BLACK, 0.55f), Fade(BLACK, 0));
     DrawRectangleGradientV(int(view.x), int(view.y + view.height * 0.75f), int(view.width), int(view.height * 0.25f), Fade(BLACK, 0), Fade(BLACK, 0.6f));

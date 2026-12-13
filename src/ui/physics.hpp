@@ -25,6 +25,8 @@ public:
     // Una bomba: una sfera (raggio, centro nelle coordinate del corpo) e il tappo, un cilindro verticale; la massa in kg.
     // Restituisce il suo numero
     int add_bomb(Vector3 pos, Quaternion rot, float radius, Vector3 sphere_at, float cap_radius, float cap_height, Vector3 cap_at, float mass);
+    // Una scatola che si muove (frammenti, detriti): centro, rotazione, mezze misure, massa, attrito, rimbalzo
+    int add_box(Vector3 pos, Quaternion rot, Vector3 half, float mass, float friction, float restitution);
     void remove(int id);
     void set_velocity(int id, Vector3 linear, Vector3 angular);
 
@@ -47,6 +49,11 @@ public:
 
     // Il corpo che si muove sotto un raggio (-1 nessuno, o c'è un muro davanti); hit: il punto colpito
     int pick(Ray ray, float max_dist, Vector3* hit) const;
+    // Un raggio contro tutto (anche la stanza): il primo punto colpito e la normale della superficie lì
+    bool raycast(Vector3 origin, Vector3 dir, float max_dist, Vector3* hit, Vector3* normal) const;
+    // L'onda d'urto: una spinta (impulso, N s) a ogni corpo che si muove entro il raggio, via dal centro, che cala col
+    // quadrato della distanza dal bordo
+    void blast(Vector3 center, float radius, float impulse);
     // L'urto più forte subito dal corpo dall'ultima volta che lo si è chiesto (la velocità d'impatto, m/s)
     float take_impact(int id);
 

@@ -172,6 +172,24 @@ int World::add_bomb(Vector3 pos, Quaternion rot, float radius, Vector3 sphere_at
     return id;
 }
 
+int World::add_box(Vector3 pos, Quaternion rot, Vector3 half, float mass, float friction, float restitution) {
+    float cr = std::min({half.x, half.y, half.z}) * 0.3f;
+    BodyCreationSettings s(new BoxShape(J(half), cr), RVec3(pos.x, pos.y, pos.z), Quat(rot.x, rot.y, rot.z, rot.w), EMotionType::Dynamic, Layers::MOVING);
+    s.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
+    s.mMassPropertiesOverride.mMass = mass;
+    s.mFriction = friction;
+    s.mRestitution = restitution;
+    s.mLinearDamping = 0.05f;
+    s.mAngularDamping = 0.2f;
+    s.mMotionQuality = EMotionQuality::LinearCast; // le schegge vanno forte: non passano i muri
+    int id = d->next_id++;
+    s.mUserData = uint64(id);
+    BodyID b = d->bi().CreateAndAddBody(s, EActivation::Activate);
+    d->bodies[id] = b;
+    d->prev[id] = d->bi().GetWorldTransform(b);
+    return id;
+}
+
 void World::remove(int id) {
     auto it = d->bodies.find(id);
     if (it == d->bodies.end()) return;
@@ -301,6 +319,34 @@ int World::pick(Ray ray, float max_dist, Vector3* hit) const {
             return id;
         }
     return -1;
+}
+
+bool World::raycast(Vector3 origin, Vector3 dir, float max_dist, Vector3* hit, Vector3* normal) const {
+    RRayCast rc{RVec3(origin.x, origin.y, origin.z), J(Vector3Scale(Vector3Normalize(dir), max_dist))};
+    RayCastResult res;
+    if (!d->sys.GetNarrowPhaseQuery().CastRay(rc, res)) return false;
+    RVec3 p = rc.GetPointOnRay(res.mFraction);
+    if (hit) *hit = R(Vec3(p));
+    if (normal) {
+        BodyLockRead lock(d->sys.GetBodyLockInterface(), res.mBodyID);
+        if (lock.Succeeded()) *normal = R(lock.GetBody().GetWorldSpaceSurfaceNormal(res.mSubShapeID2, p));
+    }
+    return true;
+}
+
+void World::blast(Vector3 center, float radius, float impulse) {
+    for (auto& [id, b] : d->bodies) {
+        if (id == d->held) continue;
+        Vec3 p = Vec3(d->bi().GetCenterOfMassPosition(b));
+        Vec3 dv = p - J(center);
+        float dist = dv.Length();
+        if (dist > radius) continue;
+        float k = 1 - dist / radius;
+        Vec3 dir = dist > 1e-3f ? dv / dist : Vec3(0, 0, 1);
+        dir = (dir + Vec3(0, 0, 0.35f)).Normalized(); // l'onda solleva un po'
+        d->bi().AddImpulse(b, dir * (impulse * k * k));
+        d->bi().AddAngularImpulse(b, Vec3(dir.GetY(), -dir.GetX(), 0.3f) * (impulse * k * k * 0.02f));
+    }
 }
 
 float World::take_impact(int id) {

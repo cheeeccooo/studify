@@ -208,6 +208,7 @@ add_executable(studify
     src/ui/icons.cpp
     src/ui/preview3d.cpp
     src/ui/physics.cpp
+    src/ui/particles3d.cpp
     src/ui/awake.cpp
     src/ui/math.cpp
     src/ui/rich_text.cpp
