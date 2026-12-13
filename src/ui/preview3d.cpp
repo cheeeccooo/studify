@@ -1891,7 +1891,7 @@ void explode(Vector3 at, float cam_dist, Rng&& rnd) {
         }
     }
     // l'onda d'urto sui corpi intorno, e le bombe vicine esplodono a catena
-    W.blast(at, 3.4f, 13.f);
+    W.blast(at, 3.8f, 17.f, 17.f); // un po' più forte e più larga
     for (auto& b : s.bombs) {
         float dist = Vector3Distance(Vector3Transform({-0.03f, 0, -0.08f}, bomb_matrix(b, false)), at);
         if (dist < 1.9f) b.lit = std::max(b.lit, kFuseTime - (0.12f + dist * 0.12f));
