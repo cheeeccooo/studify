@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <map>
@@ -1591,10 +1592,314 @@ std::vector<Prop>& props() {
     return v;
 }
 
+
+// ---------------------------------------------------------------- la statua che si rompe
+
+// La statua del drago, rotta in Blender in frammenti di Voronoi (tools/models/statua.py, assets/models/statua.frac): ogni
+// frammento ha massa (pietra, 2400 kg/m3), un guscio convesso per la fisica e la sua parte di statua da disegnare; i
+// frammenti che si toccano sono legati, con una resistenza che cresce con l'area di contatto; quelli sul pavimento sono
+// ancorati. I frammenti ancora legati tra loro sono un corpo solo (fermo se ancorato). Un'esplosione spinge ogni
+// frammento (più la superficie esposta, meno la distanza, quasi niente se coperto da altro): i legami che non reggono la
+// differenza di spinta tra due frammenti si spezzano, e le parti rimaste unite diventano corpi nuovi, con la velocità
+// che avevano più la spinta ricevuta. Un pezzo che urta forte si rompe ancora.
+struct Statue {
+    struct Chunk {
+        Vector3 c{0, 0, 0}; // il baricentro, nella statua
+        float vol = 0, mass = 0, r = 0;
+        std::vector<Vector3> pts; // il guscio, rispetto al baricentro
+        MeshData md;              // la sua parte di statua, rispetto al baricentro
+        bool anchored = false;
+        float anchor_area = 0;
+    };
+    struct Bond {
+        int a, b;
+        float area;
+        bool broken = false;
+    };
+    struct Cluster {
+        int body = -1;
+        std::vector<int> ch;
+        std::vector<Vector3> off; // i baricentri dei frammenti nel corpo
+        Mesh mesh{};
+        bool fixed = false;
+    };
+    static constexpr float kDensity = 2400.f;
+    static constexpr float kStrength = 280.f;        // N s per m2 di legame (pietra scolpita, già incrinata)
+    static constexpr float kAnchorStrength = 900.f; // N s per m2 di appoggio
+    std::vector<Chunk> chunks;
+    std::vector<Bond> bonds;
+    std::vector<Cluster> clusters;
+    Vector3 origin{0, RD - 2.0f, 0};
+    bool loaded = false;
+
+    void load() {
+        if (loaded) return;
+        loaded = true;
+        char* text = LoadFileText((app->root + "/assets/models/statua.frac").c_str());
+        if (!text) return;
+        std::istringstream in(text);
+        UnloadFileText(text);
+        std::string line;
+        std::map<long long, bool> seen;
+        while (std::getline(in, line)) {
+            if (line.empty() || line[0] == '#') continue;
+            std::istringstream ls(line);
+            std::string tag;
+            ls >> tag;
+            if (tag == "chunk") {
+                Chunk c;
+                int i;
+                ls >> i >> c.c.x >> c.c.y >> c.c.z >> c.vol;
+                c.mass = std::max(0.2f, c.vol * kDensity);
+                c.r = std::cbrt(3 * c.vol / (4 * PI));
+                chunks.push_back(std::move(c));
+                seen.clear();
+            } else if (tag == "t" && !chunks.empty()) {
+                Chunk& c = chunks.back();
+                int r, g, b, inner;
+                ls >> r >> g >> b >> inner;
+                Color col{(unsigned char)r, (unsigned char)g, (unsigned char)b, 255};
+                Vector2 mat = inner ? Vector2{0.02f, 0.1f} : Vector2{0.12f, 0.18f};
+                for (int k = 0; k < 3; ++k) {
+                    Vector3 q, n;
+                    ls >> q.x >> q.y >> q.z >> n.x >> n.y >> n.z;
+                    c.md.vert(q, n, col, mat, {0, 0});
+                    long long key = (long long)std::lround(q.x * 200) * 1000003LL * 1000003LL + (long long)std::lround(q.y * 200) * 1000003LL + std::lround(q.z * 200);
+                    if (!seen[key]) seen[key] = true, c.pts.push_back(q);
+                }
+            } else if (tag == "bond") {
+                Bond b{};
+                ls >> b.a >> b.b >> b.area;
+                bonds.push_back(b);
+            } else if (tag == "anchor") {
+                int i;
+                float a;
+                ls >> i >> a;
+                if (i >= 0 && i < int(chunks.size())) chunks[size_t(i)].anchored = true, chunks[size_t(i)].anchor_area = a;
+            }
+        }
+        // i gusci: al più 160 punti (i più lontani dal centro contano di più per la forma)
+        for (auto& c : chunks)
+            if (c.pts.size() > 160) {
+                std::sort(c.pts.begin(), c.pts.end(), [](Vector3 a, Vector3 b) { return Vector3LengthSqr(a) > Vector3LengthSqr(b); });
+                std::vector<Vector3> keep(c.pts.begin(), c.pts.begin() + 120);
+                for (size_t i = 120; i < c.pts.size() && keep.size() < 160; i += (c.pts.size() - 120) / 40 + 1) keep.push_back(c.pts[i]);
+                c.pts = keep;
+            }
+    }
+
+    void clear(physics::World& W) {
+        for (auto& cl : clusters) {
+            W.remove(cl.body);
+            if (cl.mesh.vertexCount) UnloadMesh(cl.mesh);
+        }
+        clusters.clear();
+    }
+
+    // Un corpo nuovo con questi frammenti (off: i loro baricentri nel corpo)
+    void make_cluster(physics::World& W, Cluster cl, Vector3 pos, Quaternion rot) {
+        std::vector<physics::World::HullPart> parts;
+        MeshData md;
+        for (size_t k = 0; k < cl.ch.size(); ++k) {
+            const Chunk& c = chunks[size_t(cl.ch[k])];
+            parts.push_back({cl.off[k], c.pts});
+            for (int v = 0; v < c.md.count(); ++v) {
+                size_t i = size_t(v);
+                md.vert(Vector3Add({c.md.pos[i * 3], c.md.pos[i * 3 + 1], c.md.pos[i * 3 + 2]}, cl.off[k]), {c.md.nrm[i * 3], c.md.nrm[i * 3 + 1], c.md.nrm[i * 3 + 2]},
+                        Color{c.md.col[i * 4], c.md.col[i * 4 + 1], c.md.col[i * 4 + 2], 255}, {c.md.uv[i * 2], c.md.uv[i * 2 + 1]}, {0, 0});
+            }
+        }
+        std::vector<Vector3> tris; // ferma: la forma esatta (concava), per appoggiarci le monete e i pezzi
+        if (cl.fixed)
+            for (size_t i = 0; i < md.pos.size() / 3; ++i) tris.push_back({md.pos[i * 3], md.pos[i * 3 + 1], md.pos[i * 3 + 2]});
+        cl.body = W.add_compound(pos, rot, parts, cl.fixed, kDensity, 0.7f, 0.15f, cl.fixed ? &tris : nullptr);
+        cl.mesh = md.upload();
+        clusters.push_back(std::move(cl));
+    }
+
+    // Intera, ferma, al suo posto
+    void spawn(physics::World& W) {
+        load();
+        clear(W);
+        for (auto& b : bonds) b.broken = false;
+        Cluster cl;
+        cl.fixed = true;
+        for (size_t i = 0; i < chunks.size(); ++i) cl.ch.push_back(int(i)), cl.off.push_back(chunks[i].c);
+        for (auto& c : chunks) c.anchored = c.anchor_area > 0;
+        if (!cl.ch.empty()) make_cluster(W, cl, origin, QuaternionIdentity());
+    }
+
+    // Una spinta da at: K la forza (N s per m2 a un metro); only: solo quel corpo (-1 tutti). Rompe quello che non regge
+    template <class Rng>
+    void damage(physics::World& W, Vector3 at, float K, int only, particles::System& fx, Rng&& rnd) {
+        if (clusters.empty()) return;
+        std::vector<Vector3> J(chunks.size(), {0, 0, 0}), dv(chunks.size(), {0, 0, 0}), wc(chunks.size(), {0, 0, 0});
+        std::vector<int> owner(chunks.size(), -1);
+        for (size_t ci = 0; ci < clusters.size(); ++ci) {
+            const Cluster& cl = clusters[ci];
+            Matrix T = W.transform(cl.body, false);
+            for (size_t k = 0; k < cl.ch.size(); ++k) {
+                int i = cl.ch[k];
+                owner[size_t(i)] = int(ci);
+                wc[size_t(i)] = Vector3Transform(cl.off[k], T);
+                if (only >= 0 && int(ci) != only) continue;
+                const Chunk& c = chunks[size_t(i)];
+                Vector3 d = Vector3Subtract(wc[size_t(i)], at);
+                float dist = Vector3Length(d);
+                if (dist > 5.f) continue;
+                Vector3 dir = dist > 1e-3f ? Vector3Scale(d, 1 / dist) : Vector3{0, 0, 1};
+                float vis = 1;
+                Vector3 hit;
+                if (W.raycast(at, dir, dist, &hit, nullptr) && Vector3Distance(at, hit) < dist - 1.4f * c.r - 0.05f) vis = 0.22f; // coperto
+                float area = PI * c.r * c.r;
+                float j = K * area * vis / (dist * dist + 0.08f);
+                J[size_t(i)] = Vector3Scale(dir, j);
+                dv[size_t(i)] = Vector3Scale(dir, j / c.mass);
+            }
+        }
+        // i legami che non reggono
+        std::vector<bool> changed(clusters.size(), false);
+        for (auto& b : bonds) {
+            if (b.broken || owner[size_t(b.a)] < 0 || owner[size_t(b.a)] != owner[size_t(b.b)]) continue;
+            const Chunk &ca = chunks[size_t(b.a)], &cb = chunks[size_t(b.b)];
+            float mred = ca.mass * cb.mass / (ca.mass + cb.mass);
+            float load = Vector3Length(Vector3Subtract(dv[size_t(b.a)], dv[size_t(b.b)])) * mred;
+            if (load > kStrength * b.area) {
+                b.broken = true;
+                changed[size_t(owner[size_t(b.a)])] = true;
+                Vector3 mid = Vector3Lerp(wc[size_t(b.a)], wc[size_t(b.b)], 0.5f);
+                for (int k = 0; k < 2; ++k) { // la polvere della rottura
+                    particles::Particle pp;
+                    pp.kind = particles::Kind::Dust;
+                    pp.x = mid;
+                    pp.v = {rnd(-1.2f, 1.2f), rnd(-1.2f, 1.2f), rnd(0.2f, 1.4f)};
+                    pp.drag = 2.2f, pp.accel = {0, 0, 0.15f};
+                    pp.life = rnd(1.5f, 3.f), pp.size0 = rnd(0.2f, 0.35f), pp.size1 = rnd(0.7f, 1.3f);
+                    pp.rot = rnd(0, 6.28f), pp.spin = rnd(-1, 1);
+                    pp.c0 = Color{138, 130, 124, 170}, pp.c1 = Color{120, 114, 110, 0};
+                    fx.add(pp);
+                }
+            }
+        }
+        for (auto& c : chunks) {
+            size_t i = size_t(&c - chunks.data());
+            if (c.anchored && owner[i] >= 0 && Vector3Length(dv[i]) * c.mass > kAnchorStrength * c.anchor_area)
+                c.anchored = false, changed[size_t(owner[i])] = true;
+        }
+        // i corpi: quelli che si rompono si rifanno a pezzi; agli altri (liberi) la spinta
+        std::vector<Cluster> old;
+        old.swap(clusters);
+        for (size_t ci = 0; ci < old.size(); ++ci) {
+            Cluster& cl = old[ci];
+            if (!changed[ci]) {
+                if (!cl.fixed)
+                    for (int i : cl.ch)
+                        if (Vector3LengthSqr(J[size_t(i)]) > 0) W.add_impulse(cl.body, J[size_t(i)], wc[size_t(i)]);
+                clusters.push_back(std::move(cl));
+                continue;
+            }
+            Matrix T = W.transform(cl.body, false);
+            Quaternion q = QuaternionFromMatrix(T);
+            // le parti ancora legate (unione per legami intatti)
+            std::map<int, int> slot;
+            for (size_t k = 0; k < cl.ch.size(); ++k) slot[cl.ch[k]] = int(k);
+            std::vector<int> parent(cl.ch.size());
+            for (size_t k = 0; k < parent.size(); ++k) parent[k] = int(k);
+            std::function<int(int)> find = [&](int x) { return parent[size_t(x)] == x ? x : parent[size_t(x)] = find(parent[size_t(x)]); };
+            for (const auto& b : bonds)
+                if (!b.broken && slot.count(b.a) && slot.count(b.b)) parent[size_t(find(slot[b.a]))] = find(slot[b.b]);
+            std::map<int, std::vector<int>> comps;
+            for (size_t k = 0; k < cl.ch.size(); ++k) comps[find(int(k))].push_back(int(k));
+            for (auto& [root, ks] : comps) {
+                Cluster nc;
+                float m = 0;
+                Vector3 com{0, 0, 0};
+                for (int k : ks) {
+                    const Chunk& c = chunks[size_t(cl.ch[size_t(k)])];
+                    m += c.mass, com = Vector3Add(com, Vector3Scale(cl.off[size_t(k)], c.mass));
+                    nc.fixed = nc.fixed || c.anchored;
+                }
+                com = Vector3Scale(com, 1 / m);
+                for (int k : ks) nc.ch.push_back(cl.ch[size_t(k)]), nc.off.push_back(Vector3Subtract(cl.off[size_t(k)], com));
+                Vector3 pos = Vector3Transform(com, T);
+                make_cluster(W, nc, pos, q);
+                Cluster& made = clusters.back();
+                if (!made.fixed) {
+                    if (!cl.fixed) W.set_velocity(made.body, W.point_velocity(cl.body, pos), W.angular_velocity(cl.body));
+                    for (int i : made.ch)
+                        if (Vector3LengthSqr(J[size_t(i)]) > 0) W.add_impulse(made.body, J[size_t(i)], wc[size_t(i)]);
+                }
+            }
+            W.remove(cl.body);
+            if (cl.mesh.vertexCount) UnloadMesh(cl.mesh);
+        }
+    }
+};
+
+Statue& statue() {
+    static Statue st;
+    return st;
+}
+
+// Le monete, tutte in una mesh sola rifatta a ogni immagine (sono tante: una chiamata invece di centinaia)
+struct CoinBatch {
+    Mesh mesh{};
+    int capacity = 0, per = 0, count = 0;
+    std::vector<float> pos, nrm;
+    void update(physics::World& W, const std::vector<int>& bodies, const Mesh& coin) {
+        count = int(bodies.size());
+        if (bodies.empty()) return;
+        bool update = true;
+        per = coin.vertexCount;
+        if (int(bodies.size()) > capacity) {
+            if (mesh.vertexCount) UnloadMesh(mesh);
+            capacity = int(bodies.size()) + 32;
+            MeshData md;
+            for (int c = 0; c < capacity; ++c)
+                for (int v = 0; v < per; ++v)
+                    md.vert({0, 0, 0}, {0, 0, 1}, Color{coin.colors[v * 4], coin.colors[v * 4 + 1], coin.colors[v * 4 + 2], 255},
+                            {coin.texcoords[v * 2], coin.texcoords[v * 2 + 1]}, {coin.texcoords2[v * 2], coin.texcoords2[v * 2 + 1]});
+            Mesh m{};
+            m.vertexCount = md.count();
+            m.triangleCount = md.count() / 3;
+            auto copy = [](const auto& v) {
+                using T = typename std::decay_t<decltype(v)>::value_type;
+                T* q = (T*)MemAlloc((unsigned)(v.size() * sizeof(T)));
+                std::copy(v.begin(), v.end(), q);
+                return q;
+            };
+            m.vertices = copy(md.pos), m.normals = copy(md.nrm), m.colors = copy(md.col), m.texcoords = copy(md.uv), m.texcoords2 = copy(md.uv2), m.tangents = copy(md.tan);
+            UploadMesh(&m, true);
+            mesh = m;
+            update = true;
+        }
+        if (update) {
+            pos.assign(size_t(capacity * per * 3), 0.f), nrm.assign(size_t(capacity * per * 3), 0.f);
+            for (size_t c = 0; c < bodies.size(); ++c) {
+                Matrix T = W.transform(bodies[c]);
+                Matrix R = T;
+                R.m12 = R.m13 = R.m14 = 0;
+                for (int v = 0; v < per; ++v) {
+                    Vector3 p = Vector3Transform({coin.vertices[v * 3], coin.vertices[v * 3 + 1], coin.vertices[v * 3 + 2]}, T);
+                    Vector3 n = Vector3Transform({coin.normals[v * 3], coin.normals[v * 3 + 1], coin.normals[v * 3 + 2]}, R);
+                    size_t o = (c * size_t(per) + size_t(v)) * 3;
+                    pos[o] = p.x, pos[o + 1] = p.y, pos[o + 2] = p.z, nrm[o] = n.x, nrm[o + 1] = n.y, nrm[o + 2] = n.z;
+                }
+            }
+            UpdateMeshBuffer(mesh, RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION, pos.data(), int(pos.size() * sizeof(float)), 0);
+            UpdateMeshBuffer(mesh, RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL, nrm.data(), int(nrm.size() * sizeof(float)), 0);
+        }
+    }
+    void draw(const Material& mat) const {
+        if (count > 0 && mesh.vertexCount) DrawMesh(mesh, mat, MatrixIdentity());
+    }
+};
+
 void spawn_props() {
     physics::World& W = world();
     for (const auto& p : props()) W.remove(p.body);
     props().clear();
+    statue().spawn(W); // la statua intera, ferma
     Builder b;
     build_crypt(b);
     for (const auto& sp : b.spawns) {
@@ -1625,6 +1930,32 @@ void spawn_props() {
             prev = int(props().size()) - 1;
         }
     }
+    // il mucchio d'oro: monete vere sul basamento della statua, intorno al drago; piatte, a file sfalsate da uno strato
+    // all'altro (ognuna poggia su quelle sotto, come nei mucchi veri), più strati verso il drago; si mettono solo dove
+    // dall'alto si vede il basamento, poi la fisica le fa assestare
+    Vector3 o = statue().origin;
+    Rnd R(808);
+    int pile = 0;
+    for (int k = 0; k < 6; ++k) {
+        float sh = (k % 2) * 0.08f; // ogni strato spostato di mezza moneta
+        for (float y = -0.96f + sh; y <= 0.96f; y += 0.16f)
+            for (float x = -0.96f + sh; x <= 0.96f; x += 0.16f) {
+                float rr = std::sqrt(x * x + y * y);
+                if (rr > 0.9f) continue;
+                int layers = 1 + int((1 - std::pow(rr / 0.95f, 1.5f)) * 5.f);
+                if (k >= layers) continue;
+                Vector3 hit;
+                if (!W.raycast({o.x + x, o.y + y, 4.f}, {0, 0, -1}, 5.f, &hit, nullptr) || hit.z > 0.7f) continue;
+                Prop p;
+                p.kind = kCoin;
+                Vector3 at{o.x + x + R.r(-0.01f, 0.01f), o.y + y + R.r(-0.01f, 0.01f), hit.z + 0.012f + float(k) * 0.0235f};
+                p.body = W.add_cylinder(at, QuaternionFromEuler(0, 0, R.r(0, 6.28f)), 0.078f, 0.011f, 0.008f, 0.8f, 0.25f);
+                props().push_back(p);
+                ++pile;
+            }
+    }
+    TraceLog(LOG_INFO, "STATUA: %d monete nel mucchio", pile);
+    for (int i = 0; i < 90; ++i) W.step(1.f / 60.f); // si assestano, prima di guardare
 }
 
 // Una bomba nuova: la forma (la sfera del corpo con il contorno, il cilindro del tappo) dalle misure del modello; 2 kg
@@ -1684,6 +2015,11 @@ Cam room_cam(Rectangle view, Vector2 shake) {
     c.pos = {shake.x * 0.02f, -4.2f + 4.6f + 1.9f, 1.62f + shake.y * 0.02f};
     c.pitch = -0.04f - 0.13f;
     c.fov = 64;
+    // STUDIFY_CAM="x,y,z,pitch,yaw": un'altra camera, per gli screenshot (radianti)
+    if (const char* e = std::getenv("STUDIFY_CAM")) {
+        float x, y, z, p, yw = 0;
+        if (std::sscanf(e, "%f,%f,%f,%f,%f", &x, &y, &z, &p, &yw) >= 4) c.pos = {x, y, z}, c.pitch = p, c.yaw = yw;
+    }
     return c;
 }
 
@@ -1892,6 +2228,7 @@ void explode(Vector3 at, float cam_dist, Rng&& rnd) {
     }
     // l'onda d'urto sui corpi intorno, e le bombe vicine esplodono a catena
     W.blast(at, 3.8f, 17.f, 17.f); // un po' più forte e più larga
+    statue().damage(W, at, 1400.f, -1, s.fx, rnd);                          // la statua: si rompe quello che non regge
     for (auto& b : s.bombs) {
         float dist = Vector3Distance(Vector3Transform({-0.03f, 0, -0.08f}, bomb_matrix(b, false)), at);
         if (dist < 1.9f) b.lit = std::max(b.lit, kFuseTime - (0.12f + dist * 0.12f));
@@ -1974,6 +2311,14 @@ void preview_demo(int test, int state) {
         s.bombs.clear();
         Bomb a = make_bomb({0.9f, RD - 0.6f, 1.9f}, QuaternionIdentity());
         a.lit = kFuseTime - 0.15f;
+        s.bombs.push_back(a);
+    }
+    // 5: una bomba sul basamento davanti al drago, a un soffio dall'esplosione
+    if (state % 20 == 5) {
+        for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
+        s.bombs.clear();
+        Bomb a = make_bomb({0.35f, RD - 2.0f - 0.85f, 0.95f}, QuaternionIdentity());
+        a.lit = kFuseTime - 0.25f;
         s.bombs.push_back(a);
     }
     s.per_pixel = state < 20;
@@ -2240,6 +2585,21 @@ void draw_preview(double now) {
             s.bombs.erase(s.bombs.begin() + long(i));
             explode(at, Vector3Distance(at, c.pos), rnd);
         }
+        // un pezzo di statua che urta forte si rompe ancora, dal punto più basso
+        for (size_t ci = 0; ci < statue().clusters.size(); ++ci) {
+            const auto& cl = statue().clusters[ci];
+            if (cl.fixed || cl.ch.size() < 2) continue;
+            float v = PW.take_impact(cl.body);
+            if (v < 4.f) continue;
+            Matrix T = PW.transform(cl.body, false);
+            Vector3 low{0, 0, 1e9f};
+            for (const auto& off : cl.off) {
+                Vector3 w = Vector3Transform(off, T);
+                if (w.z < low.z) low = w;
+            }
+            statue().damage(PW, Vector3Add(low, {0, 0, -0.25f}), 6.f * v * v, int(ci), s.fx, rnd);
+            break; // uno per immagine
+        }
         for (auto& bl : s.blasts) bl.t += dt;
         std::erase_if(s.blasts, [](const Blast& b) { return b.t > 3.f; });
         s.fx.update(dt, {-RW / 2 + 0.03f, 0.03f, 0.0f}, {RW / 2 - 0.03f, RD - 0.03f, RH - 0.2f});
@@ -2280,10 +2640,18 @@ void draw_preview(double now) {
         cube = cb.solid.upload();
     }
     auto debris_tr = [&](const Debris& d) { return MatrixMultiply(MatrixScale(d.half.x, d.half.y, d.half.z), PW.transform(d.body)); };
+    static CoinBatch coins;
+    std::vector<int> coin_bodies;
+    for (const auto& pr : props())
+        if (pr.kind == kCoin) coin_bodies.push_back(pr.body);
+    coins.update(PW, coin_bodies, prop_meshes().mesh[kCoin]); // una volta per immagine, poi la si disegna in ogni passaggio
     auto draw_scene = [&](const Material& mt) { // per le ombre: la stanza grossa basta
         DrawMesh(coarse_solid, mt, MatrixIdentity());
         if (coarse.sided.count() > 0) DrawMesh(coarse_sided, mt, MatrixIdentity());
-        for (const auto& pr : props()) DrawMesh(prop_meshes().mesh[pr.kind], mt, PW.transform(pr.body));
+        for (const auto& pr : props())
+            if (pr.kind != kCoin) DrawMesh(prop_meshes().mesh[pr.kind], mt, PW.transform(pr.body));
+        coins.draw(mt);
+        for (const auto& cl : statue().clusters) DrawMesh(cl.mesh, mt, PW.transform(cl.body));
         if (bomb)
             for (const auto& b : s.bombs) {
                 DrawMesh(bomb->body, mt, bomb_matrix(b));
@@ -2320,7 +2688,16 @@ void draw_preview(double now) {
         }
         R.set_occluders({});
         R.set_scorch({});
+        coins.draw(R.mat);
+        for (const auto& cl : statue().clusters) {
+            Matrix tr = PW.transform(cl.body);
+            std::array<Vector3, 6> prb = bake.probe_at({tr.m12, tr.m13, tr.m14 + 1.0f});
+            if (s.gi && gi_uploaded) R.set_probe(&prb);
+            DrawMesh(cl.mesh, R.mat, tr);
+            R.set_probe(nullptr);
+        }
         for (const auto& pr : props()) {
+            if (pr.kind == kCoin) continue;
             Matrix tr = PW.transform(pr.body);
             std::array<Vector3, 6> prb = bake.probe_at({tr.m12, tr.m13, tr.m14});
             if (s.gi && gi_uploaded) R.set_probe(&prb);

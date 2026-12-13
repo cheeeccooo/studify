@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <vector>
 
 namespace physics {
 
@@ -31,6 +32,19 @@ public:
     int add_cylinder(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution);
     int add_capsule(Vector3 pos, Quaternion rot, float radius, float half_height, float mass, float friction, float restitution);
     int add_sphere(Vector3 pos, float radius, float mass, float friction, float restitution);
+    // Un corpo fatto di pezzi (i frammenti di una statua): per ogni pezzo la posizione nel corpo e i punti del suo guscio
+    // convesso; la massa dalla densità (kg/m3). Fermo (la parte ancora attaccata al pavimento) o libero
+    struct HullPart {
+        Vector3 offset;
+        std::vector<Vector3> points;
+    };
+    // fixed con i triangoli (a tre a tre, nel corpo): la forma esatta, anche concava (solo i corpi fermi possono averla)
+    int add_compound(Vector3 pos, Quaternion rot, const std::vector<HullPart>& parts, bool fixed, float density, float friction, float restitution,
+                     const std::vector<Vector3>* fixed_triangles = nullptr);
+    Vector3 point_velocity(int id, Vector3 point) const; // la velocità di un punto del corpo (con la rotazione)
+    Vector3 angular_velocity(int id) const;
+    void add_impulse(int id, Vector3 impulse, Vector3 point);
+    float mass(int id) const;
     // Uno snodo sferico in un punto del mondo: tra due corpi, o (a = -1) tra un corpo e il mondo fermo (le catene appese)
     void joint(int a, int b, Vector3 world_point);
     void remove(int id); // anche gli snodi del corpo

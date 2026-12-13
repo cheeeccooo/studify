@@ -13,6 +13,8 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
@@ -216,6 +218,87 @@ int World::add_capsule(Vector3 pos, Quaternion rot, float radius, float half_hei
 
 int World::add_sphere(Vector3 pos, float radius, float mass, float friction, float restitution) {
     return add_simple(*d, new SphereShape(radius), pos, QuaternionIdentity(), mass, friction, restitution, 0.6f);
+}
+
+int World::add_compound(Vector3 pos, Quaternion rot, const std::vector<HullPart>& parts, bool fixed, float density, float friction, float restitution,
+                        const std::vector<Vector3>* fixed_triangles) {
+    if (fixed && fixed_triangles && fixed_triangles->size() >= 3) { // fermo: la forma esatta, coi suoi triangoli
+        TriangleList tl;
+        for (size_t i = 0; i + 2 < fixed_triangles->size(); i += 3)
+            tl.push_back(Triangle(Float3((*fixed_triangles)[i].x, (*fixed_triangles)[i].y, (*fixed_triangles)[i].z),
+                                  Float3((*fixed_triangles)[i + 1].x, (*fixed_triangles)[i + 1].y, (*fixed_triangles)[i + 1].z),
+                                  Float3((*fixed_triangles)[i + 2].x, (*fixed_triangles)[i + 2].y, (*fixed_triangles)[i + 2].z)));
+        MeshShapeSettings ms(tl);
+        ShapeSettings::ShapeResult shape = ms.Create();
+        if (shape.IsValid()) {
+            BodyCreationSettings s(shape.Get(), RVec3(pos.x, pos.y, pos.z), Quat(rot.x, rot.y, rot.z, rot.w), EMotionType::Static, Layers::STATIC);
+            s.mFriction = friction;
+            s.mRestitution = restitution;
+            int id = d->next_id++;
+            s.mUserData = uint64(id);
+            BodyID b = d->bi().CreateAndAddBody(s, EActivation::DontActivate);
+            d->bodies[id] = b;
+            d->prev[id] = d->bi().GetWorldTransform(b);
+            d->mass[id] = 0;
+            return id;
+        }
+    }
+    StaticCompoundShapeSettings cs;
+    for (const auto& part : parts) {
+        Array<Vec3> pts;
+        for (const auto& q : part.points) pts.push_back(J(q));
+        ConvexHullShapeSettings hs(pts, 0.004f);
+        hs.mDensity = density;
+        ShapeSettings::ShapeResult r = hs.Create();
+        if (r.IsValid()) {
+            cs.AddShape(J(part.offset), Quat::sIdentity(), r.Get());
+        } else { // un guscio che non si fa (troppo sottile): una pallina grande uguale
+            float rad = 0.01f;
+            for (const auto& q : part.points) rad = std::max(rad, Vector3Length(q) * 0.6f);
+            SphereShapeSettings ss(rad);
+            ss.mDensity = density;
+            cs.AddShape(J(part.offset), Quat::sIdentity(), ss.Create().Get());
+        }
+    }
+    ShapeSettings::ShapeResult shape = cs.Create();
+    if (!shape.IsValid()) return -1;
+    BodyCreationSettings s(shape.Get(), RVec3(pos.x, pos.y, pos.z), Quat(rot.x, rot.y, rot.z, rot.w), fixed ? EMotionType::Static : EMotionType::Dynamic,
+                           fixed ? Layers::STATIC : Layers::MOVING);
+    s.mFriction = friction;
+    s.mRestitution = restitution;
+    s.mLinearDamping = 0.04f;
+    s.mAngularDamping = 0.2f;
+    if (!fixed) s.mMotionQuality = EMotionQuality::LinearCast;
+    int id = d->next_id++;
+    s.mUserData = uint64(id);
+    BodyID b = d->bi().CreateAndAddBody(s, fixed ? EActivation::DontActivate : EActivation::Activate);
+    d->bodies[id] = b;
+    d->prev[id] = d->bi().GetWorldTransform(b);
+    d->mass[id] = shape.Get()->GetMassProperties().mMass;
+    return id;
+}
+
+Vector3 World::point_velocity(int id, Vector3 point) const {
+    auto it = d->bodies.find(id);
+    if (it == d->bodies.end()) return {0, 0, 0};
+    return R(d->sys.GetBodyInterface().GetPointVelocity(it->second, RVec3(point.x, point.y, point.z)));
+}
+
+Vector3 World::angular_velocity(int id) const {
+    auto it = d->bodies.find(id);
+    if (it == d->bodies.end()) return {0, 0, 0};
+    return R(d->sys.GetBodyInterface().GetAngularVelocity(it->second));
+}
+
+void World::add_impulse(int id, Vector3 impulse, Vector3 point) {
+    auto it = d->bodies.find(id);
+    if (it == d->bodies.end()) return;
+    d->bi().AddImpulse(it->second, J(impulse), RVec3(point.x, point.y, point.z));
+}
+
+float World::mass(int id) const {
+    auto it = d->mass.find(id);
+    return it == d->mass.end() ? 0.f : it->second;
 }
 
 void World::joint(int a, int b, Vector3 world_point) {
