@@ -1624,8 +1624,8 @@ struct Statue {
         bool fixed = false;
     };
     static constexpr float kDensity = 2400.f;
-    static constexpr float kStrength = 280.f;        // N s per m2 di legame (pietra scolpita, già incrinata)
-    static constexpr float kAnchorStrength = 900.f; // N s per m2 di appoggio
+    static constexpr float kStrength = 150.f;        // N s per m2 di legame (pietra scolpita, già incrinata)
+    static constexpr float kAnchorStrength = 500.f; // N s per m2 di appoggio
     std::vector<Chunk> chunks;
     std::vector<Bond> bonds;
     std::vector<Cluster> clusters;
