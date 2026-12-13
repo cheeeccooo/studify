@@ -520,63 +520,143 @@ def torus(col, name, center, axis, ra, rb, r, mat, a0=0.0, a1=2 * math.pi, seg=4
     return o
 
 
+def tube_path(col, name, pts, r, mat, seg=10):
+    """Un tubo liscio lungo i punti (le maniglie, le anse)"""
+    verts, faces = [], []
+    n = len(pts)
+    for i, c in enumerate(pts):
+        c = Vector(c)
+        t = (Vector(pts[min(i + 1, n - 1)]) - Vector(pts[max(i - 1, 0)])).normalized()
+        e1 = t.orthogonal().normalized()
+        e2 = t.cross(e1)
+        for j in range(seg):
+            a = 2 * math.pi * j / seg
+            verts.append(tuple(c + e1 * (math.cos(a) * r) + e2 * (math.sin(a) * r)))
+    for i in range(n - 1):
+        for j in range(seg):
+            faces.append((i * seg + j, (i + 1) * seg + j, (i + 1) * seg + (j + 1) % seg, i * seg + (j + 1) % seg))
+    faces.append(tuple(reversed(range(seg))))
+    faces.append(tuple(range((n - 1) * seg, n * seg)))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.materials.append(mat)
+    for p in me.polygons:
+        p.use_smooth = True
+    o = bpy.data.objects.new(name, me)
+    col.objects.link(o)
+    return o
+
+
 def build_sacco(col):
-    """Il sacco di tela: gonfio e appesantito in basso, le pieghe che si raccolgono verso il collo, la bocca arricciata,
-    la corda a due giri col nodo, il $ stampato"""
+    """Il sacco di tela: gonfio e appesantito in basso, vissuto (qualche bozzo, le pieghe verso il collo), legato dalla
+    corda a due giri col nodo; sopra la corda la tela si apre in un'imboccatura ondulata, e dentro si vede l'oro"""
+    from mathutils import noise
     wood = material("tela", (122, 78, 44), gloss=0.1, rough=0.55, rim=0.5)
+    inside = material("dentro", (58, 36, 22), gloss=0.0, rough=0.6, rim=0.9)
     rope = material("corda", (226, 210, 176), gloss=0.12, rough=0.5, rim=0.6)
     gold = material("dollaro", (240, 214, 130), gloss=0.25, rough=0.35, rim=0.85)
     neck = Vector((0, 0, 0.24))
-    body = union_outline([(0, 0.12, 0.3)], [[(-0.22, -0.02), (0, -0.26), (0.22, -0.02)]], (0, 0.1), n=360)
+    body = union_outline([(0, 0.12, 0.3)], [[(-0.25, -0.02), (-0.09, -0.24), (0.09, -0.24), (0.25, -0.02)]], (0, 0.1), n=360)
     o = corpo = pillow(col, "corpo", body, wood, thickness=0.26, falloff=0.24, spacing=0.01)
-    from mathutils import noise
     for v in o.data.vertices:
         x, y, z = v.co
         p3 = Vector((x, 0, z))
-        # più largo e schiacciato in basso (il peso delle monete), un lato più gonfio dell'altro
+        if z > 0.16:  # il collo: più tondo (non piatto come la sagoma gonfiata)
+            y = math.copysign(max(abs(y), 0.075 * math.sqrt(max(0.0, 1 - (x / 0.1) ** 2)) * min(1.0, (z - 0.16) / 0.06)), y if y != 0 else 1)
         down = max(0.0, (-z - 0.05) / 0.37)
-        y *= 1 + 0.35 * down
-        y *= 1 + 0.12 * math.tanh(x * 6)
-        # i bozzi delle monete dentro, e un'irregolarità più larga
-        y *= 1 + 0.13 * noise.noise(p3 * 9 + Vector((3.1, 0, 1.7))) + 0.07 * noise.noise(p3 * 22)
-        # le pieghe verso il collo: disuguali, di forza e direzione che cambiano
+        y *= 1 + 0.32 * down                                   # più largo in basso
+        y *= 1 + 0.06 * math.tanh(x * 6)                       # un lato appena più gonfio
+        y *= 1 + 0.06 * noise.noise(p3 * 8 + Vector((3.1, 0, 1.7))) + 0.025 * noise.noise(p3 * 20)  # qualche bozzo
         d = math.hypot(x, z - neck.z)
-        w = max(0.0, 1 - d / 0.36) ** 1.3
-        th = math.atan2(x, neck.z - z) + 0.25 * noise.noise(p3 * 5)
-        amp = 0.18 + 0.12 * noise.noise(Vector((th * 3, 0.5, 0)))
-        y *= 1 + amp * w * math.sin(th * 10 + 0.8)
-        # la base schiacciata a terra
-        if z < -0.33:
-            v.co.z = -0.33 + (z + 0.33) * 0.55
-            v.co.x = x * (1 + (-0.33 - z) * 0.5)
+        w = max(0.0, 1 - d / 0.34) ** 1.4
+        th = math.atan2(x, neck.z - z) + 0.12 * noise.noise(p3 * 5)
+        y *= 1 + (0.14 + 0.05 * noise.noise(Vector((th * 3, 0.5, 0)))) * w * math.sin(th * 10 + 0.8)  # le pieghe
+        if z < -0.33:  # la base schiacciata a terra
+            v.co.z = -0.33 + (z + 0.33) * 0.6
+            v.co.x = x * (1 + (-0.33 - z) * 0.4)
         v.co.y = y
-    o = pillow(col, "bocca", [(-0.16, -0.4), (0.16, -0.4), (0, -0.2)], wood, thickness=0.09, falloff=0.05, spacing=0.007)
-    for v in o.data.vertices:  # arricciata, storta
-        x, y, z = v.co
-        v.co.y = y * (1 + 0.5 * math.sin(x * 70 + 4 * noise.noise(Vector((x * 9, z * 9, 0))))) * (1 + 0.35 * max(0, z - 0.3) / 0.1)
-        v.co.x = x + 0.02 * noise.noise(Vector((x * 6, 1, z * 6)))
-    # qualche moneta che spunta dalla bocca
-    m = coin_mats()
-    for k, (u, vv, ang, tilt) in enumerate([(0.03, -0.37, 0.4, 0.5), (-0.05, -0.355, -0.5, 0.8), (0.07, -0.345, 0.9, 1.1)]):
+    # l'imboccatura: dal collo stretto (sotto la corda) all'orlo ovale e ondulato, un po' inclinato verso chi guarda
+    z0, z1 = 0.205, 0.37
+    rings, segs = 14, 48
+    verts, faces = [], []
+    for i in range(rings + 1):
+        t = i / rings
+        z = z0 + (z1 - z0) * t
+        rx = 0.095 + (0.2 - 0.095) * t ** 0.8
+        ry = 0.078 + (0.14 - 0.078) * t ** 0.8
+        for j in range(segs):
+            a = 2 * math.pi * j / segs
+            wob = 1 + 0.12 * t * math.sin(a * 7 + 0.5) + 0.05 * t * noise.noise(Vector((math.cos(a) * 3, math.sin(a) * 3, t * 2)))
+            zz = z + t * (0.025 * math.sin(a * 5 + 1.2) - 0.03 * math.sin(a))  # l'orlo ondulato, più basso davanti
+            verts.append((math.cos(a) * rx * wob, math.sin(a) * ry * wob, zz))
+    for i in range(rings):
+        for j in range(segs):
+            a, b2 = i * segs + j, i * segs + (j + 1) % segs
+            faces.append((a, b2, b2 + segs, a + segs))
+    me = bpy.data.meshes.new("bocca")
+    me.from_pydata(verts, [], faces)
+    # le normali verso fuori (la superficie è la faccia esterna; lo spessore va verso dentro ed è l'interno, scuro)
+    p0 = me.polygons[len(me.polygons) // 2]
+    if p0.normal.dot(Vector((p0.center.x, p0.center.y, 0))) < 0:
+        me.flip_normals()
+    o = bpy.data.objects.new("bocca", me)
+    col.objects.link(o)
+    so = o.modifiers.new("s", 'SOLIDIFY')
+    so.thickness = 0.014
+    so.offset = -1
+    so.material_offset = 1
+    so.material_offset_rim = 0
+    bpy.context.view_layer.update()
+    me2 = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    o.modifiers.clear()
+    o.data = me2
+    me2.materials.append(wood)
+    me2.materials.append(inside)
+    for p in me2.polygons:
+        p.use_smooth = True
+    # dentro: il buio in fondo e il mucchietto d'oro, sotto l'orlo, con qualche moneta appoggiata
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=12, radius=1)
+    bmesh.ops.scale(bm, vec=(0.12, 0.085, 0.035), verts=bm.verts)
+    bmesh.ops.translate(bm, vec=(0, 0, 0.3), verts=bm.verts)
+    link(col, "fondo_buio", bm, inside)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=12, radius=1)
+    for v in bm.verts:
+        v.co.z = max(v.co.z, 0) * (1 + 0.15 * noise.noise(v.co * 4))
+    bmesh.ops.scale(bm, vec=(0.12, 0.085, 0.045), verts=bm.verts)
+    bmesh.ops.translate(bm, vec=(0, 0, 0.315), verts=bm.verts)
+    coins = coin_mats()
+    link(col, "oro_dentro", bm, coins[1])
+    for k, (x, y, ang, tilt) in enumerate([(0.035, -0.02, 0.4, 0.35), (-0.05, 0.015, -0.5, 0.5), (0.0, 0.04, 1.0, 0.25)]):
         tmp = bpy.data.collections.new("tmp")
         bpy.context.scene.collection.children.link(tmp)
-        coin_at(tmp, f"spunta{k}", 0, 0, 0.07, 0, m)
+        coin_at(tmp, f"moneta{k}", 0, 0, 0.065, 0, coins)
         for ob in list(tmp.objects):
-            ob.data.transform(Matrix.Rotation(tilt, 4, 'X'))
-            ob.data.transform(Matrix.Rotation(ang, 4, 'Y'))
-            ob.location = P(u, vv, 0.01 * k - 0.01)
+            ob.data.transform(Matrix.Rotation(math.pi / 2 - tilt, 4, 'X'))  # quasi coricata
+            ob.data.transform(Matrix.Rotation(ang, 4, 'Z'))
+            ob.location = (x, y, 0.36 + 0.004 * k)
             tmp.objects.unlink(ob)
             col.objects.link(ob)
         bpy.data.collections.remove(tmp)
-    # la corda: due giri intorno al collo e il nodo davanti
-    for k, vv in enumerate((-0.245, -0.215)):
-        torus(col, f"giro{k}", P(0, vv), (0, 0, 1), 0.105 - k * 0.012, 0.075 - k * 0.006, 0.018, rope)
+    # la corda: due giri morbidi intorno al collo largo e un fiocco davanti, con le due anse e i capi
+    for k, vv in enumerate((-0.245, -0.212)):
+        torus(col, f"giro{k}", P(0, vv), (0, 0, 1), 0.112 - k * 0.006, 0.09 - k * 0.004, 0.017, rope)
+    knot = P(0.02, -0.23, -0.1)
     bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=0.03)
-    bmesh.ops.translate(bm, vec=P(0.03, -0.23, -0.08), verts=bm.verts)
+    bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=0.026)
+    bmesh.ops.scale(bm, vec=(1.2, 0.9, 1), verts=bm.verts)
+    bmesh.ops.translate(bm, vec=knot, verts=bm.verts)
     link(col, "nodo", bm, rope)
-    for k, (a, b) in enumerate([(P(0.04, -0.22, -0.09), P(0.07, -0.12, -0.12)), (P(0.03, -0.23, -0.09), P(0.0, -0.13, -0.14))]):
-        cylinder_between(col, f"capo{k}", a, b, 0.012, rope, seg=10)
+    for sgn in (-1, 1):  # le anse del fiocco
+        pts = []
+        for k in range(17):
+            t = 2 * math.pi * k / 16
+            pts.append(tuple(knot + Vector((sgn * (0.055 + 0.05 * math.cos(t)) * 1.0, -0.012 * math.sin(t) - 0.01, 0.028 * math.sin(t) + 0.006))))
+        tube_path(col, f"ansa_fiocco{sgn}", pts, 0.011, rope)
+    for k, end in enumerate([Vector((0.06, -0.12, -0.17)), Vector((-0.03, -0.11, -0.19))]):
+        mid = knot + (end - knot) * 0.5 + Vector((0, -0.015, 0))
+        tube_path(col, f"capo{k}", [tuple(knot), tuple(mid), tuple(knot + end - knot + Vector((0, -0.02, 0)))], 0.011, rope)
     g = glyph(col, "dollaro_davanti", "$", (-0.066, 0.064, -0.01, 0.25), gold, -0.3, 0.006)
     print_on(g, corpo, -1)
     g = glyph(col, "dollaro_dietro", "$", (-0.066, 0.064, -0.01, 0.25), gold, 0.3, 0.006)
@@ -694,11 +774,22 @@ def build_forziere(col):
     slab(col, "serratura", rounded_rect_outline(-0.07, -0.14, 0.14, 0.18, 0.3), gold, 0.03, -D / 2 - 0.03, bevel=0.008)
     disk(col, "buco", 0, -0.04, 0.03, ink, -D / 2 - 0.035, 0.02, bevel=0.0)
     slab(col, "buco_fessura", [(-0.008, -0.04), (0.008, -0.04), (0.008, 0.0), (-0.008, 0.0)], ink, 0.02, -D / 2 - 0.035, bevel=0.0)
-    # le maniglie sui fianchi
-    for u in (-0.4, 0.4):
-        torus(col, f"maniglia{u}", P(u + (0.035 if u > 0 else -0.035), 0.08, 0), (1, 0, 0), 0.07, 0.05, 0.012, iron, a0=math.pi, a1=2 * math.pi)
-        rivet(col, f"perno_maniglia{u}", P(u, 0.08, -0.07), (1 if u > 0 else -1, 0, 0), 0.018, iron)
-        rivet(col, f"perno_maniglia2{u}", P(u, 0.08, 0.07), (1 if u > 0 else -1, 0, 0), 0.018, iron)
+    # le maniglie sui fianchi: due piastrine avvitate e l'ansa a U appesa, con gli estremi nei supporti
+    for sgn in (-1, 1):
+        x0 = sgn * 0.38
+        for yy in (-0.085, 0.085):
+            slab(col, f"supporto{sgn}{yy}", [(yy - 0.025, 0.0), (yy + 0.025, 0.0), (yy + 0.025, 0.06), (yy - 0.025, 0.06)], iron, 0.012, 0, bevel=0.002)
+            o = col.objects[f"supporto{sgn}{yy}"]
+            # la lastra è nel piano u, v: la si gira sul fianco (u diventa la profondità)
+            for vt in o.data.vertices:
+                u_, y_, z_ = vt.co
+                vt.co = (x0 + sgn * (y_ + 0.006), u_, z_)
+            rivet(col, f"vite{sgn}{yy}", Vector((x0 + sgn * 0.013, yy, -0.03)), (sgn, 0, 0), 0.01, iron)
+        pts = []
+        for k in range(21):
+            t = math.pi * k / 20
+            pts.append((x0 + sgn * 0.03, -0.085 * math.cos(t), -0.03 - 0.075 * math.sin(t)))
+        tube_path(col, f"ansa{sgn}", pts, 0.012, iron)
 
 
 def build_cassaforte(col):
