@@ -1023,6 +1023,10 @@ static void open_window() {
 #endif
     SetTraceLogLevel(LOG_WARNING);
     InitWindow(1180, 760, "Studify");
+    if (const char* at = std::getenv("STUDIFY_WINPOS")) { // per affiancare due finestre: "x,y"
+        int x = 0, y = 0;
+        if (std::sscanf(at, "%d,%d", &x, &y) == 2) SetWindowPosition(x, y);
+    }
     SetWindowMinSize(1000, 700);
     SetExitKey(KEY_NULL);
     SetTargetFPS(30);

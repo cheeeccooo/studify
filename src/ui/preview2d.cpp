@@ -7,6 +7,8 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <cstdlib>
+#include <map>
 
 #include "ui/app_state.hpp"
 
@@ -112,11 +114,13 @@ struct Lights {
 struct Vert {
     Vector3 c; // in coordinate della camera
     Color col;
+    Vector2 uv{0, 0};
 };
 
 struct Piece {
     float depth = 0;
     int n = 0;
+    unsigned tex = 0;            // una texture sul poligono (la faccia delle icone gonfiate)
     std::array<Vert, 12> v;      // un poligono convesso, già tagliato
     std::function<void()> fn;    // o un disegno libero (sfere, icone, linee, fiamme)
 };
@@ -148,18 +152,20 @@ struct Painter {
     // Un poligono nel mondo, con la sua normale (per la luce e per non disegnare le facce girate). bias: spinge avanti o
     // indietro nell'ordine (i dettagli sulle facce)
     void poly(std::initializer_list<Vector3> pts, Vector3 n, Color base, float bias = 0, bool two_sided = false, const Color* cols = nullptr) {
+        poly_n(pts.begin(), int(pts.size()), n, base, bias, two_sided, cols);
+    }
+    void poly_n(const Vector3* pts, int count, Vector3 n, Color base, float bias = 0, bool two_sided = false, const Color* cols = nullptr,
+                const Vector2* uvs = nullptr, unsigned tex = 0) {
         Vector3 center{0, 0, 0};
-        for (auto& p : pts) center = Vector3Add(center, p);
-        center = Vector3Scale(center, 1.f / float(pts.size()));
+        for (int i = 0; i < count; ++i) center = Vector3Add(center, pts[i]);
+        center = Vector3Scale(center, 1.f / float(count));
         if (!two_sided && Vector3DotProduct(n, Vector3Subtract(cam.pos, center)) <= 0) return;
         if (two_sided && Vector3DotProduct(n, Vector3Subtract(cam.pos, center)) < 0) n = Vector3Negate(n);
         // In camera, poi tagliato sul piano vicino (Sutherland-Hodgman su un piano)
         std::array<Vert, 12> in{};
-        int k = 0, i = 0;
-        for (auto& p : pts) {
-            in[size_t(k++)] = {cam.to_cam(p), cols ? cols[i] : light.lit(base, p, n)};
-            ++i;
-        }
+        int k = 0;
+        for (int i = 0; i < count && k < 12; ++i)
+            in[size_t(k++)] = {cam.to_cam(pts[i]), cols ? cols[i] : light.lit(base, pts[i], n), uvs ? uvs[i] : Vector2{0, 0}};
         const float near = 0.06f;
         std::array<Vert, 12> out{};
         int m = 0;
@@ -170,13 +176,14 @@ struct Painter {
             if (ina && m < 12) out[size_t(m++)] = A;
             if (ina != inb && m < 12) {
                 float t = (near - A.c.z) / (B.c.z - A.c.z);
-                out[size_t(m++)] = {Vector3Lerp(A.c, B.c, t), mix(A.col, B.col, t)};
+                out[size_t(m++)] = {Vector3Lerp(A.c, B.c, t), mix(A.col, B.col, t), Vector2Lerp(A.uv, B.uv, t)};
             }
         }
         if (m < 3) return;
         Piece pc;
         pc.n = m;
         pc.v = out;
+        pc.tex = tex;
         float d = 0;
         for (int a = 0; a < m; ++a) d += out[size_t(a)].c.z, grow(cam.proj(out[size_t(a)].c));
         pc.depth = d / float(m) + bias;
@@ -285,16 +292,19 @@ struct Painter {
                 p.fn();
                 continue;
             }
+            rlSetTexture(p.tex ? p.tex : rlGetTextureIdDefault()); // senza: la texture bianca, non quella rimasta dall'ultimo disegno
             rlBegin(RL_TRIANGLES);
             for (int i = 1; i + 1 < p.n; ++i) {
                 for (int j : {0, i, i + 1}) {
                     const Vert& v = p.v[size_t(j)];
                     Vector2 s = cam.proj(v.c);
                     rlColor4ub(v.col.r, v.col.g, v.col.b, v.col.a);
+                    rlTexCoord2f(v.uv.x, v.uv.y);
                     rlVertex2f(s.x, s.y);
                 }
             }
             rlEnd();
+            if (p.tex) rlSetTexture(0);
         }
         rlEnableBackfaceCulling();
     }
@@ -396,6 +406,284 @@ struct Fx {
         }
     }
 };
+
+// ---------------------------------------------------------------- le icone in 3D
+
+// Due modi di dare volume alle icone di oggi, che di fronte restano le stesse:
+//  1 gonfiata: la faccia davanti è l'icona disegnata, su una superficie che si curva verso l'osservatore e torna a zero
+//    sui bordi della sagoma (lo spessore segue la distanza dal bordo); dietro, la stessa superficie, più scura
+//  2 forme 3D: ogni comando di disegno dell'icona diventa un solido (il cerchio una sfera, il rettangolo una scatola, la
+//    linea un cilindro, l'anello un toro, il triangolo un prisma), uno davanti all'altro nell'ordine del disegno
+int g_icon_mode = 1;
+
+struct IconTri {
+    Vector3 p[3];   // in coordinate locali: x a destra, y verso il fondo (davanti = -y), z in alto; l'icona è larga 1
+    Vector3 n;
+    Color c[3];
+    Vector2 uv[3];
+};
+
+struct IconMesh {
+    std::vector<IconTri> tris;
+    unsigned tex = 0;
+};
+
+// L'icona disegnata in una texture, e la sua sagoma
+struct IconArt {
+    RenderTexture2D rt{};
+    Image img{};
+};
+
+IconArt& icon_art(const std::string& key, const std::function<void(Vector2, float)>& draw) {
+    static std::map<std::string, IconArt> cache;
+    auto it = cache.find(key);
+    if (it != cache.end()) return it->second;
+    IconArt a;
+    const int S = 128;
+    a.rt = LoadRenderTexture(S, S);
+    BeginTextureMode(a.rt);
+    ClearBackground(BLANK);
+    draw({S / 2.f, S / 2.f}, S * 0.92f);
+    EndTextureMode();
+    SetTextureFilter(a.rt.texture, TEXTURE_FILTER_BILINEAR);
+    a.img = LoadImageFromTexture(a.rt.texture);
+    ImageFlipVertical(&a.img); // le render texture sono capovolte
+    return cache[key] = a;
+}
+
+// 1: la superficie gonfiata, su una griglia
+IconMesh inflate(const IconArt& art, float depth = 0.16f) {
+    IconMesh m;
+    m.tex = art.rt.texture.id;
+    const int N = 56;
+    int W = art.img.width;
+    std::vector<float> alpha(size_t((N + 1) * (N + 1)));
+    auto opaque = [&](int x, int y) { return GetImageColor(art.img, std::clamp(x, 0, W - 1), std::clamp(y, 0, W - 1)).a > 60; };
+    // la distanza dal bordo, in celle: una distanza a smussi (chamfer) sulla griglia
+    std::vector<float> dist(size_t((N + 1) * (N + 1)), 0);
+    auto at = [&](int i, int j) -> float& { return dist[size_t(j * (N + 1) + i)]; };
+    for (int j = 0; j <= N; ++j)
+        for (int i = 0; i <= N; ++i) at(i, j) = opaque(i * (W - 1) / N, j * (W - 1) / N) ? 1e6f : 0;
+    for (int pass = 0; pass < 2; ++pass)
+        for (int jj = 0; jj <= N; ++jj)
+            for (int ii = 0; ii <= N; ++ii) {
+                int i = pass ? N - ii : ii, j = pass ? N - jj : jj, d = pass ? 1 : -1;
+                float& v = at(i, j);
+                if (v == 0) continue;
+                auto get = [&](int x, int y) { return x < 0 || y < 0 || x > N || y > N ? 0.f : at(x, y); };
+                v = std::min({v, get(i + d, j) + 1, get(i, j + d) + 1, get(i + d, j + d) + 1.414f, get(i - d, j + d) + 1.414f});
+            }
+    float dmax = 1;
+    for (float v : dist) dmax = std::max(dmax, v < 1e5f ? v : 0);
+    auto h = [&](int i, int j) {
+        float d = at(i, j);
+        return d <= 0 ? 0.f : depth * std::sqrt(std::min(1.f, d / std::max(3.f, dmax * 0.6f)));
+    };
+    auto P = [&](int i, int j, float side) { return Vector3{float(i) / N - 0.5f, -h(i, j) * side, 0.5f - float(j) / N}; };
+    auto normal = [&](int i, int j, float side) {
+        float dx = (h(std::min(i + 1, N), j) - h(std::max(i - 1, 0), j)) * float(N) / 2;
+        float dz = (h(i, std::max(j - 1, 0)) - h(i, std::min(j + 1, N))) * float(N) / 2;
+        return Vector3Normalize({dx * side, -side, -dz * side});
+    };
+    for (int j = 0; j < N; ++j)
+        for (int i = 0; i < N; ++i) {
+            bool any = false;
+            for (int y = j * (W - 1) / N; y <= (j + 1) * (W - 1) / N && !any; y += 2)
+                for (int x = i * (W - 1) / N; x <= (i + 1) * (W - 1) / N && !any; x += 2) any = opaque(x, y);
+            if (!any) continue;
+            for (float side : {1.f, -1.f}) {
+                int q[4][2] = {{i, j}, {i + 1, j}, {i + 1, j + 1}, {i, j + 1}};
+                Vector3 pts[4];
+                Vector2 uv[4];
+                Vector3 ns[4];
+                for (int k = 0; k < 4; ++k) {
+                    pts[k] = P(q[k][0], q[k][1], side);
+                    uv[k] = {float(q[k][0]) / N, 1 - float(q[k][1]) / N};
+                    ns[k] = normal(q[k][0], q[k][1], side);
+                }
+                Color base = side > 0 ? WHITE : Color{120, 116, 120, 255};
+                int order[2][3] = {{0, 1, 2}, {0, 2, 3}};
+                for (auto& o : order) {
+                    IconTri t;
+                    for (int k = 0; k < 3; ++k) {
+                        int id = side > 0 ? o[k] : o[2 - k];
+                        t.p[k] = pts[id], t.uv[k] = uv[id], t.c[k] = base;
+                    }
+                    t.n = Vector3Normalize(Vector3Add(Vector3Add(ns[o[0]], ns[o[1]]), ns[o[2]]));
+                    m.tris.push_back(t);
+                }
+            }
+        }
+    return m;
+}
+
+// 2: i solidi, dai comandi dell'icona. Coordinate dell'icona (u a destra, v in basso, larghezza 1) in locali
+IconMesh solids(const std::vector<IconShape>& shapes) {
+    IconMesh m;
+    auto L = [](float u, float v, float d) { return Vector3{u, d, -v}; }; // d: profondità (negativa = verso chi guarda)
+    auto tri = [&](Vector3 a, Vector3 b, Vector3 c, Color col) {
+        IconTri t;
+        t.p[0] = a, t.p[1] = b, t.p[2] = c;
+        t.n = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(c, a)));
+        t.c[0] = t.c[1] = t.c[2] = col;
+        m.tris.push_back(t);
+    };
+    auto quad = [&](Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color col) { tri(a, b, c, col), tri(a, c, d, col); };
+    // un ellissoide: centro, raggi
+    auto ellipsoid = [&](Vector3 c, Vector3 r, Color col) {
+        const int A = 14, B = 8;
+        auto pt = [&](int i, int j) {
+            float th = 2 * PI * float(i) / A, ph = PI * float(j) / B - PI / 2;
+            return Vector3{c.x + std::cos(ph) * std::cos(th) * r.x, c.y + std::cos(ph) * std::sin(th) * r.y, c.z + std::sin(ph) * r.z};
+        };
+        for (int j = 0; j < B; ++j)
+            for (int i = 0; i < A; ++i) {
+                Vector3 a = pt(i, j), b = pt(i + 1, j), cc = pt(i + 1, j + 1), d = pt(i, j + 1);
+                IconTri t1, t2;
+                auto nrm = [&](Vector3 p) { return Vector3Normalize({(p.x - c.x) / (r.x * r.x), (p.y - c.y) / (r.y * r.y), (p.z - c.z) / (r.z * r.z)}); };
+                t1.p[0] = a, t1.p[1] = cc, t1.p[2] = b;
+                t2.p[0] = a, t2.p[1] = d, t2.p[2] = cc;
+                for (auto* t : {&t1, &t2}) {
+                    t->n = nrm(Vector3Scale(Vector3Add(Vector3Add(t->p[0], t->p[1]), t->p[2]), 1.f / 3));
+                    t->c[0] = t->c[1] = t->c[2] = col;
+                    m.tris.push_back(*t);
+                }
+            }
+    };
+    // un cilindro tra due punti
+    auto cylinder = [&](Vector3 a, Vector3 b, float rad, Color col) {
+        Vector3 ax = Vector3Normalize(Vector3Subtract(b, a));
+        Vector3 ref = std::fabs(ax.y) < 0.9f ? Vector3{0, 1, 0} : Vector3{1, 0, 0};
+        Vector3 e1 = Vector3Normalize(Vector3CrossProduct(ax, ref)), e2 = Vector3CrossProduct(ax, e1);
+        const int K = 10;
+        for (int i = 0; i < K; ++i) {
+            float t0 = 2 * PI * float(i) / K, t1 = 2 * PI * float(i + 1) / K;
+            Vector3 o0 = Vector3Add(Vector3Scale(e1, std::cos(t0) * rad), Vector3Scale(e2, std::sin(t0) * rad));
+            Vector3 o1 = Vector3Add(Vector3Scale(e1, std::cos(t1) * rad), Vector3Scale(e2, std::sin(t1) * rad));
+            quad(Vector3Add(a, o0), Vector3Add(b, o0), Vector3Add(b, o1), Vector3Add(a, o1), col);
+            tri(a, Vector3Add(a, o0), Vector3Add(a, o1), col);
+            tri(b, Vector3Add(b, o1), Vector3Add(b, o0), col);
+        }
+    };
+    // ogni forma sta davanti a quelle disegnate prima che copre: il fronte un poco più avanti del loro
+    struct Prev {
+        Rectangle r;
+        float front;
+    };
+    std::vector<Prev> prev;
+    for (const auto& sh : shapes) {
+        if (sh.c.a < 140) continue; // i riflessi trasparenti: in 3D li fa la luce
+        const float* a = sh.a;
+        Rectangle r{};
+        float half = 0.05f;
+        switch (sh.kind) {
+        case IconShape::Circle: r = {a[0] - a[2], a[1] - a[2], 2 * a[2], 2 * a[2]}, half = std::max(0.04f, a[2] * 0.8f); break;
+        case IconShape::Rect: r = {a[0], a[1], a[2], a[3]}, half = std::min(a[2], a[3]) * 0.45f + 0.03f; break;
+        case IconShape::Line:
+            r = {std::min(a[0], a[2]) - a[4], std::min(a[1], a[3]) - a[4], std::fabs(a[2] - a[0]) + 2 * a[4], std::fabs(a[3] - a[1]) + 2 * a[4]},
+            half = std::max(0.015f, a[4] / 2);
+            break;
+        case IconShape::Tri:
+            r.x = std::min({a[0], a[2], a[4]}), r.y = std::min({a[1], a[3], a[5]});
+            r.width = std::max({a[0], a[2], a[4]}) - r.x, r.height = std::max({a[1], a[3], a[5]}) - r.y;
+            break;
+        case IconShape::Ring: r = {a[0] - a[2] - a[3], a[1] - a[2] - a[3], 2 * (a[2] + a[3]), 2 * (a[2] + a[3])}, half = std::max(0.012f, a[3] / 2); break;
+        }
+        float front = -half;
+        for (const auto& q : prev)
+            if (CheckCollisionRecs(r, q.r)) front = std::min(front, q.front - 0.012f);
+        prev.push_back({r, front});
+        float lift = front + half; // il centro della forma in profondità
+        switch (sh.kind) {
+        case IconShape::Circle: ellipsoid(L(a[0], a[1], lift), {a[2], half, a[2]}, sh.c); break;
+        case IconShape::Rect: {
+            float d = half;
+            Vector3 p0 = L(a[0], a[1] + a[3], lift - d), p1 = L(a[0] + a[2], a[1], lift + d);
+            Vector3 lo{p0.x, std::min(p0.y, p1.y), std::min(p0.z, p1.z)}, hi{p1.x, std::max(p0.y, p1.y), std::max(p0.z, p1.z)};
+            Vector3 v[8] = {{lo.x, lo.y, lo.z}, {hi.x, lo.y, lo.z}, {hi.x, lo.y, hi.z}, {lo.x, lo.y, hi.z},
+                            {lo.x, hi.y, lo.z}, {hi.x, hi.y, lo.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z}};
+            quad(v[0], v[1], v[2], v[3], sh.c); // davanti
+            quad(v[5], v[4], v[7], v[6], sh.c); // dietro
+            quad(v[3], v[2], v[6], v[7], sh.c); // sopra
+            quad(v[4], v[5], v[1], v[0], sh.c); // sotto
+            quad(v[4], v[0], v[3], v[7], sh.c); // sinistra
+            quad(v[1], v[5], v[6], v[2], sh.c); // destra
+            break;
+        }
+        case IconShape::Line: cylinder(L(a[0], a[1], lift), L(a[2], a[3], lift), std::max(0.015f, a[4] / 2), sh.c); break;
+        case IconShape::Tri: {
+            float d = 0.05f;
+            Vector3 f[3] = {L(a[0], a[1], lift - d), L(a[2], a[3], lift - d), L(a[4], a[5], lift - d)};
+            Vector3 bk[3] = {L(a[0], a[1], lift + d), L(a[2], a[3], lift + d), L(a[4], a[5], lift + d)};
+            Vector3 nn = Vector3CrossProduct(Vector3Subtract(f[1], f[0]), Vector3Subtract(f[2], f[0]));
+            if (nn.y > 0) std::swap(f[1], f[2]), std::swap(bk[1], bk[2]);
+            tri(f[0], f[1], f[2], sh.c);
+            tri(bk[0], bk[2], bk[1], sh.c);
+            for (int k = 0; k < 3; ++k) quad(f[k], bk[k], bk[(k + 1) % 3], f[(k + 1) % 3], sh.c);
+            break;
+        }
+        case IconShape::Ring: {
+            const int K = 18;
+            for (int i = 0; i < K; ++i) {
+                float t0 = 2 * PI * float(i) / K, t1 = 2 * PI * float(i + 1) / K;
+                cylinder(L(a[0] + std::cos(t0) * a[2], a[1] + std::sin(t0) * a[2], lift), L(a[0] + std::cos(t1) * a[2], a[1] + std::sin(t1) * a[2], lift),
+                         std::max(0.012f, a[3] / 2), sh.c);
+            }
+            break;
+        }
+        }
+    }
+    return m;
+}
+
+// Il modello 3D di un'icona, nel modo scelto, una volta sola
+const IconMesh& icon_mesh(const std::string& key, const std::function<void(Vector2, float)>& draw) {
+    static std::map<std::string, IconMesh> cache;
+    std::string k = key + (g_icon_mode == 1 ? ":1" : ":2");
+    auto it = cache.find(k);
+    if (it != cache.end()) return it->second;
+    if (g_icon_mode == 1) return cache[k] = inflate(icon_art(key, draw));
+    return cache[k] = solids(capture_icon([&] { draw({0, 0}, 1); }));
+}
+
+// Disegna l'icona in 3D: centro, larghezza, giro attorno alla verticale e inclinazione nel suo piano (gradi)
+void icon3d(Painter& P, const std::string& key, const std::function<void(Vector2, float)>& draw, Vector3 at, float size, float yaw_deg, float roll_deg = 0,
+            float bias = 0) {
+    const IconMesh& m = icon_mesh(key, draw);
+    float yaw = yaw_deg * DEG2RAD, roll = roll_deg * DEG2RAD;
+    // la rotazione: prima nel piano dell'icona (attorno alla profondità), poi attorno alla verticale
+    auto R = [&](Vector3 p) {
+        Vector3 q{p.x * std::cos(roll) - p.z * std::sin(roll), p.y, p.x * std::sin(roll) + p.z * std::cos(roll)};
+        return Vector3{q.x * std::cos(yaw) - q.y * std::sin(yaw), q.x * std::sin(yaw) + q.y * std::cos(yaw), q.z};
+    };
+    for (const auto& t : m.tris) {
+        Vector3 w[3];
+        Color c[3];
+        Vector3 n = R(t.n);
+        for (int k = 0; k < 3; ++k) {
+            w[k] = Vector3Add(at, Vector3Scale(R(t.p[k]), size));
+            // la luce: di fronte il colore dell'icona com'è, sui fianchi più scuro; un po' della luce della stanza
+            Vector3 to_cam = Vector3Normalize(Vector3Subtract(P.cam.pos, w[k]));
+            float facing = std::max(Vector3DotProduct(n, to_cam), 0.f);
+            Color room = P.light.lit(Color{200, 200, 200, 255}, w[k], n);
+            float warm = (room.r + room.g + room.b) / (3 * 200.f);
+            float f = (0.45f + 0.55f * facing) * (0.8f + 0.35f * std::min(warm, 1.2f));
+            float fog = std::exp(-Vector3Distance(w[k], P.cam.pos) * P.light.fog_k * 0.6f);
+            Color base = t.c[k];
+            c[k] = {(unsigned char)std::clamp(base.r * f * fog, 0.f, 255.f), (unsigned char)std::clamp(base.g * f * fog, 0.f, 255.f),
+                    (unsigned char)std::clamp(base.b * f * fog, 0.f, 255.f), base.a};
+        }
+        P.poly_n(w, 3, n, WHITE, bias, false, c, m.tex ? t.uv : nullptr, m.tex);
+    }
+}
+
+// Le icone che servono, come disegno
+std::function<void(Vector2, float)> item_art(const std::string& id) {
+    return [id](Vector2 c, float s) { draw_item_icon(id, c, s, 0); };
+}
+std::function<void(Vector2, float)> goods_art(Goods g, int amount = 1) {
+    return [g, amount](Vector2 c, float s) { draw_goods_icon(Offer{g, "", amount, 0, false}, c, s, 0); };
+}
 
 // ---------------------------------------------------------------- la cripta del tesoro
 
@@ -668,50 +956,24 @@ void padlock(Painter& P, Vector3 at, float open, float rot, float glow) {
     }, -0.1f);
 }
 
-// Gli oggetti da trascinare, in 3D: la chiave, la bomba, le coins
-void model_key(Painter& P, Vector3 at, float rot) {
-    P.custom(at, [rot](Vector2 s, float k) {
-        rlPushMatrix();
-        rlTranslatef(s.x, s.y, 0);
-        rlRotatef(rot, 0, 0, 1);
-        float u = k * 0.1f;
-        DrawRing({-u * 2.6f, 0}, u * 0.7f, u * 1.15f, 0, 360, 24, Color{200, 150, 40, 255});
-        DrawRing({-u * 2.6f - 1, -1}, u * 0.75f, u * 0.95f, 200, 330, 12, Color{255, 230, 140, 255});
-        DrawRectangleRounded({-u * 1.6f, -u * 0.22f, u * 3.8f, u * 0.44f}, 0.5f, 4, Color{214, 164, 50, 255});
-        DrawRectangleV({-u * 1.6f, -u * 0.22f}, {u * 3.8f, u * 0.14f}, Color{255, 226, 140, 255});
-        DrawRectangleV({u * 1.5f, 0}, {u * 0.35f, u * 0.8f}, Color{214, 164, 50, 255});
-        DrawRectangleV({u * 0.8f, 0}, {u * 0.3f, u * 0.6f}, Color{214, 164, 50, 255});
-        rlPopMatrix();
-    });
-}
+// Gli oggetti da trascinare, in 3D: la chiave, la bomba, le coins, dalle loro icone
+void model_key(Painter& P, Vector3 at, float rot, float yaw = 0) { icon3d(P, "g:key", goods_art(Goods::Key), at, 0.75f, yaw, -rot); }
 
-void model_bomb(Painter& P, Vector3 at, float t) {
-    P.sphere(at, 0.22f, Color{50, 48, 58, 255}, 0.55f);
-    P.cylinder({at.x, at.y, at.z + 0.17f}, 0.07f, 0.07f, kIron, 10, -0.01f);
-    Vector3 f0{at.x, at.y, at.z + 0.24f}, f1{at.x + 0.06f, at.y - 0.02f, at.z + 0.34f}, f2{at.x + 0.12f, at.y, at.z + 0.36f};
-    P.line(f0, f1, 0.02f, Color{140, 100, 60, 255}, -0.02f);
-    P.line(f1, f2, 0.02f, Color{140, 100, 60, 255}, -0.02f);
-    P.custom(f2, [t](Vector2 s, float k) {
+void model_bomb(Painter& P, Vector3 at, float t, float yaw = 0) {
+    const float size = 0.75f;
+    icon3d(P, "g:bomb", goods_art(Goods::Bomb), at, size, yaw);
+    // la miccia accesa: in cima, dove la disegna l'icona
+    float y = yaw * DEG2RAD;
+    Vector3 tip{at.x + 0.27f * size * std::cos(y), at.y + 0.27f * size * std::sin(y) - 0.05f, at.z + 0.36f * size};
+    P.custom(tip, [t](Vector2 s, float k) {
         float f = 0.7f + 0.3f * std::sin(t * 40);
         BeginBlendMode(BLEND_ADDITIVE);
         DrawCircleGradient({float(s.x), float(s.y)}, k * 0.12f * f, Fade(Color{255, 200, 90, 255}, 0.9f), Fade(Color{255, 120, 30, 255}, 0));
         EndBlendMode();
-        DrawCircleV(s, k * 0.02f, WHITE);
-    }, -0.04f);
+    }, -0.3f);
 }
 
-void model_coins(Painter& P, Vector3 at) {
-    for (int i = 0; i < 6; ++i) {
-        Vector3 c{at.x + float(i % 2) * 0.02f, at.y, at.z + float(i) * 0.035f};
-        P.custom(c, [i](Vector2 s, float k) {
-            float rx = k * 0.13f, ry = k * 0.06f;
-            DrawEllipse(int(s.x), int(s.y + k * 0.02f), rx, ry, Color{170, 120, 30, 255});
-            DrawEllipse(int(s.x), int(s.y), rx, ry, Color{236, 186, 60, 255});
-            DrawEllipseLines(int(s.x), int(s.y), rx * 0.75f, ry * 0.75f, Color{255, 230, 150, 255});
-            (void)i;
-        }, -0.001f * float(i));
-    }
-}
+void model_coins(Painter& P, Vector3 at, float yaw = 0) { icon3d(P, "g:coins", goods_art(Goods::Coins, 12), at, 0.7f, yaw); }
 
 // L'ombra morbida di un oggetto sul pavimento
 void floor_shadow(Painter& P, Vector3 at, float rad, float a) {
@@ -1124,17 +1386,13 @@ void room_scene(Painter& P, const Cam& c, float dt, bool input, bool corridor, c
         }
         s.ped_lift[size_t(i)].step(hv ? 0.12f : 0.f, dt, 140, 12);
         s.ped_tilt[size_t(i)].step(0, dt, 70, 5);
-        P.custom(it, [id, tilt, hv, t = s.t](Vector2 sc2, float k) {
+        P.custom(it, [hv](Vector2 sc2, float k) {
             float size = k * 0.62f * (hv ? 1.1f : 1.f);
             BeginBlendMode(BLEND_ADDITIVE);
             DrawCircleGradient({float(sc2.x), float(sc2.y)}, size * 0.8f, Fade(Color{255, 220, 150, 255}, hv ? 0.35f : 0.15f), Fade(Color{255, 200, 120, 255}, 0));
             EndBlendMode();
-            rlPushMatrix();
-            rlTranslatef(sc2.x, sc2.y, 0);
-            rlRotatef(tilt, 0, 0, 1);
-            draw_item_icon(id, {0, 0}, size, t);
-            rlPopMatrix();
-        }, -0.02f);
+        }, 0.4f);
+        icon3d(P, std::string("i:") + id, item_art(id), it, 0.62f * (hv ? 1.1f : 1.f), std::sin(s.t * 0.6f + float(i)) * 35, -tilt, -0.02f);
         if (hv) {
             const ItemDef* d = item_def(id);
             Vector3 label{at.x, at.y, 2.2f};
@@ -1149,6 +1407,15 @@ void room_scene(Painter& P, const Cam& c, float dt, bool input, bool corridor, c
                 PlaySound(app->snd.coin);
             }
         }
+    }
+    // a terra, davanti: una chiave, una bomba e le coins, che girano piano
+    for (int i = 0; i < 3; ++i) {
+        Vector3 at{-1.2f + 1.2f * float(i), 4.4f, 0.36f + std::sin(s.t * 1.7f + float(i)) * 0.03f};
+        floor_shadow(P, {at.x, at.y, 0}, 0.3f, 0.5f);
+        float yaw = std::sin(s.t * 0.7f + float(i) * 2) * 60;
+        if (i == 0) model_key(P, at, 0, yaw);
+        else if (i == 1) model_bomb(P, at, s.t, yaw);
+        else model_coins(P, at, yaw);
     }
     (void)R;
 }
@@ -1177,7 +1444,16 @@ void draw_preview(double now) {
     Vector2 m = GetMousePosition();
     s.mouse_v = Vector2Scale(Vector2Subtract(m, s.last_mouse), 1 / std::max(dt, 1e-3f) * 0.016f);
     s.last_mouse = m;
-    draw_title("TEST NEW FEATURE", "disegnato in codice, in prima persona");
+    static bool icons_init = false;
+    if (!icons_init) {
+        icons_init = true;
+        if (const char* e = std::getenv("STUDIFY_ICONS")) g_icon_mode = std::atoi(e) == 2 ? 2 : 1;
+    }
+    if (IsKeyPressed(KEY_I)) g_icon_mode = 3 - g_icon_mode;
+    // le icone si cuociono nelle texture qui, fuori dallo scissor della vista, che le taglierebbe
+    for (const char* id : {"zaino", "piuma", "d6"}) icon_mesh(std::string("i:") + id, item_art(id));
+    icon_mesh("g:key", goods_art(Goods::Key)), icon_mesh("g:bomb", goods_art(Goods::Bomb)), icon_mesh("g:coins", goods_art(Goods::Coins, 12));
+    draw_title("TEST NEW FEATURE", g_icon_mode == 1 ? "icone in 3D: 1 gonfiate (I per cambiare)" : "icone in 3D: 2 forme ricreate (I per cambiare)");
     if (btn({W - 220, 30, 190, 50}, "< DEBUG", true, col::panel_hi, 20) || (back_pressed() && s.phase == 0)) {
         go(Screen::Debug);
         return;
