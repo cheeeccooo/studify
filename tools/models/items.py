@@ -652,8 +652,8 @@ def sweep(col, name, pts, half_w, half_d, mat, round_=0.3, rseg=4):
 
 
 def build_espresso(col):
-    """Il doppio espresso: una tazzina di ceramica spessa, vuota (nel gioco il liquido vero: assets/models/espresso.profile),
-    sul piattino col cucchiaino e una bustina di zucchero"""
+    """Il tè (l'item del doppio espresso): una tazza dritta di ceramica, vuota (nel gioco il tè vero col suo vapore:
+    assets/models/espresso.profile), il filo della bustina con l'etichetta, sul piattino col cucchiaino e una fetta di limone"""
     white = material("bianco", (250, 248, 242), gloss=0.55, rough=0.15, rim=0.8)
     steel = material("acciaio", STEEL, gloss=0.6, rough=0.2)
     paper = material("carta", PAPER, gloss=0.1, rough=0.5, rim=0.8)
@@ -682,11 +682,35 @@ def build_espresso(col):
     lathe(col, "piattino", [(0.0, -0.24), (0.1, -0.24), (0.24, -0.22), (0.27, -0.2), (0.265, -0.19), (0.23, -0.205), (0.1, -0.215), (0.0, -0.215)], white, seg=64)
     tube_path(col, "cucchiaino_manico", [(-0.02, -0.17, -0.205), (0.08, -0.19, -0.196), (0.17, -0.21, -0.19)], 0.007, steel, seg=8)
     sphere(col, "cucchiaino", Vector((-0.06, -0.16, -0.206)), 0.032, steel, scale=(1.3, 0.9, 0.25))
-    # la bustina di zucchero appoggiata al piattino
-    o = rounded_box(col, "bustina", (0.09, 0.03, 0.008), 0.006, paper, segs=2, center=(-0.12, 0.12, -0.2))
-    o.rotation_euler = (0.0, 0.08, 0.6)
-    o2 = rounded_box(col, "bustina_riga", (0.091, 0.031, 0.0015), 0.001, red, segs=1, center=(-0.12, 0.12, -0.191))
-    o2.rotation_euler = (0.0, 0.08, 0.6)
+    # il tè: il filo della bustina che esce dalla tazza e scende fuori, con l'etichetta di carta (una foglia stampata)
+    thread = material("filo", (236, 232, 220), gloss=0.05, rough=0.6, rim=0.9)
+    tag_m = material("etichetta", (236, 224, 196), gloss=0.1, rough=0.5, rim=0.8)
+    leaf = material("foglia", (80, 150, 70), gloss=0.2, rough=0.4, rim=0.85)
+    rim_pt = Vector((-0.06, -0.135, 0.128))
+    pts = [(-0.04, -0.06, -0.05), (-0.055, -0.11, 0.06), tuple(rim_pt), (-0.065, -0.162, 0.115), (-0.07, -0.168, 0.06), (-0.072, -0.17, 0.02)]
+    tube_path(col, "filo", pts, 0.0035, thread, seg=6)
+    o = rounded_box(col, "etichetta", (0.035, 0.003, 0.045), 0.004, tag_m, segs=2, center=(-0.072, -0.172, -0.025))
+    # la foglia stampata: una mandorla a punta, inclinata, con la nervatura chiara
+    pts = []
+    for k in range(32):
+        t = 2 * math.pi * k / 32
+        x, y = math.cos(t) * 0.022, math.sin(t) * 0.012 * (1 - 0.35 * math.cos(t))
+        a = 0.6
+        pts.append((-0.072 + x * math.cos(a) - y * math.sin(a), 0.025 - (x * math.sin(a) + y * math.cos(a))))
+    slab(col, "foglia_stampa", pts, leaf, 0.002, -0.1765, bevel=0.0)
+    box_between(col, "nervatura", P(-0.072 - 0.016 * math.cos(0.6), 0.025 + 0.016 * math.sin(0.6), -0.177),
+                P(-0.072 + 0.016 * math.cos(0.6), 0.025 - 0.016 * math.sin(0.6), -0.177), 0.002, 0.001, tag_m, bevel=0.0)
+    # la fetta di limone sul piattino
+    lemon = material("limone_buccia", (240, 210, 60), gloss=0.3, rough=0.3, rim=0.7)
+    pulp = material("limone_polpa", (250, 236, 150), gloss=0.35, rough=0.25, rim=0.8)
+    o = pk.disk(col, "limone", 0, 0, 0.07, lemon, -0.01, 0.02, bevel=0.004)
+    o.data.transform(Matrix.Translation((0.17, 0.1, -0.205)) @ Matrix.Rotation(math.pi / 2, 4, 'X'))
+    o = pk.disk(col, "limone_polpa", 0, 0, 0.062, pulp, -0.011, 0.022, bevel=0.002)
+    o.data.transform(Matrix.Translation((0.17, 0.1, -0.204)) @ Matrix.Rotation(math.pi / 2, 4, 'X'))
+    for k in range(8):  # gli spicchi
+        a = 2 * math.pi * k / 8
+        box_between(col, f"spicchio{k}", Vector((0.17, 0.1, -0.191)), Vector((0.17 + math.cos(a) * 0.058, 0.1 + math.sin(a) * 0.058, -0.191)), 0.004, 0.002,
+                    lemon, bevel=0.0005)
 
 
 def build_amaca(col):
