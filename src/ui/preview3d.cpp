@@ -2416,23 +2416,40 @@ void draw_preview(double now) {
     float dt = std::min(GetFrameTime(), 1 / 30.f);
     s.t += dt;
     Vector2 m = GetMousePosition();
-    // STUDIFY_EXPORT_ICON=percorso.png: salva l'icona della bomba a 512 px su fondo trasparente (per i modelli in Blender)
+    // STUDIFY_EXPORT_ICON: le icone a 512 px su fondo trasparente, per rifarle in Blender. Un file .png: la bomba; una
+    // cartella: tutte le icone dei pickup (cuore.png, chiave.png, ...)
     if (const char* path = std::getenv("STUDIFY_EXPORT_ICON"); path && !s.exported) {
         s.exported = true;
-        RenderTexture2D rt = LoadRenderTexture(512, 512);
-        BeginTextureMode(rt);
-        ClearBackground(BLANK);
-        // l'alfa si somma (sopra un pixel pieno resta pieno): i riflessi semitrasparenti non bucano l'immagine
-        rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD, RL_FUNC_ADD);
-        BeginBlendMode(BLEND_CUSTOM_SEPARATE);
-        draw_goods_icon(Offer{Goods::Bomb, "", 1, 0, false}, {256, 256}, 512, 0);
-        EndBlendMode();
-        EndTextureMode();
-        Image img = LoadImageFromTexture(rt.texture);
-        ImageFlipVertical(&img);
-        ExportImage(img, path);
-        UnloadImage(img);
-        UnloadRenderTexture(rt);
+        auto save = [](const Offer& o, const std::string& file) {
+            RenderTexture2D rt = LoadRenderTexture(512, 512);
+            BeginTextureMode(rt);
+            ClearBackground(BLANK);
+            // l'alfa si somma (sopra un pixel pieno resta pieno): i riflessi semitrasparenti non bucano l'immagine
+            rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD, RL_FUNC_ADD);
+            BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+            draw_goods_icon(o, {256, 256}, 512, 0);
+            EndBlendMode();
+            EndTextureMode();
+            Image img = LoadImageFromTexture(rt.texture);
+            ImageFlipVertical(&img);
+            ExportImage(img, file.c_str());
+            UnloadImage(img);
+            UnloadRenderTexture(rt);
+        };
+        std::string pth = path;
+        if (pth.size() > 4 && pth.substr(pth.size() - 4) == ".png") {
+            save(Offer{Goods::Bomb, "", 1, 0, false}, pth);
+        } else {
+            struct G {
+                Goods g;
+                int amount;
+                const char* name;
+            };
+            for (const G& g : {G{Goods::Heart, 1, "cuore"}, G{Goods::Key, 1, "chiave"}, G{Goods::Bomb, 1, "bomba"}, G{Goods::Battery, 1, "batteria"},
+                               G{Goods::Token, 1, "token"}, G{Goods::Megatoken, 1, "megatoken"}, G{Goods::Score, 1, "score"}, G{Goods::Coins, 1, "moneta"},
+                               G{Goods::Coins, 12, "monete"}, G{Goods::Sack, 1, "sacco"}, G{Goods::Chest, 1, "forziere"}, G{Goods::Vault, 1, "cassaforte"}})
+                save(Offer{g.g, "", g.amount, 0, false}, pth + "/" + g.name + ".png");
+        }
     }
     if (IsKeyPressed(KEY_L)) s.per_pixel = !s.per_pixel;
     if (IsKeyPressed(KEY_G)) s.gi = !s.gi;
