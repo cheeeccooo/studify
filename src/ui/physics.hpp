@@ -60,13 +60,18 @@ public:
     Vector3 velocity(int id) const;
     bool asleep(int id) const;
 
-    // La mano: tiene un corpo per un punto del mondo (un vincolo a quel punto), e va dove le si dice
+    // La mano: tiene un corpo (il suo centro va verso il punto della mano, con una forza limitata: il peso conta), e va dove
+    // le si dice; lasciato, il corpo va con la velocità che ha
     void grab(int id, Vector3 world_point);
     void hand_to(Vector3 target);
     void release();                                   // lascia con la velocità della mano
     void release(Vector3 velocity, Vector3 spin);     // lascia con questa velocità (un lancio)
     Vector3 hand_velocity() const;
     int held() const;
+    // Il colpo: un impulso (N s) al corpo in un punto, al più quanto basta per max_speed
+    void punt(int id, Vector3 dir, float impulse, Vector3 point, float max_speed = 25.f);
+    bool is_dynamic(int id) const;
+    void set_mass(int id, float mass); // la massa (kg), con l'inerzia della sua forma
 
     // Il corpo che si muove sotto un raggio (-1 nessuno, o c'è un muro davanti); hit: il punto colpito
     int pick(Ray ray, float max_dist, Vector3* hit) const;

@@ -2007,15 +2007,15 @@ void spawn_props() {
         Prop p;
         if (sp.kind == 0) {
             p.kind = kCoin;
-            p.body = W.add_cylinder(sp.p, QuaternionFromEuler(0, 0, sp.ang), 0.078f, 0.011f, 0.008f, 0.45f, 0.35f); // 8 g d'oro
+            p.body = W.add_cylinder(sp.p, QuaternionFromEuler(0, 0, sp.ang), 0.078f, 0.011f, 0.15f, 0.45f, 0.35f); // una moneta d'oro larga 16 cm
         } else if (sp.kind == 1) {
             p.kind = kBone;
             // l'osso sdraiato: l'asse z del corpo in orizzontale, lungo l'angolo
             Quaternion q = QuaternionMultiply(QuaternionFromAxisAngle({0, 0, 1}, sp.ang), QuaternionFromAxisAngle({0, 1, 0}, PI / 2));
-            p.body = W.add_capsule(sp.p, q, 0.035f, 0.17f, 0.12f, 0.6f, 0.25f);
+            p.body = W.add_capsule(sp.p, q, 0.035f, 0.17f, 0.35f, 0.6f, 0.25f);
         } else {
             p.kind = kSkull;
-            p.body = W.add_sphere(sp.p, 0.14f, 0.9f, 0.7f, 0.2f);
+            p.body = W.add_sphere(sp.p, 0.14f, 1.1f, 0.7f, 0.2f);
         }
         props().push_back(p);
     }
@@ -2081,7 +2081,7 @@ void spawn_props() {
                 Prop p;
                 p.kind = kCoin;
                 Vector3 at{o.x + x + R.r(-0.012f, 0.012f), o.y + y + R.r(-0.012f, 0.012f), z};
-                p.body = W.add_cylinder(at, q, 0.078f, 0.011f, 0.008f, 0.85f, 0.2f, true);
+                p.body = W.add_cylinder(at, q, 0.078f, 0.011f, 0.15f, 0.85f, 0.2f, true);
                 props().push_back(p);
                 ++pile;
             }
@@ -2104,10 +2104,12 @@ struct PickupKind {
     const char* label;
     float size, mass;
 };
-const PickupKind kKinds[] = {{"bomba", "Bomba", 0.9f, 2.0f},       {"chiave", "Chiave", 0.6f, 0.15f},     {"cuore", "Cuore", 0.6f, 0.3f},
-                             {"moneta", "Moneta", 0.35f, 0.03f},   {"batteria", "Batteria", 0.6f, 0.4f},  {"token", "Token", 0.45f, 0.05f},
-                             {"megatoken", "Mega", 0.5f, 0.06f},   {"score", "Score", 0.6f, 0.2f},        {"sacco", "Sacco", 0.9f, 3.0f},
-                             {"forziere", "Forziere", 1.1f, 20.0f}, {"cassaforte", "Cassaforte", 1.0f, 60.0f}};
+// Le masse, per com'è fatto ognuno alla sua grandezza nella stanza: la bomba di ghisa cava con la polvere, la chiave
+// d'ottone, il sacco pieno di monete, il forziere di legno rinforzato, vuoto, la cassaforte d'acciaio
+const PickupKind kKinds[] = {{"bomba", "Bomba", 0.9f, 12.0f},       {"chiave", "Chiave", 0.6f, 0.4f},      {"cuore", "Cuore", 0.6f, 1.0f},
+                             {"moneta", "Moneta", 0.35f, 0.5f},     {"batteria", "Batteria", 0.6f, 2.5f},  {"token", "Token", 0.45f, 0.15f},
+                             {"megatoken", "Mega", 0.5f, 0.2f},     {"score", "Score", 0.6f, 0.8f},        {"sacco", "Sacco", 0.9f, 15.0f},
+                             {"forziere", "Forziere", 1.1f, 35.0f}, {"cassaforte", "Cassaforte", 1.0f, 150.0f}};
 constexpr int kKindCount = int(sizeof(kKinds) / sizeof(kKinds[0]));
 
 // Un pickup nella stanza (non la bomba): un corpo del mondo fisico col guscio convesso del modello
@@ -2139,6 +2141,7 @@ Thing make_thing(int kind, Vector3 pos, Quaternion rot) {
     Vector3 ext = Vector3Subtract(hi, lo);
     float vol = std::max(1e-5f, ext.x * ext.y * ext.z * 0.55f);
     t.body = world().add_compound(pos, rot, {part}, false, kKinds[kind].mass / vol, 0.6f, 0.3f);
+    world().set_mass(t.body, kKinds[kind].mass);
     return t;
 }
 
@@ -2146,7 +2149,8 @@ Thing make_thing(int kind, Vector3 pos, Quaternion rot) {
 Bomb make_bomb(Vector3 pos, Quaternion rot) {
     float sz = kBombSize;
     Bomb b;
-    b.body = world().add_bomb(pos, rot, 0.30f * sz, Vector3Scale({-0.03f, 0, -0.08f}, sz), 0.07f * sz, 0.1f * sz, Vector3Scale({-0.03f, 0, 0.25f}, sz), 2.0f);
+    b.body = world().add_bomb(pos, rot, 0.30f * sz, Vector3Scale({-0.03f, 0, -0.08f}, sz), 0.07f * sz, 0.1f * sz, Vector3Scale({-0.03f, 0, 0.25f}, sz),
+                                 kKinds[0].mass);
     return b;
 }
 
@@ -2165,6 +2169,7 @@ struct State {
     // mentre esce dalla casella; cresciuto del tutto diventa un corpo fisico tenuto in mano
     bool from_hud = false;
     float grow = 0;
+    float hold_dist = 2.0f; // la distanza dell'oggetto tenuto (la rotella)
     // le esplosioni: le particelle, le luci, i frammenti, le bruciature, il tremore e il lampo sullo schermo
     particles::System fx;
     std::vector<Blast> blasts;
@@ -2578,10 +2583,10 @@ void draw_preview(double now) {
     float lx = 24, ly = 120;
     btn({lx, ly, 300, 48}, "La bomba 3D", true, col::gold, 18);
     ly += 58;
-    ui::text_wrapped("Tira fuori la bomba dalla casella: cresce mentre la porti giù e la tieni in mano, davanti a te. Lanciala col gesto: "
-                     "lasciala mentre muovi il mouse verso l'alto e parte ad arco, più lontano quanto più il gesto è veloce; lasciata da ferma "
-                     "cade. Urta, rimbalza e rotola come un corpo vero (Jolt Physics); la miccia si piega e torna. Clicca una bomba per riprenderla. La luce è cotta col path tracing (sei torce, due "
-                     "dietro di te). G: luce cotta accesa o spenta; L: luce su ogni pixel o sui vertici come nel 2d.",
+    ui::text_wrapped("Tira fuori la bomba o un pickup da una casella in alto. Clic sinistro su qualunque oggetto che si muove per "
+                     "prenderlo; la rotella lo avvicina e lo allontana; lascialo mentre lo muovi per lanciarlo. Tasto destro: il colpo (anche "
+                     "su un oggetto che non tieni). Il peso conta: la cassaforte la trascini soltanto. La bomba esplode dopo 5 s. "
+                     "G: luce cotta accesa o spenta; L: luce su ogni pixel o sui vertici come nel 2d.",
                      lx, ly + 10, 300, 16, col::dim, 16);
     if (btn({lx, H - 70, 300, 46}, "RICOMINCIA LA PROVA", true, col::panel_hi, 16)) reset();
 
@@ -2660,9 +2665,10 @@ void draw_preview(double now) {
         SetTextureFilter(rt.texture, TEXTURE_FILTER_TRILINEAR);
     }
 
-    // le bombe in mano: stanno nella zona della mano, la metà bassa della vista davanti a chi guarda (più in basso, più
-    // vicine), e seguono il puntatore con un po' di inerzia; fuori dalla zona restano sul suo bordo. Si lanciano col gesto:
-    // lasciate mentre il puntatore sale partono in avanti ad arco, tanto più lontano quanto è veloce il gesto
+    // la presa, come nei giochi in prima persona: clic sinistro su un oggetto che si muove (qualunque: pickup, bombe, monete,
+    // ossa, maglie delle catene, pezzi della statua) e lo si tiene alla distanza a cui lo si è preso, sul raggio del
+    // puntatore; la rotella lo avvicina e lo allontana. Lo tiene una forza limitata: il peso conta. Lasciato va con la
+    // velocità che ha (il lancio); col tasto destro il colpo, un impulso lungo il raggio (anche senza tenerlo)
     physics::World& PW = world();
     const float slot_w = 62, slot_gap = 6, hud_px = 40; // le caselle, e quanto è grande il modello dentro
     auto slot_of = [&](int k) { return Rectangle{view.x + 12 + float(k) * (slot_w + slot_gap), view.y + 12, slot_w, slot_w}; };
@@ -2672,50 +2678,62 @@ void draw_preview(double now) {
             if (CheckCollisionPointRec(m, slot_of(k))) slot_hover = k;
     Rectangle slot = slot_of(s.hud_kind);
     Vector2 slot_c{slot.x + slot_w / 2, slot.y + slot_w / 2 - 6};
-    Rectangle zone{view.x + view.width * 0.1f, view.y + view.height * 0.45f, view.width * 0.8f, view.height * 0.45f};
     auto screen_dir = [&](Vector2 sp) {
         float x = (sp.x - c.cx) / c.focal, y = -(sp.y - c.cy) / c.focal;
         return Vector3Normalize(Vector3Add(Vector3Add(c.f, Vector3Scale(c.r, x)), Vector3Scale(c.u, y)));
     };
-    auto zone_point = [&](Vector2 sp) { // il punto della mano per un punto dello schermo
-        sp.x = std::clamp(sp.x, zone.x, zone.x + zone.width), sp.y = std::clamp(sp.y, zone.y, zone.y + zone.height);
-        float depth = 2.4f - 1.0f * (sp.y - zone.y) / zone.height;
-        Vector3 d = screen_dir(sp);
-        return Vector3Add(c.pos, Vector3Scale(d, depth / Vector3DotProduct(d, c.f)));
+    auto hold_point = [&](Vector2 sp) { // il punto della mano: sul raggio, alla distanza scelta, dentro la stanza
+        Vector3 p = Vector3Add(c.pos, Vector3Scale(screen_dir(sp), s.hold_dist));
+        p.x = std::clamp(p.x, -RW / 2 + 0.45f, RW / 2 - 0.45f);
+        p.y = std::clamp(p.y, 0.6f, RD - 0.45f);
+        p.z = std::clamp(p.z, 0.2f, RH - 0.35f);
+        return p;
     };
-    const Vector3 body_center{-0.03f, 0, -0.08f}; // nel modello: si tiene per il centro del corpo
-    auto center_of = [&](const Bomb& b) { return Vector3Transform(body_center, bomb_matrix(b, false)); };
-    auto thing_center = [&](const Thing& t) { Matrix T = thing_matrix(t, false); return Vector3{T.m12, T.m13, T.m14}; };
-    // la bomba girata verso chi guarda, come nell'icona
-    Quaternion facing = QuaternionFromAxisAngle({1, 0, 0}, c.pitch);
+    const Vector3 body_center{-0.03f, 0, -0.08f}; // la bomba: il centro del corpo nel modello
+    Quaternion facing = QuaternionFromAxisAngle({1, 0, 0}, c.pitch); // girata verso chi guarda, come nell'icona
+    if (inside && !s.from_hud) s.hold_dist = std::clamp(s.hold_dist + GetMouseWheelMove() * 0.3f, 0.9f, 9.0f);
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PW.held() < 0 && !s.from_hud) {
         if (slot_hover >= 0) {
-            s.from_hud = true, s.grow = 0, s.hud_kind = slot_hover;
+            s.from_hud = true, s.grow = 0, s.hud_kind = slot_hover, s.hold_dist = 2.0f;
         } else if (inside) {
             Vector3 hit;
-            int id = PW.pick(c.mouse_ray(), 30, &hit);
-            for (const auto& b : s.bombs)
-                if (b.body == id) PW.grab(id, center_of(b));
-            for (const auto& t : s.things)
-                if (t.body == id) PW.grab(id, thing_center(t));
+            int id = PW.pick(c.mouse_ray(), 40, &hit);
+            if (id >= 0 && PW.is_dynamic(id)) {
+                s.hold_dist = std::clamp(Vector3Distance(c.pos, hit), 0.9f, 9.0f);
+                PW.grab(id, hold_point(m));
+            }
         }
     }
-    // dalla casella: cresce con la distanza dalla casella; dove sta: sotto il puntatore, alla profondità della zona
+    // il colpo, col tasto destro: all'oggetto tenuto (lasciandolo) o a quello sotto il puntatore
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && inside && !s.from_hud) {
+        Ray r = c.mouse_ray();
+        const float J = 55.f;
+        if (PW.held() >= 0) {
+            int id = PW.held();
+            PW.release();
+            Matrix T = PW.transform(id, false);
+            PW.punt(id, r.direction, J, {T.m12, T.m13, T.m14});
+            PlaySound(app->snd.click);
+        } else {
+            Vector3 hit;
+            int id = PW.pick(r, 12, &hit);
+            if (id >= 0 && PW.is_dynamic(id)) PW.punt(id, r.direction, J, hit), PlaySound(app->snd.click);
+        }
+    }
+    // dalla casella: cresce con la distanza dalla casella, sul raggio del puntatore alla distanza della mano
     Matrix hud_tr = MatrixIdentity();
     if (s.from_hud) {
         float g = std::clamp(Vector2Distance(m, slot_c) / 220.f, 0.f, 1.f);
         s.grow = g * g * (3 - 2 * g);
-        Vector2 sp = Vector2Lerp(m, {std::clamp(m.x, zone.x, zone.x + zone.width), std::clamp(m.y, zone.y, zone.y + zone.height)}, s.grow);
-        Vector3 at = zone_point(sp);
-        float depth = Vector3DotProduct(Vector3Subtract(at, c.pos), c.f);
+        Vector3 d = screen_dir(m);
+        float depth = s.hold_dist * Vector3DotProduct(d, c.f);
         // grande come l'icona nella casella (hud_px per 1.1 del modello), poi la grandezza vera
         const PickupKind& K = kKinds[s.hud_kind];
         Vector3 bc = s.hud_kind == 0 ? body_center : Vector3{0, 0, 0};
         float s0 = hud_px * depth / (1.1f * K.size * c.focal);
         float sc = K.size * (s0 + (1 - s0) * s.grow);
         Vector3 cen = Vector3Transform(Vector3Scale(bc, sc), QuaternionToMatrix(facing));
-        Vector3 d = screen_dir(sp);
-        at = Vector3Subtract(Vector3Add(c.pos, Vector3Scale(d, depth / Vector3DotProduct(d, c.f))), Vector3Scale(cen, 1 - s.grow)); // l'origine sotto il puntatore, poi il centro
+        Vector3 at = Vector3Subtract(Vector3Add(c.pos, Vector3Scale(d, s.hold_dist)), Vector3Scale(cen, s.grow)); // poi il centro sul raggio
         hud_tr = MatrixMultiply(MatrixMultiply(MatrixScale(sc, sc, sc), QuaternionToMatrix(facing)), MatrixTranslate(at.x, at.y, at.z));
         if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && s.grow < 0.999f) s.from_hud = false; // lasciata prima: torna nella casella
         else if (s.grow >= 0.999f) {
@@ -2723,63 +2741,29 @@ void draw_preview(double now) {
                 Bomb b = make_bomb({hud_tr.m12, hud_tr.m13, hud_tr.m14}, facing);
                 s.bombs.push_back(b);
                 if (s.bombs.size() > 6) PW.remove(s.bombs.front().body), s.bombs.front().tube->unload(), s.bombs.erase(s.bombs.begin());
-                PW.grab(b.body, center_of(b));
+                PW.grab(b.body, hold_point(m));
             } else {
                 Thing t = make_thing(s.hud_kind, {hud_tr.m12, hud_tr.m13, hud_tr.m14}, facing);
                 if (t.body >= 0) {
                     s.things.push_back(t);
                     if (s.things.size() > 24) PW.remove(s.things.front().body), s.things.erase(s.things.begin());
-                    PW.grab(t.body, thing_center(t));
+                    PW.grab(t.body, hold_point(m));
                 }
             }
             s.from_hud = false;
         }
     }
     if (s.auto_hand) {
-        Vector3 hp = zone_point({view.x + view.width * (0.5f + 0.3f * std::sin(s.t * 3.2f)), view.y + view.height * 0.7f});
+        Vector2 sp{view.x + view.width * (0.5f + 0.3f * std::sin(s.t * 3.2f)), view.y + view.height * 0.62f};
         if (s.bombs.empty()) {
-            Bomb b = make_bomb(Vector3Subtract(hp, Vector3Scale(body_center, kBombSize)), facing);
+            Bomb b = make_bomb(Vector3Subtract(hold_point(sp), Vector3Scale(body_center, kBombSize)), facing);
             s.bombs.push_back(b);
-            PW.grab(b.body, hp);
+            PW.grab(b.body, hold_point(sp));
         }
-        PW.hand_to(hp);
+        PW.hand_to(hold_point(sp));
     } else if (PW.held() >= 0) {
-        PW.hand_to(zone_point(m));
-        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
-            // il gesto: la velocità della mano nella vista. La mira è quello che sta sotto la fine del gesto (il puntatore
-            // quando si lascia, un poco più avanti): il pavimento, o un muro; la bomba parte dal punto sotto di sé verso lì
-            Vector3 hv = PW.hand_velocity();
-            float up = Vector3DotProduct(hv, c.u), side = Vector3DotProduct(hv, c.r);
-            if (up > 0.4f) {
-                auto room_at = [&](Vector2 sp) { // dove il raggio di un punto dello schermo incontra il pavimento o un muro
-                    Vector3 d = screen_dir(sp);
-                    float t = 1e9f;
-                    if (d.z < 0) t = std::min(t, -c.pos.z / d.z);
-                    if (d.y > 0) t = std::min(t, (RD - c.pos.y) / d.y);
-                    if (d.x > 0) t = std::min(t, (RW / 2 - c.pos.x) / d.x);
-                    if (d.x < 0) t = std::min(t, (-RW / 2 - c.pos.x) / d.x);
-                    return Vector3Add(c.pos, Vector3Scale(d, std::min(t, 40.f)));
-                };
-                Vector2 g = Vector2Normalize({side, -up}); // sullo schermo, y in giù
-                Vector2 p0 = m;
-                for (const auto& b : s.bombs)
-                    if (b.body == PW.held()) c.screen(center_of(b), &p0);
-                Vector3 f0 = room_at(p0), f1 = room_at(Vector2Add(m, Vector2Scale(g, 60)));
-                Vector3 fwd = Vector3Normalize({c.f.x, c.f.y, 0});
-                Vector3 dir = Vector3Normalize({f1.x - f0.x, f1.y - f0.y, 0});
-                if (Vector3Length({f1.x - f0.x, f1.y - f0.y, 0}) < 1e-3f) dir = fwd;
-                // mai indietro, verso chi guarda: almeno un po' in avanti
-                float ahead = Vector3DotProduct(dir, fwd);
-                if (ahead < 0.35f) dir = Vector3Normalize(Vector3Add(dir, Vector3Scale(fwd, 0.35f - ahead + 0.05f)));
-                float speed = std::sqrt(up * up + side * side) * 2.1f;
-                Vector3 v = Vector3Add(Vector3Scale(dir, speed), {0, 0, 1.2f + up * 0.6f});
-                float sp = Vector3Length(v);
-                if (sp > 11.f) v = Vector3Scale(v, 11.f / sp);
-                PW.release(v, Vector3Scale(Vector3CrossProduct({0, 0, 1}, v), -0.6f)); // un po' di rotazione, in avanti
-            } else {
-                PW.release(); // lasciata: cade da lì
-            }
-        }
+        PW.hand_to(hold_point(m));
+        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) PW.release(); // va con la velocità che ha: il lancio
     }
     // la fisica: i passi fissi, e dopo ognuno le micce
     PW.step(dt, [&](float h) {

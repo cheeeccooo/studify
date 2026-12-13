@@ -128,12 +128,11 @@ struct World::Impl {
     std::vector<Joint> joints;
     int next_id = 1;
     float acc = 0;
-    // la mano: il corpo tenuto diventa guidato (cinematico) e va dove va la mano, con il punto preso sotto la mano
+    // la mano: il corpo tenuto resta un corpo libero, spinto verso il punto della mano da una forza limitata (come un
+    // braccio forte): i leggeri seguono subito, i pesanti arrancano, i troppo pesanti si trascinano soltanto
     int held = -1;
-    Vec3 grab_local{0, 0, 0};
     Quat hold_rot = Quat::sIdentity();
-    Vec3 tilt{0, 0, 0}; // l'inclinazione verso dove si muove, ammorbidita
-    Vector3 hand_target{0, 0, 1}, hand_pos{0, 0, 1}, hand_vel{0, 0, 0};
+    Vector3 hand_target{0, 0, 1}, hand_vel{0, 0, 0};
 
     BodyInterface& bi() { return sys.GetBodyInterface(); }
 };
@@ -368,28 +367,31 @@ void World::step(float dt, const std::function<void(float)>& after_step) {
     d->acc += std::min(dt, 0.1f);
     while (d->acc >= kStep) {
         for (auto& [id, b] : d->bodies) d->prev[id] = d->bi().GetWorldTransform(b);
-        // la mano insegue il mouse con un po' di inerzia: una molla smorzata in modo critico (arriva senza oscillare),
-        // con la soluzione esatta del passo invece di un passo di Eulero
-        {
-            const float w = 2 * JPH_PI * 2.4f;
-            Vector3 dl = Vector3Subtract(d->hand_pos, d->hand_target);
-            Vector3 tmp = Vector3Scale(Vector3Add(d->hand_vel, Vector3Scale(dl, w)), kStep);
-            float e = std::exp(-w * kStep);
-            d->hand_pos = Vector3Add(d->hand_target, Vector3Scale(Vector3Add(dl, tmp), e));
-            d->hand_vel = Vector3Scale(Vector3Subtract(d->hand_vel, Vector3Scale(tmp, w)), e);
-        }
-        // il corpo tenuto: com'era quando lo si è preso, appena inclinato verso dove va (al più 12 gradi), col punto preso
-        // sotto la mano
+        // il corpo tenuto: la velocità che lo porta alla mano (12 al secondo della distanza, al più 18 m/s), raggiunta con
+        // una forza al più di 950 N che tiene conto anche del suo peso; la rotazione portata a com'era quando lo si è preso,
+        // tanto più lentamente quanto più è pesante
         if (auto it = d->bodies.find(d->held); it != d->bodies.end()) {
-            Vec3 v = J(d->hand_vel);
-            Vec3 want = Vec3(0, 0, 1).Cross(v) * 0.05f; // asse e angolo dell'inclinazione
-            float wl = want.Length();
-            if (wl > 0.21f) want *= 0.21f / wl;
-            d->tilt += (want - d->tilt) * (1 - std::exp(-kStep * 10.f));
-            float tl = d->tilt.Length();
-            Quat q = tl > 1e-5f ? Quat::sRotation(d->tilt / tl, tl) * d->hold_rot : d->hold_rot;
-            RVec3 pos = RVec3(d->hand_pos.x, d->hand_pos.y, d->hand_pos.z) - q * d->grab_local;
-            d->bi().MoveKinematic(it->second, pos, q, kStep);
+            BodyID b = it->second;
+            float m = d->mass.count(d->held) ? std::max(d->mass[d->held], 0.01f) : 1.f;
+            Vec3 x = Vec3(d->bi().GetCenterOfMassPosition(b));
+            Vec3 v = d->bi().GetLinearVelocity(b);
+            Vec3 vdes = (J(d->hand_target) - x) * 12.f;
+            if (vdes.Length() > 18.f) vdes = vdes.Normalized() * 18.f;
+            Vec3 F = (vdes - v) * (m / kStep) + Vec3(0, 0, 9.81f * m);
+            const float Fmax = 950.f;
+            if (F.Length() > Fmax) F = F.Normalized() * Fmax;
+            d->bi().AddForce(b, F);
+            Quat q = d->bi().GetRotation(b);
+            Quat dq = (d->hold_rot * q.Conjugated()).Normalized();
+            if (dq.GetW() < 0) dq = -dq;
+            Vec3 axis;
+            float ang;
+            dq.GetAxisAngle(axis, ang);
+            Vec3 wdes = ang > 1e-4f ? axis * (ang * 8.f) : Vec3::sZero();
+            Vec3 w = d->bi().GetAngularVelocity(b);
+            float k = std::min(1.f, 3.f / (m + 2.f));
+            d->bi().SetAngularVelocity(b, w + (wdes - w) * k);
+            d->hand_vel = R(v);
         }
         d->sys.Update(kStep, 1, d->temp.get(), d->jobs.get());
         if (after_step) after_step(kStep);
@@ -432,38 +434,51 @@ bool World::asleep(int id) const {
 void World::grab(int id, Vector3 world_point) {
     release();
     auto it = d->bodies.find(id);
-    if (it == d->bodies.end()) return;
-    RMat44 T = d->bi().GetWorldTransform(it->second);
-    d->grab_local = Vec3(T.Inversed() * RVec3(world_point.x, world_point.y, world_point.z));
-    d->hold_rot = T.GetQuaternion();
-    d->tilt = Vec3::sZero();
-    d->hand_pos = d->hand_target = world_point, d->hand_vel = {0, 0, 0};
+    if (it == d->bodies.end() || !is_dynamic(id)) return;
+    d->hold_rot = d->bi().GetRotation(it->second);
+    d->hand_target = world_point, d->hand_vel = {0, 0, 0};
     d->held = id;
-    d->bi().SetMotionType(it->second, EMotionType::Kinematic, EActivation::Activate);
+    d->bi().ActivateBody(it->second);
 }
 
 void World::hand_to(Vector3 target) { d->hand_target = target; }
 
-void World::release() {
-    auto it = d->bodies.find(d->held);
-    d->held = -1;
-    if (it == d->bodies.end()) return;
-    // lasciato torna un corpo libero, con la velocità della mano (al più quella di un lancio ragionevole)
-    d->bi().SetMotionType(it->second, EMotionType::Dynamic, EActivation::Activate);
-    Vec3 v = J(d->hand_vel);
-    if (v.Length() > 6.f) v = v.Normalized() * 6.f;
-    d->bi().SetLinearAndAngularVelocity(it->second, v, Vec3::sZero());
-}
+void World::release() { d->held = -1; } // lasciato, va con la velocità che ha (il lancio)
 
 void World::release(Vector3 velocity, Vector3 spin) {
     auto it = d->bodies.find(d->held);
     d->held = -1;
     if (it == d->bodies.end()) return;
-    d->bi().SetMotionType(it->second, EMotionType::Dynamic, EActivation::Activate);
     d->bi().SetLinearAndAngularVelocity(it->second, J(velocity), J(spin));
 }
 
 Vector3 World::hand_velocity() const { return d->hand_vel; }
+
+void World::punt(int id, Vector3 dir, float impulse, Vector3 point, float max_speed) {
+    auto it = d->bodies.find(id);
+    if (it == d->bodies.end() || !is_dynamic(id)) return;
+    float m = d->mass.count(id) ? std::max(d->mass[id], 0.01f) : 1.f;
+    float j = std::min(impulse, m * max_speed);
+    d->bi().AddImpulse(it->second, J(Vector3Scale(Vector3Normalize(dir), j)), RVec3(point.x, point.y, point.z));
+}
+
+bool World::is_dynamic(int id) const {
+    auto it = d->bodies.find(id);
+    return it != d->bodies.end() && d->sys.GetBodyInterface().GetMotionType(it->second) == EMotionType::Dynamic;
+}
+
+void World::set_mass(int id, float mass) {
+    auto it = d->bodies.find(id);
+    if (it == d->bodies.end() || mass <= 0) return;
+    BodyLockWrite lock(d->sys.GetBodyLockInterface(), it->second);
+    if (!lock.Succeeded()) return;
+    MotionProperties* mp = lock.GetBody().GetMotionProperties();
+    if (!mp) return;
+    MassProperties props = lock.GetBody().GetShape()->GetMassProperties();
+    props.ScaleToMass(mass);
+    mp->SetMassProperties(EAllowedDOFs::All, props);
+    d->mass[id] = mass;
+}
 
 int World::held() const { return d->held; }
 
