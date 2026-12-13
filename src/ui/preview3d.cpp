@@ -177,6 +177,21 @@ float shadowVis(int li, vec3 p, vec3 n) {
         }
     return vis / 9.0;
 }
+// Il riflesso delle luci, a parte (per i metalli e gli smalti): Blinn-Phong con le ombre
+vec3 specSum(vec3 p, vec3 n, float shin) {
+    vec3 V = normalize(viewPos - p);
+    vec3 sp = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+        if (i >= nLights) break;
+        vec3 d = lightPos[i] - p;
+        float dist = length(d);
+        vec3 l = d / max(dist, 0.01);
+        if (dot(n, l) <= 0.0) continue;
+        float att = lightPow[i] / (1.0 + dist * dist * 0.55);
+        sp += lightCol[i] * att * pow(max(dot(n, normalize(l + V)), 0.0), shin) * shadowVis(i, p, n);
+    }
+    return sp;
+}
 vec3 fixNormal(vec3 n, vec3 p, vec2 kind) {
     if (kind.x > 0.5 && kind.x < 1.5) n = -n;                       // lo scafo del contorno
     if (kind.y > 0.5 && dot(n, viewPos - p) < 0.0) n = -n;           // le facce a due lati: verso chi guarda
@@ -273,6 +288,7 @@ out vec4 fCol;
 out vec2 fMat;
 out vec2 fKind;
 out vec3 fLit;
+out vec3 fObj; // la posizione nel modello: i disegni dei materiali (trama, venature) restano attaccati all'oggetto
 out vec4 fGI;
 )";
 const char* kVertexMain = R"(
@@ -283,6 +299,7 @@ void main() {
     fMat = vertexTexCoord;
     fKind = vertexTexCoord2;
     fGI = vertexTangent;
+    fObj = vertexPosition;
     fLit = vec3(0.0);
     if (perPixel == 0 && (fKind.x < 1.5 || fKind.x > 3.5)) fLit = litColor(fCol.rgb, fPos, fixNormal(fN, fPos, fKind), fMat, fGI);
     gl_Position = mvp * vec4(vertexPosition, 1.0);
@@ -295,6 +312,7 @@ in vec4 fCol;
 in vec2 fMat;
 in vec2 fKind;
 in vec3 fLit;
+in vec3 fObj;
 in vec4 fGI;
 uniform int perPixel;
 uniform float hudMode;   // nella HUD: i colori dell'icona, piatti, scuri solo sul bordo, e il riflesso di una luce fissa
@@ -306,11 +324,35 @@ void main() {
     vec3 n = normalize(fN);
     vec3 col;
     if (fKind.x > 3.5) {
-        // l'oro: un metallo, che rimanda la luce del suo colore. Il colore pieno (come le monete disegnate) con il volume
-        // delle torce sopra, e il riflesso tinto d'oro invece che bianco: brilla anche nel buio della cripta
-        vec3 lit = perPixel == 1 ? litColor(fCol.rgb, fPos, fixNormal(n, fPos, fKind), fMat, fGI) : fLit;
+        // i materiali speciali dei modelli: 4 metallo (oro, ferro, acciaio), 5 tela, 6 legno, 7 smalto, 8 fluorescente
+        vec3 nn = fixNormal(n, fPos, fKind);
+        vec3 V = normalize(viewPos - fPos);
         float k = exp(-length(fPos - viewPos) * fogK * 0.6);
-        col = fCol.rgb * (0.62 * k + 0.08) + lit * vec3(0.75, 0.62, 0.38) * 1.1;
+        vec3 base = fCol.rgb;
+        if (fKind.x > 4.5 && fKind.x < 5.5) { // la tela: più chiara e opaca, la trama fine del tessuto
+            // il colore della juta, più chiaro e meno rosso del legno; la trama sparisce quando è più fine dei pixel
+            float f = 180.0;
+            float fade = clamp(1.0 - max(fwidth(fObj.x * f), fwidth(fObj.z * f)) * 0.8, 0.0, 1.0);
+            float w = (sin(fObj.x * f) * sin(fObj.z * f)) * fade;
+            base = mix(base, vec3(0.56, 0.44, 0.29), 0.6) * (0.95 + 0.07 * w);
+        } else if (fKind.x > 5.5 && fKind.x < 6.5) { // il legno: le venature lungo le assi, scure e chiare
+            float g = sin(fObj.z * 150.0 + 5.0 * sin(fObj.x * 9.0 + fObj.y * 13.0) + 2.0 * sin(fObj.x * 31.0));
+            float ring = smoothstep(0.55, 1.0, g);
+            base *= 0.9 + 0.12 * g - 0.18 * ring;
+        }
+        vec3 lit = perPixel == 1 ? litColor(base, fPos, nn, fMat, fGI) : fLit;
+        if (fKind.x < 4.5) { // il metallo: il suo colore pieno, il volume delle torce, il riflesso tinto del metallo
+            vec3 tint = base / max(max(base.r, base.g), max(base.b, 0.01));
+            col = base * (0.55 * k + 0.08) + lit * mix(vec3(1.0), tint, 0.5) * 0.95 + specSum(fPos, nn, 40.0) * tint * 1.6 * k;
+        } else if (fKind.x < 5.5) { // la tela: opaca, con una lucentezza morbida di taglio
+            col = lit * 0.95 + base * pow(1.0 - max(dot(nn, V), 0.0), 3.0) * 0.35 * k;
+        } else if (fKind.x < 6.5) {
+            col = lit;
+        } else if (fKind.x < 7.5) { // lo smalto: colore saturo e riflessi bianchi netti
+            col = base * (0.4 * k + 0.06) + lit * 0.7 + specSum(fPos, nn, 70.0) * 1.4 * k + vec3(pow(1.0 - max(dot(nn, V), 0.0), 4.0) * 0.12 * k);
+        } else { // fluorescente: si illumina da sé
+            col = lit * 0.6 + base * (0.55 + 0.08 * sin(fObj.z * 40.0 + fObj.x * 10.0)) + specSum(fPos, nn, 50.0) * 0.6 * k;
+        }
     } else if (fKind.x > 2.5) {
         col = fCol.rgb; // senza luce
     } else if (fKind.x > 1.5) {
@@ -1344,9 +1386,16 @@ const Model* game_model(const std::string& name) {
             Mat m;
             ls >> m.name >> r >> g >> b >> m.spec >> m.shin >> kind;
             m.c = {(unsigned char)r, (unsigned char)g, (unsigned char)b, 255};
-            // i materiali d'oro (oro, oro_scuro, oro_chiaro, dollaro) brillano come metallo
-            bool gold = m.name.rfind("oro", 0) == 0 || m.name == "dollaro";
-            m.kind = kind == "flame" ? 2.f : m.name == "contorno" ? 1.f : gold ? 4.f : 0.f;
+            // i materiali speciali, dal nome: metallo, tela, legno, smalto, fluorescente
+            const std::string& nm = m.name;
+            auto starts = [&](const char* p) { return nm.rfind(p, 0) == 0; };
+            float special = 0;
+            if (starts("oro") || nm == "dollaro" || starts("acciaio") || nm == "ferro") special = 4;
+            else if (nm == "tela" || nm == "corda") special = 5;
+            else if (starts("legno")) special = 6;
+            else if (nm == "rosso" || starts("blu") || starts("viola") || nm == "bianco") special = 7;
+            else if (nm == "verde") special = 8;
+            m.kind = kind == "flame" ? 2.f : nm == "contorno" ? 1.f : special;
             mats.push_back(m);
         } else if (tag == "t") {
             int mi;
