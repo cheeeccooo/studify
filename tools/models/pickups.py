@@ -55,7 +55,7 @@ def reset():
     return col
 
 
-def material(name, rgb, gloss=0.35, rough=0.3, rim=0.55):
+def material(name, rgb, gloss=0.35, rough=0.3, rim=0.55, alpha=1.0):
     """Il colore dell'icona, piatto di fronte e più scuro solo sul bordo, più il riflesso della lampada (gloss: quanto)"""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -85,7 +85,26 @@ def material(name, rgb, gloss=0.35, rough=0.3, rim=0.55):
         g = gloss
         gl.inputs['Color'].default_value = (g, g, g, 1)
         nt.links.new(gl.outputs[0], add.inputs[1])
-    nt.links.new(add.outputs[0], out.inputs['Surface'])
+    if alpha < 1.0:  # il vetro: trasparente, di più dove lo si guarda di fronte
+        tr = nt.nodes.new('ShaderNodeBsdfTransparent')
+        mx = nt.nodes.new('ShaderNodeMixShader')
+        fr = nt.nodes.new('ShaderNodeLayerWeight')
+        fr.inputs['Blend'].default_value = 0.4
+        mp = nt.nodes.new('ShaderNodeMapRange')
+        mp.inputs['To Min'].default_value = alpha
+        mp.inputs['To Max'].default_value = min(1.0, alpha + 0.5)
+        nt.links.new(fr.outputs['Fresnel'], mp.inputs['Value'])
+        nt.links.new(mp.outputs[0], mx.inputs[0])
+        nt.links.new(tr.outputs[0], mx.inputs[1])
+        nt.links.new(add.outputs[0], mx.inputs[2])
+        nt.links.new(mx.outputs[0], out.inputs['Surface'])
+        try:
+            m.surface_render_method = 'BLENDED'
+        except Exception:
+            pass
+    else:
+        nt.links.new(add.outputs[0], out.inputs['Surface'])
+    m['alpha'] = alpha
     m['icon_color'] = list(rgb)
     m['gloss'] = gloss
     m['rough'] = rough
@@ -972,7 +991,8 @@ def export(name, path):
         m = bpy.data.materials[mn]
         c = m['icon_color']
         shin = max(4.0, min(80.0, 2.0 / max(m['rough'], 0.05) ** 2))
-        out.append("mat %s %d %d %d %.3f %.1f lit" % (mn, c[0], c[1], c[2], m['gloss'], shin))
+        kind = "glass" if m.get('alpha', 1.0) < 1.0 else "lit"
+        out.append("mat %s %d %d %d %.3f %.1f %s" % (mn, c[0], c[1], c[2], m['gloss'], shin, kind))
     nl = chr(10)
     with open(path, "w", encoding="utf-8", newline=nl) as f:
         f.write(nl.join(out + lines) + nl)

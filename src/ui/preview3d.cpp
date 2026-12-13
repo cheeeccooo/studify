@@ -2570,6 +2570,9 @@ void draw_preview(double now) {
                                G{Goods::Token, 1, "token"}, G{Goods::Megatoken, 1, "megatoken"}, G{Goods::Score, 1, "score"}, G{Goods::Coins, 1, "moneta"},
                                G{Goods::Coins, 12, "monete"}, G{Goods::Sack, 1, "sacco"}, G{Goods::Chest, 1, "forziere"}, G{Goods::Vault, 1, "cassaforte"}})
                 save(Offer{g.g, "", g.amount, 0, false}, pth + "/" + g.name + ".png");
+            // e gli item, in item_<id>.png
+            for (const char* id : {"clessidra", "dado", "orologio", "mappa", "scudo", "salvadanaio", "sconto", "bar", "espresso", "amaca", "calamita", "pane", "zaino", "bussola", "gomma", "piede_porco", "campanello", "cuffie", "camomilla", "cuscino", "lente", "mazzo_chiavi", "abaco", "caricabatterie", "rosario", "aureola", "piuma", "pace_eterna", "holy_mantle", "eucarestia", "golden_requiem", "redenzione", "d6", "quadrifoglio", "more_options", "void", "esc_key", "patto_sangue", "corno", "occhio_diavolo", "sigillo", "zoccolo", "blood_thirst", "false_redemption", "king_crimson", "teschio_oro", "anello_patto", "fiamma_eterna"})
+                save(Offer{Goods::Item, id, 1, 0, false}, pth + "/item_" + id + ".png");
         }
     }
     if (IsKeyPressed(KEY_L)) s.per_pixel = !s.per_pixel;
