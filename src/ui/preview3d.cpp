@@ -1632,6 +1632,8 @@ struct Statue {
     Vector3 origin{0, RD - 2.0f, 0};
     bool loaded = false;
     std::vector<int> head;     // i frammenti della testa
+    std::vector<bool> is_head;
+    static constexpr float kHeadWeakness = 0.3f; // i legami della testa (anche quello col collo) reggono il 30%
     bool destroyed = false;    // la testa è saltata via
     float crumble = -1;        // fra quanto si disintegra il resto (s), -1 niente
 
@@ -1684,6 +1686,8 @@ struct Statue {
         // la testa: i frammenti sopra il collo, davanti
         for (size_t i = 0; i < chunks.size(); ++i)
             if (chunks[i].c.z > 2.2f && chunks[i].c.y < 0.05f) head.push_back(int(i));
+        is_head.assign(chunks.size(), false);
+        for (int i : head) is_head[size_t(i)] = true;
         // i gusci: al più 160 punti (i più lontani dal centro contano di più per la forma)
         for (auto& c : chunks)
             if (c.pts.size() > 160) {
@@ -1794,7 +1798,8 @@ struct Statue {
             const Chunk &ca = chunks[size_t(b.a)], &cb = chunks[size_t(b.b)];
             float mred = ca.mass * cb.mass / (ca.mass + cb.mass);
             float load = Vector3Length(Vector3Subtract(dv[size_t(b.a)], dv[size_t(b.b)])) * mred;
-            if (load > kStrength * b.area) {
+            float strength = kStrength * b.area * ((is_head[size_t(b.a)] || is_head[size_t(b.b)]) ? kHeadWeakness : 1.f);
+            if (load > strength) {
                 b.broken = true;
                 changed[size_t(owner[size_t(b.a)])] = true;
                 Vector3 mid = Vector3Lerp(wc[size_t(b.a)], wc[size_t(b.b)], 0.5f);
