@@ -9,6 +9,7 @@
 #include <functional>
 #include <cstdlib>
 #include <map>
+#include <sstream>
 
 #include "ui/app_state.hpp"
 
@@ -956,11 +957,117 @@ void padlock(Painter& P, Vector3 at, float open, float rot, float glow) {
     }, -0.1f);
 }
 
+// ---------------------------------------------------------------- i modelli da Blender
+
+// assets/models/<nome>.mesh: materiali (colore dell'icona, quanto riflette, lucentezza, tipo) e triangoli con le normali
+struct MeshMat {
+    Color c{255, 255, 255, 255};
+    float spec = 0, shin = 1;
+    bool flame = false, outline = false;
+};
+struct MeshTri {
+    int m = 0;
+    Vector3 p[3], n[3];
+    float h[3];
+};
+struct GameMesh {
+    std::vector<MeshMat> mats;
+    std::vector<MeshTri> tris;
+};
+
+const GameMesh* game_mesh(const std::string& name) {
+    static std::map<std::string, GameMesh> cache;
+    auto it = cache.find(name);
+    if (it != cache.end()) return it->second.tris.empty() ? nullptr : &it->second;
+    GameMesh& g = cache[name];
+    char* text = LoadFileText((app->root + "/assets/models/" + name + ".mesh").c_str());
+    if (!text) return nullptr;
+    std::istringstream in(text);
+    UnloadFileText(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream ls(line);
+        std::string tag;
+        ls >> tag;
+        if (tag == "mat") {
+            std::string nm, kind;
+            int r, gg, b;
+            MeshMat m;
+            ls >> nm >> r >> gg >> b >> m.spec >> m.shin >> kind;
+            m.c = {(unsigned char)r, (unsigned char)gg, (unsigned char)b, 255};
+            m.flame = kind == "flame";
+            m.outline = nm == "contorno";
+            g.mats.push_back(m);
+        } else if (tag == "t") {
+            MeshTri t;
+            ls >> t.m;
+            for (int k = 0; k < 3; ++k) ls >> t.p[k].x >> t.p[k].y >> t.p[k].z >> t.n[k].x >> t.n[k].y >> t.n[k].z >> t.h[k];
+            g.tris.push_back(t);
+        }
+    }
+    return g.tris.empty() ? nullptr : &g;
+}
+
+// Il colore di un punto del modello alla luce della stanza: l'ambiente e le torce come tutto il resto, più il riflesso
+// di ogni torcia (Blinn-Phong); la fiamma fa luce da sé, a fasce come un disegno
+Color mesh_shade(const Painter& P, const MeshMat& m, Vector3 w, Vector3 n, float h) {
+    Vector3 to_cam = Vector3Normalize(Vector3Subtract(P.cam.pos, w));
+    float fog = std::exp(-Vector3Distance(w, P.cam.pos) * P.light.fog_k);
+    if (m.flame) {
+        float v = (1 - std::fabs(Vector3DotProduct(n, to_cam))) + 0.55f * h;
+        Color c = v < 0.2f ? Color{255, 246, 210, 255} : v < 0.42f ? Color{244, 192, 64, 255} : v < 0.88f ? Color{236, 140, 50, 255} : Color{206, 90, 36, 255};
+        float k = 0.4f + 0.6f * fog;
+        return {(unsigned char)(c.r * k), (unsigned char)(c.g * k), (unsigned char)(c.b * k), 255};
+    }
+    if (m.outline) n = Vector3Negate(n); // lo scafo del contorno ha le normali rovesciate
+    Color c = P.light.lit(m.c, w, n);
+    if (m.spec <= 0) return c;
+    Vector3 sp{0, 0, 0};
+    for (const auto& L : P.light.pts) {
+        Vector3 d = Vector3Subtract(L.p, w);
+        float dist = Vector3Length(d);
+        Vector3 l = Vector3Scale(d, 1 / std::max(dist, 0.01f));
+        if (Vector3DotProduct(n, l) <= 0) continue;
+        Vector3 hh = Vector3Normalize(Vector3Add(l, to_cam));
+        float s = std::pow(std::max(Vector3DotProduct(n, hh), 0.f), m.shin) * m.spec * L.power / (1 + dist * dist * 0.55f);
+        sp = Vector3Add(sp, Vector3Scale(L.col, s));
+    }
+    auto add = [&](unsigned char a, float b) { return (unsigned char)std::clamp(a + b * 255 * fog, 0.f, 255.f); };
+    return {add(c.r, sp.x), add(c.g, sp.y), add(c.b, sp.z), 255};
+}
+
+// Disegna un modello: centro, grandezza (l'icona larga 1 diventa larga size), giro attorno alla verticale e inclinazione
+void draw_mesh(Painter& P, const GameMesh& M, Vector3 at, float size, float yaw_deg, float pitch_deg = 0, float bias = 0) {
+    float cy = std::cos(yaw_deg * DEG2RAD), sy = std::sin(yaw_deg * DEG2RAD);
+    float cp = std::cos(pitch_deg * DEG2RAD), spt = std::sin(pitch_deg * DEG2RAD);
+    auto R = [&](Vector3 v) {
+        Vector3 q{v.x, v.y * cp - v.z * spt, v.y * spt + v.z * cp}; // inclinazione: attorno all'asse x
+        return Vector3{q.x * cy - q.y * sy, q.x * sy + q.y * cy, q.z}; // giro: attorno alla verticale
+    };
+    for (const auto& t : M.tris) {
+        const MeshMat& m = M.mats[size_t(t.m)];
+        Vector3 w[3];
+        Color c[3];
+        for (int k = 0; k < 3; ++k) w[k] = Vector3Add(at, Vector3Scale(R(t.p[k]), size));
+        Vector3 fn = Vector3CrossProduct(Vector3Subtract(w[1], w[0]), Vector3Subtract(w[2], w[0]));
+        float len = Vector3Length(fn);
+        if (len < 1e-9f) continue;
+        fn = Vector3Scale(fn, 1 / len);
+        if (Vector3DotProduct(fn, Vector3Subtract(P.cam.pos, w[0])) <= 0) continue;
+        for (int k = 0; k < 3; ++k) c[k] = mesh_shade(P, m, w[k], R(t.n[k]), t.h[k]);
+        P.poly_n(w, 3, fn, WHITE, bias, false, c);
+    }
+}
+
 // Gli oggetti da trascinare, in 3D: la chiave, la bomba, le coins, dalle loro icone
 void model_key(Painter& P, Vector3 at, float rot, float yaw = 0) { icon3d(P, "g:key", goods_art(Goods::Key), at, 0.75f, yaw, -rot); }
 
 void model_bomb(Painter& P, Vector3 at, float t, float yaw = 0) {
     const float size = 0.75f;
+    if (const GameMesh* M = game_mesh("bomba")) {
+        draw_mesh(P, *M, at, size, yaw);
+        return;
+    }
     icon3d(P, "g:bomb", goods_art(Goods::Bomb), at, size, yaw);
     // la miccia accesa: in cima, dove la disegna l'icona
     float y = yaw * DEG2RAD;
@@ -994,6 +1101,8 @@ void floor_shadow(Painter& P, Vector3 at, float rad, float a) {
 }
 
 // La cripta: pavimento, muri, soffitto a travi, colonne, torce, ragnatele, catene, ossa, monete sparse
+std::vector<PointLight> g_extra_lights; // luci in più nella stanza (la torcia in mano della prova della bomba)
+
 void crypt(Painter& P, float t, const Node* door_node, float door_angle, bool corridor) {
     // le torce: la loro luce, che trema
     auto flick = [&](float s) { return 0.85f + 0.15f * std::sin(t * 11 + s) * std::sin(t * 6.1f + s * 3); };
@@ -1004,6 +1113,7 @@ void crypt(Painter& P, float t, const Node* door_node, float door_angle, bool co
     P.light.pts.push_back({{2.2f, RD - 0.6f, 2.6f}, {1.0f, 0.6f, 0.25f}, 2.8f * flick(4)});
     if (corridor) P.light.pts.push_back({{0, -2.0f, 2.8f}, {0.9f, 0.7f, 0.45f}, 1.8f * flick(5)});
     P.light.pts.push_back({Vector3Add(P.cam.pos, {0, 0.6f, 0.6f}), {0.55f, 0.5f, 0.55f}, 1.1f}); // la luce di chi guarda, morbida
+    for (const auto& L : g_extra_lights) P.light.pts.push_back(L);
     // il pavimento e il soffitto
     flagstones(P, -RW / 2, RW / 2, 0, RD, 7);
     for (float y = 0; y < RD - 0.01f; y += 1.0f)
@@ -1192,7 +1302,7 @@ void map_table(Painter& P, float t, const std::vector<Node>& map, const std::arr
 
 // ---------------------------------------------------------------- lo stato
 
-enum class Test { Map, Treasure, Lock };
+enum class Test { Map, Treasure, Lock, Bomb };
 
 struct Drag {
     int kind = -1; // 0 chiave, 1 bomba, 2 coins
@@ -1202,6 +1312,10 @@ struct Drag {
 };
 
 struct State {
+    bool exported = false;
+    float bomb_yaw = 0, bomb_pitch = 0, bomb_spin = 1; // la prova della bomba: come è girata, e se gira da sola
+    bool torch_fixed = false;                          // la torcia ferma (per le foto), non sul mouse
+    Vector3 torch{-1.3f, 3.0f, 2.3f};
     Test test = Test::Map;
     float t = 0;
     Vector2 last_mouse{0, 0}, mouse_v{0, 0};
@@ -1423,13 +1537,19 @@ void room_scene(Painter& P, const Cam& c, float dt, bool input, bool corridor, c
 } // namespace
 
 void preview_demo(int test, int state) {
-    reset(Test(std::clamp(test, 0, 2)));
+    reset(Test(std::clamp(test, 0, 3)));
     State& s = st();
     if (state == 1 && s.test == Test::Map) s.door_node = 3, s.phase = 2, s.door_from = {700, 400, 60, 60}, s.walk = 0, s.door_angle = 0;
     if (state == 3 && s.test == Test::Map) s.door_node = 3, s.phase = 3, s.phase_t = 1.0f, s.walk = 0.45f, s.door_angle = 85;
     if (state == 1 && s.test == Test::Treasure) s.dragon_broken = true;
     if (state == 1 && s.test == Test::Lock) s.lock_state = 3, s.door_angle = 60, s.walk = 0.1f;
-    if (state == 2) s.drag.kind = 1, s.drag.p = {1.2f, 6.0f, 1.1f};
+    if (state == 2 && s.test != Test::Bomb) s.drag.kind = 1, s.drag.p = {1.2f, 6.0f, 1.1f};
+    // la bomba: lo stato è il giro (0, 45, 90, ...); 10 in poi senza torcia in mano
+    if (s.test == Test::Bomb) {
+        s.bomb_spin = 0, s.torch_fixed = true;
+        s.bomb_yaw = float(state % 10) * 45;
+        if (state >= 10) s.torch = {0, -50, 0};
+    }
 }
 
 // ---------------------------------------------------------------- la pagina
@@ -1450,6 +1570,24 @@ void draw_preview(double now) {
         if (const char* e = std::getenv("STUDIFY_ICONS")) g_icon_mode = std::atoi(e) == 2 ? 2 : 1;
     }
     if (IsKeyPressed(KEY_I)) g_icon_mode = 3 - g_icon_mode;
+    // STUDIFY_EXPORT_ICON=percorso.png: salva l'icona della bomba a 512 px su fondo trasparente (per i modelli in Blender)
+    if (const char* path = std::getenv("STUDIFY_EXPORT_ICON"); path && !s.exported) {
+        s.exported = true;
+        RenderTexture2D rt = LoadRenderTexture(512, 512);
+        BeginTextureMode(rt);
+        ClearBackground(BLANK);
+        // l'alfa si somma (sopra un pixel pieno resta pieno): i riflessi semitrasparenti non bucano l'immagine
+        rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD, RL_FUNC_ADD);
+        BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+        draw_goods_icon(Offer{Goods::Bomb, "", 1, 0, false}, {256, 256}, 512, 0);
+        EndBlendMode();
+        EndTextureMode();
+        Image img = LoadImageFromTexture(rt.texture);
+        ImageFlipVertical(&img);
+        ExportImage(img, path);
+        UnloadImage(img);
+        UnloadRenderTexture(rt);
+    }
     // le icone si cuociono nelle texture qui, fuori dallo scissor della vista, che le taglierebbe
     for (const char* id : {"zaino", "piuma", "d6"}) icon_mesh(std::string("i:") + id, item_art(id));
     icon_mesh("g:key", goods_art(Goods::Key)), icon_mesh("g:bomb", goods_art(Goods::Bomb)), icon_mesh("g:coins", goods_art(Goods::Coins, 12));
@@ -1463,6 +1601,7 @@ void draw_preview(double now) {
         {Test::Map, "Mappa e porta", "La mappa sul tavolo: passa sulle pedine, cliccane una. Esce la porta: cliccala, si apre e ci entri. ESCI per tornare."},
         {Test::Treasure, "Il tesoro", "Gli item fluttuano sopra i piedistalli: cliccane uno. Trascina la bomba sul drago in fondo."},
         {Test::Lock, "Porta chiusa", "Sei nel corridoio, davanti alla porta. Trascina la chiave sul lucchetto: gira, scatta, cade; la porta si apre e entri."},
+        {Test::Bomb, "La bomba 3D", "Il modello fatto in Blender, alla luce della cripta. Hai una torcia in mano: segue il mouse. Trascina per girare la bomba; spazio: gira da sola o si ferma."},
     };
     float lx = 24, ly = 120;
     for (const auto& e : entries) {
@@ -1507,6 +1646,45 @@ void draw_preview(double now) {
             return true;
         });
         finish(c, true);
+        return;
+    }
+
+    if (s.test == Test::Bomb) {
+        BeginScissorMode(int(view.x), int(view.y), int(view.width), int(view.height));
+        Cam c = walk_cam(1, view, shake);
+        c.setup();
+        const Vector3 at{0, 4.3f, 1.25f};
+        // la torcia in mano: sul piano un po' davanti alla bomba, dove punta il mouse
+        if (inside && !s.torch_fixed) {
+            Ray r = c.mouse_ray();
+            if (r.direction.y > 0.01f) {
+                float k = (at.y - 1.2f - r.position.y) / r.direction.y;
+                s.torch = Vector3Add(r.position, Vector3Scale(r.direction, k));
+            }
+        }
+        float fl = 0.9f + 0.1f * std::sin(s.t * 13) * std::sin(s.t * 7.3f);
+        g_extra_lights = {{s.torch, {1.0f, 0.62f, 0.3f}, 2.2f * fl}};
+        P.begin(c);
+        crypt(P, s.t, nullptr, 0, false);
+        g_extra_lights.clear();
+        if (IsKeyPressed(KEY_SPACE)) s.bomb_spin = s.bomb_spin > 0 ? 0 : 1;
+        if (inside && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            Vector2 d = GetMouseDelta();
+            s.bomb_yaw += d.x * 0.5f, s.bomb_pitch = std::clamp(s.bomb_pitch + d.y * 0.3f, -60.f, 60.f);
+        } else {
+            s.bomb_yaw += dt * 25 * s.bomb_spin;
+        }
+        floor_shadow(P, {at.x, at.y, 0}, 0.55f, 0.55f);
+        if (const GameMesh* M = game_mesh("bomba")) draw_mesh(P, *M, at, 1.5f, s.bomb_yaw, s.bomb_pitch);
+        else P.custom(at, [](Vector2 sc, float) { ui::text_center("manca assets/models/bomba.mesh", sc.x, sc.y, 18, col::red); });
+        // la torcia: la fiammella e il suo alone
+        P.custom(s.torch, [fl](Vector2 sc, float k) {
+            BeginBlendMode(BLEND_ADDITIVE);
+            DrawCircleGradient(sc, k * 0.5f * fl, Fade(Color{255, 190, 100, 255}, 0.35f), Fade(Color{255, 140, 60, 255}, 0));
+            EndBlendMode();
+            DrawCircleV(sc, k * 0.05f, Color{255, 230, 160, 255});
+        }, -1);
+        finish(c, false);
         return;
     }
 
