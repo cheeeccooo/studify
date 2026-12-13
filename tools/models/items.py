@@ -409,4 +409,174 @@ def build_mappa(col):
     ribbon_on(col, "x1", surface, [(0.32, -0.16), (0.2, -0.04)], 0.05, red, lift=0.0036)
 
 
-pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa})
+def bend(objs, k):
+    """Curva gli oggetti come uno scudo: i lati vanno indietro (y += k * x^2)"""
+    for o in objs:
+        for v in o.data.vertices:
+            v.co.y += k * v.co.x ** 2
+        o.data.update()
+
+
+def build_scudo(col):
+    """Lo scudo a mandorla, curvo: il bordo d'acciaio coi chiodi, il campo blu smaltato, la croce in rilievo; dietro le
+    cinghie di cuoio e l'impugnatura"""
+    steel = material("acciaio", STEEL, gloss=0.6, rough=0.2)
+    blue = material("blu", (84, 150, 220), gloss=0.5, rough=0.2, rim=0.7)
+    cross = material("bianco_croce", (236, 228, 206), gloss=0.4, rough=0.25, rim=0.8)
+    leather = material("cuoio", (96, 58, 34), gloss=0.15, rough=0.45)
+    steel_d = material("acciaio_scuro", STEEL_DARK, gloss=0.55, rough=0.22)
+    outline = pk.union_outline([], [rounded_rect_outline(-0.32, -0.38, 0.64, 0.4, 0.2, 6), [(-0.32, 0.0), (0, 0.42), (0.32, 0.0)]], (0, 0), n=300)
+    inner = pk.union_outline([], [rounded_rect_outline(-0.24, -0.3, 0.48, 0.3, 0.15, 6), [(-0.24, -0.02), (0, 0.3), (0.24, -0.02)]], (0, 0), n=300)
+    parts = [slab(col, "corpo", outline, steel, 0.06, -0.03, bevel=0.015, segs=3),
+             slab(col, "campo", inner, blue, 0.02, -0.045, bevel=0.006),
+             slab(col, "croce_v", rounded_rect_outline(-0.04, -0.26, 0.08, 0.44, 0.2), cross, 0.02, -0.06, bevel=0.005),
+             slab(col, "croce_o", rounded_rect_outline(-0.18, -0.12, 0.36, 0.08, 0.2), cross, 0.02, -0.06, bevel=0.005)]
+    # i chiodi lungo il bordo
+    for k, (u, v) in enumerate([(-0.28, -0.34), (0.28, -0.34), (0.0, -0.345), (-0.29, -0.15), (0.29, -0.15), (-0.27, 0.02), (0.27, 0.02),
+                                (-0.15, 0.2), (0.15, 0.2), (0.0, 0.37)]):
+        parts.append(rivet(col, f"chiodo{k}", P(u, v, -0.032), (0, -1, 0), 0.026, steel_d))
+    # dietro: due cinghie di cuoio e l'impugnatura
+    for k, v in enumerate((-0.18, 0.02)):
+        parts.append(box_between(col, f"cinghia{k}", P(-0.22, v, 0.04), P(0.22, v, 0.04), 0.06, 0.02, leather, bevel=0.004))
+    pts = [tuple(P(u, -0.08, 0.04 + 0.08 * math.sin(math.pi * (u + 0.1) / 0.2))) for u in [-0.1 + 0.2 * i / 12 for i in range(13)]]
+    parts.append(tube_path(col, "impugnatura", pts, 0.022, leather))
+    bend(parts, 0.9)
+
+
+def build_salvadanaio(col):
+    """Il salvadanaio: un maialino di ceramica lucida (di profilo come nell'icona, col muso a destra), la fessura sul
+    dorso con una moneta mezza dentro, le orecchie, le zampette, la codina a ricciolo"""
+    pink = material("rosa", (240, 150, 170), gloss=0.55, rough=0.18, rim=0.7)
+    snout_m = material("rosa_muso", (250, 180, 196), gloss=0.55, rough=0.18, rim=0.75)
+    ink = material("inchiostro", INK, gloss=0.4, rough=0.2, rim=0.9)
+    sphere(col, "corpo", P(0, 0.04), 1.0, pink, scale=(0.36, 0.25, 0.27), seg=(48, 24))
+    # il muso: un cilindro corto e tondo che guarda avanti a destra (come nell'icona, dove lo si vede di fronte), con le narici
+    d = Vector((0.55, -0.83, 0)).normalized()
+    base = Vector((0.27, -0.14, 0.02))
+    o = pk.disk(col, "muso", 0.0, 0.0, 0.12, snout_m, -0.05, 0.1, bevel=0.035)
+    R = Vector((0, -1, 0)).rotation_difference(d).to_matrix().to_4x4()
+    o.data.transform(Matrix.Translation(base + d * 0.03) @ R)
+    side = d.cross(Vector((0, 0, 1))).normalized()
+    for k, sx in enumerate((-0.035, 0.035)):
+        sphere(col, f"narice{k}", base + d * 0.085 + side * sx, 0.026, ink, scale=(1, 1, 1.25))
+    # gli occhi, da tutte e due le parti
+    for side in (-1, 1):
+        sphere(col, f"occhio{side}", Vector((0.15, side * 0.2, 0.1)), 0.032, ink)
+        # le orecchie: un triangolo gonfio, piegato in avanti
+        ear = pk.pillow(col, f"orecchio{side}", [(0.04, -0.2), (0.2, -0.22), (0.1, -0.38)], pink, thickness=0.025, falloff=0.03, spacing=0.008)
+        for v in ear.data.vertices:
+            v.co.y = v.co.y + side * 0.13 - 0.04 * ((v.co.z - 0.2) / 0.18)
+            v.co.x += 0.03 * max(0.0, (v.co.z - 0.25) / 0.13)
+        ear.data.update()
+    # le zampette: quattro cilindri tondi sotto
+    for u in (-0.2, 0.16):
+        for y in (-0.12, 0.12):
+            o = pk.disk(col, f"zampa{u}{y}", 0, 0, 0.055, pink, -0.07, 0.14, bevel=0.025)
+            for v in o.data.vertices:
+                x, yy, z = v.co
+                v.co = Vector((u + x, y + z, -0.28 + (yy + 0.07) * 0.9 - 0.04))
+            o.data.update()
+    # la codina a ricciolo, dietro a sinistra
+    pts = []
+    for i in range(30):
+        t = i / 29
+        a = t * 3.6 * math.pi
+        r = 0.045 * (1 - 0.5 * t)
+        pts.append((-0.36 - 0.03 * t + r * math.cos(a) * 0.3, r * math.sin(a), 0.05 + t * 0.06 + r * math.cos(a)))
+    tube_path(col, "coda", pts, 0.013, pink)
+    # la fessura sul dorso (una feritoia scura nella ceramica) e la moneta mezza dentro
+    rounded_box(col, "fessura", (0.1, 0.02, 0.012), 0.008, ink, segs=2, center=(-0.04, 0, 0.222))
+    coins = pk.coin_mats()
+    tmp = bpy.data.collections.new("tmp")
+    bpy.context.scene.collection.children.link(tmp)
+    pk.coin_at(tmp, "moneta", 0, 0, 0.09, 0, coins)
+    for ob in list(tmp.objects):
+        ob.data.transform(Matrix.Rotation(0.12, 4, 'Y'))
+        ob.location = (-0.04, 0, 0.265)
+        tmp.objects.unlink(ob)
+        col.objects.link(ob)
+    bpy.data.collections.remove(tmp)
+
+
+def card(col, w, h, rnd, plastic, stripe_mat, hole=None):
+    """Una tessera di plastica con gli angoli arrotondati (centrata), il foro passante, la banda magnetica dietro"""
+    out = rounded_rect_outline(-w / 2, -h / 2, w, h, rnd)
+    bm = bmesh.new()
+    vs = [bm.verts.new((u, -0.02, -v)) for u, v in out]
+    f = bm.faces.new(vs)
+    if hole:
+        hv = [bm.verts.new((hole[0] + math.cos(a) * hole[2], -0.02, -(hole[1] + math.sin(a) * hole[2]))) for a in [2 * math.pi * k / 24 for k in range(24)]]
+    me = bpy.data.meshes.new("tessera")
+    # col foro: la sagoma meno il cerchio, triangolata
+    from mathutils.geometry import delaunay_2d_cdt
+    pts = [(u, v) for u, v in out]
+    loops = [list(range(len(out)))]
+    if hole:
+        start = len(pts)
+        pts += [(hole[0] + math.cos(a) * hole[2], hole[1] + math.sin(a) * hole[2]) for a in [2 * math.pi * k / 24 for k in range(24)]]
+        loops.append(list(range(start, start + 24)))
+    bm.free()
+    vco, _, faces, _, _, _ = delaunay_2d_cdt(pts, [], loops, 2, 1e-6)
+    bm = bmesh.new()
+    vv = [bm.verts.new((c[0], -0.02, -c[1])) for c in vco]
+    for fc in faces:
+        try:
+            bm.faces.new([vv[i] for i in fc])
+        except ValueError:
+            pass
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ext = bmesh.ops.extrude_face_region(bm, geom=bm.faces[:])
+    bmesh.ops.translate(bm, vec=(0, 0.04, 0), verts=[e for e in ext['geom'] if isinstance(e, bmesh.types.BMVert)])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    rim = [e for e in bm.edges if len(e.link_faces) == 2 and abs(e.link_faces[0].normal.y - e.link_faces[1].normal.y) > 0.5]
+    bmesh.ops.bevel(bm, geom=rim, offset=0.008, segments=3, affect='EDGES', clamp_overlap=True)
+    o = link(col, "tessera", bm, plastic)
+    for p in o.data.polygons:
+        p.use_smooth = abs(p.normal.y) < 0.95
+    # dietro: la banda magnetica e lo spazio per la firma
+    slab(col, "banda", [(-w / 2, -h / 2 + 0.08), (w / 2, -h / 2 + 0.08), (w / 2, -h / 2 + 0.17), (-w / 2, -h / 2 + 0.17)], stripe_mat, 0.004, 0.02, bevel=0.0)
+    return o
+
+
+def build_sconto(col):
+    """La tessera sconto: plastica verde, il foro passante, il % in rilievo; dietro la banda e la firma"""
+    green = material("plastica_verde", (96, 196, 112), gloss=0.45, rough=0.2, rim=0.7)
+    ink = material("inchiostro", INK, gloss=0.3, rough=0.3, rim=0.9)
+    paper = material("carta", PAPER, gloss=0.1, rough=0.5, rim=0.8)
+    card(col, 0.72, 0.52, 0.2, green, ink, hole=(-0.26, -0.16, 0.045))
+    pk.glyph(col, "percento", "%", (-0.139, 0.137, -0.123, 0.135), ink, -0.036, 0.02)
+    slab(col, "firma", [(-0.3, 0.02), (0.1, 0.02), (0.1, 0.1), (-0.3, 0.1)], paper, 0.003, 0.02, bevel=0.0)
+    for k in range(3):  # una firma a ghirigoro
+        pts = [(-0.27 + 0.33 * i / 20, 0.07 + 0.015 * math.sin(i * 1.3 + k) - 0.006 * k) for i in range(21)]
+        tube_path(col, f"firma{k}", [tuple(P(u, v, 0.0245)) for u, v in pts], 0.0035, ink, seg=6)
+
+
+def build_bar(col):
+    """Il bar: una tazza di caffè di ceramica bianca, vuota (nel gioco ci sarà il liquido vero, col suo vapore: il profilo
+    interno va in assets/models/tazza.profile), sul piattino col cucchiaino; il manico a destra come nell'icona"""
+    white = material("bianco", (250, 248, 242), gloss=0.55, rough=0.15, rim=0.8)
+    steel = material("acciaio", STEEL, gloss=0.6, rough=0.2)
+    # la tazza: il profilo dall'esterno (il fondo stretto, la pancia, il bordo arrotondato) e dentro, per essere cava
+    outer = [(0.0, -0.16), (0.1, -0.16), (0.13, -0.13), (0.16, -0.05), (0.19, 0.06), (0.205, 0.14)]
+    inner = [(0.19, 0.145), (0.175, 0.06), (0.145, -0.05), (0.11, -0.12), (0.0, -0.125)]
+    lathe(col, "tazza", outer + [(0.2, 0.152)] + inner, white, seg=64)
+    path = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "assets", "models", "tazza.profile"))
+    with open(path, "w", encoding="utf-8", newline=chr(10)) as f:
+        f.write("# Studify: l'interno della tazza del bar (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
+        for r, z in reversed(inner):
+            f.write("%.4f %.4f" % (r, z) + chr(10))
+    # il manico: un orecchio a destra, dal bordo alla pancia
+    pts = []
+    for i in range(25):
+        t = math.pi * i / 24
+        pts.append((0.19 + 0.11 * math.sin(t), 0, 0.08 - 0.15 * (1 - math.cos(t)) / 2 - 0.02 * math.sin(t)))
+    tube_path(col, "manico", pts, 0.025, white)
+    # il piattino col bordo rialzato e il cucchiaino
+    lathe(col, "piattino", [(0.0, -0.2), (0.14, -0.2), (0.3, -0.175), (0.34, -0.15), (0.335, -0.14), (0.29, -0.16), (0.14, -0.175), (0.0, -0.175)], white, seg=64)
+    pts = [(-0.03, -0.22, -0.165), (0.1, -0.24, -0.155), (0.2, -0.26, -0.148)]
+    tube_path(col, "cucchiaino_manico", pts, 0.008, steel, seg=8)
+    sphere(col, "cucchiaino", Vector((-0.07, -0.21, -0.166)), 0.04, steel, scale=(1.3, 0.9, 0.25))
+
+
+pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa, "scudo": build_scudo,
+                    "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar})

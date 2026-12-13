@@ -545,10 +545,18 @@ def tube_path(col, name, pts, r, mat, seg=10):
     """Un tubo liscio lungo i punti (le maniglie, le anse)"""
     verts, faces = [], []
     n = len(pts)
+    e1 = None
+    tp = None
     for i, c in enumerate(pts):
         c = Vector(c)
         t = (Vector(pts[min(i + 1, n - 1)]) - Vector(pts[max(i - 1, 0)])).normalized()
-        e1 = t.orthogonal().normalized()
+        # la sezione scorre lungo il tubo senza girare su se stessa (trasporto parallelo)
+        if e1 is None:
+            e1 = t.orthogonal().normalized()
+        else:
+            e1 = (tp.rotation_difference(t) @ e1)
+            e1 = (e1 - t * e1.dot(t)).normalized()
+        tp = t
         e2 = t.cross(e1)
         for j in range(seg):
             a = 2 * math.pi * j / seg
@@ -922,6 +930,7 @@ def compare(name, icon_png, out_dir):
     nt.links.new(em.outputs[0], mix.inputs[2])
     nt.links.new(mix.outputs[0], out.inputs['Surface'])
     pl.data.materials.append(m)
+    pl.visible_glossy = False  # l'icona non si specchia nei modelli lucidi
     cd = bpy.data.cameras.new("cam")
     cd.type = 'ORTHO'
     cam = bpy.data.objects.new("cam", cd)
