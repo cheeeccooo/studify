@@ -125,6 +125,38 @@ uniform float lightPow[8];
 uniform vec3 ambient;
 uniform vec3 fogColor;
 uniform float fogK;
+uniform sampler2D texture0;   // le mappe d'ombra: per ogni torcia sei facce da 512 px, 3 x 2
+uniform mat4 lightVP[36];
+uniform int lightShadow[8];   // la riga della torcia nella mappa, -1 senza ombre
+uniform vec2 atlasTiles;      // le facce nella mappa: 3 x (2 per torcia)
+const float SHADOW_NEAR = 0.05;
+const float SHADOW_FAR = 30.0;
+// Quanto un punto vede la torcia: 1 in luce, 0 in ombra; i bordi morbidi su 3 x 3 campioni. Il confronto è in metri,
+// lungo l'asse della faccia, con il punto spostato un poco lungo la normale (niente macchie sulle facce in luce)
+float shadowVis(int li, vec3 p, vec3 n) {
+    int slot = lightShadow[li];
+    if (slot < 0) return 1.0;
+    vec3 d = p - lightPos[li];
+    vec3 a = abs(d);
+    int face = (a.x >= a.y && a.x >= a.z) ? (d.x > 0.0 ? 0 : 1) : (a.y >= a.z ? (d.y > 0.0 ? 2 : 3) : (d.z > 0.0 ? 4 : 5));
+    float dist = length(d);
+    vec3 q = p + n * (0.012 + 0.006 * dist);
+    vec3 dq = abs(q - lightPos[li]);
+    float axis = face < 2 ? dq.x : face < 4 ? dq.y : dq.z;
+    vec4 c = lightVP[slot * 6 + face] * vec4(q, 1.0);
+    vec2 uv = c.xy / c.w * 0.5 + 0.5;
+    vec2 tile = vec2(float(face % 3), float(face / 3 + 2 * slot));
+    float texel = 1.0 / 512.0;
+    float vis = 0.0;
+    for (int x = -1; x <= 1; x++)
+        for (int y = -1; y <= 1; y++) {
+            vec2 u = clamp(uv + vec2(float(x), float(y)) * texel * 1.25, vec2(texel), vec2(1.0 - texel));
+            float stored = textureLod(texture0, (tile + u) / atlasTiles, 0.0).r * 2.0 - 1.0;
+            float lin = 2.0 * SHADOW_NEAR * SHADOW_FAR / (SHADOW_FAR + SHADOW_NEAR - stored * (SHADOW_FAR - SHADOW_NEAR));
+            vis += axis - 0.02 <= lin ? 1.0 : 0.0;
+        }
+    return vis / 9.0;
+}
 vec3 fixNormal(vec3 n, vec3 p, vec2 kind) {
     if (kind.x > 0.5 && kind.x < 1.5) n = -n;                       // lo scafo del contorno
     if (kind.y > 0.5 && dot(n, viewPos - p) < 0.0) n = -n;           // le facce a due lati: verso chi guarda
@@ -142,8 +174,10 @@ vec3 litColor(vec3 base, vec3 p, vec3 n, vec2 mat) {
         vec3 l = d / max(dist, 0.01);
         float nl = dot(n, l);
         float att = lightPow[i] / (1.0 + dist * dist * 0.55);
-        c += lightCol[i] * att * (0.25 + 0.75 * max(nl, 0.0));
-        if (mat.x > 0.0 && nl > 0.0) spec += lightCol[i] * pow(max(dot(n, normalize(l + V)), 0.0), mat.y * 100.0) * mat.x * att;
+        float vis = (nl > -0.2) ? shadowVis(i, p, n) : 0.0;
+        // nel 2d un quarto della luce di una torcia arrivava ovunque: in ombra ne resta un po', come la luce che rimbalza
+        c += lightCol[i] * att * (0.25 * (0.35 + 0.65 * vis) + 0.75 * max(nl, 0.0) * vis);
+        if (mat.x > 0.0 && nl > 0.0) spec += lightCol[i] * pow(max(dot(n, normalize(l + V)), 0.0), mat.y * 100.0) * mat.x * att * vis;
     }
     float k = exp(-length(p - viewPos) * fogK);
     vec3 o = base * c * k + fogColor * (1.0 - k);
@@ -210,10 +244,92 @@ void main() {
 }
 )";
 
+// Le mappe d'ombra: per ogni torcia la scena vista dalla torcia nelle sei direzioni (90 gradi ciascuna), solo la profondità
+// (il contorno dei modelli, lo scafo appena più grande dell'oggetto, non fa ombra: coprirebbe l'oggetto stesso)
+const char* kDepthVS = R"(#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord2;
+uniform mat4 mvp;
+out float kind;
+void main() { kind = vertexTexCoord2.x; gl_Position = mvp * vec4(vertexPosition, 1.0); }
+)";
+const char* kDepthFS = R"(#version 330
+in float kind;
+out vec4 finalColor;
+void main() { if (kind > 0.5 && kind < 1.5) discard; finalColor = vec4(1.0); }
+)";
+
+struct Shadows {
+    static constexpr int S = 512, MAXL = 6;
+    unsigned fbo = 0, depth = 0;
+    Shader sh{};
+    Material mat{};
+    bool ready = false, ok = false;
+    std::array<Matrix, MAXL * 6> vp{};
+    void init() {
+        if (ready) return;
+        ready = true;
+        fbo = rlLoadFramebuffer();
+        depth = rlLoadTextureDepth(3 * S, 2 * S * MAXL, false);
+        rlFramebufferAttach(fbo, depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+        ok = rlFramebufferComplete(fbo);
+        sh = LoadShaderFromMemory(kDepthVS, kDepthFS);
+        mat = LoadMaterialDefault();
+        mat.shader = sh;
+    }
+    Texture2D texture() const { return {depth, 3 * S, 2 * S * MAXL, 1, 19}; }
+    // lights: le posizioni delle torce con l'ombra (al più MAXL); draw: la scena con il materiale dato
+    void render(const std::vector<Vector3>& lights, const std::function<void(const Material&)>& draw) {
+        init();
+        if (!ok) return;
+        rlDrawRenderBatchActive();
+        rlEnableFramebuffer(fbo);
+        rlViewport(0, 0, 3 * S, 2 * S * MAXL);
+        rlClearScreenBuffers();
+        rlEnableDepthTest();
+        rlDisableBackfaceCulling();
+        rlMatrixMode(RL_PROJECTION);
+        rlPushMatrix();
+        static const Vector3 dirs[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        Matrix proj = MatrixPerspective(PI / 2, 1, 0.05, 30.0);
+        for (size_t i = 0; i < lights.size() && i < size_t(MAXL); ++i)
+            for (int f = 0; f < 6; ++f) {
+                Vector3 up = f < 4 ? Vector3{0, 0, 1} : Vector3{0, 1, 0};
+                Matrix view = MatrixLookAt(lights[i], Vector3Add(lights[i], dirs[f]), up);
+                vp[i * 6 + size_t(f)] = MatrixMultiply(view, proj);
+                rlViewport((f % 3) * S, (f / 3 + 2 * int(i)) * S, S, S);
+                rlMatrixMode(RL_PROJECTION);
+                rlLoadIdentity();
+                rlMultMatrixf(MatrixToFloat(proj));
+                rlMatrixMode(RL_MODELVIEW);
+                rlLoadIdentity();
+                rlMultMatrixf(MatrixToFloat(view));
+                draw(mat);
+            }
+        rlDrawRenderBatchActive();
+        rlMatrixMode(RL_PROJECTION);
+        rlPopMatrix();
+        rlMatrixMode(RL_MODELVIEW);
+        rlLoadIdentity();
+        rlDisableFramebuffer();
+        rlEnableBackfaceCulling();
+        rlDisableDepthTest();
+        rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
+    }
+};
+
+Shadows& shadows() {
+    static Shadows s;
+    s.init();
+    return s;
+}
+
 struct Renderer {
     Shader sh{};
     Material mat{};
     int loc_view = -1, loc_n = -1, loc_pos = -1, loc_col = -1, loc_pow = -1, loc_amb = -1, loc_fog = -1, loc_fogk = -1, loc_pp = -1;
+    int loc_shadow = -1, loc_tiles = -1;
+    std::array<int, 36> loc_vp{};
     bool ready = false;
     void init() {
         if (ready) return;
@@ -231,11 +347,22 @@ struct Renderer {
         loc_fog = GetShaderLocation(sh, "fogColor");
         loc_fogk = GetShaderLocation(sh, "fogK");
         loc_pp = GetShaderLocation(sh, "perPixel");
+        loc_shadow = GetShaderLocation(sh, "lightShadow");
+        loc_tiles = GetShaderLocation(sh, "atlasTiles");
+        for (int k = 0; k < 36; ++k) loc_vp[size_t(k)] = GetShaderLocation(sh, TextFormat("lightVP[%i]", k));
         mat = LoadMaterialDefault();
         mat.shader = sh;
         ready = true;
     }
-    void set_lights(const Lights& L, Vector3 cam, bool per_pixel) {
+    // shadow: per ogni luce la sua riga nelle mappe d'ombra, -1 senza
+    void set_lights(const Lights& L, Vector3 cam, bool per_pixel, const std::array<int, 8>& shadow, const Shadows& S) {
+        std::array<int, 8> sl = shadow;
+        if (!S.ok) sl.fill(-1);
+        SetShaderValueV(sh, loc_shadow, sl.data(), SHADER_UNIFORM_INT, 8);
+        Vector2 tiles{3, float(2 * Shadows::MAXL)};
+        SetShaderValue(sh, loc_tiles, &tiles, SHADER_UNIFORM_VEC2);
+        for (int k = 0; k < 36; ++k) SetShaderValueMatrix(sh, loc_vp[size_t(k)], S.vp[size_t(k)]);
+        mat.maps[MATERIAL_MAP_DIFFUSE].texture = S.texture();
         int n = std::min(int(L.pts.size()), 8);
         std::array<Vector3, 8> p{}, c{};
         std::array<float, 8> w{};
@@ -627,13 +754,13 @@ struct Chains {
         flat = a.solid.upload(), edge = b.solid.upload();
         ready = true;
     }
-    void draw(float t) {
+    void draw(float t, const Material& m) {
         init();
         for (float x : {-3.2f, 3.2f}) {
             float sw = std::sin(t * 0.7f + x) * 0.05f;
             for (int i = 0; i < 10; ++i) {
                 Vector3 p{x + sw * float(i) / 10, 9.5f, RH - 0.2f - float(i) * 0.16f};
-                DrawMesh(i % 2 ? flat : edge, renderer().mat, MatrixTranslate(p.x, p.y, p.z));
+                DrawMesh(i % 2 ? flat : edge, m, MatrixTranslate(p.x, p.y, p.z));
             }
         }
     }
@@ -698,7 +825,7 @@ struct State {
     float bomb_yaw = 0, bomb_pitch = 0, bomb_spin = 1; // come è girata la bomba, e se gira da sola
     bool torch_fixed = false;                          // la torcia ferma (per le foto), non sul mouse
     Vector3 torch{-0.7f, 3.5f, 1.85f};
-    bool per_pixel = false; // la luce su ogni pixel, invece che sui vertici come nel 2d
+    bool per_pixel = true; // la luce su ogni pixel (L: sui vertici, come nel 2d)
 };
 
 State& st() {
@@ -843,13 +970,13 @@ void preview_demo(int test, int state) {
     (void)test;
     reset();
     State& s = st();
-    // lo stato è il giro della bomba (0, 45, 90, ...); 10 in poi senza torcia in mano, 20 in poi con la luce su ogni pixel
+    // lo stato è il giro della bomba (0, 45, 90, ...); 10 in poi senza torcia in mano, 20 in poi con la luce sui vertici
     // ferme solo per gli screenshot (STUDIFY_SHOT); altrimenti si gioca
     bool shot = std::getenv("STUDIFY_SHOT") != nullptr;
     s.bomb_spin = shot ? 0.f : 1.f, s.torch_fixed = shot;
     s.bomb_yaw = float(state % 10) * 45;
     if (state % 20 >= 10) s.torch = {0, -50, 0};
-    s.per_pixel = state >= 20;
+    s.per_pixel = state < 20;
 }
 
 // ---------------------------------------------------------------- la pagina
@@ -880,7 +1007,7 @@ void draw_preview(double now) {
         UnloadRenderTexture(rt);
     }
     if (IsKeyPressed(KEY_L)) s.per_pixel = !s.per_pixel;
-    draw_title("TEST NEW FEATURE", s.per_pixel ? "in 3D vero, la luce su ogni pixel (L per cambiare)" : "in 3D vero, la luce sui vertici come nel 2d (L per cambiare)");
+    draw_title("TEST NEW FEATURE", s.per_pixel ? "in 3D vero, luce su ogni pixel e ombre delle torce (L: sui vertici)" : "in 3D vero, la luce sui vertici come nel 2d (L: su ogni pixel)");
     if (btn({W - 220, 30, 190, 50}, "< DEBUG", true, col::panel_hi, 20) || back_pressed()) {
         go(Screen::Debug);
         return;
@@ -889,7 +1016,7 @@ void draw_preview(double now) {
     btn({lx, ly, 300, 48}, "La bomba 3D", true, col::gold, 18);
     ly += 58;
     ui::text_wrapped("Il modello fatto in Blender, nella cripta del branch 2d rifatta in 3D vero. Hai una torcia in mano: segue il mouse. "
-                     "Trascina per girare la bomba; spazio: gira da sola o si ferma; L: la luce sui vertici o su ogni pixel.",
+                     "Trascina per girare la bomba; spazio: gira da sola o si ferma; L: la luce su ogni pixel o sui vertici come nel 2d.",
                      lx, ly + 10, 300, 16, col::dim, 6);
     if (btn({lx, H - 70, 300, 46}, "RICOMINCIA LA PROVA", true, col::panel_hi, 16)) reset();
 
@@ -941,9 +1068,26 @@ void draw_preview(double now) {
     }
 
     Renderer& R = renderer();
+    Mesh* bomb = game_mesh("bomba");
+    Matrix bomb_tr = MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(1.5f, 1.5f, 1.5f), MatrixRotateX(s.bomb_pitch * DEG2RAD)),
+                                                   MatrixRotateZ(s.bomb_yaw * DEG2RAD)),
+                                    MatrixTranslate(at.x, at.y, at.z));
+    auto draw_scene = [&](const Material& m) {
+        DrawMesh(crypt_solid, m, MatrixIdentity());
+        if (crypt.sided.count() > 0) DrawMesh(crypt_sided, m, MatrixIdentity());
+        chains.draw(s.t, m);
+        if (bomb) DrawMesh(*bomb, m, bomb_tr);
+    };
+    // le ombre: le quattro torce sui muri e quella in mano (la luce di chi guarda no: le sue ombre stanno dietro le cose)
+    std::array<int, 8> shadow_of;
+    shadow_of.fill(-1);
+    std::vector<Vector3> shadow_lights;
+    for (int i : {0, 1, 2, 3, 5}) shadow_of[size_t(i)] = int(shadow_lights.size()), shadow_lights.push_back(L.pts[size_t(i)].p);
+    Shadows& SH = shadows();
+    SH.render(shadow_lights, draw_scene);
     {
         Pass3D pass(c);
-        R.set_lights(L, c.pos, s.per_pixel);
+        R.set_lights(L, c.pos, s.per_pixel, shadow_of, SH);
         rlEnableBackfaceCulling();
         DrawMesh(crypt_solid, R.mat, MatrixIdentity());
         if (crypt.sided.count() > 0) {
@@ -951,17 +1095,11 @@ void draw_preview(double now) {
             DrawMesh(crypt_sided, R.mat, MatrixIdentity());
             rlEnableBackfaceCulling();
         }
-        chains.draw(s.t);
-        Mesh* bomb = game_mesh("bomba");
-        if (bomb) {
-            Matrix tr = MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(1.5f, 1.5f, 1.5f), MatrixRotateX(s.bomb_pitch * DEG2RAD)),
-                                                      MatrixRotateZ(s.bomb_yaw * DEG2RAD)),
-                                       MatrixTranslate(at.x, at.y, at.z));
-            DrawMesh(*bomb, R.mat, tr);
-        }
+        chains.draw(s.t, R.mat);
+        if (bomb) DrawMesh(*bomb, R.mat, bomb_tr);
         rlDrawRenderBatchActive();
         draw_ribbons(crypt.ribbons, c, L);
-        draw_floor_shadow({at.x, at.y, 0}, 0.55f, 0.55f);
+        draw_floor_shadow({at.x, at.y, 0}, 0.5f, 0.3f); // il buio sotto la bomba, che la luce di chi guarda non fa
         draw_dust(c, s.t);
         if (!bomb) {
             // niente modello: lo si dice sopra la scena, dopo
