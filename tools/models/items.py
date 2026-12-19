@@ -1873,6 +1873,135 @@ def build_redenzione(col):
         cylinder_between(col, f"perno{k}", Vector((q.x, q.y, 0.385)), q, 0.009, gold_d, seg=10)
 
 
+def build_d6(col):
+    """Il D6: un dado rosso smaltato e lucido con gli spigoli molto arrotondati, i puntini bianchi incassati su tutte le
+    facce (le opposte fanno 7), davanti il 6 dell'icona; dietro l'1 è un grande puntino d'oro"""
+    red = material("rosso", (200, 40, 50), gloss=0.65, rough=0.12, rim=0.7)
+    white = material("bianco", (250, 250, 248), gloss=0.5, rough=0.2, rim=0.75)
+    gold = material("oro_puntino", GOLD, gloss=0.75, rough=0.12)
+    h = 0.3
+    rounded_box(col, "cubo", (h, h, h), 0.075, red, segs=6)
+    pips = {2: [(-1, -1), (1, 1)], 3: [(-1, -1), (0, 0), (1, 1)], 4: [(-1, -1), (1, 1), (1, -1), (-1, 1)],
+            5: [(-1, -1), (1, 1), (1, -1), (-1, 1), (0, 0)], 6: [(-1, -1), (-1, 0), (-1, 1), (1, -1), (1, 0), (1, 1)]}
+    # le facce: davanti (-y) 6 (due colonne come nell'icona), dietro 1, sopra 2, sotto 5, destra 3, sinistra 4
+    faces = {6: (Vector((0, -1, 0)), Vector((1, 0, 0)), Vector((0, 0, 1))), 2: (Vector((0, 0, 1)), Vector((1, 0, 0)), Vector((0, 1, 0))),
+             5: (Vector((0, 0, -1)), Vector((1, 0, 0)), Vector((0, -1, 0))), 3: (Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))),
+             4: (Vector((-1, 0, 0)), Vector((0, -1, 0)), Vector((0, 0, 1)))}
+    for n, (nrm, ax_u, ax_v) in faces.items():
+        for k, (pu, pv) in enumerate(pips[n]):
+            su, sv = (0.13, 0.15) if n == 6 else (0.15, 0.15)
+            c = nrm * h + ax_u * (pu * su) + ax_v * (pv * sv)
+            rot = nrm.to_track_quat('Z', 'Y').to_matrix().to_4x4()
+            o = lathe(col, f"punto{n}_{k}", [(0.0, -0.012), (0.054, -0.012), (0.056, 0.0), (0.054, 0.0012), (0.0, 0.0008)], white, seg=24)
+            o.data.transform(Matrix.Translation(c) @ rot)
+    c = Vector((0, h, 0))
+    o = lathe(col, "punto_oro", [(0.0, -0.012), (0.1, -0.012), (0.108, 0.0), (0.104, 0.003), (0.0, 0.002)], gold, seg=40)
+    o.data.transform(Matrix.Translation(c) @ Vector((0, 1, 0)).to_track_quat('Z', 'Y').to_matrix().to_4x4())
+
+
+def build_quadrifoglio(col):
+    """Il quadrifoglio: quattro foglie a cuore (la punta al centro, i lobi fuori) un po' a coppa, coi due verdi
+    dell'icona, la V chiara dipinta e la nervatura; il gambo che si assottiglia e si piega, il bottone al centro"""
+    g1 = material("foglia_chiara", (96, 196, 112), gloss=0.3, rough=0.35, rim=0.75)
+    g2 = material("foglia_scura", (70, 170, 84), gloss=0.3, rough=0.35, rim=0.75)
+    stem_m = material("gambo", (60, 140, 70), gloss=0.25, rough=0.4, rim=0.8)
+    pale = material("foglia_segno", (176, 226, 170), gloss=0.2, rough=0.4, rim=0.8)
+    vein = material("nervatura", (56, 130, 66), gloss=0.2, rough=0.4, rim=0.8)
+    cu, cv = 0.0, -0.06
+    leaves = []
+    for k in range(4):
+        a = k * math.pi / 2 + math.pi / 4
+        du, dv = math.cos(a), math.sin(a)
+        pu, pv = -dv, du
+
+        def to_uv(s_, w_, du=du, dv=dv, pu=pu, pv=pv):
+            return (cu + du * s_ + pu * w_, cv + dv * s_ + pv * w_)
+        heart = []
+        for i in range(64):
+            t = 2 * math.pi * i / 64
+            x = 16 * math.sin(t) ** 3
+            y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+            heart.append(to_uv((y + 17) / 29 * 0.34 + 0.01, x / 16 * 0.17))
+        o = pk.pillow(col, f"foglia{k}", heart, g1 if k % 2 == 0 else g2, thickness=0.028, falloff=0.03, spacing=0.008)
+        for v in o.data.vertices:  # a coppa: i lobi fuori vengono un po' avanti
+            su = (v.co.x - cu) * du + (-v.co.z - cv) * dv
+            v.co.y -= 0.12 * max(0.0, su) ** 2 + 0.02 * math.sin(su * 20 + k)
+        o.data.update()
+        leaves.append((o, to_uv))
+    tree = surface_tree([o for o, _ in leaves])
+    for k, (o, to_uv) in enumerate(leaves):
+        paint_stroke(col, f"segno{k}", tree, [to_uv(0.16 + 0.08 * t * t, 0.095 * t) for t in [i / 8 - 1 for i in range(17)]], 0.018, pale,
+                     lift=0.003)
+        paint_stroke(col, f"nervatura{k}", tree, [to_uv(0.03, 0.0), to_uv(0.29, 0.0)], 0.008, vein, lift=0.004)
+    sphere(col, "bottone", Vector((cu, -0.04, -cv)), 0.05, stem_m, scale=(1, 0.6, 1), seg=(16, 8))
+    pts = [(0.0, 0.0, 0.06), (0.02, 0.02, -0.06), (0.06, 0.02, -0.2), (0.1, 0.0, -0.32), (0.14, -0.02, -0.42)]
+    from mathutils.geometry import interpolate_bezier
+    sm = []
+    for i in range(len(pts) - 1):
+        a, b = Vector(pts[i]), Vector(pts[i + 1])
+        pa, pb = Vector(pts[max(i - 1, 0)]), Vector(pts[min(i + 2, len(pts) - 1)])
+        sm += interpolate_bezier(a, a + (b - pa) / 6, b - (pb - a) / 6, b, 6)[:-1]
+    sm.append(Vector(pts[-1]))
+    taper_tube(col, "gambo", sm, [0.026 - 0.01 * i / (len(sm) - 1) for i in range(len(sm))], stem_m)
+
+
+def build_more_options(col):
+    """More options: tre carte a ventaglio (blu dietro, viola in mezzo più alta, verde davanti), ognuna con l'etichetta
+    chiara in alto, le righe di testo e il rombo al centro; davanti il + bianco"""
+    cols = [("blu_carta", (84, 150, 220)), ("viola_carta", (168, 104, 220)), ("carta_verde", (96, 196, 112))]
+    ink = material("inchiostro", INK, gloss=0.2, rough=0.4, rim=0.9)
+    white = material("bianco", (250, 250, 248), gloss=0.5, rough=0.2, rim=0.75)
+    for k, (nm, rgb) in enumerate(cols):
+        m = material(nm, rgb, gloss=0.45, rough=0.2, rim=0.7)
+        pale = material(nm + "_chiaro", tuple(int(c + (255 - c) * 0.6) for c in rgb), gloss=0.3, rough=0.3, rim=0.8)
+        u = -0.18 + 0.18 * k
+        top = -0.3 + abs(k - 1) * 0.06
+        y0 = 0.04 - 0.04 * k
+        ang = math.radians((1 - k) * 6)
+        piv = Matrix.Translation((u, 0, -(top + 0.5))) @ Matrix.Rotation(ang, 4, 'Y') @ Matrix.Translation((-u, 0, top + 0.5))
+        parts = [slab(col, f"carta{k}", rounded_rect_outline(u - 0.13, top, 0.26, 0.5, 0.15, 6), m, 0.014, y0, bevel=0.004, segs=2),
+                 slab(col, f"etichetta{k}", rounded_rect_outline(u - 0.09, top + 0.06, 0.18, 0.08, 0.3, 4), pale, 0.003, y0 - 0.002, bevel=0.0),
+                 slab(col, f"rombo{k}", [(u, top + 0.2), (u + 0.05, top + 0.28), (u, top + 0.36), (u - 0.05, top + 0.28)], pale, 0.003, y0 - 0.002, bevel=0.0)]
+        for j in range(2):  # le righe di testo sull'etichetta
+            parts.append(box_between(col, f"riga{k}{j}", P(u - 0.06, top + 0.085 + 0.03 * j, y0 - 0.004), P(u + 0.06 - 0.03 * j, top + 0.085 + 0.03 * j, y0 - 0.004),
+                                     0.01, 0.002, m, bevel=0.0))
+        for o in parts:
+            o.data.transform(piv)
+    # il + bianco davanti
+    for name, (w, d, y, m) in (("piu", (0.05, 0.03, -0.08, white)),):
+        box_between(col, name + "_v", P(0, 0.17 - (w - 0.045), y), P(0, 0.33 + (w - 0.045), y), w, d, m, bevel=0.008)
+        box_between(col, name + "_h", P(-0.08 - (w - 0.045), 0.25, y), P(0.08 + (w - 0.045), 0.25, y), w, d, m, bevel=0.008)
+
+
+def build_void(col):
+    """Void: il buco nero; la sfera nera dell'orizzonte, l'anello di luce lilla intorno, tre bracci del disco che
+    spiraleggiano verso il centro (viola sempre più scuri e sottili, a profondità diverse) e qualche detrito risucchiato"""
+    black = material("nero", (6, 4, 10), gloss=0.1, rough=0.6, rim=0.0)
+    ring = material("viola_anello", (220, 180, 255), gloss=0.5, rough=0.2, rim=0.5)
+    arms = [material("viola_disco", (150, 90, 220), gloss=0.4, rough=0.25, rim=0.6), material("viola_scuro", (110, 70, 170), gloss=0.4, rough=0.25, rim=0.65),
+            material("viola_profondo", (80, 55, 120), gloss=0.4, rough=0.25, rim=0.7)]
+    sphere(col, "orizzonte", Vector((0, 0, 0)), 0.18, black, seg=(40, 20))
+    torus(col, "anello", Vector((0, -0.02, 0)), (0, 1, 0), 0.19, 0.19, 0.014, ring, seg=72, rseg=10)
+    for k in range(3):
+        r_in, w0 = 0.22 + 0.07 * k, 0.04
+        th0 = math.radians(-20 + 120 * k)
+        span = math.radians(210)
+
+        def fn(a, b, r_in=r_in, th0=th0, span=span, w0=w0, k=k):
+            th = th0 + span * a
+            taper = math.sin(math.pi * min(1.0, a * 1.1)) ** 0.6
+            r = r_in + 0.06 * (1 - a) + w0 * (b - 0.5) * taper
+            return Vector((math.cos(th) * r, 0.01 + 0.025 * k + 0.01 * math.sin(a * math.pi), math.sin(th) * r))
+        grid_surface(col, f"braccio{k}", fn, 60, 3, arms[k], thickness=0.012)
+    import random
+    rng = random.Random(11)
+    for k in range(10):
+        a = rng.uniform(0, 2 * math.pi)
+        r = rng.uniform(0.24, 0.44)
+        sphere(col, f"detrito{k}", Vector((math.cos(a) * r, rng.uniform(-0.02, 0.04), math.sin(a) * r)), rng.uniform(0.008, 0.016), arms[rng.randrange(3)],
+               scale=(1.4, 1, 0.8), seg=(6, 4))
+
+
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa, "scudo": build_scudo,
                     "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar, "espresso": build_espresso, "amaca": build_amaca,
                     "calamita": build_calamita, "pane": build_pane, "zaino": build_zaino, "bussola": build_bussola, "gomma": build_gomma,
@@ -1880,4 +2009,5 @@ pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio"
                     "cuscino": build_cuscino, "lente": build_lente, "mazzo_chiavi": build_mazzo_chiavi, "abaco": build_abaco,
                     "caricabatterie": build_caricabatterie, "rosario": build_rosario, "aureola": build_aureola, "piuma": build_piuma,
                     "pace_eterna": build_pace_eterna, "holy_mantle": build_holy_mantle, "eucarestia": build_eucarestia,
-                    "golden_requiem": build_golden_requiem, "redenzione": build_redenzione})
+                    "golden_requiem": build_golden_requiem, "redenzione": build_redenzione, "d6": build_d6, "quadrifoglio": build_quadrifoglio,
+                    "more_options": build_more_options, "void": build_void})
