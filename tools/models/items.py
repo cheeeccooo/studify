@@ -1217,8 +1217,156 @@ def build_cuscino(col):
     rounded_box(col, "etichetta", (0.03, 0.002, 0.022), 0.003, material("etichetta", (250, 250, 250), gloss=0.15, rough=0.4, rim=0.8), segs=2, center=(0.405, 0, 0.08))
 
 
+def build_lente(col):
+    """La lente d'ingrandimento: la cornice di legno tornito, il bordino d'ottone che tiene la lente biconvessa di vetro
+    (trasparente, il riflesso è quello vero), la ghiera d'ottone e il manico tornito con gli anelli"""
+    wood = material("legno_lente", WOOD, gloss=0.3, rough=0.3, rim=0.65)
+    wood_d = material("legno_scuro", WOOD_DARK, gloss=0.25, rough=0.35, rim=0.7)
+    brass = material("oro_ottone", (200, 150, 70), gloss=0.65, rough=0.18, rim=0.6)
+    glass = material("vetro", (190, 225, 240), gloss=0.8, rough=0.05, rim=0.95, alpha=0.12)
+    c = Vector((-0.08, 0, 0.08))
+    face_y = Matrix.Translation(c) @ Matrix.Rotation(math.pi / 2, 4, 'X')
+    # la cornice: un anello a sezione arrotondata (il profilo chiuso, girato intorno all'asse della lente)
+    ring = [(0.2, -0.026), (0.25, -0.032), (0.268, -0.022), (0.274, 0.0), (0.268, 0.022), (0.25, 0.032), (0.2, 0.026), (0.196, 0.0), (0.2, -0.026)]
+    lathe(col, "cornice", ring, wood, seg=72, caps=False).data.transform(face_y)
+    lathe(col, "filetto", [(0.235, -0.0335), (0.24, -0.034), (0.24, -0.031), (0.235, -0.0305), (0.235, -0.0335)], wood_d, seg=72, caps=False).data.transform(face_y)
+    lathe(col, "bordino", [(0.192, -0.022), (0.206, -0.022), (0.206, 0.022), (0.192, 0.022), (0.192, -0.022)], brass, seg=72, caps=False).data.transform(face_y)
+    lens = [(0.0, -0.024), (0.1, -0.02), (0.165, -0.012), (0.2, -0.004), (0.2, 0.004), (0.165, 0.012), (0.1, 0.02), (0.0, 0.024)]
+    lathe(col, "lente", lens, glass, seg=72).data.transform(face_y)
+    # il manico lungo la diagonale, dalla cornice in giù a destra
+    d = Vector((1, 0, -1)).normalized()
+    to_d = Matrix.Translation(c) @ Matrix.Rotation(math.radians(135), 4, 'Y')
+    lathe(col, "codolo", [(0.0, 0.25), (0.026, 0.25), (0.026, 0.3), (0.0, 0.3)], wood, seg=24).data.transform(to_d)
+    lathe(col, "ghiera", [(0.0, 0.285), (0.036, 0.285), (0.04, 0.292), (0.04, 0.328), (0.036, 0.335), (0.0, 0.335)], brass, seg=32).data.transform(to_d)
+    handle = [(0.0, 0.33), (0.034, 0.33), (0.038, 0.35), (0.033, 0.37), (0.04, 0.39), (0.046, 0.44), (0.05, 0.5), (0.05, 0.56), (0.047, 0.6), (0.04, 0.625),
+              (0.044, 0.635), (0.044, 0.645), (0.036, 0.66), (0.02, 0.668), (0.0, 0.67)]
+    lathe(col, "manico", handle, wood, seg=36).data.transform(to_d)
+    for k, sz in enumerate((0.39, 0.6)):  # gli anelli scuri torniti
+        lathe(col, f"anello{k}", [(0.0405 if k == 0 else 0.0475, sz - 0.004), (0.043 if k == 0 else 0.05, sz), (0.0405 if k == 0 else 0.0475, sz + 0.004),
+                                   (0.0405 if k == 0 else 0.0475, sz - 0.004)], wood_d, seg=36, caps=False).data.transform(to_d)
+    # il foro per appenderla in fondo al manico
+    torus(col, "foro", c + d * 0.69, (0, 1, 0), 0.022, 0.022, 0.006, brass, seg=24, rseg=6)
+
+
+def build_mazzo_chiavi(col):
+    """Il mazzo di chiavi: l'anello spaccato d'acciaio (due giri), tre chiavi appese con un anellino ciascuna (gli anelli
+    si incatenano davvero: ognuno è di traverso al precedente), le teste forate, la battuta, la scanalatura sul gambo e
+    i denti del pettine; quella in mezzo d'ottone, con la testa a trifoglio"""
+    steel = material("acciaio", STEEL, gloss=0.65, rough=0.18)
+    steel_d = material("acciaio_scuro", STEEL_DARK, gloss=0.6, rough=0.2, rim=0.6)
+    gold = material("oro_chiave", GOLD, gloss=0.7, rough=0.15)
+    gold_d = material("oro_scuro", (190, 140, 40), gloss=0.6, rough=0.2)
+    rc, rr = Vector((0, 0, 0.24)), 0.12
+    for k, dy in enumerate((-0.007, 0.007)):  # l'anello spaccato: due giri accostati
+        torus(col, f"anello{k}", rc + Vector((0, dy, 0)), (0, 1, 0), rr, rr, 0.011, steel, seg=64, rseg=8)
+    for k, a in enumerate((-0.5, 0.0, 0.5)):
+        m, md = (gold, gold_d) if k == 1 else (steel, steel_d)
+        phi = a * 0.6
+        out = Vector((math.sin(phi), 0, -math.cos(phi)))
+        p = rc + out * rr
+        tang = Vector((math.cos(phi), 0, math.sin(phi)))
+        # l'anellino: di traverso all'anello grande, lo abbraccia sopra e passa nel foro della chiave sotto
+        torus(col, f"anellino{k}", p + out * 0.024, tang, 0.034, 0.034, 0.0065, steel, seg=28, rseg=6)
+        hole = p + out * 0.05
+        dirk = Vector((math.sin(a), 0, -math.cos(a)))
+        side = Vector((math.cos(a), 0, math.sin(a)))
+
+        def Q(s_, w_):
+            q = hole + dirk * s_ + side * w_
+            return (q.x, -q.z)
+        # la testa: un anello piatto intorno al foro (o un trifoglio per quella d'ottone)
+        head_c = hole + dirk * 0.012
+        torus(col, f"testa{k}", head_c, (0, 1, 0), 0.04, 0.042, 0.02, m, seg=32, rseg=8)
+        if k == 1:
+            for j, aa in enumerate((-1.1, 1.1)):
+                o = sphere(col, f"lobo{j}", head_c + side * math.sin(aa) * 0.055 - dirk * math.cos(aa) * 0.03, 0.03, m, scale=(1, 0.45, 1), seg=(16, 8))
+        # la battuta e il gambo
+        box_between(col, f"battuta{k}", hole + dirk * 0.06 - side * 0.036, hole + dirk * 0.06 + side * 0.036, 0.022, 0.022, m, bevel=0.005)
+        tip = hole + dirk * 0.3
+        box_between(col, f"gambo{k}", hole + dirk * 0.06, tip, 0.042, 0.018, m, bevel=0.005)
+        box_between(col, f"scanalatura{k}", hole + dirk * 0.09 - Vector((0, 0.0095, 0)), tip - dirk * 0.02 - Vector((0, 0.0095, 0)), 0.008, 0.002, md, bevel=0.0)
+        # il pettine: un lato del gambo coi denti, verso destra come nell'icona
+        teeth = [(0.14, 0.02), (0.14, 0.05), (0.165, 0.065), (0.19, 0.04), (0.21, 0.06), (0.235, 0.035), (0.255, 0.055), (0.28, 0.035), (0.3, 0.02)]
+        slab(col, f"pettine{k}", [Q(s_, w_) for s_, w_ in teeth], m, 0.018, -0.009, bevel=0.003, segs=2)
+        # la punta arrotondata
+        sphere(col, f"punta{k}", tip, 0.021, m, scale=(1, 0.43, 1), seg=(12, 6))
+
+
+def build_abaco(col):
+    """L'abaco: la cornice di legno a quattro listelli con gli angoli d'ottone, il fondo scuro, tre aste d'acciaio e le
+    palline a lenticchia (rosse e gialle, forate) infilate, la fila di mezzo spostata come nell'icona; due piedini"""
+    wood = material("legno_abaco", WOOD, gloss=0.3, rough=0.3, rim=0.65)
+    dark = material("legno_fondo", (60, 40, 30), gloss=0.15, rough=0.45, rim=0.8)
+    steel = material("acciaio", STEEL, gloss=0.65, rough=0.18)
+    brass = material("oro_ottone", (200, 150, 70), gloss=0.65, rough=0.18, rim=0.6)
+    red = material("rosso", RED, gloss=0.55, rough=0.18, rim=0.7)
+    yellow = material("giallo_pallina", (244, 192, 64), gloss=0.55, rough=0.18, rim=0.7)
+    rounded_box(col, "listello_su", (0.4, 0.045, 0.032), 0.014, wood, segs=3, center=(0, 0, 0.288))
+    rounded_box(col, "listello_giu", (0.4, 0.045, 0.032), 0.014, wood, segs=3, center=(0, 0, -0.288))
+    for sx in (-1, 1):
+        rounded_box(col, f"montante{sx}", (0.032, 0.045, 0.27), 0.014, wood, segs=3, center=(sx * 0.368, 0, 0))
+        # il piedino sotto
+        rounded_box(col, f"piede{sx}", (0.07, 0.11, 0.018), 0.012, wood, segs=3, center=(sx * 0.3, 0, -0.335))
+    rounded_box(col, "fondo", (0.345, 0.006, 0.265), 0.003, dark, segs=1, center=(0, 0.05, 0))
+    # gli angoli d'ottone, coi chiodini
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            cx, cz = sx * 0.37, sz * 0.29
+            pts = [(cx, -cz), (cx - sx * 0.07, -cz), (cx - sx * 0.07, -cz + sz * 0.02), (cx - sx * 0.02, -cz + sz * 0.02), (cx - sx * 0.02, -cz + sz * 0.07),
+                   (cx, -cz + sz * 0.07)]
+            pts = [(u + sx * 0.022, v - sz * 0.022) for u, v in pts]
+            if sx * sz < 0:
+                pts.reverse()
+            slab(col, f"angolo{sx}{sz}", pts, brass, 0.006, -0.051, bevel=0.002, segs=1)
+            sphere(col, f"chiodino{sx}{sz}", Vector((cx + sx * 0.012, -0.057, cz + sz * 0.012)), 0.007, brass, scale=(1, 0.5, 1), seg=(8, 4))
+    # le aste e le palline
+    bead = [(0.011, -0.035), (0.026, -0.033), (0.038, -0.02), (0.043, 0.0), (0.038, 0.02), (0.026, 0.033), (0.011, 0.035), (0.011, -0.035)]
+    to_x = Matrix.Rotation(math.pi / 2, 4, 'Y')
+    for row in range(3):
+        z = 0.16 - 0.16 * row
+        cylinder_between(col, f"asta{row}", Vector((-0.37, 0, z)), Vector((0.37, 0, z)), 0.008, steel, seg=12)
+        for k in range(4):
+            x = -0.26 + 0.09 * k + (0.2 if row == 1 else 0)
+            o = lathe(col, f"pallina{row}{k}", bead, red if k % 2 else yellow, seg=32, caps=False)
+            o.data.transform(Matrix.Translation((x, 0, z)) @ to_x)
+
+
+def build_caricabatterie(col):
+    """Il caricabatterie: il corpo di plastica scura arrotondato, la spina europea (lo zoccolo e i due spinotti tondi con
+    la guaina isolante), il fulmine dorato stampato davanti, la spia verde accesa, le feritoie di lato, il cavo col
+    pressacavo che finisce nel connettore"""
+    body_m = material("plastica_scura", (70, 70, 80), gloss=0.4, rough=0.25, rim=0.7)
+    dark = material("plastica_nera", (40, 40, 46), gloss=0.35, rough=0.3, rim=0.75)
+    steel = material("acciaio", STEEL, gloss=0.65, rough=0.18)
+    gold = material("oro_fulmine", GOLD, gloss=0.6, rough=0.2)
+    led = material("verde", (90, 230, 120), gloss=0.6, rough=0.15, rim=0.6)
+    rounded_box(col, "corpo", (0.18, 0.1, 0.22), 0.055, body_m, segs=5, center=(-0.06, 0, -0.1))
+    # lo zoccolo della spina sopra
+    rounded_box(col, "zoccolo", (0.13, 0.065, 0.014), 0.012, dark, segs=3, center=(-0.06, 0, 0.122))
+    for x in (-0.14, 0.02):
+        cylinder_between(col, f"guaina{x}", Vector((x, 0, 0.13)), Vector((x, 0, 0.2)), 0.021, dark, seg=20)
+        cylinder_between(col, f"spinotto{x}", Vector((x, 0, 0.2)), Vector((x, 0, 0.285)), 0.02, steel, seg=20)
+        sphere(col, f"punta{x}", Vector((x, 0, 0.285)), 0.02, steel, scale=(1, 1, 0.8), seg=(16, 8))
+    # il fulmine stampato davanti
+    bolt = [(-0.02, -0.05), (-0.14, 0.12), (-0.05, 0.10), (-0.075, 0.26), (0.055, 0.075), (-0.025, 0.09)]
+    slab(col, "fulmine", bolt, gold, 0.006, -0.104, bevel=0.002, segs=1)
+    # la spia verde in alto a destra
+    sphere(col, "spia", Vector((0.06, -0.098, 0.06)), 0.014, led, scale=(1, 0.5, 1), seg=(12, 6))
+    # le feritoie sul fianco destro
+    for k in range(5):
+        z = -0.02 - 0.04 * k
+        box_between(col, f"feritoia{k}", Vector((0.121, -0.05, z)), Vector((0.121, 0.05, z)), 0.01, 0.004, dark, bevel=0.0)
+    # il pressacavo, il cavo e il connettore
+    cylinder_between(col, "pressacavo", Vector((0.1, 0, -0.2)), Vector((0.17, 0, -0.226)), 0.024, dark, seg=16)
+    cable = [(0.16, 0, -0.222), (0.24, 0, -0.255), (0.3, -0.01, -0.28), (0.36, -0.02, -0.3), (0.4, -0.02, -0.33), (0.41, -0.01, -0.37)]
+    tube_path(col, "cavo", cable, 0.013, body_m, seg=8)
+    rounded_box(col, "connettore", (0.022, 0.012, 0.036), 0.008, dark, segs=2, center=(0.41, -0.01, -0.4))
+    rounded_box(col, "connettore_punta", (0.015, 0.006, 0.018), 0.004, steel, segs=2, center=(0.41, -0.01, -0.448))
+
+
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa, "scudo": build_scudo,
                     "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar, "espresso": build_espresso, "amaca": build_amaca,
                     "calamita": build_calamita, "pane": build_pane, "zaino": build_zaino, "bussola": build_bussola, "gomma": build_gomma,
                     "piede_porco": build_piede_porco, "campanello": build_campanello, "cuffie": build_cuffie, "camomilla": build_camomilla,
-                    "cuscino": build_cuscino})
+                    "cuscino": build_cuscino, "lente": build_lente, "mazzo_chiavi": build_mazzo_chiavi, "abaco": build_abaco,
+                    "caricabatterie": build_caricabatterie})
