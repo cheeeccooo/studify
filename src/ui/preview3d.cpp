@@ -323,7 +323,19 @@ const char* kFragmentMain = R"(
 void main() {
     vec3 n = normalize(fN);
     vec3 col;
-    if (fKind.x > 3.5) {
+    float alpha = fCol.a;
+    if (fKind.x > 8.5) {
+        // il vetro: trasparente di fronte, più pieno di taglio (Fresnel), coi riflessi netti delle luci; disegnato dopo
+        // tutto il resto, mescolato sopra
+        vec3 nn = fixNormal(n, fPos, fKind);
+        vec3 V = normalize(viewPos - fPos);
+        float k = exp(-length(fPos - viewPos) * fogK * 0.6);
+        float fres = pow(1.0 - abs(dot(nn, V)), 3.0);
+        vec3 lit = perPixel == 1 ? litColor(fCol.rgb, fPos, nn, fMat, fGI) : fLit;
+        vec3 spec = specSum(fPos, nn, 90.0) * 1.6 * k;
+        col = lit * 0.6 + spec + fCol.rgb * fres * 0.35 * k;
+        alpha = clamp(fCol.a + fres * 0.55 + dot(spec, vec3(0.33)), 0.0, 0.95);
+    } else if (fKind.x > 3.5) {
         // i materiali speciali dei modelli: 4 metallo (oro, ferro, acciaio), 5 tela, 6 legno, 7 smalto, 8 fluorescente
         vec3 nn = fixNormal(n, fPos, fKind);
         vec3 V = normalize(viewPos - fPos);
@@ -373,8 +385,9 @@ void main() {
         vec3 hud = fCol.rgb * (fKind.x > 0.5 ? 1.0 : mix(1.0, 0.55, smoothstep(0.85, 1.0, facing)));
         if (fMat.x > 0.0) hud += vec3(pow(max(dot(n, normalize(hudLight + V)), 0.0), fMat.y * 40.0) * fMat.x * 0.55);
         col = mix(col, hud, hudMode);
+        if (fKind.x > 8.5) alpha = mix(alpha, fCol.a + 0.6 * facing * facing, hudMode); // il vetro nella casella: chiaro sul bordo
     }
-    finalColor = vec4(col, fCol.a);
+    finalColor = vec4(col, alpha);
 }
 )";
 
@@ -390,7 +403,7 @@ void main() { kind = vertexTexCoord2.x; gl_Position = mvp * vec4(vertexPosition,
 const char* kDepthFS = R"(#version 330
 in float kind;
 out vec4 finalColor;
-void main() { if (kind > 0.5 && kind < 1.5) discard; finalColor = vec4(1.0); }
+void main() { if ((kind > 0.5 && kind < 1.5) || kind > 8.5) discard; finalColor = vec4(1.0); }
 )";
 
 struct Shadows {
@@ -1352,6 +1365,7 @@ struct Model {
     Mesh all{};       // tutto, com'è nell'icona (la HUD)
     Mesh body{};      // senza miccia e fiamma (nella stanza la miccia si piega e la fiamma sta dritta)
     Mesh flame{};     // la fiamma, centrata nel suo mezzo
+    Mesh glass{};     // il vetro, trasparente: si disegna dopo tutto il resto
     Vector3 flame_at{0, 0, 0}; // il mezzo della fiamma, nel modello
 };
 
@@ -1372,7 +1386,7 @@ const Model* game_model(const std::string& name) {
         float kind;
     };
     std::vector<Mat> mats;
-    MeshData all, body, flame;
+    MeshData all, body, flame, glass;
     std::vector<Vector3> fp, fn;
     std::vector<float> fh;
     std::string line;
@@ -1385,8 +1399,10 @@ const Model* game_model(const std::string& name) {
             int r, g, b;
             Mat m;
             ls >> m.name >> r >> g >> b >> m.spec >> m.shin >> kind;
-            m.c = {(unsigned char)r, (unsigned char)g, (unsigned char)b, 255};
-            // i materiali speciali, dal nome: metallo, tela, legno, smalto, fluorescente
+            float alpha = 1;
+            if (kind == "glass" && !(ls >> alpha)) alpha = 0.15f; // il vetro: quanto copre, di fronte
+            m.c = {(unsigned char)r, (unsigned char)g, (unsigned char)b, (unsigned char)std::lround(std::clamp(alpha, 0.f, 1.f) * 255)};
+            // i materiali speciali, dal nome: metallo, tela, legno, smalto, fluorescente; la luce senza ombre; il vetro
             const std::string& nm = m.name;
             auto starts = [&](const char* p) { return nm.rfind(p, 0) == 0; };
             float special = 0;
@@ -1395,7 +1411,8 @@ const Model* game_model(const std::string& name) {
             else if (starts("legno")) special = 6;
             else if (nm == "rosso" || starts("blu") || starts("viola") || nm == "bianco") special = 7;
             else if (nm == "verde") special = 8;
-            m.kind = kind == "flame" ? 2.f : nm == "contorno" ? 1.f : special;
+            if (nm == "luce") special = 3;
+            m.kind = kind == "flame" ? 2.f : kind == "glass" ? 9.f : nm == "contorno" ? 1.f : special;
             mats.push_back(m);
         } else if (tag == "t") {
             int mi;
@@ -1406,17 +1423,22 @@ const Model* game_model(const std::string& name) {
                 float h;
                 ls >> p.x >> p.y >> p.z >> n.x >> n.y >> n.z >> h;
                 // il materiale: quanto riflette e lucentezza/100; nella fiamma l'altezza
-                Vector2 mat = m.kind > 1.5f ? Vector2{0, h} : Vector2{m.spec, m.shin / 100};
+                Vector2 mat = m.kind > 1.5f && m.kind < 2.5f ? Vector2{0, h} : Vector2{m.spec, m.shin / 100};
+                if (m.kind > 8.5f) {
+                    glass.vert(p, n, m.c, mat, {m.kind, 0});
+                    continue;
+                }
                 all.vert(p, n, m.c, mat, {m.kind, 0});
                 if (m.name == "fiamma") fp.push_back(p), fn.push_back(n), fh.push_back(h);
                 else if (m.name != "miccia") body.vert(p, n, m.c, mat, {m.kind, 0});
             }
         }
     }
-    if (all.count() == 0) return nullptr;
+    if (all.count() == 0 && glass.count() == 0) return nullptr;
     Model& M = cache[name];
     M.all = all.upload();
     M.body = body.upload();
+    if (glass.count() > 0) M.glass = glass.upload();
     if (!fp.empty()) {
         Vector3 lo = fp[0], hi = fp[0];
         for (Vector3 q : fp) lo = Vector3Min(lo, q), hi = Vector3Max(hi, q);
@@ -2109,8 +2131,34 @@ struct PickupKind {
 const PickupKind kKinds[] = {{"bomba", "Bomba", 0.9f, 12.0f},       {"chiave", "Chiave", 0.6f, 0.4f},      {"cuore", "Cuore", 0.6f, 1.0f},
                              {"moneta", "Moneta", 0.35f, 0.5f},     {"batteria", "Batteria", 0.6f, 2.5f},  {"token", "Token", 0.45f, 0.15f},
                              {"megatoken", "Mega", 0.5f, 0.2f},     {"score", "Score", 0.6f, 0.8f},        {"sacco", "Sacco", 0.9f, 15.0f},
-                             {"forziere", "Forziere", 1.1f, 35.0f}, {"cassaforte", "Cassaforte", 1.0f, 150.0f}};
+                             {"forziere", "Forziere", 1.1f, 35.0f}, {"cassaforte", "Cassaforte", 1.0f, 150.0f},
+                             // gli item (tools/models/items.py), grandi come oggetti veri alla scala della stanza: il legno e il
+                             // vetro della clessidra, la coppa sottile, la piuma che quasi non pesa, il teschio d'oro pieno
+                             {"clessidra", "Clessidra", 0.8f, 4.0f}, {"dado", "Dado", 0.5f, 1.5f}, {"orologio", "Orologio", 0.6f, 1.2f},
+                             {"mappa", "Mappa", 0.8f, 0.3f}, {"scudo", "Scudo", 0.9f, 6.0f}, {"salvadanaio", "Maialino", 0.7f, 3.0f},
+                             {"sconto", "Sconto", 0.6f, 0.1f}, {"bar", "Bar", 0.6f, 0.6f}, {"espresso", "Tè", 0.6f, 0.5f},
+                             {"amaca", "Amaca", 1.0f, 5.0f}, {"calamita", "Calamita", 0.6f, 2.0f}, {"pane", "Pane", 0.7f, 1.0f},
+                             {"zaino", "Zaino", 0.8f, 3.0f}, {"bussola", "Bussola", 0.5f, 0.6f}, {"gomma", "Gomma", 0.4f, 0.15f},
+                             {"piede_porco", "Piede porco", 0.9f, 3.5f}, {"campanello", "Campanello", 0.6f, 1.2f}, {"cuffie", "Cuffie", 0.7f, 0.8f},
+                             {"camomilla", "Camomilla", 0.6f, 0.5f}, {"cuscino", "Cuscino", 0.8f, 0.8f}, {"lente", "Lente", 0.6f, 0.4f},
+                             {"mazzo_chiavi", "Chiavi", 0.5f, 0.4f}, {"abaco", "Abaco", 0.7f, 1.5f}, {"caricabatterie", "Caricatore", 0.5f, 0.3f},
+                             {"rosario", "Rosario", 0.5f, 0.15f}, {"aureola", "Aureola", 0.7f, 0.8f}, {"piuma", "Piuma", 0.7f, 0.05f},
+                             {"pace_eterna", "Pace eterna", 0.8f, 0.4f}, {"holy_mantle", "Mantle", 0.9f, 2.0f}, {"eucarestia", "Eucarestia", 0.7f, 1.5f},
+                             {"golden_requiem", "Requiem", 0.9f, 1.5f}, {"redenzione", "Redenzione", 0.8f, 5.0f}, {"d6", "D6", 0.5f, 1.5f},
+                             {"quadrifoglio", "Quadrifoglio", 0.6f, 0.05f}, {"more_options", "Opzioni", 0.7f, 0.2f}, {"void", "Void", 0.9f, 2.0f},
+                             {"esc_key", "Esc", 0.6f, 0.2f}, {"patto_sangue", "Patto", 0.8f, 0.4f}, {"corno", "Corno", 0.9f, 3.0f},
+                             {"occhio_diavolo", "Occhio", 0.8f, 0.8f}, {"sigillo", "Sigillo", 0.7f, 1.0f}, {"zoccolo", "Zoccolo", 0.7f, 2.0f},
+                             {"blood_thirst", "Blood thirst", 0.8f, 0.6f}, {"false_redemption", "False red.", 0.8f, 5.0f},
+                             {"king_crimson", "King crimson", 0.8f, 3.0f}, {"teschio_oro", "Teschio", 0.7f, 8.0f}, {"anello_patto", "Anello", 0.5f, 0.3f},
+                             {"fiamma_eterna", "Fiamma", 0.8f, 4.0f}};
 constexpr int kKindCount = int(sizeof(kKinds) / sizeof(kKinds[0]));
+constexpr int kPickupCount = 11; // la bomba e i pickup; dopo, gli item
+// Le pagine della HUD: la prima la bomba e i pickup, poi gli item a dodici per pagina (Tab o la rotella sulle caselle)
+constexpr int kItemsPerPage = 12;
+constexpr int kHudPages = 1 + (kKindCount - kPickupCount + kItemsPerPage - 1) / kItemsPerPage;
+int page_first(int page) { return page == 0 ? 0 : kPickupCount + (page - 1) * kItemsPerPage; }
+int page_end(int page) { return page == 0 ? kPickupCount : std::min(kKindCount, page_first(page) + kItemsPerPage); }
+int page_of(int kind) { return kind < kPickupCount ? 0 : 1 + (kind - kPickupCount) / kItemsPerPage; }
 
 // Un pickup nella stanza (non la bomba): un corpo del mondo fisico col guscio convesso del modello
 struct Thing {
@@ -2131,12 +2179,14 @@ Thing make_thing(int kind, Vector3 pos, Quaternion rot) {
     if (!M) return t;
     float sz = kKinds[kind].size;
     physics::World::HullPart part{{0, 0, 0}, {}};
-    int n = M->all.vertexCount, step = std::max(1, n / 200);
     Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
-    for (int i = 0; i < n; i += step) {
-        Vector3 q = Vector3Scale({M->all.vertices[i * 3], M->all.vertices[i * 3 + 1], M->all.vertices[i * 3 + 2]}, sz);
-        part.points.push_back(q);
-        lo = Vector3Min(lo, q), hi = Vector3Max(hi, q);
+    for (const Mesh* mesh : {&M->all, &M->glass}) { // anche il vetro: è la forma della clessidra e della coppa
+        int n = mesh->vertexCount, step = std::max(1, n / 200);
+        for (int i = 0; i < n; i += step) {
+            Vector3 q = Vector3Scale({mesh->vertices[i * 3], mesh->vertices[i * 3 + 1], mesh->vertices[i * 3 + 2]}, sz);
+            part.points.push_back(q);
+            lo = Vector3Min(lo, q), hi = Vector3Max(hi, q);
+        }
     }
     Vector3 ext = Vector3Subtract(hi, lo);
     float vol = std::max(1e-5f, ext.x * ext.y * ext.z * 0.55f);
@@ -2164,6 +2214,7 @@ struct State {
     std::vector<Bomb> bombs;
     std::vector<Thing> things; // i pickup tirati fuori dalla HUD
     int hud_kind = 0;          // quale casella si sta tirando fuori
+    int hud_page = 0;          // la pagina della HUD che si vede
     bool auto_hand = false; // la prova: la mano porta da sola una bomba avanti e indietro (per gli screenshot)
     // la bomba presa dalla casella: il modello 3D sotto il puntatore, grande come l'icona e con la sua luce, che cresce
     // mentre esce dalla casella; cresciuto del tutto diventa un corpo fisico tenuto in mano
@@ -2517,10 +2568,21 @@ void preview_demo(int test, int state) {
     if (state % 20 == 6) {
         for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
         s.bombs.clear();
-        for (int k = 1; k < kKindCount; ++k) {
+        for (int k = 1; k < kPickupCount; ++k) {
             int i = k - 1;
             float x = -2.0f + float(i % 5) * 1.0f, y = 5.4f + float(i / 5) * 1.6f;
             Thing t = make_thing(k, {x, y, 0.9f}, QuaternionFromAxisAngle({1, 0, 0}, -0.17f));
+            if (t.body >= 0) s.things.push_back(t);
+        }
+    }
+    // 7: tutti gli item, lasciati cadere a file di otto nella stanza
+    if (state % 20 == 7) {
+        for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
+        s.bombs.clear();
+        for (int k = kPickupCount; k < kKindCount; ++k) {
+            int i = k - kPickupCount;
+            float x = -3.5f + float(i % 8) * 1.0f, y = 3.4f + float(i / 8) * 1.15f;
+            Thing t = make_thing(k, {x, y, 0.9f + 0.15f * float(i % 3)}, QuaternionFromAxisAngle({1, 0, 0}, -0.17f));
             if (t.body >= 0) s.things.push_back(t);
         }
     }
@@ -2586,7 +2648,8 @@ void draw_preview(double now) {
     float lx = 24, ly = 120;
     btn({lx, ly, 300, 48}, "La bomba 3D", true, col::gold, 18);
     ly += 58;
-    ui::text_wrapped("Tira fuori la bomba o un pickup da una casella in alto. Clic sinistro su qualunque oggetto che si muove per "
+    ui::text_wrapped("Tira fuori la bomba, un pickup o un item da una casella in alto (Tab o la rotella sulle caselle: le pagine degli "
+                     "item). Clic sinistro su qualunque oggetto che si muove per "
                      "prenderlo; la rotella lo avvicina e lo allontana; lascialo mentre lo muovi per lanciarlo. Tasto destro: il colpo (anche "
                      "su un oggetto che non tieni). Il peso conta: la cassaforte la trascini soltanto. La bomba esplode dopo 5 s. "
                      "G: luce cotta accesa o spenta; L: luce su ogni pixel o sui vertici come nel 2d.",
@@ -2632,7 +2695,7 @@ void draw_preview(double now) {
     // le caselle della HUD: ogni modello visto di fronte, con i colori dell'icona; disegnato una volta in una texture
     static std::array<RenderTexture2D, kKindCount> hud_rt{};
     shadows(); // prima: preparare le mappe d'ombra cambia il framebuffer attivo, e la texture della HUD resterebbe vuota
-    for (int k = 0; k < kKindCount; ++k) {
+    for (int k = page_first(s.hud_page); k < page_end(s.hud_page); ++k) { // solo quelle della pagina, quando si vedono
         const Model* M = game_model(kKinds[k].model);
         if (!M || hud_rt[size_t(k)].id) continue;
         RenderTexture2D& rt = hud_rt[size_t(k)];
@@ -2656,6 +2719,14 @@ void draw_preview(double now) {
         R.set_lights(none, {0, -50, 0}, true, no_shadow, shadows());
         R.set_hud(1);
         DrawMesh(M->all, R.mat, MatrixIdentity());
+        if (M->glass.vertexCount) {
+            rlDrawRenderBatchActive();
+            rlDisableDepthMask();
+            BeginBlendMode(BLEND_ALPHA);
+            DrawMesh(M->glass, R.mat, MatrixIdentity());
+            EndBlendMode();
+            rlEnableDepthMask();
+        }
         rlDrawRenderBatchActive();
         R.set_hud(0);
         rlDisableDepthTest();
@@ -2673,11 +2744,28 @@ void draw_preview(double now) {
     // puntatore; la rotella lo avvicina e lo allontana. Lo tiene una forza limitata: il peso conta. Lasciato va con la
     // velocità che ha (il lancio); col tasto destro il colpo, un impulso lungo il raggio (anche senza tenerlo)
     physics::World& PW = world();
-    const float slot_w = 62, slot_gap = 6, hud_px = 40; // le caselle, e quanto è grande il modello dentro
-    auto slot_of = [&](int k) { return Rectangle{view.x + 12 + float(k) * (slot_w + slot_gap), view.y + 12, slot_w, slot_w}; };
+    // le caselle (strette quanto serve perché una pagina stia nella vista), e quanto è grande il modello dentro
+    const float slot_gap = 6, slot_w = std::min(62.f, (view.width - 24) / float(kItemsPerPage) - slot_gap), hud_px = slot_w * 0.65f;
+    auto slot_of = [&](int k) {
+        float i = float(k - page_first(page_of(k)));
+        return Rectangle{view.x + 12 + i * (slot_w + slot_gap), view.y + 12, slot_w, slot_w};
+    };
+    // le pagine: Tab, o la rotella sopra le caselle
+    Rectangle hud_row{view.x + 6, view.y + 6, float(kItemsPerPage) * (slot_w + slot_gap) + 12, slot_w + 12};
+    bool over_hud = CheckCollisionPointRec(m, hud_row);
+    static bool page_env = false; // STUDIFY_HUD_PAGE=n: la HUD parte dalla pagina n (per gli screenshot)
+    if (const char* e = std::getenv("STUDIFY_HUD_PAGE"); e && !page_env) page_env = true, s.hud_page = std::clamp(std::atoi(e), 0, kHudPages - 1);
+    if (!s.from_hud) {
+        int turn = IsKeyPressed(KEY_TAB) ? (IsKeyDown(KEY_LEFT_SHIFT) ? -1 : 1) : 0;
+        if (over_hud && PW.held() < 0) {
+            float w = GetMouseWheelMove();
+            turn += w < 0 ? 1 : w > 0 ? -1 : 0;
+        }
+        s.hud_page = (s.hud_page + turn + kHudPages) % kHudPages;
+    }
     int slot_hover = -1;
     if (PW.held() < 0 && !s.from_hud)
-        for (int k = 0; k < kKindCount; ++k)
+        for (int k = page_first(s.hud_page); k < page_end(s.hud_page); ++k)
             if (CheckCollisionPointRec(m, slot_of(k))) slot_hover = k;
     Rectangle slot = slot_of(s.hud_kind);
     Vector2 slot_c{slot.x + slot_w / 2, slot.y + slot_w / 2 - 6};
@@ -2694,7 +2782,7 @@ void draw_preview(double now) {
     };
     const Vector3 body_center{-0.03f, 0, -0.08f}; // la bomba: il centro del corpo nel modello
     Quaternion facing = QuaternionFromAxisAngle({1, 0, 0}, c.pitch); // girata verso chi guarda, come nell'icona
-    if (inside && !s.from_hud) s.hold_dist = std::clamp(s.hold_dist + GetMouseWheelMove() * 0.3f, 0.9f, 9.0f);
+    if (inside && !s.from_hud && !(over_hud && PW.held() < 0)) s.hold_dist = std::clamp(s.hold_dist + GetMouseWheelMove() * 0.3f, 0.9f, 9.0f);
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PW.held() < 0 && !s.from_hud) {
         if (slot_hover >= 0) {
             s.from_hud = true, s.grow = 0, s.hud_kind = slot_hover, s.hold_dist = 2.0f;
@@ -2976,6 +3064,27 @@ void draw_preview(double now) {
             R.set_hud(0);
             R.set_probe(nullptr);
         }
+        // il vetro, dopo tutto il resto: mescolato sopra, senza scrivere la profondità (dietro si vede ancora)
+        rlDrawRenderBatchActive();
+        rlDisableDepthMask();
+        BeginBlendMode(BLEND_ALPHA);
+        for (const auto& t : s.things)
+            if (const Model* M = game_model(kKinds[t.kind].model); M && M->glass.vertexCount) {
+                Matrix tr = thing_matrix(t);
+                std::array<Vector3, 6> pr = bake.probe_at({tr.m12, tr.m13, tr.m14});
+                if (s.gi && gi_uploaded) R.set_probe(&pr);
+                DrawMesh(M->glass, R.mat, tr);
+                rlDrawRenderBatchActive();
+                R.set_probe(nullptr);
+            }
+        if (const Model* HM = game_model(kKinds[s.hud_kind].model); HM && s.from_hud && HM->glass.vertexCount) {
+            R.set_hud(1 - s.grow);
+            DrawMesh(HM->glass, R.mat, hud_tr);
+            rlDrawRenderBatchActive();
+            R.set_hud(0);
+        }
+        EndBlendMode();
+        rlEnableDepthMask();
         rlDrawRenderBatchActive();
         draw_ribbons(crypt.ribbons, c, L);
         draw_dust(c, s.t);
@@ -3003,7 +3112,7 @@ void draw_preview(double now) {
     DrawRectangleGradientH(int(view.x), int(view.y), int(view.width * 0.18f), int(view.height), Fade(BLACK, 0.5f), Fade(BLACK, 0));
     DrawRectangleGradientH(int(view.x + view.width * 0.82f), int(view.y), int(view.width * 0.18f), int(view.height), Fade(BLACK, 0), Fade(BLACK, 0.5f));
     // le caselle, come nel 2d: la bomba e i pickup
-    for (int k = 0; k < kKindCount; ++k) {
+    for (int k = page_first(s.hud_page); k < page_end(s.hud_page); ++k) {
         Rectangle b = slot_of(k);
         bool hv = slot_hover == k;
         DrawRectangleRounded(b, 0.25f, 8, Fade(BLACK, hv ? 0.6f : 0.45f));
@@ -3015,6 +3124,7 @@ void draw_preview(double now) {
         }
         ui::text_center(kKinds[k].label, b.x + slot_w / 2, b.y + slot_w - 15, 11, col::text);
     }
+    ui::text(TextFormat("%s  %d/%d  (Tab)", s.hud_page == 0 ? "Pickup" : "Item", s.hud_page + 1, kHudPages), view.x + 14, view.y + 16 + slot_w, 12, col::dim);
 
     // la luce cotta: a che punto è
     if (!gi_uploaded) ui::text_center(TextFormat("Path tracing della luce: %d%%", bake.progress.load() / 10), view.x + view.width / 2, view.y + view.height - 34, 16, col::text, true);

@@ -1000,8 +1000,13 @@ def export(name, path):
         m = bpy.data.materials[mn]
         c = m['icon_color']
         shin = max(4.0, min(80.0, 2.0 / max(m['rough'], 0.05) ** 2))
-        kind = "glass" if m.get('alpha', 1.0) < 1.0 else "lit"
-        out.append("mat %s %d %d %d %.3f %.1f %s" % (mn, c[0], c[1], c[2], m['gloss'], shin, kind))
+        # il nome senza il .001 che Blender aggiunge ai doppioni (il gioco sceglie il tipo dal nome); il vetro con la sua
+        # trasparenza
+        base = mn.split(".")[0]
+        if m.get('alpha', 1.0) < 1.0:
+            out.append("mat %s %d %d %d %.3f %.1f glass %.3f" % (base, c[0], c[1], c[2], m['gloss'], shin, m['alpha']))
+        else:
+            out.append("mat %s %d %d %d %.3f %.1f lit" % (base, c[0], c[1], c[2], m['gloss'], shin))
     nl = chr(10)
     with open(path, "w", encoding="utf-8", newline=nl) as f:
         f.write(nl.join(out + lines) + nl)
