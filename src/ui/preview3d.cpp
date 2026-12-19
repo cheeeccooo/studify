@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <random>
 #include <atomic>
 #include <chrono>
 #include <sstream>
@@ -19,8 +20,10 @@
 #include <unordered_map>
 
 #include "ui/app_state.hpp"
+#include "ui/liquid.hpp"
 #include "ui/particles3d.hpp"
 #include "ui/physics.hpp"
+#include "ui/sand.hpp"
 
 #include <raymath.h> // dopo raylib.h
 #include <rlgl.h>
@@ -282,6 +285,7 @@ uniform mat4 matModel;
 uniform mat4 matNormal;
 uniform vec4 colDiffuse; // il colore di un oggetto disegnato più volte (i frammenti)
 uniform int perPixel;
+uniform float uTime;     // i secondi: il fuoco si muove
 out vec3 fPos;
 out vec3 fN;
 out vec4 fCol;
@@ -293,16 +297,23 @@ out vec4 fGI;
 )";
 const char* kVertexMain = R"(
 void main() {
-    fPos = vec3(matModel * vec4(vertexPosition, 1.0));
+    vec3 vp = vertexPosition;
+    if (vertexTexCoord2.x > 1.5 && vertexTexCoord2.x < 2.5) { // il fuoco: trema, di più in cima
+        float h = vertexTexCoord.y, sd = vertexTexCoord2.y * 3.0;
+        vp.x += (sin(uTime * 9.0 + vp.z * 24.0 + sd) + 0.5 * sin(uTime * 15.3 + sd)) * 0.03 * h * h;
+        vp.y += cos(uTime * 7.1 + vp.z * 19.0 + sd) * 0.02 * h * h;
+        vp.z *= 1.0 + 0.05 * sin(uTime * 12.0 + sd) * h;
+    }
+    fPos = vec3(matModel * vec4(vp, 1.0));
     fN = normalize(vec3(matNormal * vec4(vertexNormal, 0.0)));
     fCol = vertexColor * colDiffuse;
     fMat = vertexTexCoord;
     fKind = vertexTexCoord2;
     fGI = vertexTangent;
-    fObj = vertexPosition;
+    fObj = vp;
     fLit = vec3(0.0);
     if (perPixel == 0 && (fKind.x < 1.5 || fKind.x > 3.5)) fLit = litColor(fCol.rgb, fPos, fixNormal(fN, fPos, fKind), fMat, fGI);
-    gl_Position = mvp * vec4(vertexPosition, 1.0);
+    gl_Position = mvp * vec4(vp, 1.0);
 }
 )";
 const char* kFragmentHead = R"(#version 330
@@ -317,10 +328,25 @@ in vec4 fGI;
 uniform int perPixel;
 uniform float hudMode;   // nella HUD: i colori dell'icona, piatti, scuri solo sul bordo, e il riflesso di una luce fissa
 uniform vec3 hudLight;
+// il liquido: 1 tagliato sopra la sua superficie (il piano, nel riferimento del recipiente); 2 la superficie, tagliata
+// fuori dal recipiente (il raggio dell'interno a 32 altezze, dal fondo alla cima, intorno all'asse)
+uniform int liqMode;
+uniform vec4 liqPlane;
+uniform float liqProf[32];
+uniform vec2 liqZ;
+uniform vec2 liqAxis;
 out vec4 finalColor;
 )";
 const char* kFragmentMain = R"(
 void main() {
+    if (liqMode == 1 && dot(fObj, liqPlane.xyz) > liqPlane.w) discard;
+    if (liqMode == 2) {
+        float t = (fObj.z - liqZ.x) / (liqZ.y - liqZ.x);
+        if (t < 0.0 || t > 1.0) discard;
+        float ft = t * 31.0;
+        int i = min(int(floor(ft)), 30);
+        if (length(fObj.xy - liqAxis) > mix(liqProf[i], liqProf[i + 1], ft - float(i))) discard;
+    }
     vec3 n = normalize(fN);
     vec3 col;
     float alpha = fCol.a;
@@ -370,7 +396,10 @@ void main() {
     } else if (fKind.x > 1.5) {
         // la fiamma: fasce nette dal centro (verso chi guarda) al bordo e dal basso in alto, come un disegno
         float v = (1.0 - abs(dot(n, normalize(viewPos - fPos)))) + 0.55 * fMat.y;
-        col = v < 0.2 ? vec3(1.0, 0.965, 0.824) : v < 0.42 ? vec3(0.957, 0.753, 0.251) : v < 0.88 ? vec3(0.925, 0.549, 0.196) : vec3(0.808, 0.353, 0.141);
+        if (fKind.y > 0.5) // il fuoco viola della fiamma eterna: il cuore bianco, il lilla, il viola, il bordo scuro
+            col = v < 0.2 ? vec3(1.0, 0.97, 1.0) : v < 0.42 ? vec3(0.78, 0.66, 1.0) : v < 0.88 ? vec3(0.55, 0.41, 0.98) : vec3(0.33, 0.2, 0.74);
+        else
+            col = v < 0.2 ? vec3(1.0, 0.965, 0.824) : v < 0.42 ? vec3(0.957, 0.753, 0.251) : v < 0.88 ? vec3(0.925, 0.549, 0.196) : vec3(0.808, 0.353, 0.141);
         col *= 0.4 + 0.6 * exp(-length(fPos - viewPos) * fogK);
     } else if (perPixel == 1) {
         col = litColor(fCol.rgb, fPos, fixNormal(n, fPos, fKind), fMat, fGI);
@@ -479,6 +508,7 @@ struct Renderer {
         loc_hudl = -1;
     std::array<int, 42> loc_vp{};
     int loc_nscorch = -1, loc_scorch = -1;
+    int loc_time = -1, loc_liq_mode = -1, loc_liq_plane = -1, loc_liq_prof = -1, loc_liq_z = -1, loc_liq_axis = -1;
     bool ready = false;
     void init() {
         if (ready) return;
@@ -509,6 +539,12 @@ struct Renderer {
         for (int k = 0; k < 42; ++k) loc_vp[size_t(k)] = GetShaderLocation(sh, TextFormat("lightVP[%i]", k));
         loc_nscorch = GetShaderLocation(sh, "nScorch");
         loc_scorch = GetShaderLocation(sh, "scorch");
+        loc_time = GetShaderLocation(sh, "uTime");
+        loc_liq_mode = GetShaderLocation(sh, "liqMode");
+        loc_liq_plane = GetShaderLocation(sh, "liqPlane");
+        loc_liq_prof = GetShaderLocation(sh, "liqProf");
+        loc_liq_z = GetShaderLocation(sh, "liqZ");
+        loc_liq_axis = GetShaderLocation(sh, "liqAxis");
         mat = LoadMaterialDefault();
         mat.shader = sh;
         ready = true;
@@ -536,6 +572,16 @@ struct Renderer {
         SetShaderValue(sh, loc_fog, &L.fog, SHADER_UNIFORM_VEC3);
         SetShaderValue(sh, loc_fogk, &L.fog_k, SHADER_UNIFORM_FLOAT);
         SetShaderValue(sh, loc_pp, &pp, SHADER_UNIFORM_INT);
+    }
+    void set_time(float t) { SetShaderValue(sh, loc_time, &t, SHADER_UNIFORM_FLOAT); }
+    // il liquido del prossimo oggetto (mode 0: niente): il piano della superficie e il profilo, nel riferimento del recipiente
+    void set_liquid(int mode, Vector4 plane = {}, const std::array<float, 32>* prof = nullptr, Vector2 z = {}, Vector2 axis = {}) {
+        SetShaderValue(sh, loc_liq_mode, &mode, SHADER_UNIFORM_INT);
+        if (mode == 0) return;
+        SetShaderValue(sh, loc_liq_plane, &plane, SHADER_UNIFORM_VEC4);
+        if (prof) SetShaderValueV(sh, loc_liq_prof, prof->data(), SHADER_UNIFORM_FLOAT, 32);
+        SetShaderValue(sh, loc_liq_z, &z, SHADER_UNIFORM_VEC2);
+        SetShaderValue(sh, loc_liq_axis, &axis, SHADER_UNIFORM_VEC2);
     }
     void set_scorch(const std::vector<Vector4>& marks) {
         int n = std::min(int(marks.size()), 12);
@@ -1388,7 +1434,7 @@ const Model* game_model(const std::string& name) {
     std::vector<Mat> mats;
     MeshData all, body, flame, glass;
     std::vector<Vector3> fp, fn;
-    std::vector<float> fh;
+    std::vector<float> fh, fpal;
     std::string line;
     while (std::getline(in, line)) {
         std::istringstream ls(line);
@@ -1428,8 +1474,10 @@ const Model* game_model(const std::string& name) {
                     glass.vert(p, n, m.c, mat, {m.kind, 0});
                     continue;
                 }
-                all.vert(p, n, m.c, mat, {m.kind, 0});
-                if (m.name == "fiamma") fp.push_back(p), fn.push_back(n), fh.push_back(h);
+                // il fuoco: arancione, o viola se il materiale lo dice (la fiamma eterna)
+                float pal = m.kind > 1.5f && m.kind < 2.5f && m.name.find("viola") != std::string::npos ? 1.f : 0.f;
+                all.vert(p, n, m.c, mat, {m.kind, pal});
+                if (m.kind > 1.5f && m.kind < 2.5f) fp.push_back(p), fn.push_back(n), fh.push_back(h), fpal.push_back(pal);
                 else if (m.name != "miccia") body.vert(p, n, m.c, mat, {m.kind, 0});
             }
         }
@@ -1443,7 +1491,7 @@ const Model* game_model(const std::string& name) {
         Vector3 lo = fp[0], hi = fp[0];
         for (Vector3 q : fp) lo = Vector3Min(lo, q), hi = Vector3Max(hi, q);
         M.flame_at = Vector3Scale(Vector3Add(lo, hi), 0.5f);
-        for (size_t i = 0; i < fp.size(); ++i) flame.vert(Vector3Subtract(fp[i], M.flame_at), fn[i], Color{236, 140, 50, 255}, {0, fh[i]}, {2, 0});
+        for (size_t i = 0; i < fp.size(); ++i) flame.vert(Vector3Subtract(fp[i], M.flame_at), fn[i], Color{236, 140, 50, 255}, {0, fh[i]}, {2, fpal[i]});
         M.flame = flame.upload();
     }
     return &M;
@@ -2171,7 +2219,7 @@ Matrix thing_matrix(const Thing& t, bool interpolated = true) {
     return MatrixMultiply(MatrixScale(sz, sz, sz), world().transform(t.body, interpolated));
 }
 
-// Un pickup nuovo: il guscio convesso dei punti del modello (al più ~200), la densità dalla massa
+// Un pickup nuovo: il guscio convesso dei punti del modello (al più ~900), la densità dalla massa
 Thing make_thing(int kind, Vector3 pos, Quaternion rot) {
     Thing t;
     t.kind = kind;
@@ -2180,8 +2228,9 @@ Thing make_thing(int kind, Vector3 pos, Quaternion rot) {
     float sz = kKinds[kind].size;
     physics::World::HullPart part{{0, 0, 0}, {}};
     Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
-    for (const Mesh* mesh : {&M->all, &M->glass}) { // anche il vetro: è la forma della clessidra e della coppa
-        int n = mesh->vertexCount, step = std::max(1, n / 200);
+    // anche il vetro (è la forma della clessidra e della coppa); il fuoco no, non è un solido
+    for (const Mesh* mesh : {M->flame.vertexCount ? &M->body : &M->all, &M->glass}) {
+        int n = mesh->vertexCount, step = std::max(1, n / 900); // abbastanza punti da non perdere il fondo che poggia
         for (int i = 0; i < n; i += step) {
             Vector3 q = Vector3Scale({mesh->vertices[i * 3], mesh->vertices[i * 3 + 1], mesh->vertices[i * 3 + 2]}, sz);
             part.points.push_back(q);
@@ -2208,11 +2257,91 @@ Matrix bomb_matrix(const Bomb& b, bool interpolated = true) {
     return MatrixMultiply(MatrixScale(kBombSize, kBombSize, kBombSize), world().transform(b.body, interpolated));
 }
 
+// ---------------------------------------------------------------- la sabbia e i liquidi nei recipienti
+
+// Gli item che contengono qualcosa: la sabbia nelle clessidre (in False redemption risale), il caffè, il tè, la camomilla
+// calda e il sangue nei recipienti (assets/models/<modello>.profile: com'è fatto il dentro)
+struct VesselKind {
+    const char* model;
+    bool sand;
+    Color color;
+    float fill;       // quanto è pieno (la sabbia: dell'ampolla di partenza; il liquido: fino al bordo)
+    float zeta, temp; // il liquido: lo smorzamento dell'onda, la temperatura (°C)
+    bool rising;      // la sabbia che sale
+};
+const VesselKind kVessels[] = {
+    {"clessidra", true, {226, 186, 100, 255}, 0.42f, 0, 0, false},  {"redenzione", true, {246, 204, 92, 255}, 0.42f, 0, 0, false},
+    {"false_redemption", true, {204, 40, 52, 255}, 0.42f, 0, 0, true}, {"bar", false, {62, 36, 20, 255}, 0.75f, 0.05f, 82, false},
+    {"espresso", false, {168, 90, 30, 255}, 0.78f, 0.05f, 85, false}, {"camomilla", false, {224, 178, 82, 255}, 0.78f, 0.05f, 80, false},
+    {"blood_thirst", false, {120, 10, 20, 255}, 0.7f, 0.12f, 37, false}};
+
+const VesselKind* vessel_of(int kind) {
+    for (const auto& v : kVessels)
+        if (std::string(v.model) == kKinds[kind].model) return &v;
+    return nullptr;
+}
+
+struct Vessel {
+    int body = -1;
+    const VesselKind* kind = nullptr;
+    sand::Sim sand;
+    liquid::Sim liq;
+    Mesh mesh{}; // i grani, o la superficie del liquido
+    Mesh wall{}; // il liquido contro la parete (si vede attraverso il vetro)
+    std::array<float, 32> prof{};
+    Vector3 v_prev{0, 0, 0}, acc{0, 0, 0};
+    Vector3 g{0, 0, -9.81f}, g_last{0, 0, -9.81f}; // la gravità sentita dalla sabbia, adesso e l'immagine prima
+    Matrix rot_prev = MatrixIdentity();
+    bool first = true;
+    float steam = 0, drops = 0;
+    void unload() {
+        if (mesh.vaoId) UnloadMesh(mesh);
+        if (wall.vaoId) UnloadMesh(wall);
+        mesh = {}, wall = {};
+    }
+};
+
+// I grani come ottaedri (sei vertici, otto facce): le normali dal centro li fanno sembrare sferette alla luce
+const Vector3 kOcta[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+Mesh grains_mesh(int n, Color base, unsigned seed) {
+    static const int tri[8][3] = {{0, 2, 4}, {2, 1, 4}, {1, 3, 4}, {3, 0, 4}, {2, 0, 5}, {1, 2, 5}, {3, 1, 5}, {0, 3, 5}};
+    Mesh m{};
+    m.vertexCount = n * 6;
+    m.triangleCount = n * 8;
+    m.vertices = (float*)MemAlloc(unsigned(n * 6 * 3) * sizeof(float));
+    m.normals = (float*)MemAlloc(unsigned(n * 6 * 3) * sizeof(float));
+    m.colors = (unsigned char*)MemAlloc(unsigned(n * 6 * 4));
+    m.texcoords = (float*)MemAlloc(unsigned(n * 6 * 2) * sizeof(float));
+    m.texcoords2 = (float*)MemAlloc(unsigned(n * 6 * 2) * sizeof(float));
+    m.tangents = (float*)MemAlloc(unsigned(n * 6 * 4) * sizeof(float));
+    m.indices = (unsigned short*)MemAlloc(unsigned(n * 24) * sizeof(unsigned short));
+    std::mt19937 rng(seed);
+    std::uniform_real_distribution<float> u(0.82f, 1.1f);
+    for (int i = 0; i < n; ++i) {
+        float k = u(rng);
+        Color c{(unsigned char)std::min(255.f, base.r * k), (unsigned char)std::min(255.f, base.g * k), (unsigned char)std::min(255.f, base.b * k), 255};
+        for (int v = 0; v < 6; ++v) {
+            int q = i * 6 + v;
+            m.normals[q * 3] = kOcta[v].x, m.normals[q * 3 + 1] = kOcta[v].y, m.normals[q * 3 + 2] = kOcta[v].z;
+            m.colors[q * 4] = c.r, m.colors[q * 4 + 1] = c.g, m.colors[q * 4 + 2] = c.b, m.colors[q * 4 + 3] = 255;
+            m.texcoords[q * 2] = 0.12f, m.texcoords[q * 2 + 1] = 0.15f; // poco lucidi
+            m.texcoords2[q * 2] = 0, m.texcoords2[q * 2 + 1] = 0;
+            m.tangents[q * 4] = 0, m.tangents[q * 4 + 1] = 0, m.tangents[q * 4 + 2] = 0, m.tangents[q * 4 + 3] = -1;
+            m.vertices[q * 3] = m.vertices[q * 3 + 1] = m.vertices[q * 3 + 2] = 0;
+        }
+        for (int t = 0; t < 8; ++t)
+            for (int k3 = 0; k3 < 3; ++k3) m.indices[i * 24 + t * 3 + k3] = (unsigned short)(i * 6 + tri[t][k3]);
+    }
+    UploadMesh(&m, true);
+    return m;
+}
+
 struct State {
     bool exported = false;
     float t = 0;
     std::vector<Bomb> bombs;
     std::vector<Thing> things; // i pickup tirati fuori dalla HUD
+    std::vector<Vessel> vessels; // la sabbia e i liquidi degli item che contengono qualcosa
     int hud_kind = 0;          // quale casella si sta tirando fuori
     int hud_page = 0;          // la pagina della HUD che si vede
     bool auto_hand = false; // la prova: la mano porta da sola una bomba avanti e indietro (per gli screenshot)
@@ -2227,6 +2356,9 @@ struct State {
     std::vector<Debris> debris;
     std::vector<Vector4> scorch;
     float shake = 0, flash = 0;
+    bool demo_cam = false; // le demo di un solo argomento: la camera vicina, un po' dall'alto
+    Vector3 demo_pos{0, 0, 0};
+    float demo_pitch = 0;
     bool per_pixel = true; // la luce su ogni pixel (L: sui vertici, come nel 2d)
     bool gi = true;        // la luce cotta col path tracing (G: spenta, per confrontare)
 };
@@ -2242,6 +2374,7 @@ void reset() {
     for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
     for (auto& d : s.debris) world().remove(d.body);
     for (auto& t : s.things) world().remove(t.body);
+    for (auto& v : s.vessels) v.unload();
     s.fx.clear();
     spawn_props(); // monete, ossa, teschio e catene al loro posto
     State fresh;
@@ -2249,6 +2382,69 @@ void reset() {
     fresh.per_pixel = s.per_pixel;
     fresh.gi = s.gi;
     s = fresh;
+}
+
+// I recipienti seguono gli oggetti: uno nuovo per ogni clessidra o tazza nella stanza, via quelli degli oggetti spariti
+void sync_vessels(State& s) {
+    std::erase_if(s.vessels, [&](Vessel& v) {
+        bool alive = std::any_of(s.things.begin(), s.things.end(), [&](const Thing& t) { return t.body == v.body; });
+        if (!alive) v.unload();
+        return !alive;
+    });
+    for (const auto& t : s.things) {
+        const VesselKind* vk = vessel_of(t.kind);
+        if (!vk || t.body < 0 || std::any_of(s.vessels.begin(), s.vessels.end(), [&](const Vessel& v) { return v.body == t.body; })) continue;
+        vessel::Profile prof;
+        float sz = kKinds[t.kind].size;
+        if (!prof.load(app->root + "/assets/models/" + vk->model + ".profile", sz)) continue;
+        Vessel V;
+        V.body = t.body;
+        V.kind = vk;
+        for (int i = 0; i < 32; ++i) { // il profilo per lo shader, appena dentro la parete
+            float z = prof.z0() + (prof.z1() - prof.z0()) * float(i) / 31;
+            V.prof[size_t(i)] = std::max(0.f, prof.radius_at(std::clamp(z, prof.z0() + 1e-4f, prof.z1() - 1e-4f)) - 0.0006f);
+        }
+        if (vk->sand) {
+            // grani di 5,5 mm alla grandezza della clessidra nella stanza: il collo largo cinque grani li lascia scorrere
+            V.sand.init(prof, 0.0055f * sz / 0.8f, vk->fill, !vk->rising, unsigned(t.body * 7919 + 13));
+            if (!V.sand.ready()) continue;
+            V.mesh = grains_mesh(V.sand.count(), vk->color, unsigned(t.body));
+        } else {
+            V.liq.init(prof, vk->fill, vk->zeta, vk->temp);
+            // la superficie: un disco a ventaglio (rifatto a ogni immagine), tagliato dallo shader fuori dal recipiente
+            MeshData cap;
+            for (int k = 0; k < 48; ++k)
+                for (int j = 0; j < 3; ++j) cap.vert({0, 0, 0}, {0, 0, 1}, vk->color, {0.7f, 0.75f}, {7, 0});
+            V.mesh = cap.upload();
+            // il liquido contro la parete: il dentro del recipiente, appena più stretto, tagliato sopra la superficie
+            MeshData wall;
+            const auto& P = prof.pts;
+            auto at = [&](size_t j, int i) {
+                float a = 2 * PI * float(i) / 48, r = std::max(0.f, P[j].x - 0.0008f);
+                return Vector3{prof.ax + std::cos(a) * r, prof.ay + std::sin(a) * r, P[j].y};
+            };
+            auto nrm = [&](size_t j, int i) {
+                size_t j0 = j > 0 ? j - 1 : j, j1 = std::min(j + 1, P.size() - 1);
+                float dr = P[j1].x - P[j0].x, dz = P[j1].y - P[j0].y;
+                float l = std::max(std::sqrt(dr * dr + dz * dz), 1e-6f);
+                float a = 2 * PI * float(i) / 48;
+                return Vector3{std::cos(a) * dz / l, std::sin(a) * dz / l, -dr / l};
+            };
+            for (size_t j = 0; j + 1 < P.size(); ++j)
+                for (int i = 0; i < 48; ++i) {
+                    size_t jj[6] = {j, j, j + 1, j, j + 1, j + 1};
+                    int ii[6] = {i, i + 1, i + 1, i, i + 1, i};
+                    for (int k = 0; k < 6; ++k) wall.vert(at(jj[k], ii[k]), nrm(jj[k], ii[k]), vk->color, {0.7f, 0.75f}, {7, 0});
+                }
+            V.wall = wall.upload();
+        }
+        s.vessels.push_back(V);
+    }
+}
+
+// Un vettore del mondo nel riferimento di un corpo (la sua rotazione al contrario)
+Vector3 to_local(const Matrix& T, Vector3 v) {
+    return {T.m0 * v.x + T.m1 * v.y + T.m2 * v.z, T.m4 * v.x + T.m5 * v.y + T.m6 * v.z, T.m8 * v.x + T.m9 * v.y + T.m10 * v.z};
 }
 
 // La camera di chi è entrato nella stanza (la stessa del 2d a fine cammino)
@@ -2575,6 +2771,29 @@ void preview_demo(int test, int state) {
             if (t.body >= 0) s.things.push_back(t);
         }
     }
+    // 8, 9, 10: soltanto la fiamma eterna; le tre clessidre con la sabbia vera; le tazze e la coppa col liquido vero
+    auto only = [&](std::initializer_list<std::pair<const char*, Vector3>> items) {
+        for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
+        s.bombs.clear();
+        for (const auto& [model, at] : items)
+            for (int k = 0; k < kKindCount; ++k)
+                if (std::string(kKinds[k].model) == model) {
+                    Thing t = make_thing(k, at, QuaternionIdentity());
+                    if (t.body >= 0) s.things.push_back(t);
+                }
+    };
+    if (state % 20 == 8) {
+        only({{"fiamma_eterna", {0, 4.0f, 0.48f}}});
+        s.demo_cam = true, s.demo_pos = {0, 2.7f, 0.95f}, s.demo_pitch = -0.2f;
+    }
+    if (state % 20 == 9) {
+        only({{"clessidra", {-0.75f, 4.2f, 0.38f}}, {"redenzione", {0, 4.2f, 0.4f}}, {"false_redemption", {0.75f, 4.2f, 0.38f}}});
+        s.demo_cam = true, s.demo_pos = {0, 2.45f, 0.75f}, s.demo_pitch = -0.08f;
+    }
+    if (state % 20 == 10) {
+        only({{"bar", {-0.75f, 4.0f, 0.17f}}, {"espresso", {-0.25f, 4.0f, 0.17f}}, {"camomilla", {0.25f, 4.0f, 0.21f}}, {"blood_thirst", {0.78f, 4.0f, 0.32f}}});
+        s.demo_cam = true, s.demo_pos = {0, 2.7f, 1.05f}, s.demo_pitch = -0.42f;
+    }
     // 7: tutti gli item, lasciati cadere a file di otto nella stanza
     if (state % 20 == 7) {
         for (auto& b : s.bombs) world().remove(b.body), b.tube->unload();
@@ -2661,6 +2880,7 @@ void draw_preview(double now) {
     DrawRectangleRec(view, Color{6, 5, 6, 255});
     s.shake *= std::exp(-dt * 4.f), s.flash *= std::exp(-dt * 9.f);
     Cam c = room_cam(view, {std::sin(s.t * 71.f) * s.shake * 6.f, std::cos(s.t * 63.f) * s.shake * 6.f});
+    if (s.demo_cam && !std::getenv("STUDIFY_CAM")) c.pos = s.demo_pos, c.pitch = s.demo_pitch;
     c.setup();
 
     // la stanza, costruita una volta: fine (i quadrilateri a pezzi di 18 cm, per la luce cotta) per vederla, grossa per le
@@ -2717,6 +2937,7 @@ void draw_preview(double now) {
         std::array<int, 8> no_shadow;
         no_shadow.fill(-1);
         R.set_lights(none, {0, -50, 0}, true, no_shadow, shadows());
+        R.set_time(0);
         R.set_hud(1);
         DrawMesh(M->all, R.mat, MatrixIdentity());
         if (M->glass.vertexCount) {
@@ -2925,6 +3146,73 @@ void draw_preview(double now) {
         for (auto& bl : s.blasts) bl.t += dt;
         std::erase_if(s.blasts, [](const Blast& b) { return b.t > 3.f; });
         s.fx.update(dt, {-RW / 2 + 0.03f, 0.03f, 0.0f}, {RW / 2 - 0.03f, RD - 0.03f, RH - 0.2f});
+        // la sabbia e i liquidi: la gravità che sentono è quella vera meno l'accelerazione del recipiente
+        sync_vessels(s);
+        for (auto& V : s.vessels) {
+            Matrix T = PW.transform(V.body, false);
+            Vector3 vel = PW.velocity(V.body);
+            Matrix rot = T;
+            rot.m12 = rot.m13 = rot.m14 = 0;
+            if (V.first) V.v_prev = vel, V.rot_prev = rot, V.first = false;
+            Vector3 a = Vector3Scale(Vector3Subtract(vel, V.v_prev), 1 / std::max(dt, 1e-4f));
+            V.v_prev = vel;
+            V.acc = Vector3Lerp(V.acc, a, std::min(1.f, dt * 15));
+            if (Vector3Length(V.acc) > 40) V.acc = Vector3Scale(Vector3Normalize(V.acc), 40);
+            Vector3 g = to_local(T, Vector3Subtract({0, 0, -9.81f}, V.acc));
+            if (V.kind->sand) {
+                V.g = V.kind->rising ? Vector3Negate(g) : g; // la sabbia avanza dopo, tutte le clessidre insieme
+                continue;
+            }
+            V.liq.carry(MatrixMultiply(V.rot_prev, MatrixTranspose(rot)));
+            V.rot_prev = rot;
+            float spilled = V.liq.step(dt, g);
+            Vector3 n = V.liq.normal(), sc = V.liq.center();
+            Vector3 e1 = Vector3Normalize(Vector3CrossProduct(std::fabs(n.z) < 0.9f ? Vector3{0, 0, 1} : Vector3{1, 0, 0}, n));
+            Vector3 e2 = Vector3CrossProduct(n, e1);
+            auto U = [&](int) { return rnd(0, 1); };
+            // il vapore, finché è caldo: più fitto più è caldo
+            if (V.liq.volume() > 1e-6f) V.steam += dt * std::max(0.f, V.liq.temperature() - 45) / 40 * 16;
+            for (; V.steam >= 1; V.steam -= 1) {
+                float r = V.liq.surface_radius() * 0.8f * std::sqrt(U(0)), th = 2 * PI * U(0);
+                Vector3 q = Vector3Add(sc, Vector3Add(Vector3Scale(e1, r * std::cos(th)), Vector3Scale(e2, r * std::sin(th))));
+                particles::Particle p;
+                p.kind = particles::Kind::Smoke;
+                p.x = Vector3Transform(q, T);
+                p.v = {(U(0) - 0.5f) * 0.04f, (U(0) - 0.5f) * 0.04f, 0.1f};
+                p.accel = {0, 0, 0.22f}; // l'aria calda sale
+                p.drag = 1.6f;
+                p.life = 2.2f + U(0);
+                p.size0 = 0.03f, p.size1 = 0.16f;
+                p.rot = U(0) * 6.28f, p.spin = (U(0) - 0.5f) * 1.2f;
+                p.c0 = {236, 234, 240, 55}, p.c1 = {236, 234, 240, 0};
+                s.fx.add(p);
+            }
+            // quello che esce dal bordo: gocce che cadono
+            V.drops += spilled / 3e-7f;
+            int nd = 0;
+            for (; V.drops >= 1 && nd < 40; V.drops -= 1, ++nd) {
+                particles::Particle p;
+                p.kind = particles::Kind::Dust;
+                p.x = Vector3Transform(V.liq.spill_point(), T);
+                Vector3 out = Vector3Normalize(Vector3Subtract(p.x, Vector3Transform(sc, T)));
+                p.v = Vector3Add(vel, Vector3Add(Vector3Scale(out, 0.3f + U(0) * 0.3f), {(U(0) - 0.5f) * 0.2f, (U(0) - 0.5f) * 0.2f, 0}));
+                p.accel = {0, 0, -9.81f};
+                p.drag = 0.2f, p.bounce = 0.05f;
+                p.life = 1.2f + U(0) * 0.6f;
+                p.size0 = 0.018f, p.size1 = 0.03f;
+                p.c0 = {V.kind->color.r, V.kind->color.g, V.kind->color.b, 235}, p.c1 = {V.kind->color.r, V.kind->color.g, V.kind->color.b, 200};
+                s.fx.add(p);
+            }
+            V.drops = std::min(V.drops, 40.f);
+        }
+        // la sabbia: ogni clessidra sveglia nel suo filo
+        {
+            std::vector<std::thread> th;
+            for (auto& V : s.vessels)
+                if (V.kind->sand && !(V.sand.asleep() && Vector3Distance(V.g, V.g_last) < 0.3f)) th.emplace_back([&V, dt] { V.sand.step(dt, V.g); });
+            for (auto& V : s.vessels) V.g_last = V.g;
+            for (auto& t : th) t.join();
+        }
     }
 
     // la luce: le sei torce che tremano, la luce morbida di chi guarda
@@ -2942,6 +3230,12 @@ void draw_preview(double now) {
         lp.z = std::max(lp.z, 0.25f);
         L.pts.push_back({lp, {1.0f, 0.72f, 0.42f}, boom_power});
     }
+    // la fiamma eterna fa luce, viola, e trema anche lei
+    for (const auto& t : s.things)
+        if (const Model* M = game_model(kKinds[t.kind].model); M && M->flame.vertexCount && L.pts.size() < 8) {
+            Vector3 fp = Vector3Transform(M->flame_at, thing_matrix(t));
+            L.pts.push_back({Vector3Add(fp, {0, 0, 0.05f}), {0.62f, 0.45f, 1.0f}, 1.1f * flick(9.f + float(t.body))});
+        }
     float gi_scale = 0;
     for (int i = 0; i < 6; ++i) gi_scale += flick(float(i + 1)) / 6;
 
@@ -2981,7 +3275,7 @@ void draw_preview(double now) {
             }
         for (const auto& d : s.debris) DrawMesh(cube, mt, debris_tr(d));
         for (const auto& t : s.things)
-            if (const Model* M = game_model(kKinds[t.kind].model)) DrawMesh(M->all, mt, thing_matrix(t));
+            if (const Model* M = game_model(kKinds[t.kind].model)) DrawMesh(M->flame.vertexCount ? M->body : M->all, mt, thing_matrix(t));
     };
     // le ombre: le sei torce (la luce di chi guarda no: le sue ombre stanno dietro le cose)
     std::array<int, 8> shadow_of;
@@ -3000,6 +3294,7 @@ void draw_preview(double now) {
     {
         Pass3D pass(c);
         R.set_lights(L, c.pos, s.per_pixel, shadow_of, SH);
+        R.set_time(s.t);
         R.set_gi(s.gi && gi_uploaded, gi_scale);
         R.set_occluders(occl);
         R.set_scorch(s.scorch);
@@ -3052,9 +3347,60 @@ void draw_preview(double now) {
                 Matrix tr = thing_matrix(t);
                 std::array<Vector3, 6> pr = bake.probe_at({tr.m12, tr.m13, tr.m14});
                 if (s.gi && gi_uploaded) R.set_probe(&pr);
-                DrawMesh(M->all, R.mat, tr);
+                if (M->flame.vertexCount) { // il fuoco sta sempre dritto, dove arde
+                    DrawMesh(M->body, R.mat, tr);
+                    Vector3 fp = Vector3Transform(M->flame_at, tr);
+                    float sz = kKinds[t.kind].size;
+                    DrawMesh(M->flame, R.mat, MatrixMultiply(MatrixScale(sz, sz, sz), MatrixTranslate(fp.x, fp.y, fp.z)));
+                } else {
+                    DrawMesh(M->all, R.mat, tr);
+                }
                 R.set_probe(nullptr);
             }
+        // dentro i recipienti: i grani, la superficie del liquido e il liquido contro la parete
+        for (auto& V : s.vessels) {
+            Matrix tr = PW.transform(V.body, true);
+            std::array<Vector3, 6> pr = bake.probe_at({tr.m12, tr.m13, tr.m14});
+            if (s.gi && gi_uploaded) R.set_probe(&pr);
+            if (V.kind->sand) {
+                const auto& xs = V.sand.positions();
+                const auto& ids = V.sand.ids();
+                float rv = V.sand.radius() * 1.25f;
+                for (size_t i = 0; i < xs.size(); ++i)
+                    for (int k = 0; k < 6; ++k) {
+                        float* q = &V.mesh.vertices[(size_t(ids[i]) * 6 + size_t(k)) * 3];
+                        q[0] = xs[i].x + kOcta[k].x * rv, q[1] = xs[i].y + kOcta[k].y * rv, q[2] = xs[i].z + kOcta[k].z * rv;
+                    }
+                UpdateMeshBuffer(V.mesh, 0, V.mesh.vertices, V.mesh.vertexCount * 3 * int(sizeof(float)), 0);
+                DrawMesh(V.mesh, R.mat, tr);
+            } else if (V.liq.volume() > 1e-7f) {
+                Vector3 n = V.liq.normal(), sc = V.liq.center();
+                Vector3 e1 = Vector3Normalize(Vector3CrossProduct(std::fabs(n.z) < 0.9f ? Vector3{0, 0, 1} : Vector3{1, 0, 0}, n));
+                Vector3 e2 = Vector3CrossProduct(n, e1);
+                float rr = V.liq.profile().rmax() * 1.6f;
+                for (int k = 0; k < 48; ++k) {
+                    float a0 = 2 * PI * float(k) / 48, a1 = 2 * PI * float(k + 1) / 48;
+                    Vector3 pts[3] = {sc, Vector3Add(sc, Vector3Scale(Vector3Add(Vector3Scale(e1, std::cos(a0)), Vector3Scale(e2, std::sin(a0))), rr)),
+                                      Vector3Add(sc, Vector3Scale(Vector3Add(Vector3Scale(e1, std::cos(a1)), Vector3Scale(e2, std::sin(a1))), rr))};
+                    for (int j = 0; j < 3; ++j) {
+                        float* q = &V.mesh.vertices[(k * 3 + j) * 3];
+                        float* nn = &V.mesh.normals[(k * 3 + j) * 3];
+                        q[0] = pts[j].x, q[1] = pts[j].y, q[2] = pts[j].z;
+                        nn[0] = n.x, nn[1] = n.y, nn[2] = n.z;
+                    }
+                }
+                UpdateMeshBuffer(V.mesh, 0, V.mesh.vertices, V.mesh.vertexCount * 3 * int(sizeof(float)), 0);
+                UpdateMeshBuffer(V.mesh, 2, V.mesh.normals, V.mesh.vertexCount * 3 * int(sizeof(float)), 0);
+                const auto& P = V.liq.profile();
+                R.set_liquid(2, {}, &V.prof, {P.z0(), P.z1()}, {P.ax, P.ay});
+                DrawMesh(V.mesh, R.mat, tr);
+                R.set_liquid(1, {n.x, n.y, n.z, V.liq.offset()});
+                DrawMesh(V.wall, R.mat, tr);
+                rlDrawRenderBatchActive();
+                R.set_liquid(0);
+            }
+            R.set_probe(nullptr);
+        }
         if (const Model* HM = game_model(kKinds[s.hud_kind].model); HM && s.from_hud) { // dalla casella: il modello intero, la luce dell'icona che sfuma
             std::array<Vector3, 6> pr = bake.probe_at({hud_tr.m12, hud_tr.m13, hud_tr.m14});
             if (s.gi && gi_uploaded) R.set_probe(&pr);

@@ -176,7 +176,7 @@ def build_clessidra(col):
     # sabbia vera: il profilo interno va in assets/models/clessidra.profile)
     def radius(z):
         t = abs(z) / 0.34
-        return max(0.022, 0.02 + 0.19 * math.sin(min(1.0, t * 1.08) * math.pi * 0.5) ** 0.9 * (1 - max(0.0, t - 0.88) * 3))
+        return max(0.042, 0.02 + 0.19 * math.sin(min(1.0, t * 1.08) * math.pi * 0.5) ** 0.9 * (1 - max(0.0, t - 0.88) * 3))
     outer = [(0.0, -0.34)] + [(radius(-0.34 + 0.68 * i / 40), -0.34 + 0.68 * i / 40) for i in range(1, 40)] + [(0.0, 0.34)]
     o = lathe(col, "ampolle", outer, glass, seg=48)
     wall = 0.008
@@ -188,11 +188,7 @@ def build_clessidra(col):
     bmesh.ops.reverse_faces(bm, faces=bm.faces)  # la parete di dentro guarda verso l'interno
     bm.to_mesh(o2.data)
     bm.free()
-    path = os.path.join(os.path.dirname(HERE), "..", "assets", "models", "clessidra.profile")
-    with open(os.path.normpath(path), "w", encoding="utf-8", newline=chr(10)) as f:
-        f.write("# Studify: l'interno delle ampolle della clessidra (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
-        for r, z in inner:
-            f.write("%.4f %.4f" % (r, z) + chr(10))
+    write_profile("clessidra", "l'interno delle ampolle della clessidra", inner)
 
 
 def build_dado(col):
@@ -581,18 +577,14 @@ def build_sconto(col):
 
 def build_bar(col):
     """Il bar: una tazza di caffè di ceramica bianca, vuota (nel gioco ci sarà il liquido vero, col suo vapore: il profilo
-    interno va in assets/models/tazza.profile), sul piattino col cucchiaino; il manico a destra come nell'icona"""
+    interno va in assets/models/bar.profile), sul piattino col cucchiaino; il manico a destra come nell'icona"""
     white = material("bianco", (250, 248, 242), gloss=0.55, rough=0.15, rim=0.8)
     steel = material("acciaio", STEEL, gloss=0.6, rough=0.2)
     # la tazza: il profilo dall'esterno (il fondo stretto, la pancia, il bordo arrotondato) e dentro, per essere cava
     outer = [(0.0, -0.16), (0.1, -0.16), (0.13, -0.13), (0.16, -0.05), (0.19, 0.06), (0.205, 0.14)]
     inner = [(0.19, 0.145), (0.175, 0.06), (0.145, -0.05), (0.11, -0.12), (0.0, -0.125)]
     lathe(col, "tazza", outer + [(0.2, 0.152)] + inner, white, seg=64)
-    path = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "assets", "models", "tazza.profile"))
-    with open(path, "w", encoding="utf-8", newline=chr(10)) as f:
-        f.write("# Studify: l'interno della tazza del bar (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
-        for r, z in reversed(inner):
-            f.write("%.4f %.4f" % (r, z) + chr(10))
+    write_profile("bar", "l'interno della tazza del bar", inner)
     # il manico: un orecchio a destra, dal bordo alla pancia
     def r_out(z):  # il raggio esterno della tazza a quell'altezza
         for (r0, z0), (r1, z1) in zip(outer, outer[1:]):
@@ -663,11 +655,7 @@ def build_espresso(col):
     outer = [(0.0, -0.2), (0.13, -0.2), (0.15, -0.185), (0.155, -0.15), (0.155, 0.1), (0.153, 0.12)]
     inner = [(0.135, 0.125), (0.135, 0.0), (0.133, -0.12), (0.12, -0.155), (0.0, -0.16)]
     lathe(col, "tazzina", outer + [(0.145, 0.13)] + inner, white, seg=64)
-    path = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "assets", "models", "espresso.profile"))
-    with open(path, "w", encoding="utf-8", newline=chr(10)) as f:
-        f.write("# Studify: l'interno della tazzina del doppio espresso (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
-        for r, z in reversed(inner):
-            f.write("%.4f %.4f" % (r, z) + chr(10))
+    write_profile("espresso", "l'interno della tazza del tè", inner)
 
     def r_out(z):
         for (r0, z0), (r1, z1) in zip(outer, outer[1:]):
@@ -1110,11 +1098,7 @@ def build_camomilla(col):
     outer = [(0.0, -0.32), (0.19, -0.32), (0.212, -0.31), (0.22, -0.29), (0.222, 0.03), (0.22, 0.055)]
     inner = [(0.2, 0.058), (0.2, -0.24), (0.19, -0.275), (0.16, -0.288), (0.0, -0.29)]
     lathe(col, "tazza", outer + [(0.211, 0.066)] + inner, white, seg=72, center=(cx, 0, 0))
-    path = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "assets", "models", "camomilla.profile"))
-    with open(path, "w", encoding="utf-8", newline=chr(10)) as f:
-        f.write("# Studify: l'interno della tazza della camomilla (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
-        for r, z in reversed(inner):
-            f.write("%.4f %.4f" % (r, z) + chr(10))
+    write_profile("camomilla", "l'interno della tazza della camomilla", inner, axis=(cx, 0.0))
     # la fascia gialla dipinta intorno (dov'era la camomilla nell'icona) e un filo d'oro sotto
     lathe(col, "fascia", [(0.2235, -0.06), (0.2245, -0.055), (0.2245, 0.015), (0.2235, 0.02)], band, seg=72, center=(cx, 0, 0), caps=False)
     lathe(col, "filo_oro", [(0.2235, -0.086), (0.2242, -0.083), (0.2242, -0.077), (0.2235, -0.074)], material("oro_filo", GOLD, gloss=0.7, rough=0.15), seg=72,
@@ -1844,7 +1828,7 @@ def build_redenzione(col):
 
     def radius(z):
         t = abs(z) / 0.33
-        return max(0.022, 0.02 + 0.16 * math.sin(min(1.0, t * 1.08) * math.pi * 0.5) ** 0.9 * (1 - max(0.0, t - 0.88) * 3))
+        return max(0.042, 0.02 + 0.16 * math.sin(min(1.0, t * 1.08) * math.pi * 0.5) ** 0.9 * (1 - max(0.0, t - 0.88) * 3))
     outer = [(0.0, -0.33)] + [(radius(-0.33 + 0.66 * i / 40), -0.33 + 0.66 * i / 40) for i in range(1, 40)] + [(0.0, 0.33)]
     lathe(col, "ampolle", outer, glass, seg=48)
     wall = 0.008
@@ -1856,11 +1840,7 @@ def build_redenzione(col):
     bmesh.ops.reverse_faces(bm, faces=bm.faces)
     bm.to_mesh(o2.data)
     bm.free()
-    path = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "assets", "models", "redenzione.profile"))
-    with open(path, "w", encoding="utf-8", newline=chr(10)) as f:
-        f.write("# Studify: l'interno delle ampolle della clessidra di Redenzione (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
-        for r, z in inner:
-            f.write("%.4f %.4f" % (r, z) + chr(10))
+    write_profile("redenzione", "l'interno delle ampolle della clessidra di Redenzione", inner)
     # l'aureola sopra, inclinata verso chi guarda, su tre perni di altezza diversa
     tilt = math.radians(15)
     hc = Vector((0, 0, 0.46))
@@ -2196,10 +2176,13 @@ def build_occhio_diavolo(col):
                gloss=0.4, rough=0.25, rim=0.75))
 
 
-def write_profile(name, what, inner):
+def write_profile(name, what, inner, axis=(0.0, 0.0)):
+    """L'interno di un recipiente per il gioco (la sabbia e i liquidi veri): l'asse (x, y nel modello) e i punti (raggio,
+    altezza) dal basso in alto, nelle coordinate del modello (l'icona larga 1)"""
     path = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "assets", "models", name + ".profile"))
     with open(path, "w", encoding="utf-8", newline=chr(10)) as f:
-        f.write("# Studify: " + what + " (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
+        f.write("# Studify: " + what + " (tools/models/items.py): l'asse, poi raggio e altezza dal basso" + chr(10))
+        f.write("asse %.4f %.4f" % axis + chr(10))
         for r, z in sorted(inner, key=lambda p: p[1]):
             f.write("%.4f %.4f" % (r, z) + chr(10))
 
@@ -2357,7 +2340,7 @@ def build_false_redemption(col):
                 Matrix.Translation(p0) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4())
     def radius(z):
         t = abs(z) / 0.33
-        return max(0.022, 0.02 + 0.17 * math.sin(min(1.0, t * 1.08) * math.pi * 0.5) ** 0.9 * (1 - max(0.0, t - 0.88) * 3))
+        return max(0.042, 0.02 + 0.17 * math.sin(min(1.0, t * 1.08) * math.pi * 0.5) ** 0.9 * (1 - max(0.0, t - 0.88) * 3))
     outer = [(0.0, -0.33)] + [(radius(-0.33 + 0.66 * i / 40), -0.33 + 0.66 * i / 40) for i in range(1, 40)] + [(0.0, 0.33)]
     inner = hollow_glass(col, "ampolle", outer, 0.008, glass)
     write_profile("false_redemption", "l'interno delle ampolle della clessidra di False redemption", inner)
@@ -2502,7 +2485,10 @@ def build_anello_patto(col):
 def build_fiamma_eterna(col):
     """La fiamma eterna: tre fiamme viola una dentro l'altra (fuori scura, in mezzo chiara, il cuore bianco), appena mosse
     e girate, che ardono in un braciere di ferro nero su tre piedi, con le braci"""
+    # la fiamma è fuoco vero nel gioco (il tipo flame: le fasce dal cuore bianco al viola scuro, mossa, sempre dritta, fa
+    # luce); qui di fronte le sue tre fasce come nell'icona
     outer = material("fiamma_viola", (90, 60, 200), gloss=0.2, rough=0.4, rim=0.4)
+    outer['flame'] = True
     mid = material("fiamma_lilla", (150, 110, 255), gloss=0.2, rough=0.4, rim=0.4)
     core = material("fiamma_cuore", (255, 255, 255), gloss=0.1, rough=0.5, rim=0.2)
     iron = material("ferro", (50, 46, 54), gloss=0.45, rough=0.25, rim=0.75)
@@ -2527,8 +2513,8 @@ def build_fiamma_eterna(col):
             poly.use_smooth = True
         return o
     flame("fiamma", outer, 0.24, 0.42, 0.0, 0.55, 0.0)
-    flame("fiamma_mezzo", mid, 0.16, 0.2, -0.05, 0.6, 1.2)
-    flame("fiamma_dentro", core, 0.07, 0.04, -0.14, 0.6, 2.4)
+    flame("fiamma_mezzo", mid, 0.16, 0.2, -0.05, 0.6, 1.2)['solo_blender'] = True
+    flame("fiamma_dentro", core, 0.07, 0.04, -0.14, 0.6, 2.4)['solo_blender'] = True
     # il braciere: la coppa di ferro col bordo, sui tre piedi, le braci
     lathe(col, "braciere", [(0.0, -0.46), (0.12, -0.46), (0.22, -0.4), (0.27, -0.34), (0.285, -0.33), (0.28, -0.32), (0.25, -0.33), (0.2, -0.37), (0.0, -0.4)],
           iron, seg=48)

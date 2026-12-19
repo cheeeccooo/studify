@@ -1,4 +1,5 @@
-# Studify: l'interno delle ampolle della clessidra (tools/models/items.py): raggio e altezza, dal basso
+# Studify: l'interno delle ampolle della clessidra (tools/models/items.py): l'asse, poi raggio e altezza dal basso
+asse 0.0000 0.0000
 0.0000 -0.3320
 0.1621 -0.3230
 0.1904 -0.3060
@@ -18,9 +19,9 @@
 0.0826 -0.0680
 0.0669 -0.0510
 0.0503 -0.0340
-0.0326 -0.0170
-0.0140 0.0000
-0.0326 0.0170
+0.0340 -0.0170
+0.0340 0.0000
+0.0340 0.0170
 0.0503 0.0340
 0.0669 0.0510
 0.0826 0.0680

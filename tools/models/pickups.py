@@ -974,13 +974,15 @@ def export(name, path):
     dg = bpy.context.evaluated_depsgraph_get()
     mats, lines = [], []
     for ob in col.objects:
-        if ob.type not in ('MESH', 'CURVE', 'FONT'):
+        if ob.type not in ('MESH', 'CURVE', 'FONT') or ob.get('solo_blender'):  # solo_blender: c'è solo nel confronto
             continue
         ev = ob.evaluated_get(dg)
         me = ev.to_mesh()
         me.calc_loop_triangles()
         mw = ob.matrix_world
         nm = mw.to_3x3().inverted().transposed()
+        zs = [(mw @ v.co).z for v in me.vertices] or [0.0]
+        z0, z1 = min(zs), max(zs)  # nel fuoco: l'altezza 0-1 dentro la fiamma
         for lt in me.loop_triangles:
             m = me.materials[lt.material_index] if me.materials else None
             if m is None or 'icon_color' not in m:
@@ -992,7 +994,8 @@ def export(name, path):
             for li, vi in zip(lt.loops, lt.vertices):
                 p = mw @ me.vertices[vi].co
                 n = (nm @ (me.corner_normals[li].vector if lt.use_smooth else lt.normal)).normalized()
-                vs.append("%.4f %.4f %.4f %.3f %.3f %.3f 0" % (p.x, p.y, p.z, n.x, n.y, n.z))
+                h = (p.z - z0) / max(z1 - z0, 1e-6) if m.get('flame') else 0.0
+                vs.append("%.4f %.4f %.4f %.3f %.3f %.3f %.3f" % (p.x, p.y, p.z, n.x, n.y, n.z, h))
             lines.append("t %d " % mi + " ".join(vs))
         ev.to_mesh_clear()
     out = ["# Studify: %s, da tools/models/pickups.py" % name]
@@ -1003,7 +1006,9 @@ def export(name, path):
         # il nome senza il .001 che Blender aggiunge ai doppioni (il gioco sceglie il tipo dal nome); il vetro con la sua
         # trasparenza
         base = mn.split(".")[0]
-        if m.get('alpha', 1.0) < 1.0:
+        if m.get('flame'):
+            out.append("mat %s %d %d %d %.3f %.1f flame" % (base, c[0], c[1], c[2], m['gloss'], shin))
+        elif m.get('alpha', 1.0) < 1.0:
             out.append("mat %s %d %d %d %.3f %.1f glass %.3f" % (base, c[0], c[1], c[2], m['gloss'], shin, m['alpha']))
         else:
             out.append("mat %s %d %d %d %.3f %.1f lit" % (base, c[0], c[1], c[2], m['gloss'], shin))
