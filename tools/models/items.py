@@ -1364,9 +1364,303 @@ def build_caricabatterie(col):
     rounded_box(col, "connettore_punta", (0.015, 0.006, 0.018), 0.004, steel, segs=2, center=(0.41, -0.01, -0.448))
 
 
+def taper_tube(col, name, pts, radii, mat, seg=10):
+    """Un tubo che si assottiglia: un raggio per punto, la sezione che scorre senza girare (trasporto parallelo)"""
+    pts = [Vector(p) for p in pts]
+    n = len(pts)
+    tans = [(pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized() for i in range(n)]
+    ref = Vector((0, 1, 0)) if abs(tans[0].y) < 0.9 else Vector((1, 0, 0))
+    e1 = tans[0].cross(ref).normalized()
+    verts, faces = [], []
+    for i in range(n):
+        if i:
+            e1 = (e1 - tans[i] * e1.dot(tans[i])).normalized()
+        e2 = tans[i].cross(e1)
+        for j in range(seg):
+            a = 2 * math.pi * j / seg
+            verts.append(tuple(pts[i] + (e1 * math.cos(a) + e2 * math.sin(a)) * radii[i]))
+    for i in range(n - 1):
+        for j in range(seg):
+            faces.append((i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j))
+    faces.append(tuple(reversed(range(seg))))
+    faces.append(tuple(range((n - 1) * seg, n * seg)))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = link(col, name, bm, mat)
+    for poly in o.data.polygons:
+        poly.use_smooth = True
+    return o
+
+
+def grid_surface(col, name, fn, nu, nv, mat, thickness=0.0, skip=None):
+    """Una superficie da una funzione (a, b) in [0, 1]^2 -> punto, a griglia nu x nv; skip(a, b) toglie una cella (le
+    fessure della piuma); con thickness diventa una lastra sottile"""
+    verts, faces = [], []
+    for i in range(nu + 1):
+        for j in range(nv + 1):
+            verts.append(tuple(fn(i / nu, j / nv)))
+    for i in range(nu):
+        for j in range(nv):
+            if skip and skip((i + 0.5) / nu, (j + 0.5) / nv):
+                continue
+            a = i * (nv + 1) + j
+            faces.append((a, a + nv + 1, a + nv + 2, a + 1))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    for f in bm.faces:
+        f.normal_update()
+        if f.normal.y > 0:
+            f.normal_flip()
+    if thickness > 0:
+        bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=thickness)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = link(col, name, bm, mat)
+    for poly in o.data.polygons:
+        poly.use_smooth = True
+    return o
+
+
+def build_rosario(col):
+    """Il rosario: quattordici grani di legno (appena ovali, lungo il filo) infilati su una catenella d'ottone, la
+    medaglietta in fondo e il crocifisso d'oro con le estremità a bottone"""
+    wood = material("legno_grano", (150, 100, 60), gloss=0.35, rough=0.28, rim=0.65)
+    brass = material("oro_catenella", (210, 165, 80), gloss=0.65, rough=0.18, rim=0.6)
+    gold = material("oro_croce", GOLD, gloss=0.75, rough=0.12, rim=0.55)
+    gold_d = material("oro_scuro", (190, 140, 40), gloss=0.6, rough=0.2)
+    cz = 0.08
+
+    def E(a):
+        return Vector((math.cos(a) * 0.26, 0, cz - math.sin(a) * 0.22))
+    # la catenella intorno, un poco dietro ai grani
+    tube_path(col, "catenella", [tuple(E(2 * math.pi * i / 96) + Vector((0, 0.004, 0))) for i in range(97)], 0.006, brass, seg=6)
+    for k in range(14):
+        a = k / 14 * 2 * math.pi
+        if abs(math.sin(a) - 1) < 1e-6:
+            continue
+        p = E(a)
+        t = (E(a + 0.01) - E(a - 0.01)).normalized()
+        o = sphere(col, f"grano{k}", Vector((0, 0, 0)), 0.042, wood, scale=(1.12, 1, 1), seg=(20, 10))
+        ang = math.atan2(-t.z, t.x)
+        o.data.transform(Matrix.Translation(p) @ Matrix.Rotation(ang, 4, 'Y'))
+        for j in (-1, 1):  # i cappellini d'ottone ai due lati del grano
+            q = p + t * j * 0.047
+            sphere(col, f"capp{k}{j}", q, 0.011, brass, seg=(10, 6))
+    # la medaglietta in fondo
+    bot = E(math.pi / 2)
+    mo = lathe(col, "medaglia", [(0.0, -0.008), (0.032, -0.008), (0.036, 0.0), (0.032, 0.008), (0.0, 0.008)], gold, seg=32)
+    mo.data.transform(Matrix.Translation(bot + Vector((0, 0, -0.02))) @ Matrix.Rotation(math.pi / 2, 4, 'X') @ Matrix.Scale(1, 4, (1, 0, 0)))
+    for o in [mo]:
+        for v in o.data.vertices:
+            v.co.z = bot.z - 0.02 + (v.co.z - (bot.z - 0.02)) * 1.3
+        o.data.update()
+    sphere(col, "medaglia_stella", bot + Vector((0, -0.01, -0.02)), 0.013, gold_d, scale=(1, 0.4, 1), seg=(10, 6))
+    torus(col, "anellino", bot + Vector((0, 0, -0.068)), (1, 0, 0), 0.016, 0.016, 0.005, brass, seg=16, rseg=6)
+    # il crocifisso
+    top, botc, zc = Vector((0, 0, -0.225)), Vector((0, 0, -0.45)), -0.29
+    box_between(col, "croce_v", top, botc, 0.032, 0.02, gold, bevel=0.006)
+    box_between(col, "croce_h", Vector((-0.075, 0, zc)), Vector((0.075, 0, zc)), 0.032, 0.02, gold, bevel=0.006)
+    for q in (top, botc, Vector((-0.075, 0, zc)), Vector((0.075, 0, zc))):
+        sphere(col, "bottone", q, 0.022, gold, scale=(1, 0.75, 1), seg=(14, 8))
+    # il centro della croce: un tondo inciso
+    lathe(col, "tondo", [(0.0, -0.004), (0.022, -0.004), (0.024, 0.0), (0.0, 0.002)], gold_d, seg=24).data.transform(
+        Matrix.Translation((0, -0.011, -0.29)) @ Matrix.Rotation(math.pi / 2, 4, 'X'))
+
+
+def build_aureola(col):
+    """L'aureola: un anello d'oro a sezione appiattita, inclinato verso chi guarda come nell'icona, con i due cordoncini
+    sui bordi e dodici stelline in rilievo sopra"""
+    gold = material("oro_aureola", GOLD, gloss=0.8, rough=0.1, rim=0.5)
+    gold_l = material("oro_chiaro", (255, 222, 120), gloss=0.8, rough=0.1, rim=0.5)
+    tilt = math.radians(24)
+    R = Matrix.Rotation(-tilt, 4, 'X')  # il davanti (verso -y) si abbassa: si vede da sopra
+    # la fascia: una sezione ellittica larga e sottile girata intorno all'asse verticale
+    prof = []
+    for k in range(24):
+        a = 2 * math.pi * k / 24
+        prof.append((0.305 + math.cos(a) * 0.056, math.sin(a) * 0.024))
+    prof.append(prof[0])
+    lathe(col, "fascia", prof, gold, seg=96, caps=False).data.transform(R)
+    for r in (0.25, 0.36):
+        o = torus(col, f"cordoncino{r}", Vector((0, 0, 0.012)), (0, 0, 1), r, r, 0.009, gold_l, seg=96, rseg=8)
+        o.data.transform(R)
+    for k in range(12):
+        a = 2 * math.pi * k / 12
+        o = sphere(col, f"stella{k}", Vector((math.cos(a) * 0.305, math.sin(a) * 0.305, 0.022)), 0.017, gold_l, scale=(1, 1, 0.5), seg=(4, 4))
+        o.data.transform(R)
+
+
+def build_piuma(col):
+    """La piuma: il rachide scuro che si assottiglia (il calamo più chiaro in fondo), i due vessilli diversi come in una
+    penna remigante (a destra largo e bianco, a sinistra stretto e grigio), incurvati e con le barbe che puntano verso la
+    cima, le righe delle barbe e un ciuffo di piumino alla base"""
+    white = material("piuma_bianca", (252, 252, 252), gloss=0.2, rough=0.45, rim=0.75)
+    grey = material("piuma_grigia", (220, 224, 232), gloss=0.2, rough=0.45, rim=0.75)
+    line_w = material("barbe_bianche", (226, 228, 236), gloss=0.15, rough=0.5, rim=0.8)
+    line_g = material("barbe_grigie", (196, 200, 212), gloss=0.15, rough=0.5, rim=0.8)
+    shaft_m = material("rachide", STEEL_DARK, gloss=0.4, rough=0.3, rim=0.7)
+    calamus = material("calamo", (176, 172, 160), gloss=0.5, rough=0.2, rim=0.7)
+    base, tip = Vector((-0.3, 0, -0.44)), Vector((0.2, 0, 0.36))
+    d = (tip - base).normalized()
+    L = (tip - base).length
+    right = Vector((d.z, 0, -d.x))  # a destra e in basso nel piano dell'icona
+
+    def shaft(s):
+        return base + d * (L * s) + Vector((0, -0.03 * math.sin(math.pi * s), 0)) + right * (0.02 * math.sin(math.pi * s))
+    s0 = 0.12
+
+    def width(x, a, b, wmax):
+        if x <= 0 or x >= 1:
+            return 0.0
+        peak = (a / (a + b)) ** a * (b / (a + b)) ** b
+        return wmax * (x ** a) * ((1 - x) ** b) / peak
+
+    def vane(sign, a, b, wmax):
+        def fn(sa, ta):
+            ss = s0 + (1.0 - s0) * sa
+            x = (ss - s0) / (1.0 - s0)
+            w = width(x, a, b, wmax) * ta
+            q = shaft(ss) + right * (sign * (0.006 + w)) + d * (0.35 * w)
+            return q + Vector((0, 0.03 * ta * ta + 0.004 * ta, 0))
+        return fn
+    vr = vane(1, 0.5, 0.9, 0.2)
+    vl = vane(-1, 0.8, 0.85, 0.11)
+    splits_r, splits_l = (), ()
+    grid_surface(col, "vessillo_destro", vr, 100, 12, white, thickness=0.004)
+    grid_surface(col, "vessillo_sinistro", vl, 100, 10, grey, thickness=0.004)
+    # le righe delle barbe, dipinte un filo davanti
+    for k in range(11):
+        sa = 0.06 + 0.085 * k
+        if any(abs(sa - sp) < 0.03 for sp in splits_r):
+            continue
+        ribbon_on(col, f"barba_d{k}", lambda u, v, f=vr: f(u, v), [(sa, 0.08), (sa, 0.92)], 0.004, line_w, lift=0.0035)
+    for k in range(9):
+        sa = 0.1 + 0.09 * k
+        if any(abs(sa - sp) < 0.03 for sp in splits_l):
+            continue
+        ribbon_on(col, f"barba_s{k}", lambda u, v, f=vl: f(u, v), [(sa, 0.08), (sa, 0.92)], 0.004, line_g, lift=0.0035)
+    # il rachide: dal calamo chiaro alla punta sottile
+    ss = [i / 30 for i in range(31)]
+    taper_tube(col, "rachide", [shaft(x) + Vector((0, -0.004, 0)) for x in ss if x >= s0 - 0.01],
+               [0.011 * (1 - 0.8 * x) + 0.002 for x in ss if x >= s0 - 0.01], shaft_m)
+    cal = [base + d * (L * x) - right * 0.0 for x in (-0.06, 0.0, 0.05, s0)]
+    taper_tube(col, "calamo", [tuple(c) for c in cal], [0.01, 0.013, 0.013, 0.012], calamus)
+    # il piumino alla base: fili morbidi e arricciati
+    import random
+    rng = random.Random(7)
+    for k in range(5):
+        side = 1 if k % 2 else -1
+        st = rng.uniform(s0 - 0.01, s0 + 0.05)
+        p0 = shaft(st)
+        ang = rng.uniform(0.3, 1.1)
+        pts = []
+        for i in range(7):
+            t = i / 6
+            q = p0 + right * (side * 0.06 * t) - d * (0.03 * t * ang) + Vector((0, 0.006 * math.sin(t * 4 + k), 0.008 * math.sin(t * 5 + k)))
+            pts.append(tuple(q))
+        taper_tube(col, f"piumino{k}", pts, [0.012 * (1 - 0.75 * i / 6) for i in range(7)], grey if side < 0 else white, seg=8)
+
+
+def build_pace_eterna(col):
+    """Pace eterna: la colomba bianca in volo col ramo d'ulivo nel becco; il corpo morbido (petto, dorso, collo e testa
+    fusi), l'occhio, il becco d'oro con la cera, le due ali alzate con le remiganti a ventaglio, la coda a ventaglio, il
+    ramoscello con le foglie strette argentate e due olive"""
+    white = material("bianco_piuma", (252, 252, 250), gloss=0.2, rough=0.45, rim=0.75)
+    wing = material("ala", (226, 230, 238), gloss=0.2, rough=0.45, rim=0.75)
+    wing_d = material("ala_scura", (206, 212, 224), gloss=0.2, rough=0.45, rim=0.8)
+    gold = material("oro_becco", GOLD, gloss=0.55, rough=0.2, rim=0.6)
+    cere = material("cera", (246, 236, 220), gloss=0.2, rough=0.45, rim=0.75)
+    eye_m = material("occhio", INK, gloss=0.8, rough=0.05, rim=0.9)
+    stem_m = material("ramo", (60, 120, 60), gloss=0.25, rough=0.35, rim=0.8)
+    leaf_m = material("foglia_ulivo", (90, 160, 80), gloss=0.35, rough=0.3, rim=0.75)
+    olive_m = material("oliva", (70, 100, 40), gloss=0.6, rough=0.15, rim=0.7)
+    # il corpo: petto, dorso, collo, testa e attacco della coda, ellissoidi fusi in una pelle sola (rifusi coi voxel e lisciati)
+    bm = bmesh.new()
+    for c, r in (((0.0, 0, -0.06), (0.25, 0.12, 0.13)), ((0.1, 0, -0.07), (0.13, 0.12, 0.12)), ((0.18, 0, 0.0), (0.075, 0.07, 0.09)),
+                 ((0.22, 0, 0.04), (0.09, 0.08, 0.085)), ((-0.22, 0, -0.04), (0.11, 0.05, 0.04))):
+        g = bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=16, radius=1)
+        vs = [v for v in g['verts']]
+        bmesh.ops.scale(bm, vec=r, verts=vs)
+        bmesh.ops.translate(bm, vec=c, verts=vs)
+    tmp = link(col, "corpo_pezzi", bm, white)
+    rm = tmp.modifiers.new("fondi", 'REMESH')
+    rm.mode = 'VOXEL'
+    rm.voxel_size = 0.007
+    sm = tmp.modifiers.new("liscia", 'SMOOTH')
+    sm.factor, sm.iterations = 0.9, 8
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg))
+    bpy.data.objects.remove(tmp)
+    body = bpy.data.objects.new("corpo", me)
+    col.objects.link(body)
+    me.materials.clear()
+    me.materials.append(white)
+    for poly in me.polygons:
+        poly.use_smooth = True
+    # l'occhio (dai due lati), il becco con la cera
+    for sy in (-1, 1):
+        sphere(col, f"occhio{sy}", Vector((0.245, sy * 0.068, 0.058)), 0.016, eye_m, seg=(12, 6))
+    beak = [(0.0, 0.0), (0.026, 0.0), (0.022, 0.04), (0.012, 0.075), (0.0, 0.09)]
+    lathe(col, "becco", beak, gold, seg=20).data.transform(Matrix.Translation((0.295, 0, 0.022)) @ Matrix.Rotation(math.pi / 2, 4, 'Y') @
+                                                              Matrix.Scale(0.8, 4, (0, 1, 0)))
+    sphere(col, "cera", Vector((0.302, 0, 0.036)), 0.02, cere, scale=(1.2, 0.8, 0.6), seg=(12, 6))
+
+    # le ali: la sagoma con le remiganti a ventaglio sul bordo di dietro, alzate e aperte a V
+    def wing_outline():
+        pts = [(0.08, 0.0), (0.0, -0.06), (-0.08, -0.2), (-0.16, -0.36)]
+        # il bordo di dietro: dal vertice in giù, con le punte delle penne
+        tipp, root = Vector((-0.16, -0.36)), Vector((-0.11, 0.0))
+        for k in range(1, 8):
+            a = tipp.lerp(root, k / 8)
+            b_ = tipp.lerp(root, (k + 0.5) / 8)
+            pts.append((a.x - 0.035, a.y + 0.012))
+            pts.append((b_.x, b_.y))
+        pts.append((-0.11, 0.0))
+        return pts
+    for sy, tiltw in ((1, math.radians(28)), (-1, math.radians(-14))):
+        m = wing_d if sy > 0 else wing
+        o = pk.pillow(col, f"ala{sy}", wing_outline(), m, thickness=0.035, falloff=0.04, spacing=0.008)
+        o.data.transform(Matrix.Translation((0, sy * 0.02, -0.0)) @ Matrix.Rotation(tiltw, 4, 'X'))
+        if sy < 0:
+            for k in range(5):  # le righe delle penne sull'ala davanti
+                a = Vector((-0.16, -0.36)).lerp(Vector((-0.11, 0.0)), (k + 0.7) / 6.2)
+                b_ = a.lerp(Vector((0.03, -0.05)), 0.55)
+                pa, pb = Vector((a.x, 0, -a.y)), Vector((b_.x, 0, -b_.y))
+                q = [pa.lerp(pb, i / 6) for i in range(7)]
+                rot = Matrix.Rotation(tiltw, 4, 'X')
+                tube_path(col, f"penna{k}", [tuple(rot @ (v + Vector((0, -0.02 - 0.012, 0)))) for v in q], 0.003, wing_d, seg=5)
+    # la coda a ventaglio, dietro
+    tail = [(-0.22, 0.02), (-0.42, -0.08), (-0.425, -0.02), (-0.44, 0.04), (-0.425, 0.1), (-0.41, 0.17), (-0.22, 0.09)]
+    pk.pillow(col, "coda", tail, white, thickness=0.03, falloff=0.04, spacing=0.008)
+    for k in range(3):
+        v = -0.04 + 0.07 * k
+        tube_path(col, f"riga_coda{k}", [(-0.25, -0.017, -(0.05 + v * 0.3)), (-0.4, -0.012, -(v * 1.0 + 0.02))], 0.0025, wing_d, seg=5)
+    # il ramoscello d'ulivo nel becco
+    stem = [(0.33, -0.004, 0.025), (0.29, -0.02, -0.04), (0.24, -0.035, -0.12), (0.18, -0.04, -0.2)]
+    tube_path(col, "ramoscello", stem, 0.007, stem_m, seg=6)
+    for k, (t, ang, side) in enumerate(((0.2, 0.6, 1), (0.35, -0.5, -1), (0.55, 0.7, 1), (0.72, -0.6, -1), (0.92, 0.2, 1))):
+        i = min(int(t * 3), 2)
+        a, b_ = Vector(stem[i]), Vector(stem[i + 1])
+        q = a.lerp(b_, t * 3 - i)
+        dd = (b_ - a).normalized()
+        out = Vector((dd.z, 0, -dd.x)) * side
+        leaf_dir = (out + dd * 0.6).normalized()
+        o = sphere(col, f"foglia{k}", Vector((0, 0, 0)), 0.05, leaf_m, scale=(1, 0.12, 0.28), seg=(16, 8))
+        o.data.transform(Matrix.Translation(q + leaf_dir * 0.045 + Vector((0, -0.006, 0))) @ Matrix.Rotation(math.atan2(-leaf_dir.z, leaf_dir.x), 4, 'Y'))
+    for k, q in enumerate(((0.215, -0.045, -0.16), (0.255, -0.05, -0.1))):
+        sphere(col, f"oliva{k}", Vector(q), 0.024, olive_m, scale=(1, 1, 1.25), seg=(14, 8))
+
+
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa, "scudo": build_scudo,
                     "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar, "espresso": build_espresso, "amaca": build_amaca,
                     "calamita": build_calamita, "pane": build_pane, "zaino": build_zaino, "bussola": build_bussola, "gomma": build_gomma,
                     "piede_porco": build_piede_porco, "campanello": build_campanello, "cuffie": build_cuffie, "camomilla": build_camomilla,
                     "cuscino": build_cuscino, "lente": build_lente, "mazzo_chiavi": build_mazzo_chiavi, "abaco": build_abaco,
-                    "caricabatterie": build_caricabatterie})
+                    "caricabatterie": build_caricabatterie, "rosario": build_rosario, "aureola": build_aureola, "piuma": build_piuma,
+                    "pace_eterna": build_pace_eterna})
