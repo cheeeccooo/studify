@@ -2196,6 +2196,177 @@ def build_occhio_diavolo(col):
                gloss=0.4, rough=0.25, rim=0.75))
 
 
+def write_profile(name, what, inner):
+    path = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "assets", "models", name + ".profile"))
+    with open(path, "w", encoding="utf-8", newline=chr(10)) as f:
+        f.write("# Studify: " + what + " (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
+        for r, z in sorted(inner, key=lambda p: p[1]):
+            f.write("%.4f %.4f" % (r, z) + chr(10))
+
+
+def hollow_glass(col, name, outer, wall, glass):
+    """Un recipiente chiuso di vetro a parete sottile (il profilo esterno dal basso in alto): la parete fuori e quella
+    dentro girata verso l'interno; ritorna il profilo interno"""
+    lathe(col, name, outer, glass, seg=48)
+    z0, z1 = outer[0][1], outer[-1][1]
+    inner = [(max(0.0, r - wall), z) for r, z in outer]
+    inner = [(0.0, z0 + wall)] + [(r, z) for r, z in inner[1:-1] if z0 + wall < z < z1 - wall] + [(0.0, z1 - wall)]
+    o2 = lathe(col, name + "_dentro", inner, glass, seg=48)
+    bm = bmesh.new()
+    bm.from_mesh(o2.data)
+    bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    bm.to_mesh(o2.data)
+    bm.free()
+    return inner
+
+
+def build_sigillo(col):
+    """Il sigillo: una colata di ceralacca rosso scuro dal bordo irregolare, gonfia, col tondo stampato al centro: l'anello
+    e il pentacolo in rilievo, rossi e lucidi"""
+    wax = material("ceralacca", (70, 14, 16), gloss=0.5, rough=0.18, rim=0.7)
+    wax_d = material("ceralacca_scura", (50, 10, 12), gloss=0.4, rough=0.25, rim=0.8)
+    red = material("rosso", (214, 52, 56), gloss=0.65, rough=0.12, rim=0.6)
+    outline = [(math.cos(a) * 0.42 * (1 + 0.025 * math.sin(7 * a + 1) + 0.018 * math.sin(13 * a)), math.sin(a) * 0.42 * (1 + 0.025 * math.sin(7 * a + 1) + 0.018 * math.sin(13 * a)))
+               for a in [2 * math.pi * k / 120 for k in range(120)]]
+    o = pk.pillow(col, "colata", outline, wax, thickness=0.12, falloff=0.08, spacing=0.012)
+    for v in o.data.vertices:  # schiacciata davanti dove è stata premuta: il tondo piano
+        r = math.hypot(v.co.x, v.co.z)
+        if v.co.y < 0:
+            f = max(0.0, min(1.0, (0.4 - r) / 0.08))
+            f = f * f * (3 - 2 * f)
+            v.co.y = v.co.y * (1 - f) + max(v.co.y, -0.04) * f
+    o.data.update()
+    torus(col, "anello", Vector((0, -0.045, 0)), (0, 1, 0), 0.31, 0.31, 0.018, red, seg=96, rseg=10)
+    for k in range(5):
+        a1 = k * 2 * math.pi / 5 - math.pi / 2
+        a2 = ((k + 2) % 5) * 2 * math.pi / 5 - math.pi / 2
+        p1 = Vector((math.cos(a1) * 0.29, -0.047, -math.sin(a1) * 0.29))
+        p2 = Vector((math.cos(a2) * 0.29, -0.047, -math.sin(a2) * 0.29))
+        box_between(col, f"punta{k}", p1, p2, 0.03, 0.016, red, bevel=0.006)
+
+
+def build_zoccolo(col):
+    """Lo zoccolo del diavolo: la zampa di pelo bruno (con le ciocche dipinte) chiusa in cima da una fascia d'oro, la
+    frangia di pelo che ricade sull'unghia, l'unghia nera e lucida divisa in due, coi due speroni dietro"""
+    fur = material("pelo", (120, 96, 80), gloss=0.12, rough=0.5, rim=0.7)
+    fur_d = material("pelo_scuro", (92, 70, 58), gloss=0.1, rough=0.55, rim=0.8)
+    fur_l = material("pelo_chiaro", (146, 120, 100), gloss=0.12, rough=0.5, rim=0.7)
+    hoof = material("unghia", (30, 24, 26), gloss=0.7, rough=0.1, rim=0.85)
+    gold = material("oro_fascia", GOLD, gloss=0.75, rough=0.12)
+    # la zampa
+    taper_tube(col, "zampa", [Vector((0, 0, 0.42)), Vector((0, 0, 0.25)), Vector((0, 0, 0.1)), Vector((0, 0, 0.0))], [0.15, 0.145, 0.14, 0.15], fur, seg=32)
+    lathe(col, "fascia", [(0.0, 0.39), (0.158, 0.39), (0.165, 0.4), (0.165, 0.44), (0.158, 0.45), (0.0, 0.45)], gold, seg=40)
+    for k in range(10):  # le ciocche dipinte lungo la zampa
+        a = -math.pi / 2 + (k - 4.5) * 0.28
+        pts = [(math.cos(a + 0.05 * math.sin(i)) * 0.152, math.sin(a + 0.05 * math.sin(i)) * 0.152 * 1.0, 0.37 - 0.03 * i) for i in range(10)]
+        tube_path(col, f"ciocca{k}", pts, 0.005, fur_d, seg=5)
+    # la frangia di pelo che ricade sull'unghia
+    for k in range(36):
+        a = 2 * math.pi * k / 36
+        out = Vector((math.cos(a), math.sin(a), 0))
+        p0 = out * 0.14 + Vector((0, 0, 0.1))
+        pts = [p0, p0 + out * 0.035 + Vector((0, 0, -0.035)), p0 + out * 0.05 + Vector((0, 0, -0.08 - 0.015 * (k % 3)))]
+        taper_tube(col, f"frangia{k}", pts, [0.022, 0.014, 0.003], (fur_l, fur, fur_d)[k % 3], seg=6)
+    # l'unghia: due dita tonde, il dentro piatto contro lo spacco, la suola piatta, più larghe in basso
+    for sx in (-1, 1):
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1)
+        bmesh.ops.scale(bm, vec=(0.27, 0.42, 0.44), verts=bm.verts)
+        bmesh.ops.bevel(bm, geom=bm.edges[:], offset=0.07, segments=6, affect='EDGES', profile=0.55)
+        for k in range(-4, 5):
+            bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, k * 0.05), plane_no=(0, 0, 1))
+        for v in bm.verts:
+            t = (0.22 - v.co.z) / 0.44  # 0 in cima, 1 in fondo
+            v.co.x *= 0.62 + 0.45 * t
+            v.co.y *= 0.7 + 0.32 * t
+            if v.co.y < 0:
+                v.co.y += 0.07 * (1 - t)  # la parete davanti inclinata
+        bmesh.ops.translate(bm, vec=(sx * 0.15, 0.0, -0.16), verts=bm.verts)
+        for v in bm.verts:
+            if sx * v.co.x < 0.012:
+                v.co.x = sx * 0.012
+        o = link(col, f"dito{sx}", bm, hoof)
+        for poly in o.data.polygons:
+            poly.use_smooth = True
+        # lo sperone dietro
+        cylinder_between(col, f"sperone{sx}", Vector((sx * 0.07, 0.15, 0.0)), Vector((sx * 0.08, 0.21, -0.05)), 0.025, hoof, seg=10)
+        sphere(col, f"sperone_punta{sx}", Vector((sx * 0.08, 0.21, -0.05)), 0.025, hoof, seg=(10, 6))
+    # nello spacco, la pelle
+    box_between(col, "spacco", Vector((0, -0.04, 0.04)), Vector((0, -0.06, -0.36)), 0.026, 0.2, fur_d, bevel=0.01)
+
+
+def build_blood_thirst(col):
+    """Blood thirst: una coppa da martini di vetro, vuota (nel gioco il sangue vero: assets/models/blood_thirst.profile),
+    con una colatura di sangue secco giù dal bordo e i denti da vampiro di plastica che mordono il bordo"""
+    glass = material("vetro", (200, 200, 210), gloss=0.75, rough=0.06, rim=0.95, alpha=0.3)
+    blood = material("sangue", (150, 16, 30), gloss=0.85, rough=0.06, rim=0.6)
+    white = material("bianco", (250, 250, 248), gloss=0.6, rough=0.15, rim=0.75)
+    gum = material("gengiva", (180, 40, 60), gloss=0.5, rough=0.2, rim=0.7)
+    # la coppa: il cono fuori e dentro (vuota), lo stelo, il piede
+    outer = [(0.0, -0.09), (0.03, -0.08), (0.285, 0.3), (0.29, 0.305)]
+    inner = [(0.0, -0.065), (0.27, 0.3), (0.275, 0.305)]
+    lathe(col, "coppa", outer[:-1] + [(0.29, 0.305), (0.278, 0.307)] + list(reversed(inner[:-1])), glass, seg=64)
+    write_profile("blood_thirst", "l'interno della coppa di Blood thirst", inner[:-1])
+    lathe(col, "stelo", [(0.0, -0.33), (0.022, -0.33), (0.02, -0.2), (0.022, -0.1), (0.032, -0.085), (0.0, -0.085)], glass, seg=24)
+    lathe(col, "piede", [(0.0, -0.38), (0.15, -0.38), (0.16, -0.372), (0.155, -0.362), (0.04, -0.34), (0.022, -0.33), (0.0, -0.33)], glass, seg=48)
+    # la colatura sul fianco davanti, dal bordo
+    pts = []
+    for i in range(16):
+        t = i / 15
+        z = 0.303 - 0.12 * t
+        r = 0.29 * (z + 0.09) / 0.395 + 0.004
+        a = -math.pi / 2 + 0.45
+        pts.append((math.cos(a) * r, math.sin(a) * r, z))
+    taper_tube(col, "colatura", pts, [0.008 + 0.003 * math.sin(math.pi * i / 15) for i in range(16)], blood, seg=8)
+    sphere(col, "goccia", Vector(pts[-1]) + Vector((0, -0.003, -0.008)), 0.015, blood, scale=(1, 0.7, 1.3), seg=(12, 6))
+    # i denti da vampiro che mordono il bordo davanti: la gengiva sopra il bordo, i canini che pendono fuori dal vetro
+    gp = []
+    for i in range(13):
+        a = -math.pi / 2 + (i / 12 - 0.5) * 0.9
+        gp.append((math.cos(a) * 0.29, math.sin(a) * 0.29, 0.318))
+    tube_path(col, "gengiva", gp, 0.018, gum, seg=10)
+    for k, a in enumerate((-math.pi / 2 - 0.3, -math.pi / 2 + 0.3)):
+        base = Vector((math.cos(a) * 0.3, math.sin(a) * 0.3 - 0.008, 0.31))
+        o = lathe(col, f"dente{k}", [(0.0, -0.11), (0.01, -0.09), (0.026, -0.03), (0.03, 0.0), (0.0, 0.0)], white, seg=20)
+        o.data.transform(Matrix.Translation(base) @ Matrix.Scale(0.7, 4, (0, 1, 0)))
+
+
+def build_false_redemption(col):
+    """False redemption: la clessidra nera, vuota (nel gioco la sabbia rossa che risale: assets/models/false_redemption.profile),
+    il vetro scuro tinto di rosso, le basi d'ossidiana con le borchie rosse, tre colonnine spinose e due cornetti in cima"""
+    black = material("ossidiana", (40, 20, 30), gloss=0.6, rough=0.12, rim=0.75)
+    black_d = material("ossidiana_scura", (26, 12, 18), gloss=0.5, rough=0.18, rim=0.8)
+    red = material("rosso", RED, gloss=0.65, rough=0.12, rim=0.6)
+    glass = material("vetro_scuro", (160, 60, 80), gloss=0.7, rough=0.08, rim=0.9, alpha=0.25)
+    for zc, sgn in ((0.365, 1), (-0.365, -1)):
+        prof = [(0.0, -0.035), (0.24, -0.035), (0.262, -0.02), (0.262, 0.02), (0.24, 0.035), (0.0, 0.035)]
+        lathe(col, f"base{sgn}", [(r, z * sgn) for r, z in prof][::sgn], black, seg=6 * 8, center=(0, 0, zc))
+        for k in range(6):
+            a = 2 * math.pi * k / 6 + math.pi / 6
+            sphere(col, f"borchia{sgn}{k}", Vector((math.cos(a) * 0.262, math.sin(a) * 0.262, zc)), 0.022, red, scale=(1, 1, 0.8), seg=(10, 6))
+    for k in range(3):
+        a = 2 * math.pi * k / 3 + math.pi / 2
+        x, y = math.cos(a) * 0.21, math.sin(a) * 0.21
+        cylinder_between(col, f"colonna{k}", Vector((x, y, -0.33)), Vector((x, y, 0.33)), 0.016, black_d, seg=10)
+        for j in range(5):  # le spine
+            z = -0.24 + 0.12 * j
+            b = a + (j % 2 - 0.5) * 1.6
+            d = Vector((math.cos(b), math.sin(b), 0.25)).normalized()
+            p0 = Vector((x, y, z))
+            lathe(col, f"spina{k}{j}", [(0.0, 0.0), (0.012, 0.0), (0.0, 0.05)], black_d, seg=8).data.transform(
+                Matrix.Translation(p0) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4())
+    def radius(z):
+        t = abs(z) / 0.33
+        return max(0.022, 0.02 + 0.17 * math.sin(min(1.0, t * 1.08) * math.pi * 0.5) ** 0.9 * (1 - max(0.0, t - 0.88) * 3))
+    outer = [(0.0, -0.33)] + [(radius(-0.33 + 0.66 * i / 40), -0.33 + 0.66 * i / 40) for i in range(1, 40)] + [(0.0, 0.33)]
+    inner = hollow_glass(col, "ampolle", outer, 0.008, glass)
+    write_profile("false_redemption", "l'interno delle ampolle della clessidra di False redemption", inner)
+    # i cornetti in cima
+    for sx in (-1, 1):
+        pts = [Vector((sx * 0.14, 0, 0.395)), Vector((sx * 0.17, 0, 0.44)), Vector((sx * 0.2, 0, 0.47)), Vector((sx * 0.24, 0, 0.48))]
+        taper_tube(col, f"corno{sx}", pts, [0.03, 0.022, 0.012, 0.003], black, seg=12)
+
+
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa, "scudo": build_scudo,
                     "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar, "espresso": build_espresso, "amaca": build_amaca,
                     "calamita": build_calamita, "pane": build_pane, "zaino": build_zaino, "bussola": build_bussola, "gomma": build_gomma,
@@ -2205,4 +2376,5 @@ pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio"
                     "pace_eterna": build_pace_eterna, "holy_mantle": build_holy_mantle, "eucarestia": build_eucarestia,
                     "golden_requiem": build_golden_requiem, "redenzione": build_redenzione, "d6": build_d6, "quadrifoglio": build_quadrifoglio,
                     "more_options": build_more_options, "void": build_void, "esc_key": build_esc_key, "patto_sangue": build_patto_sangue,
-                    "corno": build_corno, "occhio_diavolo": build_occhio_diavolo})
+                    "corno": build_corno, "occhio_diavolo": build_occhio_diavolo, "sigillo": build_sigillo, "zoccolo": build_zoccolo,
+                    "blood_thirst": build_blood_thirst, "false_redemption": build_false_redemption})
