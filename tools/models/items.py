@@ -2002,6 +2002,200 @@ def build_void(col):
                scale=(1.4, 1, 0.8), seg=(6, 4))
 
 
+def glyph_mesh(col, name, text, box, mat, front, depth):
+    """Una scritta come la glifo dell'icona, ma già mesh (per piegarla su una superficie)"""
+    g = pk.glyph(col, name + "_curva", text, box, mat, front, depth)
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(g.evaluated_get(dg))
+    me.transform(g.matrix_world)
+    bpy.data.objects.remove(g)
+    o = bpy.data.objects.new(name, me)
+    col.objects.link(o)
+    me.materials.clear()
+    me.materials.append(mat)
+    return o
+
+
+def build_esc_key(col):
+    """Il tasto ESC: un copritasto chiaro scolpito (più largo alla base, la parete davanti inclinata, la cima incavata a
+    culla), la scritta ESC stampata che segue l'incavo, sotto lo switch e un pezzo di piastra scura della tastiera"""
+    cap = material("plastica_chiara", (230, 230, 236), gloss=0.3, rough=0.3, rim=0.7)
+    dark = material("plastica_scura", (60, 60, 70), gloss=0.3, rough=0.3, rim=0.7)
+    ink = material("inchiostro", INK, gloss=0.2, rough=0.4, rim=0.9)
+    # la piastra con lo switch
+    rounded_box(col, "piastra", (0.345, 0.03, 0.29), 0.04, dark, segs=4, center=(0, 0.15, -0.02))
+    rounded_box(col, "switch", (0.2, 0.04, 0.2), 0.02, material("switch", (40, 40, 46), gloss=0.3, rough=0.3, rim=0.7), segs=2, center=(0, 0.1, -0.02))
+    # il copritasto: una scatola arrotondata suddivisa, poi stretta verso la cima e incavata
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1)
+    bmesh.ops.scale(bm, vec=(0.64, 0.2, 0.56), verts=bm.verts)
+    bmesh.ops.bevel(bm, geom=bm.edges[:], offset=0.06, segments=5, affect='EDGES', profile=0.5)
+    for k in range(-6, 7):
+        geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(k * 0.045, 0, 0), plane_no=(1, 0, 0))
+        geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(0, 0, k * 0.04), plane_no=(0, 0, 1))
+
+    def top_y(x, z):  # la cima: alla y -0.1, incavata a culla lungo x
+        return -0.1 + 0.016 * (1 - min(1.0, (x / 0.3) ** 2))
+    for v in bm.verts:
+        t = (0.1 - v.co.y) / 0.2  # 0 in fondo (dietro), 1 in cima (davanti)
+        sx = 1.0 - 0.06 * t
+        v.co.x *= sx
+        # la base più bassa: il fondo (t=0) va da z -0.28 a 0.28; la cima da -0.2 a 0.3
+        z0 = v.co.z
+        v.co.z = z0 * (1 - 0.1 * t) + 0.04 * t
+        if v.co.y < -0.07:
+            v.co.y = top_y(v.co.x, v.co.z) + (v.co.y + 0.1) * 0.3
+    bmesh.ops.translate(bm, vec=(0, 0.0, -0.02), verts=bm.verts)
+    o = link(col, "copritasto", bm, cap)
+    for poly in o.data.polygons:
+        poly.use_smooth = True
+    # la scritta ESC, piegata sulla culla
+    g = glyph_mesh(col, "scritta", "ESC", (-0.17, 0.17, -0.13, 0.04), ink, -0.2, 0.004)
+    for v in g.data.vertices:
+        off = v.co.y + 0.2
+        v.co.y = top_y(v.co.x, v.co.z) - 0.0035 + off
+
+
+def build_patto_sangue(col):
+    """Il patto di sangue: una pergamena srotolata appena ondulata tra i due rotoli (la carta avvolta a spirale sui fianchi,
+    i pomelli di legno), tre righe scritte a mano, la goccia di sangue lucida e l'impronta del pollice in sangue"""
+    paper = material("pergamena", (234, 222, 190), gloss=0.1, rough=0.5, rim=0.8)
+    roll = material("pergamena_rotolo", (214, 200, 170), gloss=0.12, rough=0.5, rim=0.8)
+    roll_d = material("pergamena_bordo", (170, 150, 110), gloss=0.1, rough=0.5, rim=0.85)
+    ink = material("inchiostro", (80, 84, 96), gloss=0.2, rough=0.4, rim=0.9)
+    wood = material("legno_pomello", WOOD_DARK, gloss=0.3, rough=0.3, rim=0.7)
+    blood = material("sangue", (200, 30, 40), gloss=0.85, rough=0.06, rim=0.6)
+    blood_d = material("sangue_secco", (150, 30, 36), gloss=0.3, rough=0.35, rim=0.8)
+
+    def surf(u, v):
+        return Vector((u, 0.012 * math.sin(v * 9 + 0.5) + 0.006 * math.sin(u * 7), -v))
+    grid_surface(col, "foglio", lambda a, b: surf(-0.3 + 0.6 * a, -0.33 + 0.66 * b), 30, 40, paper, thickness=0.006)
+    for zc in (0.37, -0.37):
+        y0 = surf(0, -zc).y + 0.05 * (1 if zc > 0 else 1)
+        c = Vector((0, y0 - 0.05, zc))
+        cylinder_between(col, f"rotolo{zc}", c + Vector((-0.34, 0, 0)), c + Vector((0.34, 0, 0)), 0.05, roll, seg=32)
+        for sx in (-1, 1):  # la spirale della carta sui fianchi e il pomello
+            pts = [c + Vector((sx * 0.341, math.cos(t) * (0.012 + 0.036 * t / 12), math.sin(t) * (0.012 + 0.036 * t / 12))) for t in [i * 0.25 for i in range(49)]]
+            tube_path(col, f"spirale{zc}{sx}", [tuple(p) for p in pts], 0.003, roll_d, seg=5)
+            cylinder_between(col, f"perno{zc}{sx}", c + Vector((sx * 0.33, 0, 0)), c + Vector((sx * 0.38, 0, 0)), 0.018, wood, seg=14)
+            sphere(col, f"pomello{zc}{sx}", c + Vector((sx * 0.39, 0, 0)), 0.026, wood, seg=(14, 8))
+    # le righe scritte a mano: un tratto che ondeggia
+    for k in range(3):
+        v = -0.24 + 0.11 * k + 0.0175
+        u0, u1 = -0.2, 0.2 - 0.08 * k
+        pts = [(u0 + (u1 - u0) * i / 60, v + 0.006 * math.sin(i * 1.7 + k) + 0.004 * math.sin(i * 0.4)) for i in range(61)]
+        ribbon_on(col, f"riga{k}", surf, pts, 0.022, ink, lift=0.0045)
+    # la goccia di sangue, coricata sulla carta con la punta in su
+    drop = [(0.0, -0.07)] + [(0.07 * math.sin(t), -0.07 * math.cos(t)) for t in [math.pi * i / 16 for i in range(1, 9)]]
+    drop += [(0.07 * (1 - i / 8) ** 1.4, 0.14 * i / 8) for i in range(1, 9)]
+    o = lathe(col, "goccia", drop, blood, seg=32)
+    for v in o.data.vertices:  # solo la metà davanti, schiacciata: una goccia posata sulla carta
+        v.co.y = min(0.0, v.co.y) * 0.4
+    o.data.transform(Matrix.Translation((0.1, surf(0.1, 0.14).y - 0.003, -0.14)))
+    # l'impronta del pollice: anelli ovali di sangue secco
+    for k in range(5):
+        r = 0.012 + 0.014 * k
+        pts = [(-0.14 + math.cos(t) * r * 0.75, 0.2 + math.sin(t) * r) for t in [2 * math.pi * i / 40 + k for i in range(37)]]
+        ribbon_on(col, f"impronta{k}", surf, pts, 0.007, blood_d, lift=0.004)
+
+
+def build_corno(col):
+    """Il corno dell'abbondanza: un corno intrecciato a fasce arancio e marroni (ognuna un po' gonfia), che si arriccia
+    in punta e si apre verso chi guarda; la bocca col bordo e il buio dentro, le monete dentro e quelle che cadono"""
+    orange = material("vimini", (236, 140, 50), gloss=0.25, rough=0.4, rim=0.7)
+    brown = material("vimini_scuro", (180, 110, 50), gloss=0.25, rough=0.4, rim=0.75)
+    inside = material("interno", (70, 40, 20), gloss=0.1, rough=0.6, rim=0.9)
+
+    def path(q):
+        a = 0.5 + q * 2.2
+        return Vector((-0.1 + math.cos(a) * 0.26, 0.12 * q, -(0.08 - math.sin(a) * 0.26 + q * 0.1)))
+
+    def rad(q):
+        return 0.19 * (1 - q * 0.75)
+    nb = 8
+    for k in range(nb):
+        q0, q1 = k / nb, (k + 1) / nb
+        qs = [q0 + (q1 - q0) * i / 8 for i in range(9)]
+        taper_tube(col, f"fascia{k}", [path(q) for q in qs], [rad(q) * (1 + 0.07 * math.sin(math.pi * (q - q0) / (q1 - q0))) for q in qs],
+                   orange if k % 2 == 0 else brown, seg=28)
+    # la punta arricciata
+    d_end = (path(1.0) - path(0.97)).normalized()
+    tip = [path(1.0) + d_end * (0.012 * i) + Vector((0, 0, -0.004 * i * i)) for i in range(5)]
+    taper_tube(col, "punta", tip, [rad(1.0) * (1 - 0.5 * i / 4) for i in range(5)], orange, seg=16)
+    sphere(col, "pallina", tip[-1] + d_end * 0.012, rad(1.0) * 0.62, brown, seg=(16, 8))
+    # la bocca: il bordo arrotolato e il buio dentro
+    m0, t0 = path(0.0), (path(0.0) - path(0.02)).normalized()
+    torus(col, "bordo", m0, t0, rad(0.0) * 1.02, rad(0.0) * 1.02, 0.022, brown, seg=48, rseg=10)
+    o = lathe(col, "buio", [(0.0, -0.002), (rad(0.0) * 0.96, -0.002), (rad(0.0) * 0.96, 0.002), (0.0, 0.002)], inside, seg=40)
+    o.data.transform(Matrix.Translation(m0 - t0 * 0.01) @ t0.to_track_quat('Z', 'Y').to_matrix().to_4x4())
+    # le monete: tre che cadono come nell'icona (un po' girate) e due che spuntano dalla bocca
+    mats = pk.coin_mats()
+    for k, (u, v, r, rx, rz) in enumerate(((0.26, 0.14, 0.1, 0.3, 0.2), (0.1, 0.28, 0.09, -0.4, -0.3), (0.32, 0.32, 0.08, 0.2, 0.6),
+                                          (0.16, 0.0, 0.08, 1.0, 0.4), (0.06, -0.08, 0.075, 0.8, -0.5))):
+        before = set(col.objects)
+        y0 = -0.09 if k < 3 else m0.y - 0.02
+        pk.coin_at(col, f"moneta{k}", u, v, r, y0, mats)
+        c = Vector((u, y0, -v))
+        R = Matrix.Translation(c) @ Matrix.Rotation(rz, 4, 'Z') @ Matrix.Rotation(rx, 4, 'X') @ Matrix.Translation(-c)
+        for o in set(col.objects) - before:
+            o.data.transform(R)
+
+
+def build_occhio_diavolo(col):
+    """L'occhio del diavolo: il bulbo color avorio a mandorla con le venuzze rosse, la palpebra scura che lo orla, l'iride
+    rossa a cupola con le striature, la pupilla a fessura da serpente; dietro il nervo"""
+    sclera = material("sclera", PAPER, gloss=0.45, rough=0.2, rim=0.7)
+    vein = material("venuzze", (200, 70, 70), gloss=0.3, rough=0.3, rim=0.8)
+    iris = material("rosso", RED, gloss=0.7, rough=0.08, rim=0.6)
+    iris_d = material("iride_scura", (150, 30, 30), gloss=0.5, rough=0.15, rim=0.7)
+    pupil = material("pupilla", INK, gloss=0.9, rough=0.05, rim=0.9)
+    lid = material("palpebra", (80, 26, 30), gloss=0.3, rough=0.35, rim=0.75)
+    A, B, C = 0.42, 0.17, 0.26
+    sphere(col, "bulbo", Vector((0, 0, 0)), 1.0, sclera, scale=(A, B, C), seg=(64, 32))
+
+    def on_ball(u, v, lift=0.0):
+        x, z = u, -v
+        q = max(0.0, 1 - (x / A) ** 2 - (z / C) ** 2)
+        return Vector((x, -B * math.sqrt(q) - lift, z))
+
+    def iris_s(u, v):  # l'iride: una cupola appena davanti al bulbo
+        r = math.hypot(u, v) / 0.2
+        return on_ball(u, v, 0.004 + 0.025 * max(0.0, 1 - r * r))
+    grid_surface(col, "iride", lambda a, b: iris_s(0.2 * a * math.cos(2 * math.pi * b), 0.2 * a * math.sin(2 * math.pi * b)), 16, 48, iris)
+    for k in range(24):  # le striature
+        t = 2 * math.pi * k / 24
+        ribbon_on(col, f"striatura{k}", iris_s, [(math.cos(t) * 0.07, math.sin(t) * 0.07), (math.cos(t + 0.15) * 0.19, math.sin(t + 0.15) * 0.19)], 0.006, iris_d,
+                  lift=0.002)
+    # la pupilla a fessura
+    grid_surface(col, "pupilla", lambda a, b: iris_s(0.05 * a * math.cos(2 * math.pi * b), 0.17 * a * math.sin(2 * math.pi * b)) + Vector((0, -0.004, 0)), 8, 40,
+                 pupil)
+    # le venuzze, dal bordo verso l'iride, ramificate
+    import random
+    rng = random.Random(4)
+    for k in range(9):
+        side = 1 if k % 2 else -1
+        v0 = rng.uniform(-0.12, 0.12)
+        pts = [(side * 0.4, v0)]
+        u, v = side * 0.4, v0
+        for i in range(12):
+            u -= side * 0.014
+            v += rng.uniform(-0.012, 0.012)
+            pts.append((u, v))
+        ribbon_on(col, f"vena{k}", on_ball, pts, 0.005, vein, lift=0.002)
+        bu, bv = pts[6]
+        br = [(bu, bv)] + [(bu - side * 0.012 * i, bv + (0.01 if k % 3 else -0.01) * i) for i in range(1, 6)]
+        ribbon_on(col, f"ramo{k}", on_ball, br, 0.0035, vein, lift=0.002)
+    # la palpebra: un bordo scuro a mandorla tutto intorno
+    rim = [(math.cos(t) * A * 1.01, 0.0, math.sin(t) * C * 1.01) for t in [2 * math.pi * i / 96 for i in range(97)]]
+    tube_path(col, "palpebra", rim, 0.03, lid, seg=10)
+    # dietro: il nervo
+    taper_tube(col, "nervo", [Vector((0, 0.15, 0)), Vector((0.02, 0.22, -0.01)), Vector((0.06, 0.28, -0.04))], [0.05, 0.04, 0.03], material("nervo", (200, 120, 120),
+               gloss=0.4, rough=0.25, rim=0.75))
+
+
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa, "scudo": build_scudo,
                     "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar, "espresso": build_espresso, "amaca": build_amaca,
                     "calamita": build_calamita, "pane": build_pane, "zaino": build_zaino, "bussola": build_bussola, "gomma": build_gomma,
@@ -2010,4 +2204,5 @@ pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio"
                     "caricabatterie": build_caricabatterie, "rosario": build_rosario, "aureola": build_aureola, "piuma": build_piuma,
                     "pace_eterna": build_pace_eterna, "holy_mantle": build_holy_mantle, "eucarestia": build_eucarestia,
                     "golden_requiem": build_golden_requiem, "redenzione": build_redenzione, "d6": build_d6, "quadrifoglio": build_quadrifoglio,
-                    "more_options": build_more_options, "void": build_void})
+                    "more_options": build_more_options, "void": build_void, "esc_key": build_esc_key, "patto_sangue": build_patto_sangue,
+                    "corno": build_corno, "occhio_diavolo": build_occhio_diavolo})
