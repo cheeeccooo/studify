@@ -1395,7 +1395,7 @@ def taper_tube(col, name, pts, radii, mat, seg=10):
     return o
 
 
-def grid_surface(col, name, fn, nu, nv, mat, thickness=0.0, skip=None):
+def grid_surface(col, name, fn, nu, nv, mat, thickness=0.0, skip=None, face_viewer=True):
     """Una superficie da una funzione (a, b) in [0, 1]^2 -> punto, a griglia nu x nv; skip(a, b) toglie una cella (le
     fessure della piuma); con thickness diventa una lastra sottile"""
     verts, faces = [], []
@@ -1413,10 +1413,11 @@ def grid_surface(col, name, fn, nu, nv, mat, thickness=0.0, skip=None):
     bm = bmesh.new()
     bm.from_mesh(me)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
-    for f in bm.faces:
-        f.normal_update()
-        if f.normal.y > 0:
-            f.normal_flip()
+    if face_viewer:  # le superfici quasi piatte guardano chi guarda; le altre (avvolte) restano coerenti
+        for f in bm.faces:
+            f.normal_update()
+            if f.normal.y > 0:
+                f.normal_flip()
     if thickness > 0:
         bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=thickness)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -1657,10 +1658,226 @@ def build_pace_eterna(col):
         sphere(col, f"oliva{k}", Vector(q), 0.024, olive_m, scale=(1, 1, 1.25), seg=(14, 8))
 
 
+def build_holy_mantle(col):
+    """Holy mantle: un mantello col cappuccio, vuoto, fatto di luce: la stoffa color avorio con le pieghe che si allargano
+    in basso, aperto davanti dove si vede la luce che c'è dentro, i bordi d'oro lungo
+    l'apertura e l'orlo d'oro in fondo"""
+    cloth = material("tela", (250, 246, 230), gloss=0.15, rough=0.5, rim=0.6)
+    light = material("luce", (255, 244, 190), gloss=0.0, rough=1.0, rim=0.0)
+    gold = material("oro_mantello", GOLD, gloss=0.7, rough=0.15)
+    z_top, z_bot = 0.372, -0.4
+
+    def rad(z):  # il raggio del mantello a ogni altezza: il cappuccio tondo, il collo stretto, la gonna che si allarga
+        if z > 0.18:
+            t = (z - 0.28) / 0.1
+            return max(0.0, 0.105 * math.sqrt(max(0.0, 1 - t * t))) if t > 0 else 0.105 - 0.03 * ((0.28 - z) / 0.1) ** 2
+        t = (0.18 - z) / (0.18 - z_bot)
+        return 0.075 + 0.245 * t ** 0.85
+
+    def edge_angle(z):  # mezza apertura davanti (dal davanti, -y): stretta sotto il collo, larga in fondo
+        if z > 0.16:
+            return 0.0
+        t = (0.16 - z) / (0.16 - z_bot)
+        x_edge = 0.11 + 0.15 * t
+        return math.acos(max(-1.0, min(1.0, x_edge / max(rad(z), 1e-3))))
+
+    def fold(th, z):
+        t = max(0.0, (0.15 - z) / (0.15 - z_bot))
+        return 1 + 0.07 * t * math.sin(7 * th + 0.6) + 0.03 * t * math.sin(13 * th)
+
+    def P_(a, b):  # a: intorno (da un bordo dell'apertura all'altro, passando dietro), b: dall'alto in basso
+        z = z_top - (z_top - z_bot) * b
+        e = edge_angle(z)
+        # th = 0 è il davanti (-y); da e a 2pi - e
+        th = e + (2 * math.pi - 2 * e) * a
+        r = rad(z) * fold(th, z)
+        return Vector((math.sin(th) * r, -math.cos(th) * r * 0.75, z))
+    o = grid_surface(col, "mantello", P_, 96, 60, cloth, thickness=0.012, face_viewer=False)
+    sphere(col, "cima", Vector((0, 0, 0.366)), 0.04, cloth, scale=(1, 0.75, 0.5), seg=(16, 8))
+    # dentro: la luce (un cono un po' più stretto, che si vede dall'apertura)
+    prof = [(0.0, -0.38)] + [(rad(z) * 0.82, z) for z in [-0.38 + 0.6 * i / 20 for i in range(21)]] + [(0.0, 0.22)]
+    o = lathe(col, "luce_dentro", prof, light, seg=48)
+    for v in o.data.vertices:
+        v.co.y *= 0.75
+    o.data.update()
+    # i bordi d'oro lungo l'apertura e l'orlo in fondo
+    for sgn in (-1, 1):
+        pts = []
+        for i in range(31):
+            z = 0.16 - (0.16 - z_bot) * i / 30
+            th = edge_angle(z) if sgn > 0 else 2 * math.pi - edge_angle(z)
+            r = rad(z) * fold(th, z)
+            pts.append((math.sin(th) * r, -math.cos(th) * r * 0.75 - 0.004, z))
+        tube_path(col, f"bordo{sgn}", pts, 0.016, gold, seg=8)
+    hem = []
+    e = edge_angle(z_bot)
+    for i in range(97):
+        th = e + (2 * math.pi - 2 * e) * i / 96
+        r = rad(z_bot) * fold(th, z_bot)
+        hem.append((math.sin(th) * r, -math.cos(th) * r * 0.75, z_bot))
+    tube_path(col, "orlo", hem, 0.014, gold, seg=8)
+    # il fermaglio d'oro sotto il collo
+    sphere(col, "fermaglio", Vector((0, -0.07, 0.165)), 0.026, gold, scale=(1, 0.6, 1), seg=(14, 8))
+
+
+def build_eucarestia(col):
+    """L'eucarestia: l'ostia (sottile, con la croce e il cerchio in rilievo) nella lunetta d'oro, dietro la raggiera
+    dell'ostensorio: dodici raggi dritti con la stellina in punta e, in mezzo, dodici raggi più corti mossi come fiamme"""
+    host = material("ostia", (250, 244, 222), gloss=0.15, rough=0.45, rim=0.7)
+    relief = material("ostia_rilievo", (210, 190, 140), gloss=0.15, rough=0.45, rim=0.8)
+    gold = material("oro_raggi", GOLD, gloss=0.75, rough=0.12)
+    gold_d = material("oro_scuro", (200, 150, 50), gloss=0.65, rough=0.18)
+    face = Matrix.Rotation(math.pi / 2, 4, 'X')
+    lathe(col, "ostia", [(0.0, -0.012), (0.25, -0.012), (0.258, -0.006), (0.258, 0.006), (0.25, 0.012), (0.0, 0.012)], host, seg=72).data.transform(face)
+    lathe(col, "cerchio", [(0.215, -0.0125), (0.218, -0.016), (0.226, -0.016), (0.229, -0.0125), (0.215, -0.0125)], relief, seg=72, caps=False).data.transform(face)
+    box_between(col, "croce_v", P(0, -0.15, -0.017), P(0, 0.15, -0.017), 0.04, 0.01, relief, bevel=0.003)
+    box_between(col, "croce_h", P(-0.1, -0.05, -0.017), P(0.1, -0.05, -0.017), 0.04, 0.01, relief, bevel=0.003)
+    # la lunetta: l'anello d'oro che tiene l'ostia, con le perline
+    torus(col, "lunetta", Vector((0, 0, 0)), (0, 1, 0), 0.27, 0.27, 0.017, gold, seg=96, rseg=10)
+    for k in range(36):
+        a = 2 * math.pi * k / 36
+        sphere(col, f"perlina{k}", Vector((math.cos(a) * 0.295, 0.004, math.sin(a) * 0.295)), 0.009, gold_d, seg=(8, 4))
+    # la raggiera dietro
+    for k in range(12):
+        a = k * math.pi / 6
+        d = Vector((math.cos(a), 0, math.sin(a)))
+        n = Vector((-math.sin(a), 0, math.cos(a)))
+        base = d * 0.3 + Vector((0, 0.012, 0))
+        tip = d * 0.44 + Vector((0, 0.012, 0))
+        pts = [base - n * 0.022, tip - n * 0.008, tip + d * 0.012, tip + n * 0.008, base + n * 0.022]
+        slab(col, f"raggio{k}", [(q.x, -q.z) for q in pts], gold, 0.014, 0.005, bevel=0.003, segs=1)
+        sphere(col, f"stellina{k}", tip + d * 0.02, 0.016, gold, scale=(1, 0.6, 1), seg=(4, 4))
+        # il raggio a fiamma, a metà tra due dritti, ondeggiante
+        a2 = a + math.pi / 12
+        d2 = Vector((math.cos(a2), 0, math.sin(a2)))
+        n2 = Vector((-math.sin(a2), 0, math.cos(a2)))
+        left, right = [], []
+        for i in range(13):
+            t = i / 12
+            c = d2 * (0.3 + 0.09 * t) + n2 * (0.012 * math.sin(t * math.pi * 2))
+            w = 0.016 * (1 - t) + 0.002
+            left.append(c - n2 * w)
+            right.append(c + n2 * w)
+        pts = left + list(reversed(right))
+        slab(col, f"fiamma{k}", [(q.x, -q.z) for q in pts], gold_d, 0.01, 0.012, bevel=0.002, segs=1)
+
+
+def build_golden_requiem(col):
+    """Golden requiem: una freccia d'oro; la punta sfaccettata con le alette, l'asta con gli anelli, il rubino tagliato
+    nella sua montatura a metà, le penne d'oro più scuro in coda e la cocca"""
+    gold = material("oro_freccia", GOLD, gloss=0.75, rough=0.12)
+    gold_d = material("oro_penne", (200, 160, 40), gloss=0.6, rough=0.2)
+    ruby = material("rubino", (220, 40, 60), gloss=0.9, rough=0.05, rim=0.6)
+    d = Vector((1, 0, 1)).normalized()
+    n = Vector((-1, 0, 1)).normalized()
+    tail, head0 = Vector((-0.34, 0, -0.34)), Vector((0.22, 0, 0.22))
+    cylinder_between(col, "asta", tail, head0, 0.032, gold, seg=20)
+    for k, t in enumerate((0.08, 0.13, 0.86, 0.91)):  # gli anelli
+        q = tail.lerp(head0, t)
+        cylinder_between(col, f"anello{k}", q - d * 0.01, q + d * 0.01, 0.041, gold_d, seg=20)
+    # la punta: un rombo sfaccettato (le alette all'indietro), col filo davanti e dietro
+    T = Vector((0.36, 0, 0.36))
+    B1, B2 = Vector((0.12, 0, 0.28)), Vector((0.28, 0, 0.12))
+    N = Vector((0.22, 0, 0.22))
+    F, K = (T + N) / 2 + Vector((0, -0.045, 0)), (T + N) / 2 + Vector((0, 0.045, 0))
+    bm = bmesh.new()
+    vt, v1, vn, v2, vf, vk = [bm.verts.new(tuple(p)) for p in (T, B1, N, B2, F, K)]
+    for a, b in ((vt, v1), (v1, vn), (vn, v2), (v2, vt)):
+        bm.faces.new((a, b, vf))
+        bm.faces.new((b, a, vk))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    link(col, "punta", bm, gold)
+    # le penne: due ai lati nel piano e una dietro, a forma di foglia, con la nervatura
+    for k, side in enumerate((n, -n, Vector((0, 1, 0)))):
+        sc = 1.0 if k < 2 else 0.8
+        pts = [tail + d * 0.24 + side * 0.03, tail + d * 0.1 + side * (0.03 + 0.07 * sc), tail + d * -0.02 + side * (0.03 + 0.085 * sc),
+               tail + d * 0.0 + side * 0.03]
+        bm = bmesh.new()
+        vs = [bm.verts.new(tuple(p)) for p in pts]
+        bm.faces.new(vs)
+        bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=0.012)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        link(col, f"penna{k}", bm, gold_d)
+        off = Vector((0, -0.007, 0)) if k < 2 else Vector((0.0, 0, 0))
+        for j in range(3):  # le barbe incise
+            a = tail + d * (0.05 + 0.06 * j) + side * 0.035
+            b = a + side * (0.05 * sc) - d * 0.03
+            box_between(col, f"barba{k}{j}", a + off, b + off, 0.005, 0.003, gold, bevel=0.0)
+    # la cocca in fondo
+    cylinder_between(col, "cocca", tail - d * 0.05, tail, 0.036, gold_d, seg=16)
+    for sgn in (-1, 1):
+        box_between(col, f"cocca{sgn}", tail - d * 0.05 + n * sgn * 0.022, tail - d * 0.09 + n * sgn * 0.026, 0.018, 0.03, gold_d, bevel=0.004)
+    # il rubino: la montatura d'oro a corona e la pietra tagliata (tavola, corona, padiglione) che guarda chi guarda
+    c = Vector((-0.02, 0, -0.02))
+    face = Matrix.Translation(c) @ Matrix.Rotation(math.pi / 2, 4, 'X')
+    lathe(col, "castone", [(0.0, -0.03), (0.07, -0.03), (0.088, -0.01), (0.088, 0.02), (0.075, 0.03), (0.0, 0.03)], gold, seg=32).data.transform(face)
+    for k in range(6):  # le griffe
+        a = 2 * math.pi * k / 6
+        q = c + Vector((math.cos(a) * 0.072, -0.045, math.sin(a) * 0.072))
+        sphere(col, f"griffa{k}", q, 0.014, gold, scale=(1, 1.3, 1), seg=(8, 4))
+    gem = [(0.0, -0.02), (0.07, -0.035), (0.072, -0.04), (0.05, -0.065), (0.0, -0.07)]
+    lathe(col, "rubino", [(r, -z) for r, z in gem][::-1], ruby, seg=8).data.transform(face)
+
+
+def build_redenzione(col):
+    """Redenzione: la clessidra d'oro, vuota (nel gioco la sabbia vera: assets/models/redenzione.profile), le basi
+    d'oro sbalzate, quattro colonnine tortili, le ampolle di vetro, e l'aureola sopra, inclinata, su tre perni"""
+    gold = material("oro_redenzione", GOLD, gloss=0.75, rough=0.12)
+    gold_d = material("oro_scuro", (200, 150, 50), gloss=0.65, rough=0.18)
+    glass = material("vetro", (215, 235, 245), gloss=0.7, rough=0.08, rim=0.95, alpha=0.05)
+    for zc, sgn in ((0.36, 1), (-0.36, -1)):  # le basi: dischi coi bordi rigonfi
+        prof = [(0.0, -0.03), (0.23, -0.03), (0.245, -0.02), (0.248, 0.0), (0.245, 0.02), (0.23, 0.03), (0.0, 0.03)]
+        lathe(col, f"base{sgn}", [(r, z * sgn) for r, z in prof][::sgn], gold, seg=72, center=(0, 0, zc))
+        torus(col, f"cordone{sgn}", Vector((0, 0, zc)), (0, 0, 1), 0.248, 0.248, 0.01, gold_d, seg=72, rseg=8)
+    for k in range(4):  # le colonnine tortili
+        a = 2 * math.pi * k / 4 + math.pi / 4
+        x, y = math.cos(a) * 0.2, math.sin(a) * 0.2
+        for j in range(2):
+            pts = []
+            for i in range(41):
+                z = -0.33 + 0.66 * i / 40
+                w = z * 28 + j * math.pi
+                pts.append((x + math.cos(w) * 0.008, y + math.sin(w) * 0.008, z))
+            tube_path(col, f"colonna{k}{j}", pts, 0.011, gold, seg=8)
+        for z in (-0.32, 0.32):
+            sphere(col, f"pomo{k}{z}", Vector((x, y, z)), 0.02, gold_d, seg=(12, 6))
+
+    def radius(z):
+        t = abs(z) / 0.33
+        return max(0.022, 0.02 + 0.16 * math.sin(min(1.0, t * 1.08) * math.pi * 0.5) ** 0.9 * (1 - max(0.0, t - 0.88) * 3))
+    outer = [(0.0, -0.33)] + [(radius(-0.33 + 0.66 * i / 40), -0.33 + 0.66 * i / 40) for i in range(1, 40)] + [(0.0, 0.33)]
+    lathe(col, "ampolle", outer, glass, seg=48)
+    wall = 0.008
+    inner = [(max(0.0, r - wall), z) for r, z in outer]
+    inner = [(0.0, -0.33 + wall)] + [(r, z) for r, z in inner[1:-1] if -0.33 + wall < z < 0.33 - wall] + [(0.0, 0.33 - wall)]
+    o2 = lathe(col, "ampolle_dentro", inner, glass, seg=48)
+    bm = bmesh.new()
+    bm.from_mesh(o2.data)
+    bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    bm.to_mesh(o2.data)
+    bm.free()
+    path = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "assets", "models", "redenzione.profile"))
+    with open(path, "w", encoding="utf-8", newline=chr(10)) as f:
+        f.write("# Studify: l'interno delle ampolle della clessidra di Redenzione (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
+        for r, z in inner:
+            f.write("%.4f %.4f" % (r, z) + chr(10))
+    # l'aureola sopra, inclinata verso chi guarda, su tre perni di altezza diversa
+    tilt = math.radians(15)
+    hc = Vector((0, 0, 0.46))
+    R = Matrix.Translation(hc) @ Matrix.Rotation(-tilt, 4, 'X')
+    o = torus(col, "aureola", Vector((0, 0, 0)), (0, 0, 1), 0.19, 0.19, 0.022, gold, seg=72, rseg=10)
+    o.data.transform(R)
+    for k in range(3):
+        a = 2 * math.pi * k / 3 + math.pi / 2
+        q = R @ Vector((math.cos(a) * 0.19, math.sin(a) * 0.19, 0))
+        cylinder_between(col, f"perno{k}", Vector((q.x, q.y, 0.385)), q, 0.009, gold_d, seg=10)
+
+
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa, "scudo": build_scudo,
                     "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar, "espresso": build_espresso, "amaca": build_amaca,
                     "calamita": build_calamita, "pane": build_pane, "zaino": build_zaino, "bussola": build_bussola, "gomma": build_gomma,
                     "piede_porco": build_piede_porco, "campanello": build_campanello, "cuffie": build_cuffie, "camomilla": build_camomilla,
                     "cuscino": build_cuscino, "lente": build_lente, "mazzo_chiavi": build_mazzo_chiavi, "abaco": build_abaco,
                     "caricabatterie": build_caricabatterie, "rosario": build_rosario, "aureola": build_aureola, "piuma": build_piuma,
-                    "pace_eterna": build_pace_eterna})
+                    "pace_eterna": build_pace_eterna, "holy_mantle": build_holy_mantle, "eucarestia": build_eucarestia,
+                    "golden_requiem": build_golden_requiem, "redenzione": build_redenzione})
