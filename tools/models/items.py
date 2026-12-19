@@ -2367,6 +2367,184 @@ def build_false_redemption(col):
         taper_tube(col, f"corno{sx}", pts, [0.03, 0.022, 0.012, 0.003], black, seg=12)
 
 
+def fused(col, name, blobs, mat, voxel=0.007, smooth=8):
+    """Ellissoidi (centro, raggi) fusi in una pelle sola: rifusi coi voxel e lisciati"""
+    bm = bmesh.new()
+    for c, r in blobs:
+        g = bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=16, radius=1)
+        bmesh.ops.scale(bm, vec=r, verts=g['verts'])
+        bmesh.ops.translate(bm, vec=c, verts=g['verts'])
+    tmp = link(col, name + "_pezzi", bm, mat)
+    rm = tmp.modifiers.new("fondi", 'REMESH')
+    rm.mode, rm.voxel_size = 'VOXEL', voxel
+    sm = tmp.modifiers.new("liscia", 'SMOOTH')
+    sm.factor, sm.iterations = 0.9, smooth
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg))
+    bpy.data.objects.remove(tmp)
+    o = bpy.data.objects.new(name, me)
+    col.objects.link(o)
+    me.materials.clear()
+    me.materials.append(mat)
+    for poly in me.polygons:
+        poly.use_smooth = True
+    return o
+
+
+def build_king_crimson(col):
+    """King crimson: la testa cremisi liscia e lucida, gli occhi bianchi a fessura, la bocca dritta scura; la corona d'oro
+    tutta intorno, a punte (quella davanti più alta) con le palline in cima e i rubini sulla fascia"""
+    crimson = material("rosso_cremisi", (170, 20, 50), gloss=0.55, rough=0.15, rim=0.7)
+    white = material("bianco", (250, 250, 248), gloss=0.5, rough=0.2, rim=0.75)
+    ink = material("inchiostro", INK, gloss=0.2, rough=0.4, rim=0.9)
+    gold = material("oro_corona", GOLD, gloss=0.75, rough=0.12)
+    ruby = material("rubino", (220, 30, 60), gloss=0.9, rough=0.05, rim=0.6)
+    C, R, SY = Vector((0, 0, -0.06)), 0.3, 0.85
+    sphere(col, "testa", C, R, crimson, scale=(1, SY, 1), seg=(48, 24))
+
+    def face(u, v):
+        x, z = u, -v
+        q = max(0.0, R * R - (x - C.x) ** 2 - (z - C.z) ** 2)
+        return Vector((x, -SY * math.sqrt(q), z))
+    for sx in (-1, 1):
+        ribbon_on(col, f"occhio{sx}", face, [(sx * 0.06, 0.025), (sx * 0.16, 0.025)], 0.05, white, lift=0.004)
+    ribbon_on(col, "bocca", face, [(-0.12, 0.2), (0.12, 0.2)], 0.03, ink, lift=0.004)
+    # la corona: la fascia e le punte tutto intorno
+    Rc, z0, z1 = 0.26, 0.14, 0.2
+    lathe(col, "fascia", [(Rc - 0.012, z0), (Rc + 0.012, z0), (Rc + 0.016, z0 + 0.01), (Rc + 0.016, z1 - 0.01), (Rc + 0.012, z1), (Rc - 0.012, z1),
+                          (Rc - 0.012, z0)], gold, seg=72, caps=False)
+    n_sp = 7
+    for k in range(n_sp):
+        phi = 2 * math.pi * k / n_sp
+        rad_ = Vector((math.sin(phi), -math.cos(phi), 0))
+        tan = Vector((math.cos(phi), math.sin(phi), 0))
+        h = 0.27 if k == 0 else 0.23
+        w = 0.1
+        base = rad_ * Rc + Vector((0, 0, z1 - 0.005))
+        bm = bmesh.new()
+        ring = []
+        for off in (-0.011, 0.011):
+            o_ = rad_ * off
+            ring.append([bm.verts.new(tuple(base - tan * w + o_)), bm.verts.new(tuple(base + tan * w + o_)), bm.verts.new(tuple(base + Vector((0, 0, h)) + o_))])
+        bm.faces.new(ring[0][::-1])
+        bm.faces.new(ring[1])
+        for i in range(3):
+            j = (i + 1) % 3
+            bm.faces.new((ring[0][i], ring[0][j], ring[1][j], ring[1][i]))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        link(col, f"punta{k}", bm, gold)
+        sphere(col, f"pallina{k}", base + Vector((0, 0, h + 0.012)), 0.018, gold, seg=(10, 6))
+        # i rubini sulla fascia, tra una punta e l'altra
+        phi2 = phi + math.pi / n_sp
+        sphere(col, f"rubino{k}", Vector((math.sin(phi2) * (Rc + 0.016), -math.cos(phi2) * (Rc + 0.016), (z0 + z1) / 2)), 0.017, ruby, scale=(1, 1, 1), seg=(10, 6))
+
+
+def build_teschio_oro(col):
+    """Il teschio d'oro: cranio, zigomi e mascella fusi in un pezzo, le orbite scure con un rubino in fondo, il naso a
+    cuore rovesciato, i denti divisi dalle righe come nell'icona"""
+    gold = material("oro_teschio", GOLD, gloss=0.75, rough=0.12)
+    gold_d = material("oro_scuro", (170, 130, 30), gloss=0.5, rough=0.25, rim=0.7)
+    dark = material("orbita", (34, 26, 28), gloss=0.2, rough=0.5, rim=0.95)
+    ruby = material("rubino", (220, 30, 60), gloss=0.9, rough=0.05, rim=0.6)
+    body = fused(col, "teschio", [((0, 0.03, 0.08), (0.29, 0.31, 0.28)), ((0, -0.06, -0.04), (0.24, 0.2, 0.17)), ((-0.15, -0.1, -0.02), (0.08, 0.07, 0.07)),
+                                  ((0.15, -0.1, -0.02), (0.08, 0.07, 0.07)), ((0, -0.05, -0.23), (0.16, 0.15, 0.11)), ((0, -0.08, -0.15), (0.13, 0.14, 0.08))], gold)
+    tree = surface_tree([body])
+
+    def front(u, v):
+        h = tree.ray_cast(Vector((u, -2, -v)), Vector((0, 1, 0)), 4)
+        return h[0] if h[0] is not None else Vector((u, -0.2, -v))
+    for sx in (-1, 1):  # le orbite: una conca scura e il rubino in fondo
+        p = front(sx * 0.11, -0.06)
+        sphere(col, f"orbita{sx}", p + Vector((0, 0.03, 0)), 0.082, dark, scale=(1, 0.5, 1.05), seg=(24, 12))
+        sphere(col, f"rubino{sx}", p + Vector((0, 0.0, -0.005)), 0.02, ruby, seg=(10, 6))
+    # il naso: un triangolo scuro
+    nose = [(0.0, -0.02), (0.04, 0.1), (-0.04, 0.1)]
+    o = slab(col, "naso", nose, dark, 0.02, 0.0, bevel=0.004, segs=1)
+    for v in o.data.vertices:
+        v.co.y += front(v.co.x, -v.co.z).y - 0.012
+    o.data.update()
+    # i denti: le righe scure che li dividono e la riga del morso
+    for x in (-0.08, 0.0, 0.08):
+        paint_stroke(col, f"dente{x}", tree, [(x, 0.2), (x, 0.32)], 0.016, gold_d, lift=0.002)
+    paint_stroke(col, "morso", tree, [(-0.13, 0.24), (-0.06, 0.245), (0.0, 0.247), (0.06, 0.245), (0.13, 0.24)], 0.012, gold_d, lift=0.002)
+    # la sutura sul cranio
+    paint_stroke(col, "sutura", tree, [(0.0, -0.36), (0.02, -0.33), (-0.01, -0.3), (0.015, -0.27), (-0.005, -0.24)], 0.008, gold_d, lift=0.002)
+
+
+def build_anello_patto(col):
+    """L'anello del patto: il gambo d'oro più spesso sulle spalle e sottile sotto, la riga incisa tutto intorno, il
+    castone a coppa con quattro griffe e il rubino a cabochon"""
+    gold = material("oro_anello", GOLD, gloss=0.75, rough=0.12)
+    gold_d = material("oro_scuro", (190, 140, 40), gloss=0.6, rough=0.2)
+    ruby = material("rubino", (210, 40, 50), gloss=0.95, rough=0.04, rim=0.6)
+    c, R = Vector((0, 0, -0.08)), 0.2
+    pts, radii = [], []
+    for i in range(97):
+        a = 2 * math.pi * i / 96
+        pts.append(c + Vector((math.sin(a) * R, 0, math.cos(a) * R)))  # a = 0 in cima
+        radii.append(0.03 + 0.018 * max(0.0, math.cos(a)) ** 2)
+    o = taper_tube(col, "gambo", pts, radii, gold, seg=20)
+    for k, ry in enumerate((-1, 1)):  # la riga incisa sui due lati
+        torus(col, f"riga{k}", c + Vector((0, ry * 0.028, 0)), (0, 1, 0), R, R, 0.004, gold_d, seg=96, rseg=6)
+    # il castone e le griffe
+    top = c + Vector((0, 0, R + 0.03))
+    lathe(col, "castone", [(0.0, 0.0), (0.04, 0.0), (0.085, 0.05), (0.09, 0.07), (0.08, 0.075), (0.0, 0.06)], gold, seg=40, center=tuple(top))
+    for k in range(4):
+        a = 2 * math.pi * k / 4 + math.pi / 4
+        p0 = top + Vector((math.cos(a) * 0.085, math.sin(a) * 0.085, 0.06))
+        p1 = top + Vector((math.cos(a) * 0.07, math.sin(a) * 0.07, 0.13))
+        tube_path(col, f"griffa{k}", [tuple(p0), tuple(p1)], 0.012, gold, seg=8)
+        sphere(col, f"griffa_punta{k}", p1, 0.013, gold, seg=(8, 4))
+    sphere(col, "rubino", top + Vector((0, 0, 0.1)), 0.095, ruby, scale=(1, 1, 0.85), seg=(32, 16))
+
+
+def build_fiamma_eterna(col):
+    """La fiamma eterna: tre fiamme viola una dentro l'altra (fuori scura, in mezzo chiara, il cuore bianco), appena mosse
+    e girate, che ardono in un braciere di ferro nero su tre piedi, con le braci"""
+    outer = material("fiamma_viola", (90, 60, 200), gloss=0.2, rough=0.4, rim=0.4)
+    mid = material("fiamma_lilla", (150, 110, 255), gloss=0.2, rough=0.4, rim=0.4)
+    core = material("fiamma_cuore", (255, 255, 255), gloss=0.1, rough=0.5, rim=0.2)
+    iron = material("ferro", (50, 46, 54), gloss=0.45, rough=0.25, rim=0.75)
+    ember = material("brace", (120, 70, 220), gloss=0.5, rough=0.2, rim=0.5)
+
+    def flame(name, mat, rmax, z_tip, y_front, depth, phase):
+        prof = []
+        zb = -0.38
+        for i in range(31):
+            t = i / 30
+            r = rmax * math.sin(min(1.0, t * 3.0) * math.pi / 2) ** 0.7 * (1 - t) ** 0.85
+            prof.append((max(r, 0.0), zb + (z_tip - zb) * t))
+        prof[0] = (0.0, zb)
+        prof[-1] = (0.0, z_tip)
+        o = lathe(col, name, prof, mat, seg=40)
+        for v in o.data.vertices:
+            t = (v.co.z - zb) / (z_tip - zb)
+            v.co.y = v.co.y * depth + y_front
+            v.co.x += 0.03 * math.sin(t * 7 + phase) * t
+        o.data.update()
+        for poly in o.data.polygons:
+            poly.use_smooth = True
+        return o
+    flame("fiamma", outer, 0.24, 0.42, 0.0, 0.55, 0.0)
+    flame("fiamma_mezzo", mid, 0.16, 0.2, -0.05, 0.6, 1.2)
+    flame("fiamma_dentro", core, 0.07, 0.04, -0.14, 0.6, 2.4)
+    # il braciere: la coppa di ferro col bordo, sui tre piedi, le braci
+    lathe(col, "braciere", [(0.0, -0.46), (0.12, -0.46), (0.22, -0.4), (0.27, -0.34), (0.285, -0.33), (0.28, -0.32), (0.25, -0.33), (0.2, -0.37), (0.0, -0.4)],
+          iron, seg=48)
+    for k in range(3):
+        a = 2 * math.pi * k / 3 + math.pi / 2
+        p0 = Vector((math.cos(a) * 0.14, math.sin(a) * 0.14, -0.44))
+        p1 = Vector((math.cos(a) * 0.22, math.sin(a) * 0.22, -0.52))
+        taper_tube(col, f"piede{k}", [p0, (p0 + p1) / 2 + Vector((0, 0, 0.01)), p1], [0.018, 0.015, 0.02], iron, seg=8)
+    import random
+    rng = random.Random(9)
+    for k in range(9):
+        a = rng.uniform(0, 2 * math.pi)
+        r = rng.uniform(0.12, 0.22)
+        sphere(col, f"brace{k}", Vector((math.cos(a) * r, math.sin(a) * r, -0.365)), rng.uniform(0.02, 0.032), ember, scale=(1.2, 1, 0.7), seg=(8, 5))
+
+
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa, "scudo": build_scudo,
                     "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar, "espresso": build_espresso, "amaca": build_amaca,
                     "calamita": build_calamita, "pane": build_pane, "zaino": build_zaino, "bussola": build_bussola, "gomma": build_gomma,
@@ -2377,4 +2555,5 @@ pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio"
                     "golden_requiem": build_golden_requiem, "redenzione": build_redenzione, "d6": build_d6, "quadrifoglio": build_quadrifoglio,
                     "more_options": build_more_options, "void": build_void, "esc_key": build_esc_key, "patto_sangue": build_patto_sangue,
                     "corno": build_corno, "occhio_diavolo": build_occhio_diavolo, "sigillo": build_sigillo, "zoccolo": build_zoccolo,
-                    "blood_thirst": build_blood_thirst, "false_redemption": build_false_redemption})
+                    "blood_thirst": build_blood_thirst, "false_redemption": build_false_redemption, "king_crimson": build_king_crimson,
+                    "teschio_oro": build_teschio_oro, "anello_patto": build_anello_patto, "fiamma_eterna": build_fiamma_eterna})
