@@ -335,7 +335,12 @@ void item_icon(const std::string& id, const Box& b, float t) {
         float u = card ? 0 : -0.02f, k = card ? 0.75f : 1;
         b.rect(u - 0.2f * k, -0.04f * k, 0.4f * k, 0.3f * k, WHITE, 0.3f);
         b.ring(u + 0.24f * k, 0.08f * k, 0.09f * k, 0.04f * k, WHITE);
-        b.rect(u - 0.16f * k, 0.0f, 0.32f * k, 0.07f * k, Color{90, 54, 34, 255});
+        b.rect(u - 0.16f * k, 0.0f, 0.32f * k, 0.07f * k, card ? Color{90, 54, 34, 255} : Color{196, 120, 50, 255}); // caffè o tè
+        if (!card) { // il tè: il filo della bustina che scende fuori con l'etichetta e la foglia
+            b.line(u - 0.06f, -0.02f, u - 0.08f, 0.13f, 0.012f, Color{220, 214, 200, 255});
+            b.rect(u - 0.13f, 0.12f, 0.1f, 0.1f, Color{236, 224, 196, 255}, 0.2f);
+            b.circle(u - 0.08f, 0.17f, 0.025f, Color{80, 150, 70, 255});
+        }
         for (int i = 0; i < (card ? 1 : 2); ++i) { // il fumo
             float ux = u + (card ? 0 : -0.08f + 0.16f * float(i)), ph = t * 2 + float(i);
             for (int j = 0; j < 4; ++j)

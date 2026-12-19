@@ -275,7 +275,7 @@ Il boss finale di un world è **il Demiurgo di quella materia**: l'AI che ha cos
 
 ### 8.1 Break room
 
-- I token si spendono **solo** nelle break room della mappa, uno per break room (2 con il Doppio espresso); con la Tessera del bar il break si compra con 25 coins.
+- I token si spendono **solo** nelle break room della mappa, uno per break room (2 con il Tè); con la Tessera del bar il break si compra con 25 coins.
 - 1 token = 10 minuti (15 con l'Amaca). Parte un timer; alla scadenza suona l'allarme (§4.5).
 - Il break non dà punti e non conta nei cronometri. Finito il break si torna nella break room, da cui si esce (ESCI) o si guarda la mappa (GUARDA LA MAPPA); il token si spende una volta sola. La break room si può anche lasciare senza break.
 
@@ -360,7 +360,7 @@ Uno slot, due con lo **Zaino**, ognuno con la sua carica; ogni stanza finita li 
 | Salvadanaio | Un token in più ogni 4 stanze |
 | Tessera sconto | Shop a -15% |
 | Tessera del bar | Nelle break room si può comprare un break con le coins |
-| Doppio espresso | Nelle break room si possono spendere 2 token |
+| Tè | Nelle break room si possono spendere 2 token |
 | Amaca | Ogni token speso vale 15 minuti invece di 10 |
 | Calamita | +50% coins dalle stanze |
 | Pagnotta | Un cuore in più, e lo riempie |

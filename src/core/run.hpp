@@ -465,7 +465,7 @@ std::vector<int> pick_exercises(const World& w, const WorldProgress& p, const st
 
 int available_tokens(const Game& g);
 int available_megatokens(const Game& g);
-bool take_break(Game& g, double now, int tokens = 1); // break room: spende 1 token (2 con il Doppio espresso)
+bool take_break(Game& g, double now, int tokens = 1); // break room: spende 1 token (2 con il Tè)
 bool buy_break(Game& g, double now);                  // break room con la Tessera del bar
 constexpr int kBarBreakPrice = 25;
 int max_break_tokens(const Run& r);

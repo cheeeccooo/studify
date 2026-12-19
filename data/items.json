@@ -16,7 +16,7 @@
     "desc": "Shop a -15%." },
   { "id": "bar",           "name": "Tessera del bar", "price": 30, "rarity": 1,
     "desc": "Nelle break room puoi comprare un break con le coins." },
-  { "id": "espresso",      "name": "Doppio espresso", "price": 40, "rarity": 2,
+  { "id": "espresso",      "name": "Tè",              "price": 40, "rarity": 2,
     "desc": "Nelle break room puoi spendere 2 token." },
   { "id": "amaca",         "name": "Amaca",           "price": 50, "rarity": 2,
     "desc": "Ogni token speso vale 15 minuti invece di 10." },
