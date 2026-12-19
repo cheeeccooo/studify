@@ -27,8 +27,9 @@ STEEL = (150, 156, 166)
 STEEL_DARK = (92, 98, 110)
 
 
-def lathe(col, name, profile, mat, seg=48, axis_z=True, center=(0, 0, 0)):
-    """Un solido di rivoluzione: il profilo (raggio, altezza) dal basso in alto, girato intorno all'asse verticale"""
+def lathe(col, name, profile, mat, seg=48, axis_z=True, center=(0, 0, 0), caps=True):
+    """Un solido di rivoluzione: il profilo (raggio, altezza) dal basso in alto, girato intorno all'asse verticale (caps:
+    chiuso sopra e sotto; senza, un anello aperto come una fascia dipinta)"""
     verts, faces = [], []
     n = len(profile)
     for i in range(seg):
@@ -39,9 +40,9 @@ def lathe(col, name, profile, mat, seg=48, axis_z=True, center=(0, 0, 0)):
         for j in range(n - 1):
             a0, a1 = i * n + j, ((i + 1) % seg) * n + j
             faces.append((a0, a1, a1 + 1, a0 + 1))
-    if profile[0][0] > 1e-5:
+    if caps and profile[0][0] > 1e-5:
         faces.append(tuple(reversed([i * n for i in range(seg)])))
-    if profile[-1][0] > 1e-5:
+    if caps and profile[-1][0] > 1e-5:
         faces.append(tuple(i * n + n - 1 for i in range(seg)))
     me = bpy.data.meshes.new(name)
     me.from_pydata(verts, [], faces)
@@ -1003,7 +1004,221 @@ def build_piede_porco(col):
         box_between(col, f"dente{sy}", a, b, 0.03, 0.02, steel, bevel=0.005)
 
 
+def build_campanello(col):
+    """Il campanello del banco: la base tonda di legno tornito con la scanalatura, il piatto d'acciaio, la cupola d'oro
+    lucido col bordino, il collarino, lo stelo e il pulsante a fungo"""
+    wood = material("legno_campanello", WOOD, gloss=0.25, rough=0.35, rim=0.65)
+    wood_d = material("legno_scuro", WOOD_DARK, gloss=0.2, rough=0.4, rim=0.7)
+    gold = material("oro_campana", GOLD, gloss=0.75, rough=0.12, rim=0.55)
+    steel_d = material("acciaio_scuro", STEEL_DARK, gloss=0.6, rough=0.2, rim=0.6)
+    steel = material("acciaio", STEEL, gloss=0.65, rough=0.18)
+    felt = material("feltro", (60, 40, 34), gloss=0.05, rough=0.7, rim=0.85)
+    # la base: un disco tornito, gli spigoli arrotondati, una scanalatura scura a metà fianco
+    lathe(col, "base", [(0.0, -0.32), (0.33, -0.32), (0.355, -0.312), (0.362, -0.295), (0.362, -0.245), (0.355, -0.228), (0.335, -0.22), (0.0, -0.22)], wood, seg=72)
+    torus(col, "scanalatura", Vector((0, 0, -0.27)), (0, 0, 1), 0.362, 0.362, 0.006, wood_d, seg=72, rseg=6)
+    for k in range(3):  # i piedini di feltro
+        a = 2 * math.pi * k / 3 + math.pi / 2
+        o = lathe(col, f"piedino{k}", [(0.0, -0.335), (0.04, -0.335), (0.045, -0.32), (0.0, -0.32)], felt, seg=16)
+        o.data.transform(Matrix.Translation((math.cos(a) * 0.24, math.sin(a) * 0.24, 0)))
+    # il piatto d'acciaio su cui poggia la cupola
+    lathe(col, "piatto", [(0.0, -0.222), (0.315, -0.222), (0.32, -0.214), (0.312, -0.208), (0.0, -0.208)], steel_d, seg=72)
+    # la cupola: mezza sfera col bordino rivoltato
+    prof = [(0.0, -0.21), (0.31, -0.21), (0.312, -0.2), (0.304, -0.192)]
+    for i in range(1, 25):
+        t = (math.pi / 2) * i / 24
+        prof.append((0.295 * math.cos(t), -0.195 + 0.295 * math.sin(t)))
+    lathe(col, "cupola", prof, gold, seg=96)
+    # il collarino in cima, lo stelo e il pulsante a fungo
+    lathe(col, "collarino", [(0.0, 0.09), (0.05, 0.09), (0.055, 0.1), (0.045, 0.115), (0.0, 0.115)], gold, seg=32)
+    cylinder_between(col, "stelo", Vector((0, 0, 0.11)), Vector((0, 0, 0.22)), 0.026, steel, seg=24)
+    lathe(col, "pulsante", [(0.0, 0.205), (0.03, 0.205), (0.055, 0.215), (0.062, 0.235), (0.055, 0.258), (0.035, 0.27), (0.0, 0.274)], steel_d, seg=40)
+
+
+def build_cuffie(col):
+    """Le cuffie antirumore: l'archetto di plastica scura con l'imbottitura sotto, i cursori d'acciaio con le tacche, le
+    forcelle, i padiglioni rossi smaltati col tondo d'acciaio fuori e i cuscinetti di pelle dentro, il cavo col jack"""
+    band_m = material("plastica_scura", (60, 60, 70), gloss=0.35, rough=0.3, rim=0.7)
+    pad = material("tela", (44, 44, 52), gloss=0.08, rough=0.6, rim=0.85)
+    leather = material("pelle", (52, 50, 58), gloss=0.3, rough=0.3, rim=0.8)
+    red = material("rosso", (220, 60, 70), gloss=0.55, rough=0.18, rim=0.7)
+    steel = material("acciaio", STEEL, gloss=0.65, rough=0.18)
+    steel_d = material("acciaio_scuro", STEEL_DARK, gloss=0.6, rough=0.2, rim=0.6)
+    cz, R = -0.06, 0.315  # il centro e il raggio dell'archetto (l'anello dell'icona)
+    a_end = math.asin((0.07 - cz) / R)  # l'archetto finisce dove cominciano i cursori, sopra i padiglioni
+    arc = [(math.cos(t) * R, 0, cz + math.sin(t) * R) for t in [a_end + (math.pi - 2 * a_end) * i / 40 for i in range(41)]]
+    sweep(col, "archetto", arc, 0.034, 0.045, band_m, round_=0.6)
+    # l'imbottitura sotto l'archetto, gonfia
+    pad_pts = [(math.cos(t) * (R - 0.05), 0, cz + math.sin(t) * (R - 0.05)) for t in [0.75 + (math.pi - 1.5) * i / 30 for i in range(31)]]
+    sweep(col, "imbottitura", pad_pts, 0.022, 0.04, pad, round_=0.9)
+    cup_z = -0.13
+    for sx in (-1, 1):
+        x0 = sx * 0.34
+        # il cursore: dall'archetto giù fino alla forcella, con le tacche della misura
+        e = Vector((math.cos(a_end) * R * sx, 0, cz + math.sin(a_end) * R))
+        top = Vector((x0, 0, cup_z + 0.19))
+        box_between(col, f"cursore{sx}", e + Vector((0, 0, 0.01)), top, 0.03, 0.022, steel, bevel=0.006)
+        for k in range(3):
+            q = e.lerp(top, 0.25 + 0.22 * k)
+            box_between(col, f"tacca{sx}{k}", q + Vector((-0.017, -0.012, 0)), q + Vector((0.017, -0.012, 0)), 0.005, 0.003, steel_d, bevel=0.001)
+        # la forcella: un arco intorno al padiglione, dal davanti al dietro passando sopra
+        fork = [(x0, math.cos(t) * 0.175, cup_z + math.sin(t) * 0.175) for t in [math.pi * i / 30 for i in range(31)]]
+        tube_path(col, f"forcella{sx}", fork, 0.014, band_m, seg=10)
+        for sy in (-1, 1):
+            o = lathe(col, f"vite{sx}{sy}", [(0.0, 0.0), (0.022, 0.0), (0.024, 0.01), (0.0, 0.016)], steel, seg=16)
+            o.data.transform(Matrix.Translation((x0, sy * 0.175, cup_z)) @ Matrix.Rotation(-sy * math.pi / 2, 4, 'X'))
+        # il padiglione: un guscio tondo coll'asse lungo x, il bordo arrotondato
+        shell = [(0.0, 0.42), (0.11, 0.42), (0.14, 0.412), (0.153, 0.395), (0.156, 0.36), (0.153, 0.31), (0.145, 0.295), (0.0, 0.295)]
+        o = lathe(col, f"padiglione{sx}", shell, red, seg=64)
+        o.data.transform(Matrix.Translation((0, 0, cup_z)) @ Matrix.Rotation(sx * math.pi / 2, 4, 'Y'))
+        # fuori: il tondo d'acciaio incassato
+        o = lathe(col, f"tondo{sx}", [(0.0, 0.418), (0.06, 0.418), (0.066, 0.423), (0.06, 0.428), (0.0, 0.428)], steel, seg=40)
+        o.data.transform(Matrix.Translation((0, 0, cup_z)) @ Matrix.Rotation(sx * math.pi / 2, 4, 'Y'))
+        # dentro: il cuscinetto di pelle (un anello gonfio) e la tela al centro
+        torus(col, f"cuscinetto{sx}", Vector((sx * 0.272, 0, cup_z)), (1, 0, 0), 0.105, 0.105, 0.042, leather, seg=48, rseg=12)
+        o = lathe(col, f"tela{sx}", [(0.0, 0.282), (0.1, 0.282), (0.1, 0.29), (0.0, 0.29)], pad, seg=40)
+        o.data.transform(Matrix.Translation((0, 0, cup_z)) @ Matrix.Rotation(sx * math.pi / 2, 4, 'Y'))
+    # il cavo dal padiglione sinistro, che scende e si arriccia, col jack d'acciaio
+    cable = [(-0.34, 0.0, cup_z - 0.15), (-0.34, 0.0, cup_z - 0.2), (-0.31, 0.02, -0.38), (-0.24, 0.03, -0.41), (-0.17, 0.0, -0.39), (-0.15, -0.03, -0.35),
+             (-0.19, -0.04, -0.33), (-0.22, -0.02, -0.36), (-0.18, 0.02, -0.4), (-0.08, 0.03, -0.42), (0.02, 0.02, -0.41)]
+    from mathutils.geometry import interpolate_bezier
+    smooth = []
+    for i in range(len(cable) - 1):  # una curva morbida per i punti
+        a, b = Vector(cable[i]), Vector(cable[i + 1])
+        pa = Vector(cable[max(i - 1, 0)])
+        pb = Vector(cable[min(i + 2, len(cable) - 1)])
+        h1 = a + (b - pa) / 6
+        h2 = b - (pb - a) / 6
+        smooth += interpolate_bezier(a, h1, h2, b, 8)[:-1]
+    smooth.append(Vector(cable[-1]))
+    tube_path(col, "cavo", [tuple(v) for v in smooth], 0.009, band_m, seg=8)
+    cylinder_between(col, "spina", Vector((0.02, 0.02, -0.41)), Vector((0.07, 0.02, -0.41)), 0.016, band_m, seg=16)
+    cylinder_between(col, "jack", Vector((0.07, 0.02, -0.41)), Vector((0.13, 0.02, -0.41)), 0.008, steel, seg=12)
+    sphere(col, "jack_punta", Vector((0.133, 0.02, -0.41)), 0.009, steel, seg=(10, 6))
+
+
+def build_camomilla(col):
+    """La camomilla: una tazza di ceramica bianca, vuota (nel gioco la camomilla vera col suo vapore:
+    assets/models/camomilla.profile), con la fascia gialla dipinta, e un rametto di camomilla che ne esce: il fiore coi
+    petali bianchi ripiegati, il bottone giallo puntinato, un bocciolo e le foglioline"""
+    white = material("bianco", (250, 248, 242), gloss=0.55, rough=0.15, rim=0.8)
+    band = material("giallo_camomilla", (230, 200, 90), gloss=0.5, rough=0.18, rim=0.75)
+    petal = material("petalo", (252, 252, 248), gloss=0.25, rough=0.35, rim=0.85)
+    yellow = material("bottone", (244, 196, 64), gloss=0.3, rough=0.35, rim=0.7)
+    yellow_d = material("bottone_scuro", (220, 160, 40), gloss=0.25, rough=0.4, rim=0.7)
+    green = material("stelo", (96, 150, 70), gloss=0.2, rough=0.4, rim=0.8)
+    cx = -0.04
+    outer = [(0.0, -0.32), (0.19, -0.32), (0.212, -0.31), (0.22, -0.29), (0.222, 0.03), (0.22, 0.055)]
+    inner = [(0.2, 0.058), (0.2, -0.24), (0.19, -0.275), (0.16, -0.288), (0.0, -0.29)]
+    lathe(col, "tazza", outer + [(0.211, 0.066)] + inner, white, seg=72, center=(cx, 0, 0))
+    path = os.path.normpath(os.path.join(os.path.dirname(HERE), "..", "assets", "models", "camomilla.profile"))
+    with open(path, "w", encoding="utf-8", newline=chr(10)) as f:
+        f.write("# Studify: l'interno della tazza della camomilla (tools/models/items.py): raggio e altezza, dal basso" + chr(10))
+        for r, z in reversed(inner):
+            f.write("%.4f %.4f" % (r, z) + chr(10))
+    # la fascia gialla dipinta intorno (dov'era la camomilla nell'icona) e un filo d'oro sotto
+    lathe(col, "fascia", [(0.2235, -0.06), (0.2245, -0.055), (0.2245, 0.015), (0.2235, 0.02)], band, seg=72, center=(cx, 0, 0), caps=False)
+    lathe(col, "filo_oro", [(0.2235, -0.086), (0.2242, -0.083), (0.2242, -0.077), (0.2235, -0.074)], material("oro_filo", GOLD, gloss=0.7, rough=0.15), seg=72,
+          center=(cx, 0, 0), caps=False)
+    # il manico ad anello
+    pts = []
+    for i in range(25):
+        t = math.pi * i / 24
+        z = -0.01 + (-0.19 + 0.01) * (1 - math.cos(t)) / 2
+        pts.append((cx + 0.21 + 0.14 * math.sin(t), 0, z))
+    tube_path(col, "manico", pts, 0.024, white)
+    # il rametto: dal fondo della tazza sale e si piega in avanti fino al fiore
+    head = Vector((-0.04, -0.03, 0.26))
+    stem = [(0.04, 0.08, -0.26), (0.03, 0.07, -0.05), (0.0, 0.04, 0.1), (-0.03, 0.01, 0.2), tuple(head + Vector((0, 0.03, -0.01)))]
+    tube_path(col, "stelo", stem, 0.011, green, seg=8)
+    # il bottone giallo, a cupola, coi puntini
+    sphere(col, "bottone", head, 0.06, yellow, scale=(1, 0.75, 1), seg=(28, 14))
+    import random
+    rng = random.Random(3)
+    for k in range(34):
+        a = rng.uniform(0, 2 * math.pi)
+        r = 0.052 * math.sqrt(rng.uniform(0.0, 1.0))
+        x, z = math.cos(a) * r, math.sin(a) * r
+        y = -0.045 * math.sqrt(max(0.0, 1 - (r / 0.06) ** 2))
+        sphere(col, f"puntino{k}", head + Vector((x, y - 0.002, z)), 0.007, yellow_d, scale=(1, 0.6, 1), seg=(8, 4))
+    # i petali: 14 linguette bianche intorno, appena ripiegate all'indietro
+    for k in range(14):
+        a = 2 * math.pi * k / 14 + 0.1
+        d = Vector((math.cos(a), 0, math.sin(a)))
+        pts = []
+        for i in range(9):
+            t = i / 8
+            q = head + d * (0.05 + 0.12 * t) + Vector((0, 0.012 + 0.05 * t * t, 0))
+            pts.append(q)
+        w = [0.018, 0.026, 0.03, 0.031, 0.03, 0.027, 0.022, 0.015, 0.004]
+        verts, faces = [], []
+        side = Vector((0, 1, 0)).cross(d).normalized()
+        for q, ww in zip(pts, w):
+            for sgn in (-1, 1):
+                verts.append(tuple(q + side * ww * sgn))
+        for i in range(len(pts) - 1):
+            faces.append((2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1))
+        me = bpy.data.meshes.new(f"petalo{k}")
+        me.from_pydata(verts, [], faces)
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=0.006)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        link(col, f"petalo{k}", bm, petal)
+    # il bocciolo su un rametto laterale, con le foglioline
+    bud = Vector((0.11, 0.05, 0.12))
+    tube_path(col, "rametto", [(0.015, 0.06, -0.02), (0.06, 0.06, 0.06), tuple(bud)], 0.007, green, seg=6)
+    sphere(col, "bocciolo", bud, 0.026, yellow, scale=(1, 1, 0.85), seg=(14, 8))
+    for k in range(5):
+        a = 2 * math.pi * k / 5
+        sphere(col, f"sepalo{k}", bud + Vector((math.cos(a) * 0.022, math.sin(a) * 0.022, -0.012)), 0.012, petal, scale=(1, 1, 0.6), seg=(8, 4))
+    for k, (base, tip) in enumerate((((0.02, 0.055, 0.05), (-0.07, 0.02, 0.1)), ((-0.012, 0.03, 0.15), (0.06, 0.0, 0.21)))):
+        a, b = Vector(base), Vector(tip)
+        mid = a.lerp(b, 0.5) + Vector((0, 0, 0.02))
+        tube_path(col, f"foglia{k}", [tuple(a), tuple(mid), tuple(b)], 0.006, green, seg=6)
+        for j in range(1, 4):  # le foglioline sottili, come ciuffi
+            q = a.lerp(b, j / 4)
+            nrm = Vector((-(b - a).z, 0, (b - a).x)).normalized()
+            for sgn in (-1, 1):
+                tube_path(col, f"ciuffo{k}{j}{sgn}", [tuple(q), tuple(q + nrm * 0.03 * sgn + (b - a).normalized() * 0.02)], 0.004, green, seg=5)
+
+
+def build_cuscino(col):
+    """Il cuscino: una federa lilla chiarissima ben gonfia, un po' spiegazzata, il cordoncino lungo la cucitura, la piega
+    al centro dove si appoggia la testa (la riga dell'icona, cucita), la z blu ricamata e l'etichetta che spunta dal lato"""
+    cloth = material("tela", (240, 236, 250), gloss=0.12, rough=0.55, rim=0.6)
+    seam = material("cordoncino", (220, 214, 240), gloss=0.15, rough=0.5, rim=0.65)
+    stitch = material("cucitura", (200, 196, 220), gloss=0.1, rough=0.55, rim=0.8)
+    blue = material("blu_ricamo", (80, 140, 230), gloss=0.25, rough=0.4, rim=0.8)
+    outline = rounded_rect_outline(-0.38, -0.2, 0.76, 0.42, 0.6, 10)
+    o = pk.pillow(col, "cuscino", outline, cloth, thickness=0.3, falloff=0.2, spacing=0.01)
+    # la piega al centro e qualche grinza morbida
+    for v in o.data.vertices:
+        u, w = v.co.x, -v.co.z
+        f = math.exp(-((w - 0.0) / 0.045) ** 2) * max(0.0, 1 - (abs(u) / 0.3) ** 4)
+        wr = 1 + 0.02 * math.sin(u * 17 + w * 5) * math.sin(w * 13 - u * 4)
+        v.co.y *= (1 - 0.32 * f) * wr
+    o.data.update()
+    # il cordoncino lungo la cucitura del bordo
+    loop = [(u, 0, -v) for u, v in outline]
+    loop.append(loop[0])
+    tube_path(col, "cordoncino", loop, 0.012, seam, seg=8)
+    tree = surface_tree([o])
+    # la riga cucita nella piega
+    paint_stroke(col, "piega", tree, [(-0.2, 0.0), (0.2, 0.0)], 0.014, stitch, lift=0.002)
+    for k in range(9):  # i punti della cucitura
+        u = -0.18 + 0.045 * k
+        paint_stroke(col, f"punto{k}", tree, [(u - 0.012, 0.012), (u + 0.012, -0.012)], 0.006, stitch, lift=0.004)
+    # la z ricamata, sopra la piega
+    paint_stroke(col, "zeta", tree, [(-0.055, -0.135), (0.055, -0.135), (-0.055, -0.045), (0.055, -0.045)], 0.022, blue, lift=0.003, step=0.004)
+    # e due z più piccole che salgono di lato
+    paint_stroke(col, "zeta2", tree, [(0.11, -0.12), (0.16, -0.12), (0.11, -0.075), (0.16, -0.075)], 0.014, blue, lift=0.003, step=0.004)
+    paint_stroke(col, "zeta3", tree, [(0.19, -0.155), (0.22, -0.155), (0.19, -0.125), (0.22, -0.125)], 0.01, blue, lift=0.003, step=0.004)
+    # l'etichetta che spunta dalla cucitura a destra
+    rounded_box(col, "etichetta", (0.03, 0.002, 0.022), 0.003, material("etichetta", (250, 250, 250), gloss=0.15, rough=0.4, rim=0.8), segs=2, center=(0.405, 0, 0.08))
+
+
 pk.BUILDERS.update({"clessidra": build_clessidra, "dado": build_dado, "orologio": build_orologio, "mappa": build_mappa, "scudo": build_scudo,
                     "salvadanaio": build_salvadanaio, "sconto": build_sconto, "bar": build_bar, "espresso": build_espresso, "amaca": build_amaca,
                     "calamita": build_calamita, "pane": build_pane, "zaino": build_zaino, "bussola": build_bussola, "gomma": build_gomma,
-                    "piede_porco": build_piede_porco})
+                    "piede_porco": build_piede_porco, "campanello": build_campanello, "cuffie": build_cuffie, "camomilla": build_camomilla,
+                    "cuscino": build_cuscino})
