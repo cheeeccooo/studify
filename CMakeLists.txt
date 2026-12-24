@@ -11,7 +11,7 @@ endif()
 
 # Il gioco finito va in build/<Config>/ (Release e Debug), qualunque sia la cartella di lavoro di CMake: su macOS
 # Studify.app, su Windows Studify.exe, su Linux studify, ognuno con accanto (o dentro) tutto quello che gli serve.
-# Le cartelle di lavoro di CMake stanno in build/cmake/<Config> (vedi play.sh, play.cmd).
+# Le cartelle di lavoro di CMake stanno in build/cmake/<Config> (vedi build.sh, build.cmd).
 set(STUDIFY_OUTPUT_DIR "${CMAKE_SOURCE_DIR}/build" CACHE PATH "Dove mettere l'app compilata (in una cartella per configurazione)")
 
 # Dipendenze: di default vengono scaricate e compilate a versione fissa, uguale su ogni sistema.
@@ -43,7 +43,9 @@ endif()
 # PDFium (il motore PDF di Chrome, licenza BSD): binari precompilati a versione fissa, per mostrare i PDF nell'app.
 set(STUDIFY_PDFIUM_VERSION "8066")
 if(APPLE)
-    if(CMAKE_OSX_ARCHITECTURES MATCHES "x86_64" OR (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "x86_64"))
+    if(CMAKE_OSX_ARCHITECTURES MATCHES "x86_64" AND CMAKE_OSX_ARCHITECTURES MATCHES "arm64") # il Setup: Apple e Intel insieme
+        set(_pdfium_platform mac-univ)
+    elseif(CMAKE_OSX_ARCHITECTURES MATCHES "x86_64" OR (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "x86_64"))
         set(_pdfium_platform mac-x64)
     else()
         set(_pdfium_platform mac-arm64)
@@ -153,6 +155,7 @@ add_library(studify_core STATIC
     src/core/inflation.cpp
     src/core/summary.cpp
     src/core/paths.cpp
+    src/core/install.cpp
     src/world/world.cpp
     src/world/knowledge.cpp
     src/world/history.cpp
@@ -179,6 +182,7 @@ add_executable(studify
     src/ui/app.cpp
     src/ui/demo.cpp
     src/ui/platform.cpp
+    src/ui/setup.cpp
     src/ui/screens_files.cpp
     src/ui/screens_menu.cpp
     src/ui/screens_world.cpp
@@ -229,10 +233,15 @@ if(APPLE)
         MACOSX_BUNDLE_BUNDLE_NAME Studify
         MACOSX_BUNDLE_GUI_IDENTIFIER app.studify.Studify
         MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
-        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+        MACOSX_BUNDLE_ICON_FILE studify.icns)
+    target_sources(studify PRIVATE icone/studify.icns)
+    set_source_files_properties(icone/studify.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     set(_studify_resources "$<TARGET_BUNDLE_CONTENT_DIR:studify>/Resources")
 elseif(WIN32)
     set_target_properties(studify PROPERTIES OUTPUT_NAME Studify)
+    enable_language(RC)
+    target_sources(studify PRIVATE icone/studify.rc)
     set(_studify_resources "$<TARGET_FILE_DIR:studify>")
 else()
     set_target_properties(studify PROPERTIES BUILD_RPATH "$ORIGIN")
@@ -245,6 +254,8 @@ add_custom_command(TARGET studify POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/data" "${_studify_resources}/data"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "${_studify_resources}/assets"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${STUDIFY_MICROTEX_RES}" "${_studify_resources}/microtex"
+    # L'icona, e le regole con cui il Setup di macOS e Linux installa i programmi che mancano
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/icone/studify.png" "${CMAKE_SOURCE_DIR}/installer/programmi.sh" "${_studify_resources}"
     # La libreria di PDFium sta accanto all'eseguibile
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PDFium_LIBRARY} $<TARGET_FILE_DIR:studify>
     VERBATIM)
@@ -258,6 +269,7 @@ if(APPLE)
         VERBATIM)
 endif()
 target_compile_definitions(studify PRIVATE STUDIFY_ROOT="${CMAKE_SOURCE_DIR}" STUDIFY_VERSION="${STUDIFY_VERSION_LABEL}"
+                                         STUDIFY_NUMBER="${PROJECT_VERSION}"
                                          STUDIFY_MICROTEX_RES="${STUDIFY_MICROTEX_RES}")
 studify_warnings(studify)
 if(APPLE AND STUDIFY_SYSTEM_DEPS)

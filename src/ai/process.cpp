@@ -237,11 +237,12 @@ std::vector<std::string> pick_paths(bool folder, Pick kind, std::atomic<bool>* c
     std::vector<std::string> argv;
     bool exam = kind == Pick::Exam, archive = kind == Pick::Archive;
     std::string title = archive ? "Archivio di Studify da importare (.zip)" : exam ? "Foto o PDF dello svolgimento" : "File del materiale";
+    std::string folder_title = kind == Pick::Install ? "Dove metto Studify?" : "Cartella del materiale";
 #if defined(_WIN32)
     std::string ps =
         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; ";
     if (folder)
-        ps += "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Cartella del materiale'; "
+        ps += "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '" + folder_title + "'; "
               "if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }";
     else
         ps += std::string("$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $") + (archive ? "false" : "true") +
@@ -254,7 +255,7 @@ std::vector<std::string> pick_paths(bool folder, Pick kind, std::atomic<bool>* c
 #elif defined(__APPLE__)
     // activate: la finestra davanti a tutto, anche all'app a schermo intero
     if (folder)
-        argv = {"/usr/bin/osascript", "-e", "activate", "-e", "POSIX path of (choose folder with prompt \"Cartella del materiale\")"};
+        argv = {"/usr/bin/osascript", "-e", "activate", "-e", "POSIX path of (choose folder with prompt \"" + folder_title + "\")"};
     else if (archive)
         argv = {"/usr/bin/osascript", "-e", "activate", "-e", "POSIX path of (choose file with prompt \"" + title + "\" of type {\"zip\", \"public.zip-archive\"})"};
     else
@@ -264,7 +265,7 @@ std::vector<std::string> pick_paths(bool folder, Pick kind, std::atomic<bool>* c
 #else
     std::string zenity = find_executable("zenity"), kdialog = find_executable("kdialog");
     if (!zenity.empty())
-        argv = folder ? std::vector<std::string>{zenity, "--file-selection", "--directory", "--title=Cartella del materiale"}
+        argv = folder ? std::vector<std::string>{zenity, "--file-selection", "--directory", "--title=" + folder_title}
                       : archive ? std::vector<std::string>{zenity, "--file-selection", "--file-filter=*.zip", "--title=" + title}
                                 : std::vector<std::string>{zenity, "--file-selection", "--multiple", "--separator=\n", "--title=" + title};
     else if (!kdialog.empty())

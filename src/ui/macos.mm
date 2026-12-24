@@ -12,8 +12,10 @@ std::vector<std::string> pick_paths(void* window, bool folder, st::proc::Pick ki
         NSOpenPanel* panel = [NSOpenPanel openPanel];
         panel.canChooseDirectories = folder;
         panel.canChooseFiles = !folder;
+        panel.canCreateDirectories = folder;
         panel.allowsMultipleSelection = !folder && !archive;
-        panel.message = folder ? @"Cartella del materiale"
+        panel.message = kind == st::proc::Pick::Install ? @"Dove metto Studify?"
+                      : folder ? @"Cartella del materiale"
                       : archive ? @"Archivio di Studify da importare (.zip)"
                       : exam ? @"Foto o PDF dello svolgimento" : @"File del materiale";
         panel.prompt = archive ? @"Importa" : @"Scegli";

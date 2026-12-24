@@ -1,56 +1,118 @@
-# Compila e testa Studify sui tre sistemi a ogni push (branch e tag) e a ogni pull request. L'app compilata
-# (build/Release) resta scaricabile tra gli artefatti della run.
+# Compila e prova Studify sui tre sistemi a ogni push e a ogni pull request: gli installer di chi sviluppa (che mostrano il
+# piano e rispondono no; con CI definita i .cmd non aspettano un tasto alla fine), le prove del motore, e il Setup: creato,
+# installato, aperto e disinstallato. In Debug si compila soltanto l'app. Un tag vX.Y.Z pubblica i tre Setup nelle Release.
 name: build
 
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        include:
+          - { os: macos-latest, setup: build/Studify-Setup.dmg }
+          - { os: ubuntu-latest, setup: build/Studify-Setup.run }
+          - { os: windows-latest, setup: build/Studify-Setup.exe }
     runs-on: ${{ matrix.os }}
+    env:
+      # il Setup del Mac va sui processori Apple e Intel
+      CMAKE_OSX_ARCHITECTURES: arm64;x86_64
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
-      # Gli script rispondono no: si controlla solo che partano e mostrino il piano. Con CI definita i .cmd non
-      # aspettano un tasto alla fine
       - name: Controllo dell'installer (mostra il piano e risponde no)
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then echo n | cmd //c install.cmd; else echo n | ./install.sh; fi
-      # L'aggiornamento vuole un branch che segue GitHub: con un tag o una pull request git non è su un branch, e lì
-      # si ferma apposta. Si prova solo quando si fa push su un branch
-      - name: Controllo dell'aggiornamento (risponde no)
-        if: github.event_name == 'push' && github.ref_type == 'branch'
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then cmd //c update.cmd </dev/null; else ./update.sh </dev/null; fi
-      - name: Controllo della disinstallazione (risponde no)
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then cmd //c uninstall.cmd </dev/null; else ./uninstall.sh </dev/null; fi
+          if [ "$RUNNER_OS" = Windows ]; then echo n | cmd //c '.\install.cmd'; else echo n | ./install.sh; fi
       - name: Librerie di sistema (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev
-      - name: Compila (Release)
-        run: |
-          cmake -S . -B build/cmake/Release -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/cmake/Release --config Release -j 4
-      - name: Test
-        run: ctest --test-dir build/cmake/Release -C Release --output-on-failure
-      - name: Compila (Debug, solo l'app)
-        run: |
-          cmake -S . -B build/cmake/Debug -DCMAKE_BUILD_TYPE=Debug
-          cmake --build build/cmake/Debug --config Debug --target studify -j 4
-      # In un archivio tar: gli artefatti da soli perdono i permessi di esecuzione (e Studify.app non partirebbe)
-      - name: Impacchetta l'app compilata
+          sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev xvfb
+      - name: Compila e prova (Release)
         shell: bash
-        run: tar -czf "Studify-$RUNNER_OS.tar.gz" -C build Release
-      - name: L'app compilata
+        run: |
+          set -o pipefail
+          { if [ "$RUNNER_OS" = Windows ]; then cmd //c '.\build.cmd release prove'; else ./build.sh release prove; fi; } 2>&1 | tee compila.txt && exit
+          grep -E 'error|Error|FAIL' compila.txt | head -n 8 | cut -c1-400 | sed 's/^/::error::/'
+          exit 1
+      - name: Compila (Debug, solo l'app)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then cmd //c '.\build.cmd debug'; else ./build.sh debug; fi
+      # L'elenco dei programmi per il Setup è completo anche con un TeX a cui mancano pacchetti: kpsewhich lascia righe vuote
+      - name: I programmi che mancano (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:USERPROFILE = "$env:RUNNER_TEMP\utente"      # programmi.ps1 cerca anche in .local\bin
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\.local\bin" | Out-Null
+          Set-Content "$env:USERPROFILE\.local\bin\kpsewhich.cmd" "@echo c:/tex/amsthm.sty`r`n@echo.`r`n@echo c:/tex/tikz.sty"
+          $lines = @(powershell -NoProfile -ExecutionPolicy Bypass -File installer\programmi.ps1 -Elenca)
+          $lines
+          if ($lines.Count -ne 4 -or ($lines -notmatch '^[a-z]+\|[01]\|')) { throw 'elenco dei programmi sbagliato' }
+      - name: Setup (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          cmd /c '.\build.cmd setup'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dir = "$env:RUNNER_TEMP\Studify"
+          $p = Start-Process -Wait -PassThru build\Studify-Setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$dir`" /LOG=setup.txt"
+          if ($p.ExitCode) { Get-Content setup.txt; exit 1 }
+          $env:STUDIFY_DATA_DIR = "$env:RUNNER_TEMP\dati"; $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+          # la finestra vuole OpenGL, che una macchina virtuale non ha: basta che il programma e le sue librerie partano
+          $p = Start-Process -Wait -PassThru "$dir\Studify.exe" '--versione'
+          if ($p.ExitCode) { throw 'il programma installato non parte' }
+          foreach ($f in 'data\meta_shop.json', 'assets\fonts\FiraSans-Regular.ttf', 'microtex') { if (-not (Test-Path "$dir\$f")) { throw "manca $f" } }
+          Start-Process -Wait "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES'
+          Start-Sleep 3
+          if (Test-Path "$dir\Studify.exe") { throw 'la disinstallazione ha lasciato il programma' }
+      # Su Linux anche in un sistema pulito, dove installa davvero un programma che manca
+      - name: Setup (macOS e Linux)
+        if: runner.os != 'Windows'
+        run: |
+          set -o pipefail
+          if ! ./build.sh setup 2>&1 | tee setup.txt; then tail -n 8 setup.txt | cut -c1-400 | sed 's/^/::error::/'; exit 1; fi
+          installer/prova.sh
+          if [ "$RUNNER_OS" = Linux ]; then
+            docker run --rm -v "$PWD:/studify" -w /studify ubuntu:24.04 bash -c '
+              { apt-get update && apt-get install -y xvfb libgl1 libgl1-mesa-dri libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6 libasound2t64; } >/dev/null 2>&1
+              installer/prova.sh poppler'
+          fi
+      - name: Il Setup
         uses: actions/upload-artifact@v4
         with:
-          name: Studify-${{ runner.os }}
-          path: Studify-${{ runner.os }}.tar.gz
+          name: Studify-Setup-${{ runner.os }}
+          path: ${{ matrix.setup }}
+          if-no-files-found: error
+      - name: Le foto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foto-${{ runner.os }}
+          path: foto-*.png
+          if-no-files-found: ignore
+
+  # Con un tag vX.Y.Z, quando i tre sistemi sono a posto; la versione è quella di CMakeLists.txt
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Studify-Setup-*
+          path: setup
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -q "^project(Studify VERSION ${GITHUB_REF_NAME#v} " CMakeLists.txt || { echo "::error::Il tag $GITHUB_REF_NAME non è la versione di CMakeLists.txt"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" setup/Studify-Setup.exe setup/Studify-Setup.dmg setup/Studify-Setup.run \
+            --title "Studify ${GITHUB_REF_NAME#v}" --notes-file installer/novita.md
