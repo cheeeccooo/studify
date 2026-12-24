@@ -1,0 +1,2 @@
+// GLFW_ICON e' il nome che la finestra cerca; il primo e' anche l'icona del file
+GLFW_ICON ICON "studify.ico"

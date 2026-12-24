@@ -36,8 +36,9 @@ void open_with_system(const std::string& path);
 // Mostra il file nella sua cartella (Finder, Esplora file; su Linux si apre la cartella), senza aspettare.
 void reveal_in_system(const std::string& path);
 
-// Cosa si sceglie: il materiale di un world, la foto o il PDF dello svolgimento, un archivio .zip da importare (uno)
-enum class Pick { Material, Exam, Archive };
+// Cosa si sceglie: il materiale di un world, la foto o il PDF dello svolgimento, un archivio .zip da importare (uno),
+// la cartella dove installare Studify (ui/setup)
+enum class Pick { Material, Exam, Archive, Install };
 
 // Finestra di sistema per scegliere una cartella o più file (Esplora file, Finder, zenity/kdialog).
 // Blocca finché l'utente non sceglie: va chiamata fuori dal thread grafico. Vuoto se annullata.

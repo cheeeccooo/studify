@@ -15,6 +15,7 @@
 
 #include "ai/agent.hpp"
 #include "ai/process.hpp"
+#include "core/install.hpp"
 #include "core/paths.hpp"
 #include "save/save.hpp"
 #include "ui/app_state.hpp"
@@ -23,6 +24,7 @@
 #include "ui/macos.hpp"
 #endif
 #include "ui/math.hpp"
+#include "ui/setup.hpp"
 #include "world/history.hpp"
 #include "world/registry.hpp"
 
@@ -898,7 +900,6 @@ std::string world_name(const std::string& dir) {
 // Ciò che non dipende dal file di salvataggio: le cartelle, i dati del gioco, e le impostazioni dell'ultimo file aperto
 // per la finestra (schermo intero, volume) finché non se ne sceglie uno
 static void load_globals() {
-    extend_path();
     app->root = find_root();
     app->data_dir = st::user_data_dir();
     // I dati delle versioni di prima (nella cartella del progetto, o direttamente in quella dell'app) vanno nel file 1
@@ -907,6 +908,7 @@ static void load_globals() {
     else if (!error.empty()) std::fprintf(stderr, "Studify: non ho portato i dati vecchi nel file 1 (%s)\n", error.c_str());
     std::error_code ec;
     fs::create_directories(app->data_dir, ec);
+    st::install::hold_open(); // il Setup sa così che Studify è aperto
     app->settings = load_settings(st::slot_dir(app->data_dir, st::last_slot(app->data_dir)) + "/save/settings.json");
     load_item_defs(app->root + "/data/items.json");
     load_event_defs(app->root + "/data/events.json");
@@ -1023,6 +1025,12 @@ static void open_window() {
 #endif
     SetTraceLogLevel(LOG_WARNING);
     InitWindow(1180, 760, "Studify");
+#ifdef __linux__
+    // Su Windows e macOS l'icona è nel programma
+    Image icon = LoadImage((app->root + "/studify.png").c_str());
+    if (icon.data) SetWindowIcon(icon);
+    UnloadImage(icon);
+#endif
     SetWindowMinSize(1000, 700);
     SetExitKey(KEY_NULL);
     SetTargetFPS(30);
@@ -1251,7 +1259,14 @@ static void shutdown() {
 
 using namespace sapp;
 
-int main() {
+int main(int argc, char** argv) {
+    const std::vector<std::string> args(argv + 1, argv + argc);
+    if (!args.empty() && args[0] == "--versione") {
+        std::printf("Studify %s\n", STUDIFY_NUMBER);
+        return 0;
+    }
+    extend_path();
+    if (setup_asked(args)) return setup_main(args, find_root());
     g_app = std::make_unique<App>();
     app = g_app.get();
     double now = now_s();

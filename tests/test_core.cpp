@@ -12,6 +12,7 @@
 #include "ai/master.hpp"
 #include "ai/types.hpp"
 #include "core/inflation.hpp"
+#include "core/install.hpp"
 #include "core/paths.hpp"
 #include "save/archive.hpp"
 #include "core/rng.hpp"
@@ -4641,6 +4642,84 @@ void test_export_import() {
 
 void test_ai(int& failures); // tests/test_ai.cpp
 
+// Il Setup di macOS e Linux: copia, ripara, sposta, toglie; e ciò che non è Studify non si tocca
+static void test_install() {
+    namespace fs = std::filesystem;
+    fs::path base = fs::path(temp_path("studify-test-install"));
+    fs::remove_all(base);
+    const char* before = std::getenv("STUDIFY_DATA_DIR");
+    std::string saved = before ? before : "";
+    auto set = [](const std::string& v) {
+#ifdef _WIN32
+        _putenv_s("STUDIFY_DATA_DIR", v.c_str());
+#else
+        if (v.empty()) unsetenv("STUDIFY_DATA_DIR");
+        else setenv("STUDIFY_DATA_DIR", v.c_str(), 1);
+#endif
+    };
+    set((base / "dati" / "studify").string());
+    auto write = [](const fs::path& p, const std::string& s) { fs::create_directories(p.parent_path()); std::ofstream(p, std::ios::binary) << s; };
+    auto read = [](const fs::path& p) { std::ifstream in(p, std::ios::binary); std::stringstream ss; ss << in.rdbuf(); return ss.str(); };
+
+    // un pacchetto finto, con ciò da cui si riconosce Studify
+    fs::path source = base / "Installa Studify.app";
+    std::string program = install::program(source.string());
+    write(program, "programma");
+    write(source / "Contents" / "Info.plist", "app.studify.Studify");
+    write(source / "data" / "meta_shop.json", "[]");
+    write(source / "microtex" / "font", std::string(3'000'000, 'x'));
+    CHECK(install::is_studify(source.string()));
+    CHECK(install::installed().folder.empty());
+    CHECK(install::folder_for((base / "qui").string()) == install::folder_for(install::folder_for((base / "qui").string())));
+
+    // senza icone: la prova non deve toccare la scrivania di chi la lancia
+    std::string folder = install::folder_for((base / "qui").string());
+    double last = 0;
+    install::Record record{folder, "1.0.0", false, false};
+    CHECK(install::install(source.string(), record, [&](double p) { CHECK(p >= last); last = p; }).empty());
+    CHECK(near(last, 1) && read(install::program(folder)) == "programma");
+    CHECK(install::installed().folder == folder && install::installed().version == "1.0.0" && !install::installed().desktop);
+    CHECK(!install::install(folder, record, {}).empty()); // da sé stesso no
+
+    // ripara: torna il programma, e i file che non servono più se ne vanno
+    fs::remove(install::program(folder));
+    write(fs::path(folder) / "vecchio", "");
+    CHECK(install::install(source.string(), record, {}).empty());
+    CHECK(fs::exists(install::program(folder)) && !fs::exists(fs::path(folder) / "vecchio") && !fs::exists(folder + ".nuovo") && !fs::exists(folder + ".vecchio"));
+
+    // altrove: quella di prima si toglie
+    std::string other = install::folder_for((base / "la").string());
+    record.folder = other;
+    record.version = "1.1.0";
+    CHECK(install::install(source.string(), record, {}).empty());
+    CHECK(!fs::exists(folder) && install::installed().folder == other);
+
+    // una cartella d'altri con quel nome non si sostituisce
+    std::string taken = install::folder_for((base / "altri").string());
+    write(fs::path(taken) / "tesi.txt", "mia");
+    record.folder = taken;
+    CHECK(!install::objection(taken).empty() && !install::install(source.string(), record, {}).empty() && read(fs::path(taken) / "tesi.txt") == "mia");
+    CHECK(!install::objection("relativa/Studify").empty());
+
+    // disinstalla: i salvataggi restano, se non si chiede di cancellarli
+    write(fs::path(user_data_dir()) / "slot1" / "save" / "profile.json", "{}");
+    CHECK(install::uninstall(false).empty() && !fs::exists(other) && fs::exists(fs::path(user_data_dir()) / "slot1"));
+    CHECK(!install::uninstall(false).empty()); // non c'è più
+    record.folder = other;
+    CHECK(install::install(source.string(), record, {}).empty() && install::uninstall(true).empty() && !fs::exists(user_data_dir()));
+
+    fs::create_directories(user_data_dir());
+#ifndef _WIN32 // su Windows il nome è uno per tutto il sistema: Studify potrebbe essere aperto davvero
+    CHECK(!install::app_open());
+    install::hold_open();
+    CHECK(install::app_open());
+#endif
+    CHECK(install::compare_versions("1.2.0", "1.10.0") < 0 && install::compare_versions("1.1.0", "1.1.0") == 0 && install::compare_versions("2.0.0", "1.9.9") > 0);
+    CHECK(install::in_words(3) == "mancano pochi secondi" && install::in_words(21) == "mancano circa 25 secondi" && install::in_words(200) == "mancano circa 3 minuti");
+    set(saved);
+    fs::remove_all(base);
+}
+
 int main() {
     if (!load_item_defs(std::string(STUDIFY_ROOT) + "/data/items.json") ||
         !load_event_defs(std::string(STUDIFY_ROOT) + "/data/events.json")) {
@@ -4650,6 +4729,7 @@ int main() {
     test_legacy_data_migration();
     test_rewrite_windows_paths();
     test_export_import();
+    test_install();
     test_seed_is_deterministic();
     test_break_room_every_few_nodes();
     test_map_paths_differ();
