@@ -12,7 +12,8 @@ jobs:
       matrix:
         include:
           - { os: macos-latest, setup: build/Studify-Setup.dmg }
-          - { os: ubuntu-latest, setup: build/Studify-Setup.run }
+          # non ubuntu-latest: un programma parte solo su sistemi con una glibc almeno nuova come quella di chi lo compila
+          - { os: ubuntu-24.04, setup: build/Studify-Setup.run }
           - { os: windows-latest, setup: build/Studify-Setup.exe }
     runs-on: ${{ matrix.os }}
     env:
